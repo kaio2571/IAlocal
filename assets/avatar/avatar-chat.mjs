@@ -36,12 +36,8 @@ if (document.body.dataset.page === 'chat') {
   let avatarBlob = null;
   let openAniActive = false;
   let openAniStarting = false;
-  let openAniStartedAt = 0;
-  let openAniLastSampleAt = 0;
-  let openAniSampleInFlight = false;
-  let openAniSampleFailures = 0;
-  let openAniSpeechQueue = Promise.resolve();
   let openAniPendingSpeech = [];
+  let avatarSessionCoordinator = null;
   const bodyAnimationCache = new Map();
   let activeBodyAnimationId = null;
   let pendingBodyAnimationId = null;
@@ -92,26 +88,12 @@ if (document.body.dataset.page === 'chat') {
 
   const OPENANI_API = 'http://127.0.0.1:47653/v1/avatar/openani';
 
-  async function openAniRequest(path, options = {}) {
-    const method = options.method || 'GET';
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), options.timeoutMs || 15000);
-    try {
-      const headers = { 'X-IAlocal-Client': 'web-v1' };
-      if (options.contentType) headers['Content-Type'] = options.contentType;
-      const response = await fetch(OPENANI_API + path, {
-        method, mode: 'cors', credentials: 'omit', cache: 'no-store',
-        targetAddressSpace: 'loopback', headers, body: options.body,
-        signal: controller.signal
-      });
-      const contentType = response.headers.get('Content-Type') || '';
-      const result = contentType.includes('application/json')
-        ? await response.json().catch(() => ({})) : {};
-      if (!response.ok) throw new Error(String(result.error || 'openani_http_' + response.status));
-      return result;
-    } finally {
-      window.clearTimeout(timeout);
-    }
+  function syncAvatarSessionState() {
+    avatarSessionCoordinator?.setConversationState({
+      generationState,
+      speechState,
+      expression: agentExpression
+    });
   }
 
   async function startOpenAni() {
@@ -119,45 +101,56 @@ if (document.body.dataset.page === 'chat') {
     openAniStarting = true;
     openAniPendingSpeech = [];
     try {
-      const status = await openAniRequest('/status', { timeoutMs: 5000 });
-      if (!status.available) {
-        setStatus('OpenANI não está instalado neste ambiente · usando VRMA.');
-        return false;
-      }
       const blob = avatarBlob || await AvatarStore.getModel();
       if (!(blob instanceof Blob) || blob.size < 1024 || blob.size > 80 * 1024 * 1024) {
         throw new Error('openani_avatar_unavailable');
       }
-      await openAniRequest('/avatar', {
-        method: 'POST', contentType: 'application/octet-stream',
-        body: blob, timeoutMs: 30000
+      const { AvatarSessionCoordinator } = await import('./avatar-session.mjs?v=0.1.0');
+      const session = new AvatarSessionCoordinator({
+        apiBase: OPENANI_API,
+        onPose: pose => {
+          if (!openAniActive || !visible || !renderer) return;
+          const applied = renderer.setLivePose(pose);
+          if (applied.active && activeBodyAnimationId) stopChatBodyAnimation();
+        },
+        onStatus: message => setStatus(message),
+        onError: error => {
+          console.warn('OpenANI pose stream unavailable; restoring VRMA/RMS fallback:', error);
+          openAniActive = false;
+          if (renderer) renderer.clearLivePose();
+          if (visible) syncChatBodyAnimation();
+          setStatus('OpenANI perdeu conexão · retomando VRMA e sincronismo RMS.');
+        }
       });
-      const ready = await openAniRequest('/start', {
-        method: 'POST', contentType: 'application/json',
-        body: JSON.stringify({ device: 'cpu' }), timeoutMs: 240000
+      avatarSessionCoordinator = session;
+      session.setConversationState({
+        generationState,
+        speechState,
+        expression: agentExpression
       });
-      if (!ready.ready || !visible) throw new Error('openani_producer_not_ready');
-      const pending = openAniPendingSpeech.splice(0);
-      const firstScheduledAudio = pending.reduce(
-        (earliest, chunk) => Math.min(earliest, Number(chunk.scheduledAtMs) || Infinity),
-        Infinity
-      );
-      openAniStartedAt = Number.isFinite(firstScheduledAudio) ? firstScheduledAudio : performance.now();
-      openAniLastSampleAt = 0;
-      openAniSampleFailures = 0;
+      const ready = await session.start(blob, { device: 'cpu' });
+      if (ready.stopped || !ready.ready || !visible || avatarSessionCoordinator !== session) {
+        await session.stop();
+        throw new Error('openani_producer_not_ready');
+      }
       openAniActive = true;
       setStatus('OpenANI generativo ativo · CPU · ' + Number(ready.gestures?.length || 0) + ' gestos disponíveis.');
-      for (const chunk of pending) queueOpenAniSpeechChunk(chunk);
+      for (const chunk of openAniPendingSpeech.splice(0)) session.queueSpeechChunk(chunk);
+      session.setConversationState({
+        generationState,
+        speechState,
+        expression: agentExpression
+      });
       return true;
     } catch (error) {
       openAniPendingSpeech = [];
+      if (avatarSessionCoordinator) {
+        const session = avatarSessionCoordinator;
+        avatarSessionCoordinator = null;
+        try { await session.stop(); } catch {}
+      }
       console.warn('OpenANI runtime unavailable; preserving VRMA fallback:', error);
       setStatus('OpenANI indisponível · mantendo as animações VRMA.');
-      try {
-        await openAniRequest('/stop', {
-          method: 'POST', contentType: 'application/json', body: '{}', timeoutMs: 5000
-        });
-      } catch {}
       return false;
     } finally {
       openAniStarting = false;
@@ -168,92 +161,26 @@ if (document.body.dataset.page === 'chat') {
     const wasActive = openAniActive || openAniStarting;
     openAniActive = false;
     openAniStarting = false;
-    openAniSampleInFlight = false;
     openAniPendingSpeech = [];
-    openAniSpeechQueue = Promise.resolve();
+    const session = avatarSessionCoordinator;
+    avatarSessionCoordinator = null;
     if (renderer) renderer.clearLivePose();
-    if (wasActive) {
-      try {
-        await openAniRequest('/stop', {
-          method: 'POST', contentType: 'application/json', body: '{}', timeoutMs: 8000
-        });
-      } catch (error) {
-        console.debug('OpenANI stop cleanup:', error);
-      }
+    if (session) {
+      try { await session.stop(); }
+      catch (error) { console.debug('OpenANI stop cleanup:', error); }
     }
     if (visible) syncChatBodyAnimation();
     return wasActive;
   }
 
-  function sampleOpenAni(timestamp) {
-    if (!openAniActive || !visible || openAniSampleInFlight ||
-        timestamp - openAniLastSampleAt < 32) return;
-    openAniLastSampleAt = timestamp;
-    openAniSampleInFlight = true;
-    const timeMs = Math.max(0, Math.round(timestamp - openAniStartedAt));
-    const activity = ['speaking', 'draining'].includes(speechState) ? 'Speaking' : 'Idle';
-    void openAniRequest('/sample', {
-      method: 'POST', contentType: 'application/json',
-      body: JSON.stringify({
-        time_ms: timeMs,
-        state: {
-          pose: 'Front', activity, reaction: 'Neutral',
-          contact: null, motion_preset: 'calm'
-        }
-      }),
-      timeoutMs: 5000
-    }).then(pose => {
-      if (!openAniActive || !visible || !renderer || pose.type !== 'pose') return;
-      const applied = renderer.setLivePose(pose);
-      if (applied.active) {
-        openAniSampleFailures = 0;
-        if (activeBodyAnimationId) stopChatBodyAnimation();
-      }
-    }).catch(error => {
-      openAniSampleFailures += 1;
-      if (openAniSampleFailures === 1) console.debug('OpenANI sample delayed:', error);
-      if (openAniSampleFailures >= 4) {
-        console.warn('OpenANI producer stopped responding; restoring VRMA fallback:', error);
-        void stopOpenAni();
-        setStatus('OpenANI perdeu conexão · retomando VRMA.');
-      }
-    }).finally(() => {
-      openAniSampleInFlight = false;
-    });
-  }
-
-  function floatToPcm16(samples) {
-    if (!(samples instanceof Float32Array) || !samples.length) return null;
-    const bytes = new Uint8Array(samples.length * 2);
-    const view = new DataView(bytes.buffer);
-    for (let i = 0; i < samples.length; i += 1) {
-      const sample = Math.max(-1, Math.min(1, Number(samples[i]) || 0));
-      view.setInt16(i * 2, sample < 0 ? Math.round(sample * 32768) : Math.round(sample * 32767), true);
-    }
-    return bytes;
-  }
-
   function queueOpenAniSpeechChunk(chunk) {
     if (!chunk || !(chunk.samples instanceof Float32Array) ||
         !Number.isFinite(chunk.sampleRateHz) || !Number.isFinite(chunk.scheduledAtMs)) return;
-    if (!openAniActive) {
-      if (openAniStarting && openAniPendingSpeech.length < 12) openAniPendingSpeech.push(chunk);
+    if (avatarSessionCoordinator) {
+      avatarSessionCoordinator.queueSpeechChunk(chunk);
       return;
     }
-    const pcm = floatToPcm16(chunk.samples);
-    if (!pcm || pcm.byteLength > 8 * 1024 * 1024) return;
-    const startMs = Math.max(0, Math.round(chunk.scheduledAtMs - openAniStartedAt));
-    openAniSpeechQueue = openAniSpeechQueue.then(async () => {
-      if (!openAniActive) return;
-      const query = '?sample_rate_hz=' + encodeURIComponent(Math.round(chunk.sampleRateHz)) +
-        '&start_ms=' + encodeURIComponent(startMs);
-      await openAniRequest('/speech' + query, {
-        method: 'POST', contentType: 'application/octet-stream',
-        body: pcm, timeoutMs: 15000
-      });
-    }).catch(error => {
-      console.debug('OpenANI speech conditioning chunk was skipped:', error);
-    });
+    if (openAniStarting && openAniPendingSpeech.length < 12) openAniPendingSpeech.push(chunk);
   }
 
   function clamp(value, min, max) {
@@ -502,6 +429,7 @@ if (document.body.dataset.page === 'chat') {
     if (event.type === 'avatar_expression') {
       agentExpression = resolveAvatarExpression(event.mode);
       syncChatBodyAnimation();
+      syncAvatarSessionState();
       return;
     }
     if (event.type === 'status') {
@@ -509,6 +437,7 @@ if (document.body.dataset.page === 'chat') {
       if (event.phase === 'generating') generationState = 'generating';
       else if (['preparing', 'deep_inspection'].includes(event.phase)) generationState = 'thinking';
       syncChatBodyAnimation();
+      syncAvatarSessionState();
       return;
     }
     if (event.type === 'thinking') {
@@ -524,6 +453,7 @@ if (document.body.dataset.page === 'chat') {
       agentExpression = 'neutral';
     }
     syncChatBodyAnimation();
+    syncAvatarSessionState();
   }
 
   function setSpeechState(eventType) {
@@ -538,6 +468,7 @@ if (document.body.dataset.page === 'chat') {
       audioQueue = [];
     }
     syncChatBodyAnimation();
+    syncAvatarSessionState();
   }
 
   function verifyFaceRuntime(timestamp, pose, audioLevel) {
@@ -719,7 +650,6 @@ if (document.body.dataset.page === 'chat') {
     const frame = timestamp => {
       tickHandle = requestAnimationFrame(frame);
       if (!visible || !renderer || document.hidden) return;
-      sampleOpenAni(timestamp);
       const bounds = getAvatarBounds();
       const gaze = resolveAvatarGazeTarget({
         generationState, speechState, pointer,
