@@ -110,21 +110,13 @@ Código de integração distribuído sob GPL-2.0-only, conforme a licença raiz 
 - Importar outro avatar substitui somente a escolha personalizada. A ação de remover o avatar personalizado restaura o predefinido; o arquivo distribuído no repositório nunca é apagado pelo armazenamento local.
 - A prévia de Configurações e o modo facial do Chat usam o mesmo `AvatarStore`, portanto recebem a mesma seleção e a mesma precedência.
 
-## Biblioteca VRMA e fallback corporal
+## Movimento corporal OpenANI-1
 
-- Os sete clipes enviados foram organizados em `assets/avatar/animations/VRMA_01.vrma` a `VRMA_07.vrma`. Cada arquivo permanece byte-a-byte idêntico ao upload original; a movimentação no GitHub é apenas de caminho.
-- Todos os arquivos foram validados como GLB 2.0 com extensão `VRMC_vrm_animation` versão `1.0`, um clipe por arquivo e 52 ossos humanoides mapeados. Os clipes contêm 53 canais corporais e não possuem tracks de expressão facial nem de olhar. Os nomes internos genéricos não identificam o gesto, por isso a interface conserva os nomes `VRMA_01`–`VRMA_07`.
-- O catálogo nas Configurações oferece somente os sete clipes atuais, com reprodução sob demanda, repetição opcional, parada e crossfade entre movimentos. Os clipes não são baixados antes de serem selecionados.
-- O runtime usa `@pixiv/three-vrm-animation@3.5.0` (MIT), `VRMAnimationLoaderPlugin`, `createVRMAnimationClip` e `THREE.AnimationMixer`. O retargeting oficial usa os nós humanoides normalizados do VRM ativo; canais auxiliares da cena de origem que não correspondam ao rig humanoide são ignorados.
-- No modo de conversa, o mixer VRMA é o fallback corporal quando o OpenANI não inicia ou perde o fluxo de poses. Nesse fallback, o Chat seleciona `VRMA_06` para espera/preparação, `VRMA_07` durante geração, `VRMA_05` durante fala, `VRMA_02` para surpresa e `VRMA_03` para alegria; `VRMA_01` e `VRMA_04` permanecem disponíveis para seleção manual. Quando poses OpenANI estão ativas, o renderer interrompe o mixer e aplica as rotações geradas.
-- A troca dos clipes usa crossfade do `AnimationMixer`; a parada/fechamento invalida carregamentos em andamento sem interferir na geração textual ou no stream de voz.
-
-## OpenANI-1: movimento corporal generativo em tempo real
-
-- O OpenANI-1 produz fluxo de rotações humanoides contínuas (meta de 30 FPS) condicionado ao PCM do TTS, estado da conversa, estilo de movimento e gestos comandados. O modelo corporal Flow Matching gera movimento; quando o checkpoint facial está disponível, o produtor também emite 52 canais ARKit. Isso não cria nem reproduz um arquivo VRMA por resposta.
+- O IAlocal não distribui nem oferece clipes corporais VRMA. O movimento do corpo é gerado em tempo real pelo OpenANI-1; expressões faciais, olhar e sincronização labial continuam sob controle do compositor facial independente.
+- O OpenANI-1 produz fluxo de rotações humanoides contínuas (meta de 30 FPS) condicionado ao PCM do TTS, estado da conversa, estilo de movimento e gestos comandados. Quando o checkpoint facial está disponível, o produtor também emite 52 canais ARKit.
 - O runtime IAlocal procura `openani_producer.py` e `rig.py` em `$AI_ROOT/Environments/Avatar/OpenANI/OpenANImates/models/openani-1` ou `~/AI-Experiments/OpenANImates/models/openani-1`. O Python gerenciado é procurado em `$AI_ROOT/Environments/Avatar/OpenANI/venv/bin/python` ou `~/.venvs/openani1/bin/python`. `IALOCAL_OPENANI_CODE_ROOT` e `IALOCAL_OPENANI_PYTHON` permitem caminhos explícitos. O projeto não instala automaticamente o código upstream nem o ambiente Python; eles precisam existir nesses locais.
 - O produtor seleciona dispositivo automaticamente com `torch.cuda.is_available()`: usa CUDA/ROCm se o PyTorch local reconhecer o acelerador; caso contrário, CPU. A seleção automática é uma política, não uma garantia de aceleração efetiva.
-- Quando ausentes, os pesos são baixados pelo produtor de `OPENANI_HF_REPO` (padrão `howdeploy/OpenANI-1`). O primeiro início pode exigir conectividade e baixar checkpoints. Se o runtime estiver ausente ou falhar, a interface apresenta o código de erro e permanece no fallback VRMA.
+- Quando ausentes, os pesos são baixados pelo produtor de `OPENANI_HF_REPO` (padrão `howdeploy/OpenANI-1`). O primeiro início pode exigir conectividade e baixar checkpoints. Se o runtime não estiver instalado ou perder o stream, a interface apresenta o motivo e mantém o corpo em repouso; expressões faciais, olhar e sincronização de voz continuam independentes.
 - O Agent seleciona apenas gestos predefinidos: `wave`, `wave-high`, `wave-left`, `wave-both`, `heart`, `heart-cheek` e `heart-send`. `hem` não é exposto à seleção automática por depender do perfil de roupa. O coordenador confere o gesto contra o catálogo anunciado pelo checkpoint, limita a duração e aplica cooldown; o Agent não envia rotações, pesos, nomes de ossos nem poses livres.
 - As emoções canônicas `joy`, `curiosity`, `surprise`, `sadness` e `anger` são convertidas em reações e estilos `lively`, `weight-shift` ou `calm`. Ollama usa JSON Schema restrito; llama.cpp e RustingStrata usam detecção textual conservadora sem inferência auxiliar.
 
