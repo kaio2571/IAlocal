@@ -1164,6 +1164,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .model-reasoning-indicator{display:inline-flex;align-items:center;justify-content:center;flex:0 0 16px;width:16px;height:16px;color:var(--brand,#aeb6c2);opacity:.92}
 .model-reasoning-indicator .model-reasoning-icon{display:block;width:16px;height:16px;stroke:currentColor;stroke-width:1.9}
 .model-reasoning-indicator.is-hybrid{opacity:1}
+.model-reasoning-indicator.is-non-thinking{color:#9299a2}
 .model-store-horizontal-identity .model-store-title-wrap>strong{font-size:1rem;line-height:1.25;overflow-wrap:anywhere}
 .model-store-horizontal-identity .model-store-family{font-size:.78rem}
 .model-store-card-tags{display:flex;flex-wrap:wrap;gap:6px}

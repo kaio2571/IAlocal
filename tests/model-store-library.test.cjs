@@ -409,4 +409,9 @@ assert.ok(app.includes("existing.content===record.content"),
 assert.ok(app.includes("if(preserveDeleted&&tombstoneRequest.result)return"),
   "history recovery must preserve user deletion decisions");
 
+assert.match(css,/\.model-reasoning-indicator\{[^}]*color:var\(--brand/,
+  "Thinking and hybrid brain indicators must retain the Qwen brand blue");
+assert.match(css,/\.model-reasoning-indicator\.is-non-thinking\{color:#9299a2\}/,
+  "non-thinking brain with a diagonal slash must use a neutral gray");
+
 console.log("Model store and generated-file library tests passed.");
