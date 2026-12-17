@@ -32,6 +32,7 @@ const additionalOllamaModels = [
   "hf.co/souvik-biswas/qwen-frontend-0.8b-gguf",
   "hf.co/JetBrains/Mellum-4b-sft-python-gguf:Q8_0",
   "hf.co/bartowski/Qwen_Qwen3-4B-Thinking-2507-GGUF:Q6_K",
+  "hf.co/bartowski/Qwen_Qwen3-4B-Thinking-2507-GGUF:Q8_0",
   "sqlcoder:7b","codegemma:2b","stable-code:3b","codeqwen:7b","deepcoder:1.5b","magicoder:7b"
 ];
 for (const name of additionalOllamaModels) {
