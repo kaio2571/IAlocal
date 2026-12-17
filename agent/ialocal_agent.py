@@ -2154,6 +2154,27 @@ def ollama_avatar_expression(model: str, assistant_content: str) -> str:
     """Backward-compatible expression-only adapter for existing callers and tests."""
     return ollama_avatar_motion_intent(model, assistant_content)["expression"]
 
+
+def heuristic_avatar_motion_intent(assistant_content: str) -> dict[str, Any]:
+    """Conservative, inference-free motion cues for non-Ollama chat backends."""
+    neutral = {"expression": "neutral", "gesture": None}
+    if not isinstance(assistant_content, str) or not assistant_content.strip():
+        return neutral
+    text = unicodedata.normalize("NFKD", assistant_content).encode("ascii", "ignore").decode("ascii").casefold()
+    text = re.sub(r"[^a-z0-9]+", " ", text).strip()
+    if re.match(r"^(ola|oi|bom dia|boa tarde|boa noite|hello|hi|hey|welcome)(?:\\s|$)", text):
+        return {"expression": "neutral", "gesture": "wave"}
+    if re.search(r"\\b(tchau|ate logo|ate mais|ate breve|goodbye|bye)\\b", text):
+        return {"expression": "neutral", "gesture": "wave"}
+    if re.search(r"\\b(parabens|feliz aniversario|congratulations|well done)\\b", text):
+        return {"expression": "joy", "gesture": "heart-send"}
+    if re.search(r"\\b(sinto muito|meus sentimentos|lamento pela perda|my condolences)\\b", text):
+        return {"expression": "sadness", "gesture": None}
+    if re.search(r"\\b(que descoberta|muito interessante|vamos explorar|curioso)\\b", text):
+        return {"expression": "curiosity", "gesture": None}
+    return neutral
+
+
 def _apply_targeted_python_patches(source: str, patches: Any) -> str | None:
     """Apply only exact, unique text replacements returned by the local model."""
     if not isinstance(patches, list) or not 1 <= len(patches) <= 3:
@@ -6043,10 +6064,13 @@ class AgentHandler(BaseHTTPRequestHandler):
                         _ATTACHMENT_CONTEXT_SEMAPHORE.release()
                         attachment_context_acquired = False
                     emit({"type": "complete", "result": result})
-                    if avatar_control and isinstance(result, dict) and not is_llama_cpp and not is_rustingstrata:
+                    if avatar_control and isinstance(result, dict):
                         try:
-                            intent = ollama_avatar_motion_intent(
-                                model, str(result.get("content") or "")
+                            assistant_content = str(result.get("content") or "")
+                            intent = (
+                                heuristic_avatar_motion_intent(assistant_content)
+                                if is_llama_cpp or is_rustingstrata
+                                else ollama_avatar_motion_intent(model, assistant_content)
                             )
                             expression = sanitize_avatar_expression(intent.get("expression"))
                             emit({
