@@ -114,7 +114,11 @@ const buffer=context.createBuffer(1,count,rate);if(typeof buffer.copyToChannel==
 const source=context.createBufferSource();source.buffer=buffer;source.connect(context.destination);nodes.add(source);
 source.onended=()=>{nodes.delete(source);completeIfDrained();};
 const start=Math.max(nextTime,context.currentTime+0.025);source.start(start);nextTime=start+buffer.duration;metrics.audio_chunks++;
+const audioLeadMs=Math.max(0,(start-context.currentTime)*1000);
 emitAudioEnvelope(samples,rate,start);
+if(typeof cfg.onAudioChunk==="function"){
+try{cfg.onAudioChunk({samples,sampleRateHz:rate,scheduledAtMs:now()+audioLeadMs});}catch(_error){}
+}
 metrics.max_audio_ahead_ms=Math.max(metrics.max_audio_ahead_ms,Math.max(0,nextTime-context.currentTime)*1000);
 if(metrics.first_audio_ms===null){metrics.first_audio_ms=Math.max(0,now()-startedAt);metrics.state="speaking";emit({type:"first_audio"});}
 }
