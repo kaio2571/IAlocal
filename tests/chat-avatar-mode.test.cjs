@@ -56,6 +56,13 @@ assert.match(avatar, /if \(appShell\) appShell\.inert = true/);
 assert.match(avatar, /if \(appShell\) appShell\.inert = previousAppShellInert/);
 assert.match(avatar, /const canControl = settings\.enabled === true && settings\.aiControl === true &&\s*visible === true/);
 assert.match(avatar, /payload\.avatar_control = canControl/);
+assert.match(avatar, /applied\.boneCount > 0 && \(activeBodyAnimationId \|\| pendingBodyAnimationId\)/,
+  "a first generative body pose must invalidate an active or pending VRMA load");
+assert.match(avatar, /if \(renderer\.hasLiveBodyPose\)/,
+  "body fallback must be gated by live body pose, not face-only pose");
+assert.match(avatar, /if \(renderer\.hasLiveBodyPose\) \{\s*if \(pendingBodyAnimationId === item\.id\) pendingBodyAnimationId = null;\s*return;/,
+  "an asynchronous VRMA load must not start after OpenANI body poses arrive");
+
 assert.match(avatar, /event\.type === 'avatar_gesture'/,
   "Agent gesture events must enter the Chat motion coordinator");
 assert.match(avatar, /scheduleOpenAniGesture/);
