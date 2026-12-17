@@ -146,6 +146,7 @@ class OpenAniRuntime:
         self._lock = threading.RLock()
         self._write_lock = threading.Lock()
         self._sample_lock = threading.Lock()
+        self._pending_sample_time_ms: int | None = None
         self._process: subprocess.Popen[str] | None = None
         self._stdout_thread: threading.Thread | None = None
         self._messages: queue.Queue[dict[str, Any]] = queue.Queue()
@@ -393,6 +394,7 @@ class OpenAniRuntime:
                 self._ready = ready
                 self._last_activity = time.monotonic()
                 self._session_id = uuid.uuid4().hex
+                self._pending_sample_time_ms = None
                 self._session_started_monotonic = self._last_activity
                 self._client_clock_anchor_ms = 0
                 self._client_clock_anchor_monotonic = self._session_started_monotonic
@@ -434,12 +436,13 @@ class OpenAniRuntime:
         self._require_session(session_id)
         now = time.monotonic()
         with self._lock:
-            if time_ms < self._last_sample_time_ms:
-                raise OpenAniError("openani_state_time_regressed")
+            # Client time and the server's extrapolated frame clock are anchored
+            # together. Clamp small transport jitter; never move the producer clock back.
+            anchored_time_ms = max(self._last_sample_time_ms, time_ms)
             self._session_state = safe_state
-            self._client_clock_anchor_ms = time_ms
+            self._client_clock_anchor_ms = anchored_time_ms
             self._client_clock_anchor_monotonic = now
-            self._last_sample_time_ms = max(self._last_sample_time_ms, time_ms)
+            self._last_sample_time_ms = anchored_time_ms
         return {"queued": True, "time_ms": time_ms}
 
     def _session_clock_snapshot(self, session_id: str) -> tuple[int, dict[str, Any]]:
@@ -464,8 +467,27 @@ class OpenAniRuntime:
         if session_id is not None:
             self._require_session(session_id)
         with self._sample_lock:
-            self._send({"type": "sample", "time_ms": time_ms, "state": safe_state})
             deadline = time.monotonic() + max(0.1, min(float(timeout), 5.0))
+            pending_time_ms = self._pending_sample_time_ms
+            if pending_time_ms is not None:
+                # A previous slow inference may still be completing. Drain that one
+                # response before submitting the newest time; never queue missed frames.
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise OpenAniError("openani_producer_timeout")
+                    pending_pose = self._next_message(timeout=remaining)
+                    if pending_pose.get("type") != "pose":
+                        raise OpenAniError("openani_pose_response_invalid")
+                    if pending_pose.get("time_ms") == pending_time_ms:
+                        self._pending_sample_time_ms = None
+                        break
+                    if isinstance(pending_pose.get("time_ms"), int) and pending_pose["time_ms"] < pending_time_ms:
+                        continue
+                    raise OpenAniError("openani_pose_response_invalid")
+
+            self._send({"type": "sample", "time_ms": time_ms, "state": safe_state})
+            self._pending_sample_time_ms = time_ms
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -475,6 +497,9 @@ class OpenAniRuntime:
                     raise OpenAniError("openani_pose_response_invalid")
                 returned_time = pose.get("time_ms")
                 if returned_time == time_ms:
+                    self._pending_sample_time_ms = None
+                    with self._lock:
+                        self._last_sample_time_ms = max(self._last_sample_time_ms, time_ms)
                     return pose
                 if isinstance(returned_time, int) and returned_time < time_ms:
                     continue
@@ -513,7 +538,10 @@ class OpenAniRuntime:
                 if consecutive_failures >= 4:
                     yield {"type": "error", "error": "openani_pose_stream_stale"}
                     return
-                deadline = max(deadline + interval, time.monotonic())
+                deadline += interval
+                now = time.monotonic()
+                if deadline <= now:
+                    deadline = now + interval
                 time.sleep(max(0.0, deadline - time.monotonic()))
         finally:
             with self._lock:
@@ -637,6 +665,7 @@ class OpenAniRuntime:
             self._monitor_thread = None
             self._ready = None
             self._session_id = None
+            self._pending_sample_time_ms = None
             self._stream_active = False
             self._session_state = {
                 "pose": "Front", "activity": "Idle", "reaction": "Neutral",
