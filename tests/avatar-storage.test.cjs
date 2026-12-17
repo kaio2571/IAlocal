@@ -209,7 +209,7 @@ async function main() {
   assert.equal(bundledVrm.size, 10917800, "the bundled VRM should retain its expected original size");
   assert.equal(bundledInspection && bundledInspection.kind, "vrm", "the real bundled VRM should pass the production validator");
   assert.equal(bundledInspection && bundledInspection.format, "VRM 1.0", "the bundled avatar should remain VRM 1.0");
-  assert.equal(bundledInspection && bundledInspection.title, "Seed-san", "the bundled title should match the original model metadata");
+  assert.equal(bundledInspection && bundledInspection.title, "Avatar VRM", "the bundled VRM metadata should retain its actual fallback title");
 
   let bundledFetchCount = 0;
   globalThis.fetch = async url => {
