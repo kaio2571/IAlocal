@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 import { AvatarStore } from './avatar-store.mjs?v=0.4.1';
 import { resolveAvatarChatBodyAnimation } from './avatar-animation-controller.mjs?v=0.1.0';
+import { AvatarSessionCoordinator } from './avatar-session.mjs?v=0.1.0';
 import { FACE_STATE_POSES, composeAvatarFacePose, resolveAvatarExpression, resolveAvatarPreviewStage, resolveAvatarFaceState, inspectAvatarFacePose, isAvatarEngaged, resolveAvatarGazeTarget } from './avatar-state.mjs?v=0.4.0';
 
 if (document.body.dataset.page === 'chat') {
@@ -105,7 +106,6 @@ if (document.body.dataset.page === 'chat') {
       if (!(blob instanceof Blob) || blob.size < 1024 || blob.size > 80 * 1024 * 1024) {
         throw new Error('openani_avatar_unavailable');
       }
-      const { AvatarSessionCoordinator } = await import('./avatar-session.mjs?v=0.1.0');
       const session = new AvatarSessionCoordinator({
         apiBase: OPENANI_API,
         onPose: pose => {
@@ -715,7 +715,7 @@ if (document.body.dataset.page === 'chat') {
   closeButton?.addEventListener('click', () => closeImmersive());
   // Capture Escape before nested chat controls or popovers can stop propagation.
   // The modal owns Escape before document-level Chat popovers can process it.
-  window.addEventListener('keydown', handleOverlayKeydown, true);
+  document.addEventListener('keydown', handleOverlayKeydown, true);
   window.addEventListener('ialocal-avatar-open', () => openImmersive());
   window.addEventListener('ialocal-avatar-close', () => closeImmersive());
 
