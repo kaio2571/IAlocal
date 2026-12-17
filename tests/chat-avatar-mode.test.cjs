@@ -61,7 +61,8 @@ assert.match(avatar, /event\.type === 'avatar_gesture'/,
 assert.match(avatar, /scheduleOpenAniGesture/);
 assert.match(avatar, /openAniPendingGestures/,
   "gesture events arriving during producer startup must be bounded and buffered");
-assert.match(avatar, /OpenANI indisponível.*mantendo as animações VRMA/,
+assert.match(avatar, /OpenANI indisponível \(/);
+assert.match(avatar, /mantendo as animações VRMA/,
   "the UI must explicitly report generative-runtime fallback");
 
 assert.doesNotMatch(avatar, /ialocalAvatarDock|chatAvatarToggle|resolveAvatarDockPosition/,
