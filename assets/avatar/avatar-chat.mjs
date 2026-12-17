@@ -70,7 +70,7 @@ if (document.body.dataset.page === 'chat') {
         return { active: false, reason: 'avatar_not_visible', boneCount: 0, faceCount: 0 };
       }
       const result = renderer.setLivePose(input);
-      if (result.active) stopChatBodyAnimation();
+      if (result.boneCount > 0) stopChatBodyAnimation();
       return result;
     };
     api.clearLivePose = () => {
