@@ -115,9 +115,8 @@ assert.equal((html.match(/class="avatar-control-group(?: |")/g)||[]).length, 3,
 assert.match(html, /id="avatarInteractionTitle"/);
 assert.match(html, /id="avatarVoiceTitle"/);
 assert.match(html, /id="avatarTuningTitle"/);
-assert.match(html, /class="avatar-animation-library"/);
-assert.match(html, /id="avatarAnimationButtons"/);
-assert.match(html, /07 CLIPES/);
+assert.doesNotMatch(html, /avatar-animation-library|avatarAnimationButtons|avatarAnimationLoop|avatarAnimationStopButton|07 CLIPES/,
+  "the settings page must not expose the removed seven-clip VRMA library");
 assert.doesNotMatch(html, /avatarExpressionTitle|avatarSpeechPreviewToggle|avatarFaceStageButtons|avatarSpeechStageButtons/);
 assert.match(settingsCss, /grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/,
   "desktop settings navigation must have five destinations");
