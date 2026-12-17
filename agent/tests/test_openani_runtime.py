@@ -79,6 +79,15 @@ class OpenAniRuntimeTests(unittest.TestCase):
             "--avatar", "/state/active-avatar.vrm",
         ])
 
+    def test_status_does_not_claim_actual_device_when_producer_does_not_report_it(self):
+        runtime = openani_runtime.OpenAniRuntime(self.root / "AI")
+        runtime._device_policy = "auto"
+        runtime._ready = {"gestures": ["wave"]}
+        status = runtime.status()
+        self.assertIsNone(status["device"])
+        self.assertEqual(status["device_policy"], "auto")
+        self.assertEqual(status["gestures"], ["wave"])
+
     def test_explicit_cpu_and_cuda_device_overrides_are_preserved(self):
         base = [
             "/venv/bin/python", "-u", "/models/openani-1/openani_producer.py",
