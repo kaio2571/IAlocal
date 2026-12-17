@@ -84,6 +84,10 @@ assert.match(app, /const isLatestAssistantResponse=messageIndex===latestMessageI
 assert.match(app, /if\s*\(isLatestAssistantResponse\)\s*header\.appendChild\(createAvatarConversationAction\(\)\)/);
 assert.doesNotMatch(app, /avatar-conversation-open|avatarDialog/,
   "the Chat must not retain modal-only Escape or scroll behavior for the avatar");
+assert.match(html, /role="group" aria-label="Ações da conversa"/);
+assert.match(html, /chat-header-action-avatar/);
+assert.match(html, /chat-header-action-history/);
+assert.match(html, /chat-header-action-new/);
 const chatAutoFollowStart = app.indexOf("function scrollChatToLatest(force=false){");
 const chatAutoFollowEnd = app.indexOf("\n  window.addEventListener(\"scroll\"", chatAutoFollowStart);
 assert.ok(chatAutoFollowStart >= 0 && chatAutoFollowEnd > chatAutoFollowStart,
@@ -98,9 +102,13 @@ assert.doesNotMatch(app, /article\.appendChild\(avatarAction\)/);
 
 assert.match(css, /position:fixed/);
 assert.match(css, /top:clamp\(108px,20vh,184px\)/);
-assert.match(css, /right:clamp\(12px,1vw,18px\)/);
-assert.match(css, /width:min\(20vw,350px\)/);
-assert.match(css, /height:min\(52vh,480px\)/);
+assert.match(css, /right:24px/);
+assert.match(css, /width:min\(400px,calc\(100vw - 36px\)\)/);
+assert.match(css, /height:min\(44vh,480px\)/);
+assert.match(css, /width:min\(500px,calc\(100vw - 28px\)\)/);
+assert.match(avatar, /function syncAvatarPanelToResourceMonitor\(\)/);
+assert.match(avatar, /data-resource-fan-compact/);
+assert.match(avatar, /monitor\.dataset\.placement === 'side'/);
 assert.match(css, /\.avatar-conversation-stage\{/);
 assert.match(css, /\.avatar-conversation-canvas\{/);
 assert.match(css, /@media\(max-width:1100px\)/);
