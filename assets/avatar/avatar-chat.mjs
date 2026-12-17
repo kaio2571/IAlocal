@@ -293,6 +293,7 @@ if (document.body.dataset.page === 'chat') {
   }
 
   function handleOverlayKeydown(event) {
+    if (!visible) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       closeImmersive();
@@ -780,7 +781,7 @@ if (document.body.dataset.page === 'chat') {
     if (event.detail) queueAudioEnvelope(event.detail);
   });
   closeButton?.addEventListener('click', () => closeImmersive());
-  overlay?.addEventListener('keydown', handleOverlayKeydown);
+  document.addEventListener('keydown', handleOverlayKeydown, true);
   window.addEventListener('ialocal-avatar-open', () => openImmersive());
   window.addEventListener('ialocal-avatar-close', () => closeImmersive());
 

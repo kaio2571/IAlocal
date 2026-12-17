@@ -55,6 +55,7 @@ assert.match(renderer, /setNormalizedPose\(pose\)/);
 assert.match(renderer, /mapOpenAniFaceToVrm/);
 assert.match(chatModule, /function startOpenAni\(\)/);
 assert.match(chatModule, /function sampleOpenAni\(timestamp\)/);
+assert.match(chatModule, /document\.addEventListener\('keydown', handleOverlayKeydown, true\)/);
 assert.match(chatModule, /queueOpenAniSpeechChunk/);
 assert.match(chatModule, /openAniRequest\('\/avatar'/);
 assert.match(chatModule, /openAniRequest\('\/speech'/);

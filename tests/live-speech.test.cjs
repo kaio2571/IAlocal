@@ -70,7 +70,7 @@ assert.match(html,/live-speech\.js\?v=neural-speech-openani-pcm-0\.3\.0/);
 assert.match(app,/dispatchAvatarSpeechState\("first_audio"\)/);
 // Keep this pinned import aligned with the Chat's avatar module cache-bust.
 assert.match(html,/avatar-chat\.mjs\?v=[^'"]+/, "Speech integration must target the cache-versioned avatar module");
-assert.match(html,/live-speech\.js\?v=neural-speech-emoji-face-state-0\.2\.0/);
+assert.match(html,/live-speech\.js\?v=neural-speech-openani-pcm-0\.3\.0/);
 console.log("Neural Speech Streaming tests passed.");
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
