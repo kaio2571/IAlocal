@@ -168,6 +168,53 @@ async function main() {
   assert.equal(requestTimerCalls[0].delay, 321);
   assert.deepEqual(requestClearCalls, [requestTimerCalls[0]]);
 
+
+  // End-to-end session-stream boundary: the GET must deliver a pose before
+  // the startup watchdog expires, and teardown must cancel the reader cleanly.
+  const streamSessionId = "b".repeat(32);
+  const streamPoses = [];
+  const streamErrors = [];
+  let streamController;
+  const streamSession = new AvatarSessionCoordinator({
+    apiBase: "http://127.0.0.1:47653/v1/avatar/openani",
+    fetchImpl: async (url, init) => {
+      assert.equal(
+        url,
+        "http://127.0.0.1:47653/v1/avatar/openani/stream?session_id=" + streamSessionId
+      );
+      assert.equal(init.method, "GET");
+      assert.equal(init.headers["X-IAlocal-Client"], "web-v1");
+      return new Response(new ReadableStream({
+        start(controller) {
+          streamController = controller;
+          controller.enqueue(new TextEncoder().encode(
+            JSON.stringify({ type: "pose", time_ms: 0, bones: {} }) + "\\n"
+          ));
+        }
+      }), { status: 200, headers: { "Content-Type": "application/x-ndjson" } });
+    },
+    now: () => 1000,
+    onPose: pose => streamPoses.push(pose),
+    onError: error => streamErrors.push(error),
+    setTimer: (callback, delay) => ({ callback, delay }),
+    clearTimer: () => {}
+  });
+  streamSession.active = true;
+  streamSession.sessionId = streamSessionId;
+  streamSession.startedAtMs = 1000;
+  const streamAbort = new AbortController();
+  const streamTask = streamSession.consumePoseStream(streamSessionId, streamAbort.signal);
+  for (let attempt = 0; attempt < 20 && streamPoses.length === 0; attempt += 1) {
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(streamPoses.length, 1, "a valid NDJSON pose must reach the session coordinator");
+  assert.equal(streamErrors.length, 0, "a healthy stream must not trigger fallback");
+  streamSession.active = false;
+  streamSession.sessionId = null;
+  await streamSession.streamReader.cancel();
+  await streamTask;
+  assert.ok(streamController, "the stream producer must have been attached");
+
   console.log("OpenANI semantic reaction, motion-style and gesture routing tests passed.");
 }
 
