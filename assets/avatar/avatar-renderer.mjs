@@ -27,12 +27,6 @@ export class AvatarRenderer {
     this.forwardSign = 1;
     this.vrmExpressionNames = new Map();
     this.vrmGaze = { x: 0, y: 0 };
-    this.vrmaRuntimePromise = null;
-    this.vrmaPluginRegistered = false;
-    this.animationMixer = null;
-    this.animationRoot = null;
-    this.activeAnimationAction = null;
-    this.onAnimationFinished = null;
     this.nextBlinkAt = 0;
     this.blinkStartedAt = 0;
     this.zoom = 1;
@@ -89,7 +83,6 @@ export class AvatarRenderer {
     const nextRoot = nextVrm ? nextVrm.scene : gltf.scene;
     if (!nextRoot) throw new Error('avatar_glb_scene_missing');
     this.clearLivePose();
-    this.clearAnimation();
     this.disposeObject(this.root);
     if (this.root) this.scene.remove(this.root);
     this.root = nextRoot;
@@ -145,106 +138,6 @@ export class AvatarRenderer {
     };
   }
 
-  async ensureVrmaRuntime() {
-    if (!this.vrmaRuntimePromise) {
-      this.vrmaRuntimePromise = import('@pixiv/three-vrm-animation').then(module => {
-        if (!this.vrmaPluginRegistered) {
-          this.loader.register(parser => new module.VRMAnimationLoaderPlugin(parser));
-          this.vrmaPluginRegistered = true;
-        }
-        return module;
-      }).catch(error => {
-        this.vrmaRuntimePromise = null;
-        throw error;
-      });
-    }
-    return this.vrmaRuntimePromise;
-  }
-
-  async loadAnimation(blob) {
-    if (!this.loaded || !this.vrm) throw new Error('avatar_vrma_requires_humanoid_vrm');
-    if (!(blob instanceof Blob) || blob.size < 1024 || blob.size > 32 * 1024 * 1024) {
-      throw new Error('avatar_vrma_file_invalid');
-    }
-    const runtime = await this.ensureVrmaRuntime();
-    const buffer = await blob.arrayBuffer();
-    const gltf = await new Promise((resolve, reject) => this.loader.parse(buffer, '', resolve, reject));
-    const vrmAnimation = gltf.userData && Array.isArray(gltf.userData.vrmAnimations)
-      ? gltf.userData.vrmAnimations[0] : null;
-    if (!vrmAnimation) {
-      this.disposeObject(gltf.scene);
-      throw new Error('avatar_vrma_extension_missing');
-    }
-    if (this.vrm.lookAt && !this.vrm.scene.getObjectByName('lookAtQuaternionProxy')) {
-      const proxy = new runtime.VRMLookAtQuaternionProxy(this.vrm.lookAt);
-      proxy.name = 'lookAtQuaternionProxy';
-      this.vrm.scene.add(proxy);
-    }
-    const clip = runtime.createVRMAnimationClip(vrmAnimation, this.vrm);
-    this.disposeObject(gltf.scene);
-    if (!clip || !Array.isArray(clip.tracks) || clip.tracks.length === 0 ||
-        !Number.isFinite(clip.duration) || clip.duration <= 0) {
-      throw new Error('avatar_vrma_has_no_retargetable_humanoid_tracks');
-    }
-    return { clip, duration: clip.duration, trackCount: clip.tracks.length };
-  }
-
-  playAnimation(clip, options = {}) {
-    if (!this.loaded || !this.vrm || !(clip instanceof THREE.AnimationClip)) {
-      throw new Error('avatar_vrma_clip_or_model_invalid');
-    }
-    if (!this.animationMixer || this.animationRoot !== this.root) {
-      this.clearAnimation();
-      this.animationMixer = new THREE.AnimationMixer(this.root);
-      this.animationRoot = this.root;
-      this.animationMixer.addEventListener('finished', event => {
-        if (event.action === this.activeAnimationAction) {
-          this.activeAnimationAction = null;
-          if (typeof this.onAnimationFinished === 'function') this.onAnimationFinished(event.action);
-        }
-      });
-    }
-
-    const loop = options.loop === true;
-    const fadeSeconds = this.clamp(Number(options.fadeSeconds ?? 0.18), 0, 1.2);
-    const previous = this.activeAnimationAction;
-    const action = this.animationMixer.clipAction(clip);
-    action.reset();
-    action.enabled = true;
-    action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
-    action.clampWhenFinished = !loop;
-
-    if (previous && previous !== action) {
-      action.crossFadeFrom(previous, fadeSeconds, false).play();
-    } else {
-      this.animationMixer.stopAllAction();
-      action.reset().fadeIn(fadeSeconds).play();
-    }
-    this.activeAnimationAction = action;
-    this.start();
-    this.renderOnce();
-    return { duration: clip.duration, trackCount: clip.tracks.length, loop };
-  }
-
-  stopAnimation() {
-    if (this.animationMixer) this.animationMixer.stopAllAction();
-    this.activeAnimationAction = null;
-    if (this.loaded) {
-      this.applyPose(0);
-      this.renderOnce();
-    }
-  }
-
-  clearAnimation() {
-    if (this.animationMixer) {
-      this.animationMixer.stopAllAction();
-      if (this.animationRoot) this.animationMixer.uncacheRoot(this.animationRoot);
-    }
-    this.animationMixer = null;
-    this.animationRoot = null;
-    this.activeAnimationAction = null;
-  }
-
   get hasLiveBodyPose() {
     return this.liveBonePose.size > 0;
   }
@@ -266,7 +159,6 @@ export class AvatarRenderer {
     );
     const face = normalizeOpenAniFace(input && input.face);
 
-    if (rotations.size && this.animationMixer) this.clearAnimation();
     this.liveBonePose = rotations;
     this.liveFacePose = new Map(Object.entries(face));
     if (rotations.size) this.applyLiveBonePose();
@@ -527,7 +419,6 @@ export class AvatarRenderer {
 
   applyPose(delta) {
     if (!this.loaded) return;
-    if (this.animationMixer) this.animationMixer.update(Math.max(0, Number(delta) || 0));
     if (this.vrm) {
       if (this.liveBonePose.size) this.applyLiveBonePose();
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -558,7 +449,6 @@ export class AvatarRenderer {
 
   clearModel() {
     this.clearLivePose();
-    this.clearAnimation();
     this.disposeObject(this.root);
     if (this.root) this.scene.remove(this.root);
     this.root = null;
@@ -595,7 +485,6 @@ export class AvatarRenderer {
 
   destroy() {
     this.setVisible(false);
-    this.clearAnimation();
     this.resizeObserver && this.resizeObserver.disconnect();
     if (this.boundResize) window.removeEventListener('resize', this.boundResize);
     this.disposeObject(this.root);
