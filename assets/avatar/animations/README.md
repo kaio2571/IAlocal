@@ -23,6 +23,18 @@ Os arquivos mantêm seus nomes originais porque os dados internos usam o nome ge
 - `@pixiv/three-vrm-animation@3.5.0` (MIT), compatível com `@pixiv/three-vrm@3.5.0` e Three.js 0.180.0.
 - Reprodução via `VRMAnimationLoaderPlugin`, `createVRMAnimationClip` e `THREE.AnimationMixer`.
 - Tracks de corpo são independentes da composição facial do Chat: mandíbula/voz, expressões do Agent e olhar continuam sob os controles existentes.
-- Nas Configurações, cada clipe continua disponível para reprodução manual. No modo de conversa do Chat, os clipes são carregados sob demanda conforme o estado: `VRMA_06` para espera/preparação, `VRMA_07` durante geração, `VRMA_05` durante fala, `VRMA_02` para surpresa e `VRMA_03` para alegria. `VRMA_01` (Rodar) e `VRMA_04` (Shot) permanecem selecionáveis manualmente, sem gatilho automático presumido.
+- Nas Configurações, cada clipe continua disponível para reprodução manual.
+- No Chat, as sete VRMA são o mecanismo de fallback corporal: `VRMA_06` para espera/preparação, `VRMA_07` durante geração, `VRMA_05` durante fala, `VRMA_02` para surpresa e `VRMA_03` para alegria. `VRMA_01` (Rodar) e `VRMA_04` (Shot) permanecem disponíveis para seleção manual.
+- Quando o runtime OpenANI está ativo, suas rotações humanoides contínuas substituem o mixer VRMA; o renderer interrompe o clipe estático assim que aplica uma pose corporal viva. O OpenANI é um gerador em tempo real, não um oitavo arquivo VRMA.
 
 Os arquivos binários são mantidos sem conversão. Consulte o histórico Git para a procedência de cada upload.
+
+## Geração corporal OpenANI
+
+- O OpenANI-1 é um produtor separado, instalado no ambiente local do usuário. O IAlocal procura `openani_producer.py` e `rig.py` em `$AI_ROOT/Environments/Avatar/OpenANI/OpenANImates/models/openani-1` ou `~/AI-Experiments/OpenANImates/models/openani-1`; o Python gerenciado correspondente fica em `$AI_ROOT/Environments/Avatar/OpenANI/venv/bin/python` ou `~/.venvs/openani1/bin/python`. As variáveis `IALOCAL_OPENANI_CODE_ROOT` e `IALOCAL_OPENANI_PYTHON` permitem caminhos explícitos.
+- O produtor gera poses corporais em fluxo contínuo, condicionado ao áudio e ao estado de conversa, e pode emitir canais faciais ARKit. Ele não cria nem grava arquivos VRMA por resposta.
+- O Chat solicita `device=auto`: o produtor upstream usa `torch.cuda.is_available()` para escolher CUDA/ROCm quando o PyTorch local reconhece o acelerador; caso contrário, usa CPU. A política automática não garante que o backend de GPU esteja funcional.
+- Os checkpoints do OpenANI-1 são baixados pelo próprio produtor quando ausentes, conforme o repositório Hugging Face configurado por `OPENANI_HF_REPO` (padrão `howdeploy/OpenANI-1`). O primeiro início pode exigir conectividade e tempo adicional.
+- O Agent pode solicitar somente os gestos predefinidos `wave`, `wave-high`, `wave-left`, `wave-both`, `heart`, `heart-cheek` e `heart-send`. O gesto `hem` fica fora da seleção automática por depender do contexto de roupa. O coordenador valida o nome contra a lista anunciada pelo checkpoint e aplica cooldown; nenhum peso, rotação, caminho ou pose arbitrária é recebido do Agent.
+- Emoções do Agent são normalizadas para as reações OpenANI e estilos `calm`, `lively` ou `weight-shift`. Ollama usa seleção estruturada restrita; os backends llama.cpp e RustingStrata usam pistas textuais determinísticas conservadoras, sem inferência auxiliar.
+- Se o runtime não estiver instalado, não carregar ou perder o fluxo de poses, o Chat mantém as sete VRMA como fallback. O status visível inclui o código de falha; estar no fallback significa que a geração corporal OpenANI não está ativa.

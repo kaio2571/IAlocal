@@ -165,6 +165,7 @@ class OpenAniRuntime:
             "contact": None, "motion_preset": "calm",
         }
         self._stream_active = False
+        self._device_policy = "auto"
 
     @staticmethod
     def _safe_directory(path: Path) -> None:
@@ -209,7 +210,8 @@ class OpenAniRuntime:
             return {
                 "available": bool(code_root and python),
                 "state": "running" if alive else ("ready" if code_root and python else "not_installed"),
-                "device": "cpu",
+                "device": (self._ready or {}).get("device"),
+                "device_policy": self._device_policy,
                 "avatar_uploaded": self.avatar_path.is_file() and not self.avatar_path.is_symlink(),
                 "avatar": self._avatar,
                 "face": bool(self._ready and self._ready.get("face")),
@@ -320,8 +322,23 @@ class OpenAniRuntime:
             raise OpenAniError("openani_producer_exited")
         return message
 
-    def start(self, device: str = "cpu") -> dict[str, Any]:
-        if device not in {"cpu", "cuda"}:
+    @staticmethod
+    def producer_command(
+        python: Path, code_root: Path, avatar_path: Path, device: str = "auto",
+    ) -> list[str]:
+        """Build a producer command; auto delegates backend selection to PyTorch."""
+        if device not in {"auto", "cpu", "cuda"}:
+            raise OpenAniError("openani_device_invalid")
+        command = [
+            str(python), "-u", str(code_root / "openani_producer.py"),
+            "--avatar", str(avatar_path),
+        ]
+        if device != "auto":
+            command.extend(["--device", device])
+        return command
+
+    def start(self, device: str = "auto") -> dict[str, Any]:
+        if device not in {"auto", "cpu", "cuda"}:
             raise OpenAniError("openani_device_invalid")
         with self._lock:
             if self._process is not None and self._process.poll() is None and self._ready:
@@ -332,6 +349,7 @@ class OpenAniRuntime:
                 return {
                     "ready": True, **self._ready,
                     "session_id": self._session_id,
+                    "device_policy": self._device_policy,
                     "already_running": True,
                 }
             code_root, python = self._runtime_paths()
@@ -346,6 +364,7 @@ class OpenAniRuntime:
             self._safe_directory(self.state_root)
             self._messages = queue.Queue()
             self._ready = None
+            self._device_policy = device
 
             try:
                 if self.log_path.is_symlink():
@@ -353,10 +372,7 @@ class OpenAniRuntime:
                 self._log_stream = self.log_path.open("a", encoding="utf-8")
                 os.chmod(self.log_path, 0o600)
                 self._process = subprocess.Popen(
-                    [
-                        str(python), "-u", str(code_root / "openani_producer.py"),
-                        "--avatar", str(self.avatar_path), "--device", device,
-                    ],
+                    self.producer_command(python, code_root, self.avatar_path, device),
                     cwd=code_root,
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
@@ -411,6 +427,7 @@ class OpenAniRuntime:
                 return {
                     "ready": True, **ready,
                     "session_id": self._session_id,
+                    "device_policy": self._device_policy,
                     "already_running": False,
                 }
             except Exception:
@@ -515,28 +532,43 @@ class OpenAniRuntime:
             self._stream_active = True
         interval = 1.0 / fps
         deadline = time.monotonic()
+        startup_deadline = deadline + 25.0
+        first_pose_received = False
         consecutive_failures = 0
+        last_failure = "openani_pose_stream_stale"
         try:
             while True:
                 time_ms, state = self._session_clock_snapshot(session_id)
                 sample_started = time.monotonic()
                 try:
-                    pose = self.sample(time_ms, state, session_id=session_id, timeout=2.0)
+                    pose = self.sample(
+                        time_ms, state, session_id=session_id,
+                        timeout=2.0 if first_pose_received else 5.0,
+                    )
                     latency = time.monotonic() - sample_started
                     if latency <= 0.5:
                         consecutive_failures = 0
+                        first_pose_received = True
                         yield pose
                     else:
+                        last_failure = "openani_pose_stream_stale"
                         consecutive_failures += 1
                 except OpenAniError as exc:
                     if str(exc) in {"openani_session_expired", "openani_producer_not_running"}:
                         return
+                    last_failure = str(exc)[:120]
                     consecutive_failures += 1
-                    if consecutive_failures >= 4:
-                        yield {"type": "error", "error": str(exc)[:120]}
+
+                if not first_pose_received:
+                    # The producer sends ready before its initial prefetch has
+                    # necessarily yielded two frames. Keep startup bounded, but
+                    # do not spend the steady-state 4-frame error budget while
+                    # the first valid pose is still warming up.
+                    if time.monotonic() >= startup_deadline:
+                        yield {"type": "error", "error": "openani_pose_startup_timeout"}
                         return
-                if consecutive_failures >= 4:
-                    yield {"type": "error", "error": "openani_pose_stream_stale"}
+                elif consecutive_failures >= 4:
+                    yield {"type": "error", "error": last_failure}
                     return
                 deadline += interval
                 now = time.monotonic()
@@ -627,6 +659,7 @@ class OpenAniRuntime:
                 self._ready = None
                 self._session_id = None
                 self._stream_active = False
+                self._device_policy = "auto"
                 for chunk in self.state_root.glob("openani-speech-*.wav"):
                     try:
                         chunk.unlink(missing_ok=True)
@@ -667,6 +700,7 @@ class OpenAniRuntime:
             self._session_id = None
             self._pending_sample_time_ms = None
             self._stream_active = False
+            self._device_policy = "auto"
             self._session_state = {
                 "pose": "Front", "activity": "Idle", "reaction": "Neutral",
                 "contact": None, "motion_preset": "calm",

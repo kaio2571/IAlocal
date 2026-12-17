@@ -74,7 +74,7 @@ import model_runtime_lifecycle
 import launcher_bridge
 import openani_runtime
 
-VERSION = "0.31.59"
+VERSION = "0.31.60"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -2049,6 +2049,14 @@ def ollama_chat(
 AVATAR_EXPRESSION_MODES = (
     "neutral", "joy", "curiosity", "surprise", "sadness", "anger",
 )
+AVATAR_AUTO_GESTURES = (
+    "wave", "wave-high", "wave-left", "wave-both",
+    "heart", "heart-cheek", "heart-send",
+)
+AVATAR_GESTURE_DURATIONS = {
+    "wave": 3.6, "wave-high": 3.6, "wave-left": 3.6, "wave-both": 3.8,
+    "heart": 4.2, "heart-cheek": 4.2, "heart-send": 4.4,
+}
 
 
 def sanitize_avatar_expression(raw_expression: Any) -> str:
@@ -2059,10 +2067,19 @@ def sanitize_avatar_expression(raw_expression: Any) -> str:
     return expression if expression in AVATAR_EXPRESSION_MODES else "neutral"
 
 
-def ollama_avatar_expression(model: str, assistant_content: str) -> str:
-    """Select one canonical expression mode; never generate Morph Target weights."""
+def sanitize_avatar_gesture(raw_gesture: Any) -> str | None:
+    """Allow only reviewed OpenANI gesture IDs; never accept a pose or clip path."""
+    if not isinstance(raw_gesture, str):
+        return None
+    gesture = raw_gesture.strip().lower()
+    return gesture if gesture in AVATAR_AUTO_GESTURES else None
+
+
+def ollama_avatar_motion_intent(model: str, assistant_content: str) -> dict[str, Any]:
+    """Select one expression and at most one allowlisted gesture; never emit pose values."""
+    neutral = {"expression": "neutral", "gesture": None}
     if not isinstance(assistant_content, str) or not assistant_content.strip():
-        return "neutral"
+        return neutral
 
     payload = json.dumps({
         "assistant_response": assistant_content[:1800],
@@ -2074,8 +2091,12 @@ def ollama_avatar_expression(model: str, assistant_content: str) -> str:
                 "type": "string",
                 "enum": list(AVATAR_EXPRESSION_MODES),
             },
+            "gesture": {
+                "type": "string",
+                "enum": ["none", *AVATAR_AUTO_GESTURES],
+            },
         },
-        "required": ["expression"],
+        "required": ["expression", "gesture"],
         "additionalProperties": False,
     }
     result = ollama_chat(
@@ -2084,33 +2105,77 @@ def ollama_avatar_expression(model: str, assistant_content: str) -> str:
             {
                 "role": "system",
                 "content": (
-                    "Selecione UM modo de expressão facial já existente para o avatar, de acordo com o tom "
-                    "comunicativo da resposta do assistente. Você NÃO cria feições, poses, Morph Targets, "
-                    "pesos, coordenadas ou parâmetros. Escolha somente entre: neutral, joy, curiosity, "
-                    "surprise, sadness, anger. Use neutral por padrão para respostas técnicas, factuais ou "
-                    "sem ênfase emocional. joy é para celebração ou satisfação explícita; curiosity para "
-                    "exploração ou descoberta; surprise somente para uma revelação genuinamente inesperada; "
-                    "sadness para uma resposta empática sobre perda ou dificuldade; anger somente para "
-                    "reprovação clara de uma conduta danosa, nunca direcionada ao usuário. Classifique o tom "
-                    "da resposta, não infira emoção, personalidade, saúde ou estado psicológico do usuário. "
-                    "Retorne somente o objeto do JSON Schema."
+                    "Selecione uma expressão facial e, somente quando houver um sinal social inequívoco, "
+                    "um gesto corporal predefinido para o avatar. Você NÃO cria feições, poses, rotações, "
+                    "Morph Targets, pesos, coordenadas ou parâmetros. Expressões permitidas: neutral, joy, "
+                    "curiosity, surprise, sadness, anger. Gestos permitidos: none, wave, wave-high, wave-left, "
+                    "wave-both, heart, heart-cheek, heart-send. Use none por padrão em respostas técnicas, "
+                    "factuais ou sem uma intenção social clara. wave é somente para saudação ou despedida "
+                    "explícita; wave-high/wave-both somente para saudação muito entusiasmada; heart/heart-cheek/"
+                    "heart-send somente para carinho, parabéns ou apoio afetivo explicitamente expresso. "
+                    "Nunca selecione hem, pois é um ajuste de roupa e depende do perfil de vestimenta; não "
+                    "repita gestos por mera cordialidade. Selecione neutral para respostas sem ênfase emocional. "
+                    "joy é para celebração ou satisfação explícita; curiosity para exploração ou descoberta; "
+                    "surprise somente para revelação genuinamente inesperada; sadness para resposta empática "
+                    "sobre perda ou dificuldade; anger somente para reprovação clara de conduta danosa, nunca "
+                    "direcionada ao usuário. Classifique o tom da resposta do assistente, não infira emoção, "
+                    "personalidade, saúde ou estado psicológico do usuário. Retorne somente o objeto do JSON Schema."
                 ),
             },
             {"role": "user", "content": payload},
         ],
         format_schema=schema,
-        options={"temperature": 0, "num_predict": 24},
+        options={"temperature": 0, "num_predict": 40},
         timeout=8,
         think=False,
     )
     if not isinstance(result, dict):
-        return "neutral"
+        return neutral
     try:
         value = json.loads(str(result.get("content") or ""))
     except (TypeError, ValueError, json.JSONDecodeError):
-        return "neutral"
-    expression = value.get("expression") if isinstance(value, dict) else None
-    return sanitize_avatar_expression(expression)
+        return neutral
+    if not isinstance(value, dict) or set(value) != {"expression", "gesture"}:
+        return neutral
+    raw_expression = value.get("expression")
+    if not isinstance(raw_expression, str) or raw_expression.strip().lower() not in AVATAR_EXPRESSION_MODES:
+        return neutral
+    expression = sanitize_avatar_expression(raw_expression)
+    raw_gesture = value.get("gesture", "none")
+    if not isinstance(raw_gesture, str) or raw_gesture.strip().lower() != "none":
+        gesture = sanitize_avatar_gesture(raw_gesture)
+        if gesture is None:
+            return neutral
+    else:
+        gesture = None
+    if expression == "neutral" and gesture is None:
+        return neutral
+    return {"expression": expression, "gesture": gesture}
+
+
+def ollama_avatar_expression(model: str, assistant_content: str) -> str:
+    """Backward-compatible expression-only adapter for existing callers and tests."""
+    return ollama_avatar_motion_intent(model, assistant_content)["expression"]
+
+
+def heuristic_avatar_motion_intent(assistant_content: str) -> dict[str, Any]:
+    """Conservative, inference-free motion cues for non-Ollama chat backends."""
+    neutral = {"expression": "neutral", "gesture": None}
+    if not isinstance(assistant_content, str) or not assistant_content.strip():
+        return neutral
+    text = unicodedata.normalize("NFKD", assistant_content).encode("ascii", "ignore").decode("ascii").casefold()
+    text = re.sub(r"[^a-z0-9]+", " ", text).strip()
+    if re.match(r"^(ola|oi|bom dia|boa tarde|boa noite|hello|hi|hey|welcome)(?:\s|$)", text):
+        return {"expression": "neutral", "gesture": "wave"}
+    if re.search(r"\b(tchau|ate logo|ate mais|ate breve|goodbye|bye)\b", text):
+        return {"expression": "neutral", "gesture": "wave"}
+    if re.search(r"\b(parabens|feliz aniversario|congratulations|well done)\b", text):
+        return {"expression": "joy", "gesture": "heart-send"}
+    if re.search(r"\b(sinto muito|meus sentimentos|lamento pela perda|my condolences)\b", text):
+        return {"expression": "sadness", "gesture": None}
+    if re.search(r"\b(que descoberta|muito interessante|vamos explorar|curioso)\b", text):
+        return {"expression": "curiosity", "gesture": None}
+    return neutral
 
 
 def _apply_targeted_python_patches(source: str, patches: Any) -> str | None:
@@ -4741,7 +4806,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 if route == "/v1/avatar/openani/start":
                     if set(payload) not in (set(), {"device"}):
                         raise openani_runtime.OpenAniError("openani_start_payload_invalid")
-                    result = manager.start(device=payload.get("device", "cpu"))
+                    result = manager.start(device=payload.get("device", "auto"))
                     self._json(200, result)
                 elif route == "/v1/avatar/openani/state":
                     if set(payload) != {"session_id", "time_ms", "state"}:
@@ -6002,15 +6067,26 @@ class AgentHandler(BaseHTTPRequestHandler):
                         _ATTACHMENT_CONTEXT_SEMAPHORE.release()
                         attachment_context_acquired = False
                     emit({"type": "complete", "result": result})
-                    if avatar_control and isinstance(result, dict) and not is_llama_cpp and not is_rustingstrata:
+                    if avatar_control and isinstance(result, dict):
                         try:
-                            expression = ollama_avatar_expression(
-                                model, str(result.get("content") or "")
+                            assistant_content = str(result.get("content") or "")
+                            intent = (
+                                heuristic_avatar_motion_intent(assistant_content)
+                                if is_llama_cpp or is_rustingstrata
+                                else ollama_avatar_motion_intent(model, assistant_content)
                             )
+                            expression = sanitize_avatar_expression(intent.get("expression"))
                             emit({
                                 "type": "avatar_expression",
-                                "mode": sanitize_avatar_expression(expression),
+                                "mode": expression,
                             })
+                            gesture = sanitize_avatar_gesture(intent.get("gesture"))
+                            if gesture:
+                                emit({
+                                    "type": "avatar_gesture",
+                                    "name": gesture,
+                                    "duration_sec": AVATAR_GESTURE_DURATIONS[gesture],
+                                })
                         except (BrokenPipeError, ConnectionResetError):
                             return
                         except Exception as exc:

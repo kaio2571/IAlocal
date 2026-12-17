@@ -4,6 +4,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import wave
 from pathlib import Path
 
@@ -67,6 +68,47 @@ def _glb_vrm(vrm_version="1"):
 
 
 class OpenAniRuntimeTests(unittest.TestCase):
+    def test_auto_device_delegates_selection_to_pytorch_runtime(self):
+        command = openani_runtime.OpenAniRuntime.producer_command(
+            Path("/venv/bin/python"),
+            Path("/models/openani-1"),
+            Path("/state/active-avatar.vrm"),
+            "auto",
+        )
+        self.assertEqual(command, [
+            "/venv/bin/python", "-u", "/models/openani-1/openani_producer.py",
+            "--avatar", "/state/active-avatar.vrm",
+        ])
+
+    def test_status_does_not_claim_actual_device_when_producer_does_not_report_it(self):
+        runtime = openani_runtime.OpenAniRuntime(self.root / "AI")
+        runtime._device_policy = "auto"
+        runtime._ready = {"gestures": ["wave"]}
+        status = runtime.status()
+        self.assertIsNone(status["device"])
+        self.assertEqual(status["device_policy"], "auto")
+        self.assertEqual(status["gestures"], ["wave"])
+
+    def test_explicit_cpu_and_cuda_device_overrides_are_preserved(self):
+        base = [
+            "/venv/bin/python", "-u", "/models/openani-1/openani_producer.py",
+            "--avatar", "/state/active-avatar.vrm",
+        ]
+        for device in ("cpu", "cuda"):
+            with self.subTest(device=device):
+                self.assertEqual(
+                    openani_runtime.OpenAniRuntime.producer_command(
+                        Path("/venv/bin/python"), Path("/models/openani-1"),
+                        Path("/state/active-avatar.vrm"), device,
+                    ),
+                    [*base, "--device", device],
+                )
+        with self.assertRaises(openani_runtime.OpenAniError):
+            openani_runtime.OpenAniRuntime.producer_command(
+                Path("/venv/bin/python"), Path("/models/openani-1"),
+                Path("/state/active-avatar.vrm"), "rocm",
+            )
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
@@ -115,6 +157,57 @@ class OpenAniRuntimeTests(unittest.TestCase):
         self.assertFalse(manager.avatar_path.is_symlink())
         self.assertEqual(manager.avatar_path.read_bytes(), _glb_vrm("0"))
         self.assertEqual(manager.avatar_path.stat().st_mode & 0o777, 0o600)
+
+    def test_pose_stream_allows_bounded_prefetch_before_first_pose(self):
+        manager = openani_runtime.OpenAniRuntime(self.root / "AI")
+        manager._require_session = lambda session_id: None
+        manager._session_clock_snapshot = lambda session_id: (
+            0, {"activity": "Idle", "reaction": "Neutral", "motion_preset": "calm"}
+        )
+        sample_calls = []
+
+        def sample(time_ms, state, *, session_id=None, timeout=2.0):
+            sample_calls.append(timeout)
+            if len(sample_calls) <= 5:
+                raise openani_runtime.OpenAniError("openani_producer_timeout")
+            if len(sample_calls) == 6:
+                return {"type": "pose", "time_ms": time_ms, "rotations": {}}
+            raise openani_runtime.OpenAniError("openani_producer_timeout")
+
+        manager.sample = sample
+        with mock.patch.object(openani_runtime.time, "sleep", lambda _delay: None):
+            stream = manager.iter_pose_stream("a" * 32)
+            first = next(stream)
+            self.assertEqual(first["type"], "pose")
+            self.assertEqual(sample_calls[:6], [5.0] * 6)
+
+            failure = next(stream)
+            self.assertEqual(failure, {
+                "type": "error", "error": "openani_producer_timeout"
+            })
+            self.assertEqual(sample_calls[6:], [2.0] * 4)
+            stream.close()
+
+    def test_gesture_requires_checkpoint_capability_and_forwards_timing(self):
+        manager = openani_runtime.OpenAniRuntime(self.root / "AI")
+        manager._ready = {"gestures": ["wave", "heart-send"]}
+        sent = []
+        manager._send = sent.append
+
+        result = manager.gesture("wave", 420, 3.6)
+        self.assertEqual(result, {"queued": True, "name": "wave"})
+        self.assertEqual(sent, [{
+            "type": "gesture", "name": "wave",
+            "start_ms": 420, "duration_sec": 3.6,
+        }])
+
+        with self.assertRaises(openani_runtime.OpenAniError):
+            manager.gesture("hem", 420, 3.6)
+        with self.assertRaises(openani_runtime.OpenAniError):
+            manager.gesture("wave", -1, 3.6)
+        with self.assertRaises(openani_runtime.OpenAniError):
+            manager.gesture("wave", 420, 0.01)
+        self.assertEqual(len(sent), 1, "rejected gestures must never reach the producer")
 
     def test_speech_chunks_are_written_as_pcm16_wav_for_producer(self):
         manager = openani_runtime.OpenAniRuntime(self.root / "AI")

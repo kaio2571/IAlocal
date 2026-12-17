@@ -876,7 +876,7 @@ class OllamaChatTests(unittest.TestCase):
         self.assertEqual(result["metrics"]["observed_prompt_tokens_per_second"], 120.0)
 
     def test_avatar_expression_selects_only_canonical_preview_modes(self):
-        generated = {"expression": "joy"}
+        generated = {"expression": "joy", "gesture": "none"}
         with mock.patch.object(agent, "ollama_chat", return_value={
             "content": json.dumps(generated)
         }) as select:
@@ -891,7 +891,7 @@ class OllamaChatTests(unittest.TestCase):
             list(agent.AVATAR_EXPRESSION_MODES),
         )
         self.assertFalse(schema["additionalProperties"])
-        self.assertEqual(call.kwargs["options"], {"temperature": 0, "num_predict": 24})
+        self.assertEqual(call.kwargs["options"], {"temperature": 0, "num_predict": 40})
         self.assertEqual(call.kwargs["timeout"], 8)
         self.assertFalse(call.kwargs["think"])
         prompt = call.args[1][0]["content"]
@@ -926,6 +926,65 @@ class OllamaChatTests(unittest.TestCase):
         for value in (None, 1, {}, "mouthsmileleft", "thinking", "generating", "joy_speaking", ""):
             with self.subTest(value=value):
                 self.assertEqual(agent.sanitize_avatar_expression(value), "neutral")
+ 
+    def test_avatar_motion_intent_has_closed_expression_and_gesture_contracts(self):
+        generated = {"expression": "joy", "gesture": "heart-send"}
+        with mock.patch.object(agent, "ollama_chat", return_value={
+            "content": json.dumps(generated)
+        }) as select:
+            intent = agent.ollama_avatar_motion_intent(
+                "qwen3.5:9b", "A conquista foi concluída. Parabéns!"
+            )
+        self.assertEqual(intent, {"expression": "joy", "gesture": "heart-send"})
+        schema = select.call_args.kwargs["format_schema"]
+        self.assertEqual(schema["properties"]["expression"]["enum"], list(agent.AVATAR_EXPRESSION_MODES))
+        self.assertEqual(schema["properties"]["gesture"]["enum"], ["none", *agent.AVATAR_AUTO_GESTURES])
+        self.assertFalse(schema["additionalProperties"])
+        prompt = select.call_args.args[1][0]["content"]
+        self.assertIn("none por padrão", prompt.lower())
+        self.assertIn("hem", prompt.lower())
+
+    def test_avatar_motion_intent_sanitizes_invalid_or_non_json_output(self):
+        for raw in (
+            "not-json",
+            '{"expression":"invented","gesture":"wave"}',
+            '{"expression":"joy","gesture":"hem"}',
+            '{"expression":"joy","gesture":{"name":"wave"}}',
+            '{"expression":null,"gesture":"wave"}',
+            '{"expression":"neutral","gesture":"none","extra":true}',
+        ):
+            with self.subTest(raw=raw), mock.patch.object(
+                agent, "ollama_chat", return_value={"content": raw}
+            ):
+                self.assertEqual(
+                    agent.ollama_avatar_motion_intent("qwen3.5:9b", "Resposta válida."),
+                    {"expression": "neutral", "gesture": None},
+                )
+
+    def test_avatar_gesture_sanitizer_accepts_only_approved_automatic_gestures(self):
+        self.assertEqual(agent.sanitize_avatar_gesture("WAVE"), "wave")
+        self.assertEqual(agent.sanitize_avatar_gesture("heart-send"), "heart-send")
+        for value in (None, 1, {}, "hem", "walk", "wave;rm -rf", ""):
+            with self.subTest(value=value):
+                self.assertIsNone(agent.sanitize_avatar_gesture(value))
+
+    def test_non_ollama_motion_heuristic_is_conservative_and_accent_insensitive(self):
+        self.assertEqual(
+            agent.heuristic_avatar_motion_intent("Olá! Como posso ajudar?"),
+            {"expression": "neutral", "gesture": "wave"},
+        )
+        self.assertEqual(
+            agent.heuristic_avatar_motion_intent("Parabéns pela conquista!"),
+            {"expression": "joy", "gesture": "heart-send"},
+        )
+        self.assertEqual(
+            agent.heuristic_avatar_motion_intent("Sinto muito pela sua perda."),
+            {"expression": "sadness", "gesture": None},
+        )
+        self.assertEqual(
+            agent.heuristic_avatar_motion_intent("A implementação tem três dependências técnicas."),
+            {"expression": "neutral", "gesture": None},
+        )
 
 
     def test_chat_forwards_only_bounded_messages_to_ollama(self):
@@ -2862,13 +2921,16 @@ class HttpSecurityTests(unittest.TestCase):
             return {"model": model, "content": "Uma descoberta importante foi confirmada."}
 
         with mock.patch.object(agent, "ollama_chat", side_effect=fake_chat), \
-             mock.patch.object(agent, "ollama_avatar_expression", return_value="curiosity") as select:
+             mock.patch.object(agent, "ollama_avatar_motion_intent", return_value={
+                 "expression": "curiosity", "gesture": "wave"
+             }) as select:
             status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
 
         self.assertEqual(status, 200)
         events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
-        self.assertEqual(events[-2]["type"], "complete")
-        self.assertEqual(events[-1], {"type": "avatar_expression", "mode": "curiosity"})
+        self.assertEqual(events[-3]["type"], "complete")
+        self.assertEqual(events[-2], {"type": "avatar_expression", "mode": "curiosity"})
+        self.assertEqual(events[-1], {"type": "avatar_gesture", "name": "wave", "duration_sec": 3.6})
         select.assert_called_once_with(
             "qwen3.5:9b", "Uma descoberta importante foi confirmada."
         )
@@ -2888,7 +2950,7 @@ class HttpSecurityTests(unittest.TestCase):
             return {"model": model, "content": "Olá."}
 
         with mock.patch.object(agent, "ollama_chat", side_effect=fake_chat), \
-             mock.patch.object(agent, "ollama_avatar_expression") as select:
+             mock.patch.object(agent, "ollama_avatar_motion_intent") as select:
             status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
 
         self.assertEqual(status, 200)

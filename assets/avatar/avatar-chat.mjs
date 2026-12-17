@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 import { AvatarStore } from './avatar-store.mjs?v=0.4.1';
 import { resolveAvatarChatBodyAnimation } from './avatar-animation-controller.mjs?v=0.1.0';
-import { AvatarSessionCoordinator } from './avatar-session.mjs?v=0.1.0';
+import { AvatarSessionCoordinator, sanitizeOpenAniGesture } from './avatar-session.mjs?v=0.2.3';
 import { FACE_STATE_POSES, composeAvatarFacePose, resolveAvatarExpression, resolveAvatarPreviewStage, resolveAvatarFaceState, inspectAvatarFacePose, isAvatarEngaged, resolveAvatarGazeTarget } from './avatar-state.mjs?v=0.4.0';
 
 if (document.body.dataset.page === 'chat') {
@@ -38,6 +38,8 @@ if (document.body.dataset.page === 'chat') {
   let openAniActive = false;
   let openAniStarting = false;
   let openAniPendingSpeech = [];
+  let openAniPendingGestures = [];
+  let lastOpenAniGestureAt = Number.NEGATIVE_INFINITY;
   let avatarSessionCoordinator = null;
   const bodyAnimationCache = new Map();
   let activeBodyAnimationId = null;
@@ -68,7 +70,7 @@ if (document.body.dataset.page === 'chat') {
         return { active: false, reason: 'avatar_not_visible', boneCount: 0, faceCount: 0 };
       }
       const result = renderer.setLivePose(input);
-      if (result.active) stopChatBodyAnimation();
+      if (result.boneCount > 0) stopChatBodyAnimation();
       return result;
     };
     api.clearLivePose = () => {
@@ -101,6 +103,9 @@ if (document.body.dataset.page === 'chat') {
     if (openAniActive || openAniStarting || !visible || !renderer || !renderer.loaded || !renderer.vrm) return;
     openAniStarting = true;
     openAniPendingSpeech = [];
+    openAniPendingGestures = [];
+    if (stage) stage.dataset.motionEngine = 'openani-loading';
+    setStatus('Iniciando OpenANI generativo · verificando runtime e checkpoints; VRMA permanece como fallback.');
     try {
       const blob = avatarBlob || await AvatarStore.getModel();
       if (!(blob instanceof Blob) || blob.size < 1024 || blob.size > 80 * 1024 * 1024) {
@@ -111,12 +116,15 @@ if (document.body.dataset.page === 'chat') {
         onPose: pose => {
           if (!openAniActive || !visible || !renderer) return;
           const applied = renderer.setLivePose(pose);
-          if (applied.active && activeBodyAnimationId) stopChatBodyAnimation();
+          if (applied.boneCount > 0 && (activeBodyAnimationId || pendingBodyAnimationId)) {
+            stopChatBodyAnimation();
+          }
         },
         onStatus: message => setStatus(message),
         onError: error => {
           console.warn('OpenANI pose stream unavailable; restoring VRMA/RMS fallback:', error);
           openAniActive = false;
+          if (stage) stage.dataset.motionEngine = 'vrma-fallback';
           if (renderer) renderer.clearLivePose();
           if (visible) syncChatBodyAnimation();
           setStatus('OpenANI perdeu conexão · retomando VRMA e sincronismo RMS.');
@@ -128,14 +136,18 @@ if (document.body.dataset.page === 'chat') {
         speechState,
         expression: agentExpression
       });
-      const ready = await session.start(blob, { device: 'cpu' });
+      const ready = await session.start(blob, { device: 'auto' });
       if (ready.stopped || !ready.ready || !visible || avatarSessionCoordinator !== session) {
         await session.stop();
         throw new Error('openani_producer_not_ready');
       }
       openAniActive = true;
-      setStatus('OpenANI generativo ativo · CPU · ' + Number(ready.gestures?.length || 0) + ' gestos disponíveis.');
+      if (stage) stage.dataset.motionEngine = 'openani';
+      setStatus('OpenANI generativo ativo · dispositivo automático · ' + Number(ready.gestures?.length || 0) + ' gestos disponíveis.');
       for (const chunk of openAniPendingSpeech.splice(0)) session.queueSpeechChunk(chunk);
+      for (const gesture of openAniPendingGestures.splice(0)) {
+        scheduleOpenAniGesture(gesture.name, gesture.durationSec);
+      }
       session.setConversationState({
         generationState,
         speechState,
@@ -144,13 +156,17 @@ if (document.body.dataset.page === 'chat') {
       return true;
     } catch (error) {
       openAniPendingSpeech = [];
+      openAniPendingGestures = [];
       if (avatarSessionCoordinator) {
         const session = avatarSessionCoordinator;
         avatarSessionCoordinator = null;
         try { await session.stop(); } catch {}
       }
       console.warn('OpenANI runtime unavailable; preserving VRMA fallback:', error);
-      setStatus('OpenANI indisponível · mantendo as animações VRMA.');
+      if (stage) stage.dataset.motionEngine = 'vrma-fallback';
+      const reason = String(error && error.message || 'falha desconhecida')
+        .replace(/[^a-zA-Z0-9_.:-]/g, '_').slice(0, 100);
+      setStatus('OpenANI indisponível (' + reason + ') · mantendo as animações VRMA.');
       return false;
     } finally {
       openAniStarting = false;
@@ -162,6 +178,7 @@ if (document.body.dataset.page === 'chat') {
     openAniActive = false;
     openAniStarting = false;
     openAniPendingSpeech = [];
+    openAniPendingGestures = [];
     const session = avatarSessionCoordinator;
     avatarSessionCoordinator = null;
     // Renderer pose cleanup is owned by closeImmersive so a renderer failure
@@ -182,6 +199,36 @@ if (document.body.dataset.page === 'chat') {
       return;
     }
     if (openAniStarting && openAniPendingSpeech.length < 12) openAniPendingSpeech.push(chunk);
+  }
+
+  function scheduleOpenAniGesture(name, durationSec = 3.6) {
+    const gestureName = sanitizeOpenAniGesture(name);
+    if (!gestureName) return false;
+    if (openAniStarting && !openAniActive) {
+      if (openAniPendingGestures.length >= 2) openAniPendingGestures.shift();
+      openAniPendingGestures.push({ name: gestureName, durationSec });
+      return true;
+    }
+    const session = avatarSessionCoordinator;
+    if (!openAniActive || !session) return false;
+    if (session.availableGestures instanceof Set && !session.availableGestures.has(gestureName)) {
+      console.debug('OpenANI gesture is not present in the loaded checkpoint:', gestureName);
+      return false;
+    }
+    const now = performance.now();
+    if (now - lastOpenAniGestureAt < 6500) return false;
+    lastOpenAniGestureAt = now;
+    void session.gesture(gestureName, durationSec, now + 120).then(result => {
+      if (result === false && visible && openAniActive) {
+        console.debug('OpenANI did not queue gesture:', gestureName);
+      }
+    }).catch(error => {
+      console.warn('OpenANI gesture request failed:', gestureName, error);
+      if (visible && openAniActive) {
+        setStatus('OpenANI não conseguiu executar o gesto ' + gestureName + '.');
+      }
+    });
+    return true;
   }
 
   function clamp(value, min, max) {
@@ -434,7 +481,7 @@ if (document.body.dataset.page === 'chat') {
 
   function syncChatBodyAnimation() {
     if (!visible || !renderer || !renderer.loaded || !renderer.vrm) return;
-    if (renderer.hasLivePose) {
+    if (renderer.hasLiveBodyPose) {
       if (activeBodyAnimationId || pendingBodyAnimationId) stopChatBodyAnimation();
       return;
     }
@@ -449,6 +496,10 @@ if (document.body.dataset.page === 'chat') {
     pendingBodyAnimationId = item.id;
     void loadChatBodyAnimation(item).then(result => {
       if (requestId !== bodyAnimationRequestId || !visible || !renderer || !renderer.vrm) return;
+      if (renderer.hasLiveBodyPose) {
+        if (pendingBodyAnimationId === item.id) pendingBodyAnimationId = null;
+        return;
+      }
       renderer.playAnimation(result.clip, { loop: item.loop, fadeSeconds: 0.28 });
       activeBodyAnimationId = item.id;
       pendingBodyAnimationId = null;
@@ -461,6 +512,10 @@ if (document.body.dataset.page === 'chat') {
 
   function applyAgentEvent(event) {
     if (!event || typeof event !== 'object') return;
+    if (event.type === 'avatar_gesture') {
+      scheduleOpenAniGesture(event.name, event.duration_sec);
+      return;
+    }
     if (event.type === 'avatar_expression') {
       agentExpression = resolveAvatarExpression(event.mode);
       syncChatBodyAnimation();
@@ -785,7 +840,7 @@ if (document.body.dataset.page === 'chat') {
         publishAvailability('A estrutura do modo de conversa facial não está disponível nesta página.');
         return;
       }
-      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.5.3');
+      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.5.4');
       renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
       renderer.setVisible(false);
       renderer.onStatus = message => setStatus(message);

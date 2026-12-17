@@ -6,10 +6,14 @@ on:
     paths:
       - "assets/avatar/**"
       - "tests/avatar-live-motion.test.cjs"
+      - "tests/avatar-session.test.cjs"
+      - "tests/chat-avatar-mode.test.cjs"
       - "tests/avatar-state.test.cjs"
       - "assets/live-speech.js"
       - "assets/app.js"
       - "agent/ialocal_agent.py"
+      - "agent/openani_runtime.py"
+      - "agent/tests/test_openani_runtime.py"
       - "agent/tests/test_agent.py"
       - "pages/chat.html"
       - "pages/setup.html"
@@ -41,11 +45,16 @@ jobs:
           node --check assets/avatar/avatar-extractor.mjs
           node --check assets/avatar/avatar-renderer.mjs
           node --check assets/avatar/avatar-live-motion.mjs
+          node --check assets/avatar/avatar-session.mjs
           node --check assets/avatar/avatar-settings.mjs
           node --check assets/avatar/avatar-chat.mjs
           node --check assets/live-speech.js
       - name: Validate OpenANI quaternion and ARKit-to-VRM adapters
         run: node tests/avatar-live-motion.test.cjs
+      - name: Validate OpenANI semantic styles and gesture routing
+        run: node tests/avatar-session.test.cjs
+      - name: Validate immersive Chat avatar and gesture event wiring
+        run: node tests/chat-avatar-mode.test.cjs
       - name: Validate avatar face-state transitions and speech composition
         run: node tests/avatar-state.test.cjs
       - name: Validate Morph Target safe vertex indexing

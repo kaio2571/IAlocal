@@ -245,8 +245,12 @@ export class AvatarRenderer {
     this.activeAnimationAction = null;
   }
 
+  get hasLiveBodyPose() {
+    return this.liveBonePose.size > 0;
+  }
+
   get hasLivePose() {
-    return this.liveBonePose.size > 0 || this.liveFacePose.size > 0;
+    return this.hasLiveBodyPose || this.liveFacePose.size > 0;
   }
 
   setLivePose(input = {}) {

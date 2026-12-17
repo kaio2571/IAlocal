@@ -119,6 +119,14 @@ assert.match(renderer, /morphTargetInfluences/);
 assert.ok(renderer.includes("getPoseDiagnostics()"));
 assert.ok(renderer.includes("outOfRangeInfluenceCount"));
 assert.ok(renderer.includes("poseLagCount"));
+assert.match(renderer, /get hasLiveBodyPose\(\)\s*\{\s*return this\.liveBonePose\.size > 0;/,
+  "renderer must distinguish generative body motion from face-only pose");
+assert.match(renderer, /get hasLivePose\(\)\s*\{\s*return this\.hasLiveBodyPose \|\| this\.liveFacePose\.size > 0;/);
+assert.match(chatModule, /applied\.boneCount > 0 && \(activeBodyAnimationId \|\| pendingBodyAnimationId\)/,
+  "a live body pose must cancel both active and in-flight VRMA loads");
+assert.match(chatModule, /if \(renderer\.hasLiveBodyPose\) \{\s*if \(pendingBodyAnimationId === item\.id\) pendingBodyAnimationId = null;\s*return;/,
+  "a completed VRMA load must not start over a generative body pose");
+
 assert.ok(renderer.includes("availableMorphChannels"));
 assert.ok(renderer.includes("outOfRangeInfluenceCount"));
 assert.match(renderer, /clearModel\(\)/);
@@ -183,8 +191,8 @@ assert.ok(avatarState.includes("composeAvatarFacePose"));
 assert.ok(avatarState.includes("inspectAvatarFacePose"));
 assert.ok(chatModule.includes("generationState"));
 assert.match(chatModule, /api\.setLivePose = input/);
-assert.match(chatModule, /renderer\.hasLivePose/);
-assert.match(chatModule, /avatar-renderer\.mjs\?v=0\.5\.3/);
+assert.match(chatModule, /renderer\.hasLiveBodyPose/);
+assert.match(chatModule, /avatar-renderer\.mjs\?v=0\.5\.4/);
 assert.ok(chatModule.includes("speechState"));
 assert.match(chatModule, /eventType === 'draining'/);
 assert.ok(chatModule.includes("verifyFaceRuntime"));
@@ -240,7 +248,11 @@ assert.match(agent, /AVATAR_EXPRESSION_MODES = \(/);
 assert.match(agent, /sanitize_avatar_expression/);
 assert.doesNotMatch(agent, /ollama_avatar_pose|avatar_pose|avatar_channels|Morph Target pose/);
 assert.match(agent, /if avatar_control and isinstance\(result, dict\)/);
-assert.match(agent, /options=\{"temperature": 0, "num_predict": 24\}/);
+assert.match(agent, /options=\{"temperature": 0, "num_predict": 40\}/);
+assert.match(agent, /def ollama_avatar_motion_intent\(/);
+assert.match(agent, /AVATAR_AUTO_GESTURES = \(/);
+assert.match(agent, /"type": "avatar_gesture"/);
+assert.match(agent, /def heuristic_avatar_motion_intent\(/);
 assert.match(chat, /avatar-chat\.mjs\?v=[^'"]+/, "Chat must load a cache-versioned avatar module");
 assert.match(setup, /avatar-settings\.mjs\?v=[^'"]+/, "Settings must load a cache-versioned avatar module");
 assert.match(chat, /assets\/avatar\/avatar-chat\.mjs/);
