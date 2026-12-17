@@ -876,7 +876,7 @@ class OllamaChatTests(unittest.TestCase):
         self.assertEqual(result["metrics"]["observed_prompt_tokens_per_second"], 120.0)
 
     def test_avatar_expression_selects_only_canonical_preview_modes(self):
-        generated = {"expression": "joy", "gesture": "none"}
+        generated = {"expression": "joy"}
         with mock.patch.object(agent, "ollama_chat", return_value={
             "content": json.dumps(generated)
         }) as select:
@@ -890,15 +890,13 @@ class OllamaChatTests(unittest.TestCase):
             schema["properties"]["expression"]["enum"],
             list(agent.AVATAR_EXPRESSION_MODES),
         )
+        self.assertEqual(schema["required"], ["expression"])
         self.assertFalse(schema["additionalProperties"])
-        self.assertEqual(call.kwargs["options"], {"temperature": 0, "num_predict": 40})
+        self.assertEqual(call.kwargs["options"], {"temperature": 0, "num_predict": 24})
         self.assertEqual(call.kwargs["timeout"], 8)
         self.assertFalse(call.kwargs["think"])
-        prompt = call.args[1][0]["content"]
-        payload = json.loads(call.args[1][1]["content"])
-        self.assertIn("NÃO cria feições", prompt)
-        self.assertIn("A descoberta foi confirmada", payload["assistant_response"])
-        self.assertNotIn("available_morph_targets", payload)
+        self.assertNotIn("gesture", schema["properties"])
+        self.assertIn("somente a expressão facial", call.args[1][0]["content"].lower())
 
     def test_avatar_expression_defaults_to_neutral_for_invalid_output(self):
         with mock.patch.object(agent, "ollama_chat") as select:
@@ -911,6 +909,7 @@ class OllamaChatTests(unittest.TestCase):
             '{"expression":{"mouthSmileLeft":0.8}}',
             '{"expression":null}',
             '{"mode":"joy"}',
+            '{"expression":"joy","gesture":"wave"}',
         ):
             with self.subTest(content=content), mock.patch.object(
                 agent, "ollama_chat", return_value={"content": content}
@@ -926,32 +925,40 @@ class OllamaChatTests(unittest.TestCase):
         for value in (None, 1, {}, "mouthsmileleft", "thinking", "generating", "joy_speaking", ""):
             with self.subTest(value=value):
                 self.assertEqual(agent.sanitize_avatar_expression(value), "neutral")
- 
-    def test_avatar_motion_intent_has_closed_expression_and_gesture_contracts(self):
-        generated = {"expression": "joy", "gesture": "heart-send"}
+
+    def test_avatar_motion_intent_uses_user_request_for_gesture_not_assistant_greeting(self):
+        generated = {"expression": "neutral"}
         with mock.patch.object(agent, "ollama_chat", return_value={
             "content": json.dumps(generated)
         }) as select:
             intent = agent.ollama_avatar_motion_intent(
-                "qwen3.5:9b", "A conquista foi concluída. Parabéns!"
+                "qwen3.5:9b",
+                "Olá! Como posso ajudar?",
+                "faça um poema",
             )
-        self.assertEqual(intent, {"expression": "joy", "gesture": "heart-send"})
+        self.assertEqual(intent, {"expression": "neutral", "gesture": None})
         schema = select.call_args.kwargs["format_schema"]
-        self.assertEqual(schema["properties"]["expression"]["enum"], list(agent.AVATAR_EXPRESSION_MODES))
-        self.assertEqual(schema["properties"]["gesture"]["enum"], ["none", *agent.AVATAR_AUTO_GESTURES])
-        self.assertFalse(schema["additionalProperties"])
-        prompt = select.call_args.args[1][0]["content"]
-        self.assertIn("none por padrão", prompt.lower())
-        self.assertIn("hem", prompt.lower())
+        self.assertEqual(schema["required"], ["expression"])
+        self.assertNotIn("gesture", schema["properties"])
+
+        with mock.patch.object(agent, "ollama_chat", return_value={
+            "content": json.dumps({"expression": "neutral"})
+        }):
+            greeting = agent.ollama_avatar_motion_intent(
+                "qwen3.5:9b",
+                "Olá! Como posso ajudar?",
+                "Oi, tudo bem?",
+            )
+        self.assertEqual(greeting["gesture"], "wave")
 
     def test_avatar_motion_intent_sanitizes_invalid_or_non_json_output(self):
         for raw in (
             "not-json",
-            '{"expression":"invented","gesture":"wave"}',
-            '{"expression":"joy","gesture":"hem"}',
-            '{"expression":"joy","gesture":{"name":"wave"}}',
-            '{"expression":null,"gesture":"wave"}',
-            '{"expression":"neutral","gesture":"none","extra":true}',
+            '{"expression":"invented"}',
+            '{"expression":{"mouthSmileLeft":0.8}}',
+            '{"expression":null}',
+            '{"mode":"joy"}',
+            '{"expression":"joy","gesture":"wave"}',
         ):
             with self.subTest(raw=raw), mock.patch.object(
                 agent, "ollama_chat", return_value={"content": raw}
@@ -968,24 +975,76 @@ class OllamaChatTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIsNone(agent.sanitize_avatar_gesture(value))
 
-    def test_non_ollama_motion_heuristic_is_conservative_and_accent_insensitive(self):
+    def test_avatar_gesture_intent_requires_explicit_user_social_action(self):
+        cases = (
+            ("Oi, acene com as duas mãos!", "wave-both"),
+            ("Oi, tudo bem?", "wave"),
+            ("Bom dia!", "wave"),
+            ("Mande o arquivo para mim.", None),
+            ("Tchau, até amanhã.", "wave"),
+            ("Acene com a mão esquerda, por favor.", "wave-left"),
+            ("Acene com as duas mãos.", "wave-both"),
+            ("Acene alto para mim.", "wave-high"),
+            ("Mande um coração.", "heart-send"),
+            ("Faça um coração na bochecha.", "heart-cheek"),
+            ("Faça um coração.", "heart"),
+            ("faça um poema", None),
+            ("Escreva uma história sobre alguém acenando.", None),
+            ("Não acene, por favor.", None),
+            ("Sem gestos durante esta resposta.", None),
+            ("Não quero um coração.", None),
+            ("Não faça uma saudação.", None),
+            ("Sem despedida, por favor.", None),
+        )
+        for request, expected in cases:
+            with self.subTest(request=request):
+                self.assertEqual(agent.resolve_avatar_gesture_intent(request), expected)
+
+    def test_latest_user_message_text_extracts_only_text_from_latest_user_turn(self):
+        messages = [
+            {"role": "user", "content": "pedido antigo"},
+            {"role": "assistant", "content": "resposta"},
+            {"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,hidden"}},
+                {"type": "text", "text": "Acene com a mão esquerda."},
+            ]},
+        ]
+        self.assertEqual(
+            agent.latest_user_message_text(messages),
+            "Acene com a mão esquerda.",
+        )
+        self.assertEqual(agent.latest_user_message_text(None), "")
+
+    def test_non_ollama_motion_heuristic_ignores_assistant_greeting_for_gestures(self):
         self.assertEqual(
             agent.heuristic_avatar_motion_intent("Olá! Como posso ajudar?"),
+            {"expression": "neutral", "gesture": None},
+        )
+        self.assertEqual(
+            agent.heuristic_avatar_motion_intent(
+                "Parabéns pela conquista!", "faça um poema"
+            ),
+            {"expression": "joy", "gesture": None},
+        )
+        self.assertEqual(
+            agent.heuristic_avatar_motion_intent(
+                "Olá! Como posso ajudar?", "Oi, tudo bem?"
+            ),
             {"expression": "neutral", "gesture": "wave"},
         )
         self.assertEqual(
-            agent.heuristic_avatar_motion_intent("Parabéns pela conquista!"),
-            {"expression": "joy", "gesture": "heart-send"},
-        )
-        self.assertEqual(
-            agent.heuristic_avatar_motion_intent("Sinto muito pela sua perda."),
+            agent.heuristic_avatar_motion_intent(
+                "Sinto muito pela sua perda.", "Explique o que significa empatia."
+            ),
             {"expression": "sadness", "gesture": None},
         )
         self.assertEqual(
-            agent.heuristic_avatar_motion_intent("A implementação tem três dependências técnicas."),
+            agent.heuristic_avatar_motion_intent(
+                "A implementação tem três dependências técnicas.",
+                "Explique a implementação.",
+            ),
             {"expression": "neutral", "gesture": None},
         )
-
 
     def test_chat_forwards_only_bounded_messages_to_ollama(self):
         class FakeResponse:
@@ -2904,36 +2963,67 @@ class HttpSecurityTests(unittest.TestCase):
             runtime_manager.chat_completion.assert_called_once()
             ollama_context.assert_not_called()
 
-    def test_chat_stream_emits_agent_selected_expression_after_completion(self):
+    def test_chat_stream_emits_expression_and_explicit_user_gesture_after_completion(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
         messages = [
             {"role": "system", "content": "Sistema do chat."},
-            {"role": "user", "content": "Explique uma descoberta."},
+            {"role": "user", "content": "Acene com a mão esquerda, por favor."},
         ]
         payload = {
             "model": "qwen3.5:9b",
             "messages": messages,
             "avatar_control": True,
+            "avatar_gesture_control": True,
         }
 
         def fake_chat(model, chat_messages, **kwargs):
             kwargs["on_chunk"]("Uma descoberta importante foi confirmada.", None)
             return {"model": model, "content": "Uma descoberta importante foi confirmada."}
 
-        with mock.patch.object(agent, "ollama_chat", side_effect=fake_chat), \
-             mock.patch.object(agent, "ollama_avatar_motion_intent", return_value={
-                 "expression": "curiosity", "gesture": "wave"
-             }) as select:
+        with mock.patch.object(agent, "ollama_chat", side_effect=fake_chat), mock.patch.object(agent, "ollama_avatar_expression", return_value="curiosity") as select:
             status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
 
         self.assertEqual(status, 200)
         events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
         self.assertEqual(events[-3]["type"], "complete")
         self.assertEqual(events[-2], {"type": "avatar_expression", "mode": "curiosity"})
-        self.assertEqual(events[-1], {"type": "avatar_gesture", "name": "wave", "duration_sec": 3.6})
-        select.assert_called_once_with(
-            "qwen3.5:9b", "Uma descoberta importante foi confirmada."
-        )
+        self.assertEqual(events[-1], {"type": "avatar_gesture", "name": "wave-left", "duration_sec": 3.6})
+        select.assert_called_once_with("qwen3.5:9b", "Uma descoberta importante foi confirmada.")
+
+    def test_chat_stream_keeps_expression_and_gesture_permissions_independent(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        user_message = {"role": "user", "content": "Acene com as duas mãos."}
+
+        gesture_only = {
+            "model": "qwen3.5:9b",
+            "messages": [user_message],
+            "avatar_control": False,
+            "avatar_gesture_control": True,
+        }
+        with mock.patch.object(agent, "ollama_chat", return_value={
+            "model": "qwen3.5:9b", "content": "Resposta neutra."
+        }), mock.patch.object(agent, "ollama_avatar_expression") as expression:
+            status, _, body = self.request("POST", "/v1/chat/stream", headers, gesture_only)
+        events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
+        self.assertEqual(status, 200)
+        self.assertFalse(any(event.get("type") == "avatar_expression" for event in events))
+        self.assertEqual(events[-1], {"type": "avatar_gesture", "name": "wave-both", "duration_sec": 3.8})
+        expression.assert_not_called()
+
+        expression_only = {
+            "model": "qwen3.5:9b",
+            "messages": [user_message],
+            "avatar_control": True,
+            "avatar_gesture_control": False,
+        }
+        with mock.patch.object(agent, "ollama_chat", return_value={
+            "model": "qwen3.5:9b", "content": "Resposta neutra."
+        }), mock.patch.object(agent, "ollama_avatar_expression", return_value="neutral"):
+            status, _, body = self.request("POST", "/v1/chat/stream", headers, expression_only)
+        events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
+        self.assertEqual(status, 200)
+        self.assertTrue(any(event.get("type") == "avatar_expression" for event in events))
+        self.assertFalse(any(event.get("type") == "avatar_gesture" for event in events))
 
     def test_chat_stream_does_not_select_avatar_expression_unless_requested(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
@@ -2950,14 +3040,17 @@ class HttpSecurityTests(unittest.TestCase):
             return {"model": model, "content": "Olá."}
 
         with mock.patch.object(agent, "ollama_chat", side_effect=fake_chat), \
-             mock.patch.object(agent, "ollama_avatar_motion_intent") as select:
+             mock.patch.object(agent, "ollama_avatar_expression") as select, \
+             mock.patch.object(agent, "resolve_avatar_gesture_intent") as gesture_select:
             status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
 
         self.assertEqual(status, 200)
         events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
         self.assertEqual(events[-1]["type"], "complete")
         self.assertFalse(any(event.get("type") == "avatar_expression" for event in events))
+        self.assertFalse(any(event.get("type") == "avatar_gesture" for event in events))
         select.assert_not_called()
+        gesture_select.assert_not_called()
 
 
     def test_chat_stream_reports_internal_failure_type_and_logs_traceback(self):

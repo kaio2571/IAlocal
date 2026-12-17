@@ -81,6 +81,70 @@ class OpenAniRuntimeTests(unittest.TestCase):
             "--leash", "0.45",
         ])
 
+    def test_openani_rig_diagnostics_verify_official_retargeting_contract(self):
+        code_root = self.root / "OpenANImates" / "models" / "openani-1"
+        code_root.mkdir(parents=True)
+        parents = ", ".join(["-1", *(str(index) for index in range(60))])
+        rig_source = f"""
+PARENTS = ({parents})
+HUMANOID_TO_BONE = {{
+    "leftUpperArm": 10, "rightUpperArm": 32,
+    "leftLowerArm": 11, "rightLowerArm": 33,
+    "leftHand": 12, "rightHand": 34,
+}}
+UPRIGHT = R.from_euler("x", 180, degrees=True)
+UPRIGHT_INV = UPRIGHT.inv()
+def mirrored(rotation):
+    quat = np.atleast_2d(rotation.as_quat()) * [1, -1, -1, 1]
+    return R.from_quat(quat)
+def _world_positions(nodes, parent, is_vrm0):
+    basis = np.diag([-1.0, 1.0, -1.0, 1.0]) if is_vrm0 else np.eye(4)
+def rotations(frames):
+    world_delta = yaw_inv * (UPRIGHT * mirrored(world[bone]) * UPRIGHT_INV)
+    away.append(world_delta * to_tpose)
+    out[name] = (away[-1] if above < 0 else away[above].inv() * away[-1]).as_quat()
+"""
+        (code_root / "rig.py").write_text(rig_source, encoding="utf-8")
+
+        result = openani_runtime.inspect_openani_rig(code_root)
+
+        self.assertEqual(result["state"], "contract_verified")
+        self.assertEqual(result["contract"], "openani1-vrm-retarget-v1")
+        self.assertEqual(len(result["sha256"]), 64)
+        self.assertTrue(all(result["checks"].values()))
+        self.assertEqual(result["failed_checks"], [])
+
+    def test_openani_rig_diagnostics_flag_lateral_mapping_drift_without_blocking(self):
+        code_root = self.root / "OpenANImates" / "models" / "openani-1"
+        code_root.mkdir(parents=True)
+        parents = ", ".join(["-1", *(str(index) for index in range(60))])
+        rig_source = f"""
+PARENTS = ({parents})
+HUMANOID_TO_BONE = {{
+    "leftUpperArm": 32, "rightUpperArm": 10,
+    "leftLowerArm": 11, "rightLowerArm": 33,
+    "leftHand": 12, "rightHand": 34,
+}}
+UPRIGHT = R.from_euler("x", 180, degrees=True)
+UPRIGHT_INV = UPRIGHT.inv()
+def mirrored(rotation):
+    quat = np.atleast_2d(rotation.as_quat()) * [1, -1, -1, 1]
+    return R.from_quat(quat)
+def _world_positions(nodes, parent, is_vrm0):
+    basis = np.diag([-1.0, 1.0, -1.0, 1.0]) if is_vrm0 else np.eye(4)
+def rotations(frames):
+    world_delta = yaw_inv * (UPRIGHT * mirrored(world[bone]) * UPRIGHT_INV)
+    away.append(world_delta * to_tpose)
+    out[name] = (away[-1] if above < 0 else away[above].inv() * away[-1]).as_quat()
+"""
+        (code_root / "rig.py").write_text(rig_source, encoding="utf-8")
+
+        result = openani_runtime.inspect_openani_rig(code_root)
+
+        self.assertEqual(result["state"], "unverified")
+        self.assertIn("anatomical_left_right_bone_map", result["failed_checks"])
+        # Diagnostics report the drift but do not force an automatic axis rewrite.
+
     def test_status_does_not_claim_actual_device_when_producer_does_not_report_it(self):
         runtime = openani_runtime.OpenAniRuntime(self.root / "AI")
         runtime._device_policy = "auto"

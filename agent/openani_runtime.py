@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import ast
+import hashlib
 import json
 import os
 import queue
@@ -136,6 +138,84 @@ def inspect_avatar(data: bytes) -> dict[str, Any]:
     }
 
 
+def inspect_openani_rig(code_root: Path | str | None) -> dict[str, Any]:
+    """Statically verify the installed OpenANI rig's documented VRM retargeting contract.
+
+    This is a source-contract diagnostic, not a claim that a live avatar pose was measured.
+    It deliberately does not rewrite axes or block startup when a local upstream revision
+    differs; an unknown revision is reported for inspection instead.
+    """
+    if code_root is None:
+        return {"state": "missing", "path": None, "sha256": None, "checks": {}, "failed_checks": ["rig.py unavailable"]}
+    path = Path(code_root) / "rig.py"
+    if path.is_symlink() or not path.is_file():
+        return {"state": "missing", "path": str(path), "sha256": None, "checks": {}, "failed_checks": ["safe rig.py file unavailable"]}
+    try:
+        raw = path.read_bytes()
+        if not raw or len(raw) > 2 * 1024 * 1024:
+            raise ValueError("rig_source_size_invalid")
+        source = raw.decode("utf-8")
+        tree = ast.parse(source, filename=str(path))
+    except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
+        return {"state": "unverified", "path": str(path), "sha256": None, "checks": {}, "failed_checks": ["rig.py unreadable or invalid"]}
+    digest = hashlib.sha256(raw).hexdigest()
+    constants: dict[str, Any] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id in {"PARENTS", "HUMANOID_TO_BONE"}:
+                    try:
+                        constants[target.id] = ast.literal_eval(node.value)
+                    except (ValueError, TypeError, SyntaxError):
+                        constants[target.id] = None
+
+    bones = constants.get("HUMANOID_TO_BONE")
+    parents = constants.get("PARENTS")
+    compact = re.sub(r"\s+", " ", source)
+    valid_parent_map = (
+        isinstance(parents, (tuple, list))
+        and len(parents) == 61
+        and sum(1 for parent in parents if parent == -1) == 1
+        and all(
+            isinstance(parent, int)
+            and (parent == -1 if index == 0 else 0 <= parent < index)
+            for index, parent in enumerate(parents)
+        )
+    )
+    checks = {
+        "61_joint_parent_map": valid_parent_map,
+        "anatomical_left_right_bone_map": isinstance(bones, dict) and all(
+            bones.get(name) == index for name, index in {
+                "leftUpperArm": 10, "rightUpperArm": 32,
+                "leftLowerArm": 11, "rightLowerArm": 33,
+                "leftHand": 12, "rightHand": 34,
+            }.items()
+        ),
+        "unity_to_right_handed_quaternion": bool(re.search(
+            r"rotation\.as_quat\(\)\)\s*\*\s*\[\s*1\s*,\s*-1\s*,\s*-1\s*,\s*1\s*\]",
+            compact,
+        )),
+        "vrm0_forward_basis": bool(re.search(
+            r"basis\s*=\s*np\.diag\(\[\s*-1\.0\s*,\s*1\.0\s*,\s*-1\.0\s*,\s*1\.0\s*\]\)\s*if\s+is_vrm0\s+else\s+np\.eye\(4\)",
+            compact,
+        )),
+        "upright_generator_basis": 'UPRIGHT = R.from_euler("x", 180, degrees=True)' in compact
+            and "UPRIGHT_INV = UPRIGHT.inv()" in compact,
+        "rest_pose_to_tpose_calibration": "away.append(world_delta * to_tpose)" in compact,
+        "parent_relative_joint_rotations": "away[above].inv() * away[-1]" in compact,
+    }
+    failed = [name for name, passed in checks.items() if not passed]
+    return {
+        "state": "contract_verified" if not failed else "unverified",
+        "contract": "openani1-vrm-retarget-v1",
+        "path": str(path),
+        "sha256": digest,
+        "checks": checks,
+        "failed_checks": failed,
+        "note": "Static source-contract validation only; live pose and lateral motion still require runtime testing.",
+    }
+
+
 def encode_pose_stream_record(message: dict[str, Any]) -> bytes:
     """Encode one OpenANI pose-stream message as a newline-delimited JSON record."""
     if not isinstance(message, dict):
@@ -180,6 +260,7 @@ class OpenAniRuntime:
         }
         self._stream_active = False
         self._device_policy = "auto"
+        self._rig_diagnostics: dict[str, Any] | None = None
 
     @staticmethod
     def _safe_directory(path: Path) -> None:
@@ -233,6 +314,7 @@ class OpenAniRuntime:
                 "session_id": self._session_id if alive else None,
                 "stream_active": bool(alive and self._stream_active),
                 "runtime_root": str(code_root) if code_root else None,
+                "rig_diagnostics": inspect_openani_rig(code_root),
                 "reason": None if code_root and python else "openani_runtime_not_installed",
             }
 
@@ -363,15 +445,19 @@ class OpenAniRuntime:
                     self._session_id = uuid.uuid4().hex
                     self._session_started_monotonic = time.monotonic()
                     self._client_clock_anchor_monotonic = self._session_started_monotonic
+                code_root, _python = self._runtime_paths()
+                self._rig_diagnostics = inspect_openani_rig(code_root)
                 return {
                     "ready": True, **self._ready,
                     "session_id": self._session_id,
                     "device_policy": self._device_policy,
+                    "rig_diagnostics": self._rig_diagnostics,
                     "already_running": True,
                 }
             code_root, python = self._runtime_paths()
             if code_root is None or python is None:
                 raise OpenAniError("openani_runtime_not_installed")
+            self._rig_diagnostics = inspect_openani_rig(code_root)
             if not self.avatar_path.is_file() or self.avatar_path.is_symlink():
                 raise OpenAniError("openani_avatar_not_uploaded")
             avatar_data = self.avatar_path.read_bytes()
@@ -445,6 +531,7 @@ class OpenAniRuntime:
                     "ready": True, **ready,
                     "session_id": self._session_id,
                     "device_policy": self._device_policy,
+                    "rig_diagnostics": self._rig_diagnostics,
                     "already_running": False,
                 }
             except Exception:
