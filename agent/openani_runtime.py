@@ -165,6 +165,7 @@ class OpenAniRuntime:
             "contact": None, "motion_preset": "calm",
         }
         self._stream_active = False
+        self._device_policy = "auto"
 
     @staticmethod
     def _safe_directory(path: Path) -> None:
@@ -209,7 +210,8 @@ class OpenAniRuntime:
             return {
                 "available": bool(code_root and python),
                 "state": "running" if alive else ("ready" if code_root and python else "not_installed"),
-                "device": "cpu",
+                "device": (self._ready or {}).get("device"),
+                "device_policy": self._device_policy,
                 "avatar_uploaded": self.avatar_path.is_file() and not self.avatar_path.is_symlink(),
                 "avatar": self._avatar,
                 "face": bool(self._ready and self._ready.get("face")),
@@ -347,6 +349,7 @@ class OpenAniRuntime:
                 return {
                     "ready": True, **self._ready,
                     "session_id": self._session_id,
+                    "device_policy": self._device_policy,
                     "already_running": True,
                 }
             code_root, python = self._runtime_paths()
@@ -361,6 +364,7 @@ class OpenAniRuntime:
             self._safe_directory(self.state_root)
             self._messages = queue.Queue()
             self._ready = None
+            self._device_policy = device
 
             try:
                 if self.log_path.is_symlink():
@@ -423,6 +427,7 @@ class OpenAniRuntime:
                 return {
                     "ready": True, **ready,
                     "session_id": self._session_id,
+                    "device_policy": self._device_policy,
                     "already_running": False,
                 }
             except Exception:
@@ -639,6 +644,7 @@ class OpenAniRuntime:
                 self._ready = None
                 self._session_id = None
                 self._stream_active = False
+                self._device_policy = "auto"
                 for chunk in self.state_root.glob("openani-speech-*.wav"):
                     try:
                         chunk.unlink(missing_ok=True)
@@ -679,6 +685,7 @@ class OpenAniRuntime:
             self._session_id = None
             self._pending_sample_time_ms = None
             self._stream_active = False
+            self._device_policy = "auto"
             self._session_state = {
                 "pose": "Front", "activity": "Idle", "reaction": "Neutral",
                 "contact": None, "motion_preset": "calm",
