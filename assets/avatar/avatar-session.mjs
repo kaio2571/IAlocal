@@ -103,6 +103,7 @@ export class AvatarSessionCoordinator {
     this.streamWatchdog = null;
     this.ready = null;
     this.availableGestures = new Set();
+    this.devicePolicy = 'auto';
   }
 
   async request(path, {
@@ -201,6 +202,7 @@ export class AvatarSessionCoordinator {
     }
     this.starting = true;
     this.stopRequested = false;
+    this.devicePolicy = device;
     this.pendingSpeech = [];
     try {
       const status = await this.request('/status', { timeoutMs: 5000 });
@@ -251,7 +253,8 @@ export class AvatarSessionCoordinator {
       this.streamController = new AbortController();
       this.streamPromise = this.consumePoseStream(this.sessionId, this.streamController.signal);
       this.ready = ready;
-      this.onStatus('OpenANI conectado · CPU · ' + Number(ready.gestures?.length || 0) + ' gestos disponíveis.');
+      const deviceLabel = device === 'auto' ? 'seleção automática de dispositivo' : device.toUpperCase();
+      this.onStatus('OpenANI conectado · ' + deviceLabel + ' · ' + Number(ready.gestures?.length || 0) + ' gestos disponíveis.');
       void this.flushSpeech();
       return ready;
     } catch (error) {
