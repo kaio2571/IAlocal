@@ -242,14 +242,13 @@ if (document.body.dataset.page === 'chat') {
     if (!(monitorRect.width > 0)) return false;
 
     const sidePlacement = monitor.dataset.placement === 'side';
-    const panelWidth = sidePlacement
-      ? Math.min(400, Math.max(220, window.innerWidth - 36))
-      : Math.min(500, Math.max(220, window.innerWidth - 28));
-    const panelLeft = sidePlacement
-      ? window.innerWidth - 24 - panelWidth
-      : (window.innerWidth - panelWidth) / 2;
+    // Use the live preview rectangle instead of duplicating its CSS width rules.
+    // The dock changes from 400px/500px previews to viewport-relative mobile
+    // widths, and can expand while hovered; its actual rectangle is canonical.
+    const panelWidth = monitorRect.width;
+    const panelLeft = monitorRect.left;
     overlay.style.width = panelWidth + 'px';
-    overlay.style.left = Math.max(0, panelLeft) + 'px';
+    overlay.style.left = panelLeft + 'px';
     overlay.style.right = 'auto';
     overlay.style.transform = 'none';
 
@@ -737,7 +736,6 @@ if (document.body.dataset.page === 'chat') {
       renderer?.resize();
     }
   }, { passive: true });
-  window.addEventListener('scroll', queueAvatarPanelGeometrySync, { passive: true, capture: true });
   window.addEventListener('ialocal-speech-state', event => {
     if (event.detail && typeof event.detail.type === 'string') setSpeechState(event.detail.type);
   });
