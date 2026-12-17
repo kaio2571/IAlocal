@@ -29,6 +29,7 @@
   .avatar-conversation-mode{top:88px;right:auto;left:50%;transform:translateX(-50%);width:min(500px,calc(100vw - 28px));height:min(42vh,370px);min-width:0;min-height:230px;max-height:calc(100dvh - 150px)}
 }
 @media(max-width:850px){.avatar-conversation-mode{height:min(40vh,320px);min-height:220px}}
+@media(max-width:560px){.avatar-conversation-mode{width:calc(100vw - 20px)}}
 @media(max-width:480px){.avatar-conversation-mode{height:min(36vh,300px);min-height:210px;padding:8px}}
 @media(prefers-reduced-motion:reduce){#avatarConversationClose{transition:none}}
 :root.prefers-reduced-transparency{--avatar-panel-solid-background:#101010}
