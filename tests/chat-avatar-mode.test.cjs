@@ -45,6 +45,7 @@ assert.match(avatar, /restoreNode\(composerNode, composerPlaceholder, chatPanel\
 assert.match(avatar, /overlay\.setAttribute\('aria-hidden', 'false'\)/);
 assert.match(avatar, /overlay\.setAttribute\('aria-hidden', 'true'\)/);
 assert.match(avatar, /handleOverlayKeydown/);
+assert.match(avatar, /overlayOpen = Boolean\(overlay && !overlay\.hidden && overlay\.getAttribute\('aria-hidden'\) === 'false'\)/);
 assert.match(avatar, /event\.key === 'Escape'/);
 assert.match(avatar, /previousFocus\?\.isConnected/);
 assert.match(avatar, /previousFocus\.focus\(\)/);
