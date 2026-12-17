@@ -135,6 +135,19 @@ def inspect_avatar(data: bytes) -> dict[str, Any]:
     }
 
 
+def encode_pose_stream_record(message: dict[str, Any]) -> bytes:
+    """Encode one OpenANI pose-stream message as a newline-delimited JSON record."""
+    if not isinstance(message, dict):
+        raise OpenAniError("openani_stream_message_invalid")
+    try:
+        encoded = json.dumps(
+            message, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8")
+    except (TypeError, ValueError):
+        raise OpenAniError("openani_stream_message_invalid") from None
+    return encoded + b"\n"
+
+
 class OpenAniRuntime:
     """One owned producer process per IAlocal Agent process."""
 

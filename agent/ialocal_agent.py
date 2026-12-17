@@ -4260,11 +4260,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._cors_headers()
                 self.end_headers()
                 self.close_connection = True
-                first_body = json.dumps(first, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8") + b"\\n"
+                first_body = openani_runtime.encode_pose_stream_record(first)
                 self.wfile.write(first_body)
                 self.wfile.flush()
                 for message in stream:
-                    body = json.dumps(message, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8") + b"\\n"
+                    body = openani_runtime.encode_pose_stream_record(message)
                     self.wfile.write(body)
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError, OSError):
