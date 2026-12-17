@@ -166,7 +166,10 @@
 @media(prefers-reduced-motion:reduce){
   #avatarConversationClose{transition:none}
 }
+:root.prefers-reduced-transparency{
+  --avatar-panel-solid-background:#101010;
+}
 :root.prefers-reduced-transparency .avatar-conversation-mode{
-  background:#101010;
+  background:var(--avatar-panel-solid-background);
   box-shadow:none;
 }
