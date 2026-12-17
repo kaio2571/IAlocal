@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 import { AvatarStore } from './avatar-store.mjs?v=0.4.1';
 import { resolveAvatarChatBodyAnimation } from './avatar-animation-controller.mjs?v=0.1.0';
-import { AvatarSessionCoordinator, sanitizeOpenAniGesture } from './avatar-session.mjs?v=0.2.1';
+import { AvatarSessionCoordinator, sanitizeOpenAniGesture } from './avatar-session.mjs?v=0.2.2';
 import { FACE_STATE_POSES, composeAvatarFacePose, resolveAvatarExpression, resolveAvatarPreviewStage, resolveAvatarFaceState, inspectAvatarFacePose, isAvatarEngaged, resolveAvatarGazeTarget } from './avatar-state.mjs?v=0.4.0';
 
 if (document.body.dataset.page === 'chat') {
