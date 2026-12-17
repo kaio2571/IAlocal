@@ -2162,7 +2162,7 @@ def heuristic_avatar_motion_intent(assistant_content: str) -> dict[str, Any]:
         return neutral
     text = unicodedata.normalize("NFKD", assistant_content).encode("ascii", "ignore").decode("ascii").casefold()
     text = re.sub(r"[^a-z0-9]+", " ", text).strip()
-    if re.match(r"^(ola|oi|bom dia|boa tarde|boa noite|hello|hi|hey|welcome)(?:\\s|$)", text):
+    if re.match(r"^(ola|oi|bom dia|boa tarde|boa noite|hello|hi|hey|welcome)(?:\s|$)", text):
         return {"expression": "neutral", "gesture": "wave"}
     if re.search(r"\b(tchau|ate logo|ate mais|ate breve|goodbye|bye)\b", text):
         return {"expression": "neutral", "gesture": "wave"}
