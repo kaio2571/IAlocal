@@ -3035,7 +3035,7 @@ class HttpSecurityTests(unittest.TestCase):
             return {"model": model, "content": "Olá."}
 
         with mock.patch.object(agent, "ollama_chat", side_effect=fake_chat), \
-             mock.patch.object(agent, "ollama_avatar_expression") as select, \\
+             mock.patch.object(agent, "ollama_avatar_expression") as select, \
              mock.patch.object(agent, "resolve_avatar_gesture_intent") as gesture_select:
             status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
 
