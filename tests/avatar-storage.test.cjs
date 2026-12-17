@@ -97,13 +97,13 @@ async function main() {
   const modernVrm = makeGlb(vrm1Document());
   const legacyInspection = await inspectAvatarContainer(legacyVrm);
   const modernInspection = await inspectAvatarContainer(modernVrm);
-  assert.equal(legacyInspection && legacyInspection.kind, "vrm", "VRM 1.0 should be recognized");
-  assert.equal(legacyInspection && legacyInspection.format, "VRM 1.0", "VRM 1.0 format should be reported");
-  assert.equal(legacyInspection && legacyInspection.humanoidBoneCount, 3, "VRM 1.0 humanoid bones should be counted");
-  assert.equal(legacyInspection && legacyInspection.expressionCount, 2, "VRM 1.0 blend-shape presets should be counted");
+  assert.equal(legacyInspection && legacyInspection.kind, "vrm", "VRM 0.0 should be recognized");
+  assert.equal(legacyInspection && legacyInspection.format, "VRM 0.0", "VRM 0.0 format should be reported");
+  assert.equal(legacyInspection && legacyInspection.humanoidBoneCount, 3, "VRM 0.0 humanoid bones should be counted");
+  assert.equal(legacyInspection && legacyInspection.expressionCount, 2, "VRM 0.0 blend-shape presets should be counted");
   assert.equal(modernInspection && modernInspection.kind, "vrm", "VRM 1.0 should be recognized");
   assert.equal(modernInspection && modernInspection.format, "VRM 1.0", "VRM 1.0 format should be reported");
-  assert.equal(await AvatarStore.isValidModel(legacyVrm), true, "VRM 1.0 should pass the import contract");
+  assert.equal(await AvatarStore.isValidModel(legacyVrm), true, "VRM 0.0 should pass the import contract");
   assert.equal(await AvatarStore.isValidModel(modernVrm), true, "VRM 1.0 should pass the import contract");
 
   const malformedVrm = vrm0Document();
