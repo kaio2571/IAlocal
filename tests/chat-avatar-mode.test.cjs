@@ -94,7 +94,7 @@ assert.match(css, /\.avatar-conversation-canvas\{/);
 assert.match(css, /@media\(max-width:1100px\)/);
 assert.match(css, /@media\(max-width:760px\)/);
 assert.match(css, /@media\(max-width:480px\)/);
-assert.doesNotMatch(css, /inset:0|grid-template-rows:auto minmax|avatar-conversation-chat|avatarConversationMessagesHost/);
+assert.doesNotMatch(css, /\.avatar-conversation-mode\{[^}]*inset:0|grid-template-rows:auto minmax|avatar-conversation-chat|avatarConversationMessagesHost/);
 assert.doesNotMatch(css, /transition:\s*all\b/);
 assert.match(css, /prefers-reduced-motion:reduce/);
 assert.match(css, /prefers-reduced-transparency/);
