@@ -47,7 +47,7 @@ assert.ok(!runtime.includes("result.hidden = sessionActive"));
 assert.ok(runtime.includes('sessions/" + encodeURIComponent(sessionId) + "/cancel'));
 assert.ok(runtime.includes("error.details = payload.details"));
 
-assert.ok(agent.includes('VERSION = "0.31.58"'));
+assert.ok(agent.includes('VERSION = "0.31.59"'));
 assert.ok(agent.includes('r"/v1/agents/team/sessions/([a-f0-9]{32})/cancel"'));
 assert.ok(agent.includes("cancel_team_session(cancel_match.group(1))"));
 assert.ok(workspace.includes("def cancel_team_session("));
