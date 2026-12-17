@@ -251,7 +251,6 @@ if (document.body.dataset.page === 'chat') {
       requestAnimationFrame(() => {
         if (!visible) return;
         renderer?.resize();
-        closeButton?.focus();
         startTick();
       });
       window.dispatchEvent(new CustomEvent('ialocal-avatar-visibility', { detail: { visible: true } }));
