@@ -718,6 +718,14 @@ if (document.body.dataset.page === 'chat') {
     if (event.detail) queueAudioEnvelope(event.detail);
   });
   closeButton?.addEventListener('click', () => closeImmersive());
+  // The close control is the deliberate focus target in immersive mode.
+  // Handle Escape on the target itself as a fallback to document shortcuts.
+  closeButton?.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || overlay?.hidden !== false) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeImmersive();
+  }, true);
   // Capture Escape before nested chat controls or popovers can stop propagation.
   // The modal owns Escape before document-level Chat popovers can process it.
   document.addEventListener('keydown', handleOverlayKeydown, true);
