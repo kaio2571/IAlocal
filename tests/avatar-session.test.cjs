@@ -6,6 +6,8 @@ const assert = require("node:assert/strict");
 async function main() {
   const {
     OPENANI_AUTO_GESTURES,
+    OPENANI_POSE_STARTUP_TIMEOUT_MS,
+    OPENANI_POSE_STALE_TIMEOUT_MS,
     normalizeOpenAniReaction,
     resolveOpenAniMotionPreset,
     sanitizeOpenAniGesture,
@@ -16,6 +18,31 @@ async function main() {
     "wave", "wave-high", "wave-left", "wave-both",
     "heart", "heart-cheek", "heart-send"
   ]);
+
+  assert.equal(OPENANI_POSE_STARTUP_TIMEOUT_MS, 30000);
+  assert.equal(OPENANI_POSE_STALE_TIMEOUT_MS, 8000);
+  const scheduledTimers = [];
+  const clearedTimers = [];
+  const watchdogSession = new AvatarSessionCoordinator({
+    fetchImpl: async () => { throw new Error("unexpected network call"); },
+    setTimer: (callback, delay) => {
+      const timer = { callback, delay };
+      scheduledTimers.push(timer);
+      return timer;
+    },
+    clearTimer: timer => clearedTimers.push(timer)
+  });
+  watchdogSession.active = true;
+  watchdogSession.resetStreamWatchdog();
+  assert.equal(scheduledTimers[0].delay, OPENANI_POSE_STARTUP_TIMEOUT_MS,
+    "initial prefetch must receive a startup grace period");
+  watchdogSession.firstPoseReceived = true;
+  watchdogSession.resetStreamWatchdog();
+  assert.equal(scheduledTimers[1].delay, OPENANI_POSE_STALE_TIMEOUT_MS,
+    "steady-state pose loss must use the shorter liveness deadline");
+  assert.ok(clearedTimers.includes(scheduledTimers[0]),
+    "resetting the watchdog must cancel the previous timer");
+
 
   const reactions = new Map([
     ["joy", "Happy"], ["happy", "Happy"],
