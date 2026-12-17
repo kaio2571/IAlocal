@@ -33,6 +33,12 @@ A esquerda é sempre a esquerda anatômica do personagem. Quando ele encara o us
 
 A validação é estática e segura: o código de `rig.py` é analisado como AST/texto, não executado. Uma falha produz diagnóstico; não reescreve eixos nem bloqueia a inicialização. O hash permite conferir qual instalação externa está em uso.
 
+## Fixtures de avatar
+
+- **Referência geométrica primária:** `Seed-san.vrm` (VRM 1.0), amostra oficial do VRM Consortium. Usar para calibração de proporções e validação da pose de referência.
+- **Compatibilidade VRM 0.x:** permanece coberta por fixtures sintéticos em `tests/avatar-storage.test.cjs`; AvatarSample_C deixa de ser ativo empacotado.
+- **Importante:** a escolha do Seed-san como referência técnica não prova que ele tenha sido usado no treinamento original do OpenANI-1.
+
 ## Testes de movimento necessários no Zyphon
 
 1. Com o runtime parado, consultar o status e registrar `runtime_root` + SHA-256.

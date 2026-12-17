@@ -9,7 +9,7 @@ const KEYS = Object.freeze({
   defaultMeta: 'bundled-avatar-meta-v1',
   settings: 'avatar-settings-v1'
 });
-const DEFAULT_AVATAR_URL = new URL('./avatars/AvatarSample_C.vrm', import.meta.url);
+const DEFAULT_AVATAR_URL = new URL('./avatars/Seed-san.vrm', import.meta.url);
 let bundledDefaultPromise = null;
 const MAX_GLB_BYTES = 80 * 1024 * 1024;
 
@@ -267,7 +267,7 @@ async function loadBundledDefault() {
       if (cachedInspection && cachedInspection.kind === 'vrm') {
         const metadata = cachedMetadata || {
           ...cachedInspection,
-          importedFile: 'AvatarSample_C.vrm',
+          importedFile: 'Seed-san.vrm',
           source: 'bundled-default'
         };
         if (!cachedMetadata) await write(KEYS.defaultMeta, metadata);
@@ -284,7 +284,7 @@ async function loadBundledDefault() {
       }
       const metadata = {
         ...inspection,
-        importedFile: 'AvatarSample_C.vrm',
+        importedFile: 'Seed-san.vrm',
         source: 'bundled-default'
       };
       await writeMany([

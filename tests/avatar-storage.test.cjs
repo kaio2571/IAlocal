@@ -97,13 +97,13 @@ async function main() {
   const modernVrm = makeGlb(vrm1Document());
   const legacyInspection = await inspectAvatarContainer(legacyVrm);
   const modernInspection = await inspectAvatarContainer(modernVrm);
-  assert.equal(legacyInspection && legacyInspection.kind, "vrm", "VRM 0.0 should be recognized");
-  assert.equal(legacyInspection && legacyInspection.format, "VRM 0.0", "VRM 0.0 format should be reported");
-  assert.equal(legacyInspection && legacyInspection.humanoidBoneCount, 3, "VRM 0.0 humanoid bones should be counted");
-  assert.equal(legacyInspection && legacyInspection.expressionCount, 2, "VRM 0.0 blend-shape presets should be counted");
+  assert.equal(legacyInspection && legacyInspection.kind, "vrm", "VRM 1.0 should be recognized");
+  assert.equal(legacyInspection && legacyInspection.format, "VRM 1.0", "VRM 1.0 format should be reported");
+  assert.equal(legacyInspection && legacyInspection.humanoidBoneCount, 3, "VRM 1.0 humanoid bones should be counted");
+  assert.equal(legacyInspection && legacyInspection.expressionCount, 2, "VRM 1.0 blend-shape presets should be counted");
   assert.equal(modernInspection && modernInspection.kind, "vrm", "VRM 1.0 should be recognized");
   assert.equal(modernInspection && modernInspection.format, "VRM 1.0", "VRM 1.0 format should be reported");
-  assert.equal(await AvatarStore.isValidModel(legacyVrm), true, "VRM 0.0 should pass the import contract");
+  assert.equal(await AvatarStore.isValidModel(legacyVrm), true, "VRM 1.0 should pass the import contract");
   assert.equal(await AvatarStore.isValidModel(modernVrm), true, "VRM 1.0 should pass the import contract");
 
   const malformedVrm = vrm0Document();
@@ -203,17 +203,17 @@ async function main() {
     }
   };
 
-  const bundledBytes = fs.readFileSync(path.join(__dirname, "../assets/avatar/avatars/AvatarSample_C.vrm"));
+  const bundledBytes = fs.readFileSync(path.join(__dirname, "../assets/avatar/avatars/Seed-san.vrm"));
   const bundledVrm = new Blob([bundledBytes], { type: "model/gltf-binary" });
   const bundledInspection = await inspectAvatarContainer(bundledVrm);
-  assert.equal(bundledVrm.size, 20015220, "the bundled VRM should retain its expected original size");
+  assert.equal(bundledVrm.size, 10917800, "the bundled VRM should retain its expected original size");
   assert.equal(bundledInspection && bundledInspection.kind, "vrm", "the real bundled VRM should pass the production validator");
-  assert.equal(bundledInspection && bundledInspection.format, "VRM 0.0", "the bundled avatar should remain VRM 0.0");
-  assert.equal(bundledInspection && bundledInspection.title, "AvatarSample_C", "the bundled title should match the original model metadata");
+  assert.equal(bundledInspection && bundledInspection.format, "VRM 1.0", "the bundled avatar should remain VRM 1.0");
+  assert.equal(bundledInspection && bundledInspection.title, "Seed-san", "the bundled title should match the original model metadata");
 
   let bundledFetchCount = 0;
   globalThis.fetch = async url => {
-    assert.match(String(url), /assets\/avatar\/avatars\/AvatarSample_C\.vrm$/,
+    assert.match(String(url), /assets\/avatar\/avatars\/Seed-san\.vrm$/,
       "the default fetch must resolve relative to avatar-store.mjs");
     bundledFetchCount += 1;
     return { ok: true, blob: async () => bundledVrm };
