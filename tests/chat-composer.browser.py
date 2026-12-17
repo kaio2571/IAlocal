@@ -765,6 +765,7 @@ def main() -> int:
               return {
                 x:rect.x,y:rect.y,right:rect.right,bottom:rect.bottom,width:rect.width,height:rect.height,
                 stageWidth:stage.width,stageHeight:stage.height,
+                monitorTop:document.querySelector("#ialocalResourceMonitor").getBoundingClientRect().top,
                 documentWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,viewportHeight:innerHeight
               };
             }""")
@@ -782,6 +783,9 @@ def main() -> int:
             )
             assert panel_metrics["bottom"] <= panel_metrics["viewportHeight"], (
                 f"avatar panel must not extend below the viewport: {panel_metrics}"
+            )
+            assert panel_metrics["bottom"] < panel_metrics["monitorTop"], (
+                f"avatar panel must not cover the existing resource monitor: {panel_metrics}"
             )
             assert panel_metrics["documentWidth"] <= panel_metrics["viewportWidth"], (
                 f"avatar panel must not introduce horizontal page overflow: {panel_metrics}"
@@ -846,6 +850,7 @@ def main() -> int:
                 panelX:panel.x,panelY:panel.y,panelRight:panel.right,panelBottom:panel.bottom,
                 panelWidth:panel.width,panelHeight:panel.height,
                 stageWidth:stage.width,stageHeight:stage.height,
+                monitorTop:document.querySelector("#ialocalResourceMonitor").getBoundingClientRect().top,
                 documentWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,viewportHeight:innerHeight
               };
             }""")
@@ -860,6 +865,9 @@ def main() -> int:
             )
             assert mobile_metrics["panelBottom"] <= mobile_metrics["viewportHeight"], (
                 f"mobile avatar panel must not extend below the viewport: {mobile_metrics}"
+            )
+            assert mobile_metrics["panelBottom"] < mobile_metrics["monitorTop"], (
+                f"mobile avatar panel must not cover the existing resource monitor: {mobile_metrics}"
             )
             assert mobile_metrics["documentWidth"] <= mobile_metrics["viewportWidth"], (
                 f"mobile avatar panel must not cause horizontal overflow: {mobile_metrics}"
