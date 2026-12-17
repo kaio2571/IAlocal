@@ -769,7 +769,7 @@ def main() -> int:
 
             # Escape closes the presentation and restores the original Chat nodes and focus.
             page.keyboard.press("Escape")
-            assert page.locator("#avatarConversationMode").is_hidden()
+            page.locator("#avatarConversationMode").wait_for(state="hidden", timeout=5000)
             assert page.locator("#chatMessages").evaluate("(node) => node === window.__avatarMessagesNode")
             assert page.locator("#chatForm").evaluate("(node) => node === window.__avatarComposerNode")
             assert page.locator("#chatMessages").evaluate("(node) => node.parentElement.id") == "chatPanel"
@@ -797,7 +797,7 @@ def main() -> int:
             assert mobile_metrics["documentWidth"] <= mobile_metrics["viewportWidth"], f"mobile immersive mode overflows: {mobile_metrics}"
             page.screenshot(path=str(artifacts / "avatar-conversation-mobile.png"),full_page=True,animations="disabled")
             page.locator("#avatarConversationClose").click()
-            assert page.locator("#avatarConversationMode").is_hidden()
+            page.locator("#avatarConversationMode").wait_for(state="hidden", timeout=5000)
             page.set_viewport_size({"width": 1440, "height": 900})
             page.locator(".chat-avatar-open-button").first.click()
             page.screenshot(path=str(artifacts / "avatar-conversation-desktop.png"),full_page=True,animations="disabled")
