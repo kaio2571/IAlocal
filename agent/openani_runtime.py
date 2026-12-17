@@ -532,28 +532,43 @@ class OpenAniRuntime:
             self._stream_active = True
         interval = 1.0 / fps
         deadline = time.monotonic()
+        startup_deadline = deadline + 25.0
+        first_pose_received = False
         consecutive_failures = 0
+        last_failure = "openani_pose_stream_stale"
         try:
             while True:
                 time_ms, state = self._session_clock_snapshot(session_id)
                 sample_started = time.monotonic()
                 try:
-                    pose = self.sample(time_ms, state, session_id=session_id, timeout=2.0)
+                    pose = self.sample(
+                        time_ms, state, session_id=session_id,
+                        timeout=2.0 if first_pose_received else 5.0,
+                    )
                     latency = time.monotonic() - sample_started
                     if latency <= 0.5:
                         consecutive_failures = 0
+                        first_pose_received = True
                         yield pose
                     else:
+                        last_failure = "openani_pose_stream_stale"
                         consecutive_failures += 1
                 except OpenAniError as exc:
                     if str(exc) in {"openani_session_expired", "openani_producer_not_running"}:
                         return
+                    last_failure = str(exc)[:120]
                     consecutive_failures += 1
-                    if consecutive_failures >= 4:
-                        yield {"type": "error", "error": str(exc)[:120]}
+
+                if not first_pose_received:
+                    # The producer sends ready before its initial prefetch has
+                    # necessarily yielded two frames. Keep startup bounded, but
+                    # do not spend the steady-state 4-frame error budget while
+                    # the first valid pose is still warming up.
+                    if time.monotonic() >= startup_deadline:
+                        yield {"type": "error", "error": "openani_pose_startup_timeout"}
                         return
-                if consecutive_failures >= 4:
-                    yield {"type": "error", "error": "openani_pose_stream_stale"}
+                elif consecutive_failures >= 4:
+                    yield {"type": "error", "error": last_failure}
                     return
                 deadline += interval
                 now = time.monotonic()
