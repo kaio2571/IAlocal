@@ -210,7 +210,7 @@ class OpenAniRuntime:
             return {
                 "available": bool(code_root and python),
                 "state": "running" if alive else ("ready" if code_root and python else "not_installed"),
-                "device": (self._ready or {}).get("device", self._device_policy),
+                "device": (self._ready or {}).get("device"),
                 "device_policy": self._device_policy,
                 "avatar_uploaded": self.avatar_path.is_file() and not self.avatar_path.is_symlink(),
                 "avatar": self._avatar,
