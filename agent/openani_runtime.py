@@ -320,8 +320,23 @@ class OpenAniRuntime:
             raise OpenAniError("openani_producer_exited")
         return message
 
-    def start(self, device: str = "cpu") -> dict[str, Any]:
-        if device not in {"cpu", "cuda"}:
+    @staticmethod
+    def producer_command(
+        python: Path, code_root: Path, avatar_path: Path, device: str = "auto",
+    ) -> list[str]:
+        """Build a producer command; auto delegates backend selection to PyTorch."""
+        if device not in {"auto", "cpu", "cuda"}:
+            raise OpenAniError("openani_device_invalid")
+        command = [
+            str(python), "-u", str(code_root / "openani_producer.py"),
+            "--avatar", str(avatar_path),
+        ]
+        if device != "auto":
+            command.extend(["--device", device])
+        return command
+
+    def start(self, device: str = "auto") -> dict[str, Any]:
+        if device not in {"auto", "cpu", "cuda"}:
             raise OpenAniError("openani_device_invalid")
         with self._lock:
             if self._process is not None and self._process.poll() is None and self._ready:
@@ -353,10 +368,7 @@ class OpenAniRuntime:
                 self._log_stream = self.log_path.open("a", encoding="utf-8")
                 os.chmod(self.log_path, 0o600)
                 self._process = subprocess.Popen(
-                    [
-                        str(python), "-u", str(code_root / "openani_producer.py"),
-                        "--avatar", str(self.avatar_path), "--device", device,
-                    ],
+                    self.producer_command(python, code_root, self.avatar_path, device),
                     cwd=code_root,
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
