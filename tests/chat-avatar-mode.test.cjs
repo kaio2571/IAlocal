@@ -82,6 +82,18 @@ assert.match(app, /updateAvatarConversationActions\(window\.IAlocalAvatar\?\.ava
 assert.match(app, /const latestMessageIndex=state\.messages\.length-1/);
 assert.match(app, /const isLatestAssistantResponse=messageIndex===latestMessageIndex/);
 assert.match(app, /if\s*\(isLatestAssistantResponse\)\s*header\.appendChild\(createAvatarConversationAction\(\)\)/);
+assert.doesNotMatch(app, /avatar-conversation-open|avatarDialog/,
+  "the Chat must not retain modal-only Escape or scroll behavior for the avatar");
+const chatAutoFollowStart = app.indexOf("function scrollChatToLatest(force=false){");
+const chatAutoFollowEnd = app.indexOf("\\n  window.addEventListener(\\"scroll\\"", chatAutoFollowStart);
+assert.ok(chatAutoFollowStart >= 0 && chatAutoFollowEnd > chatAutoFollowStart,
+  "Chat auto-follow must remain defined independently of avatar visibility");
+const chatAutoFollow = app.slice(chatAutoFollowStart, chatAutoFollowEnd);
+assert.match(chatAutoFollow, /followLatestDuringGeneration/,
+  "the Chat must preserve its regular follow-latest preference");
+assert.doesNotMatch(chatAutoFollow, /immersive|avatar-conversation-open/,
+  "the non-modal avatar must not change the Chat scroll contract");
+
 assert.doesNotMatch(app, /article\.appendChild\(avatarAction\)/);
 
 assert.match(css, /position:fixed/);
