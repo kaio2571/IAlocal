@@ -194,7 +194,7 @@ export class AvatarSessionCoordinator {
     return this.stateFlushPromise;
   }
 
-  async start(avatarBlob, { device = 'cpu' } = {}) {
+  async start(avatarBlob, { device = 'auto' } = {}) {
     if (this.active && this.ready) return this.ready;
     if (this.starting) throw new Error('openani_session_starting');
     if (!(avatarBlob instanceof Blob) || avatarBlob.size < 1024 || avatarBlob.size > 80 * 1024 * 1024) {
@@ -261,6 +261,8 @@ export class AvatarSessionCoordinator {
       const sessionId = this.sessionId;
       this.active = false;
       this.sessionId = null;
+      this.availableGestures.clear();
+      this.ready = null;
       this.pendingSpeech = [];
       if (sessionId) {
         try {
