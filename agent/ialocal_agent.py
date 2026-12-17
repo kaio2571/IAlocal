@@ -4782,7 +4782,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 if route == "/v1/avatar/openani/start":
                     if set(payload) not in (set(), {"device"}):
                         raise openani_runtime.OpenAniError("openani_start_payload_invalid")
-                    result = manager.start(device=payload.get("device", "cpu"))
+                    result = manager.start(device=payload.get("device", "auto"))
                     self._json(200, result)
                 elif route == "/v1/avatar/openani/state":
                     if set(payload) != {"session_id", "time_ms", "state"}:
