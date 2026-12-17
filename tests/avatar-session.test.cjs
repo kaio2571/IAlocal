@@ -1,0 +1,90 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+"use strict";
+
+const assert = require("node:assert/strict");
+
+async function main() {
+  const {
+    OPENANI_AUTO_GESTURES,
+    normalizeOpenAniReaction,
+    resolveOpenAniMotionPreset,
+    sanitizeOpenAniGesture,
+    AvatarSessionCoordinator
+  } = await import("../assets/avatar/avatar-session.mjs");
+
+  assert.deepEqual(OPENANI_AUTO_GESTURES, [
+    "wave", "wave-high", "wave-left", "wave-both",
+    "heart", "heart-cheek", "heart-send"
+  ]);
+
+  const reactions = new Map([
+    ["joy", "Happy"], ["happy", "Happy"],
+    ["curiosity", "Puzzled"], ["curious", "Puzzled"],
+    ["surprise", "Puzzled"], ["surprised", "Puzzled"],
+    ["sadness", "Frustrated"], ["sad", "Frustrated"],
+    ["anger", "Irritated"], ["angry", "Irritated"],
+    ["neutral", "Neutral"], ["unknown", "Neutral"]
+  ]);
+  for (const [input, expected] of reactions) {
+    assert.equal(normalizeOpenAniReaction(input), expected, "reaction mapping: " + input);
+  }
+
+  assert.equal(resolveOpenAniMotionPreset("joy"), "lively");
+  assert.equal(resolveOpenAniMotionPreset("curiosity"), "weight-shift");
+  assert.equal(resolveOpenAniMotionPreset("surprise"), "weight-shift");
+  assert.equal(resolveOpenAniMotionPreset("anger"), "weight-shift");
+  assert.equal(resolveOpenAniMotionPreset("sadness"), "calm");
+  assert.equal(resolveOpenAniMotionPreset("neutral"), "calm");
+  assert.equal(resolveOpenAniMotionPreset("joy", "calm"), "calm");
+  assert.equal(resolveOpenAniMotionPreset("joy", "weight-shift"), "weight-shift");
+  assert.equal(resolveOpenAniMotionPreset("joy", "invalid"), "lively");
+
+  assert.equal(sanitizeOpenAniGesture("WAVE"), "wave");
+  assert.equal(sanitizeOpenAniGesture("heart-send"), "heart-send");
+  for (const value of ["hem", "walk", "wave;rm -rf", "", null, 1, {}]) {
+    assert.equal(sanitizeOpenAniGesture(value), null, "gesture must be allowlisted");
+  }
+
+  const session = new AvatarSessionCoordinator({
+    fetchImpl: async () => { throw new Error("unexpected network call"); },
+    now: () => 500
+  });
+  session.active = true;
+  session.sessionId = "a".repeat(32);
+  session.startedAtMs = 100;
+  session.availableGestures = new Set(["wave"]);
+  const calls = [];
+  session.request = async (path, options) => {
+    calls.push({ path, options });
+    return { queued: true, name: "wave" };
+  };
+  const queued = await session.gesture("wave", 3.6, 400);
+  assert.deepEqual(queued, { queued: true, name: "wave" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].path, "/gesture");
+  assert.deepEqual(JSON.parse(calls[0].options.body), {
+    session_id: "a".repeat(32),
+    name: "wave",
+    start_ms: 300,
+    duration_sec: 3.6
+  });
+  assert.equal(await session.gesture("hem"), false);
+  assert.equal(calls.length, 1, "unsupported gesture must not reach the endpoint");
+
+  const stateSession = new AvatarSessionCoordinator({
+    fetchImpl: async () => { throw new Error("unexpected network call"); }
+  });
+  stateSession.setConversationState({ expression: "joy" });
+  assert.equal(stateSession.state.reaction, "Happy");
+  assert.equal(stateSession.state.motion_preset, "lively");
+  stateSession.setConversationState({ expression: "curiosity" });
+  assert.equal(stateSession.state.reaction, "Puzzled");
+  assert.equal(stateSession.state.motion_preset, "weight-shift");
+  stateSession.setConversationState({ expression: "sadness" });
+  assert.equal(stateSession.state.reaction, "Frustrated");
+  assert.equal(stateSession.state.motion_preset, "calm");
+
+  console.log("OpenANI semantic reaction, motion-style and gesture routing tests passed.");
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });
