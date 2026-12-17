@@ -103,6 +103,8 @@ if (document.body.dataset.page === 'chat') {
     if (openAniActive || openAniStarting || !visible || !renderer || !renderer.loaded || !renderer.vrm) return;
     openAniStarting = true;
     openAniPendingSpeech = [];
+    if (stage) stage.dataset.motionEngine = 'openani-loading';
+    setStatus('Iniciando OpenANI generativo · verificando runtime e checkpoints; VRMA permanece como fallback.');
     try {
       const blob = avatarBlob || await AvatarStore.getModel();
       if (!(blob instanceof Blob) || blob.size < 1024 || blob.size > 80 * 1024 * 1024) {
@@ -119,6 +121,7 @@ if (document.body.dataset.page === 'chat') {
         onError: error => {
           console.warn('OpenANI pose stream unavailable; restoring VRMA/RMS fallback:', error);
           openAniActive = false;
+          if (stage) stage.dataset.motionEngine = 'vrma-fallback';
           if (renderer) renderer.clearLivePose();
           if (visible) syncChatBodyAnimation();
           setStatus('OpenANI perdeu conexão · retomando VRMA e sincronismo RMS.');
@@ -136,6 +139,7 @@ if (document.body.dataset.page === 'chat') {
         throw new Error('openani_producer_not_ready');
       }
       openAniActive = true;
+      if (stage) stage.dataset.motionEngine = 'openani';
       setStatus('OpenANI generativo ativo · dispositivo automático · ' + Number(ready.gestures?.length || 0) + ' gestos disponíveis.');
       for (const chunk of openAniPendingSpeech.splice(0)) session.queueSpeechChunk(chunk);
       for (const gesture of openAniPendingGestures.splice(0)) {
@@ -156,6 +160,7 @@ if (document.body.dataset.page === 'chat') {
         try { await session.stop(); } catch {}
       }
       console.warn('OpenANI runtime unavailable; preserving VRMA fallback:', error);
+      if (stage) stage.dataset.motionEngine = 'vrma-fallback';
       const reason = String(error && error.message || 'falha desconhecida')
         .replace(/[^a-zA-Z0-9_.:-]/g, '_').slice(0, 100);
       setStatus('OpenANI indisponível (' + reason + ') · mantendo as animações VRMA.');
