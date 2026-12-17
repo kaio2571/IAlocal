@@ -62,6 +62,25 @@ assert.match(chatModule, /document\.addEventListener\(\x27keydown\x27, handleOve
 assert.match(chatModule, /closeButton\?\.addEventListener\('keydown'/);
 assert.match(chatModule, /overlay\.style\.display = 'none'/);
 assert.match(chatModule, /overlay\.style\.removeProperty\('display'\)/);
+const closeImplementation = chatModule.slice(
+  chatModule.indexOf("function closeImmersive"),
+  chatModule.indexOf("function isEngaged")
+);
+const closeDialogIndex = closeImplementation.indexOf("overlay.hidden = true");
+const stopAnimationIndex = closeImplementation.indexOf("runCleanup('body animation'");
+assert.ok(closeDialogIndex >= 0 && stopAnimationIndex > closeDialogIndex,
+  "dialog must close before renderer and animation cleanup");
+assert.match(closeImplementation, /const runCleanup = \(label, operation\)/);
+assert.match(closeImplementation, /runCleanup\('restore messages'/);
+assert.match(closeImplementation, /runCleanup\('restore composer'/);
+const stopOpenAniImplementation = chatModule.slice(
+  chatModule.indexOf("async function stopOpenAni"),
+  chatModule.indexOf("function queueOpenAniSpeechChunk")
+);
+assert.doesNotMatch(stopOpenAniImplementation, /renderer\.clearLivePose\(\)/,
+  "OpenANI teardown must not duplicate renderer pose cleanup");
+assert.match(chatModule, /const hadActiveAnimation = Boolean\(activeBodyAnimationId\)/);
+
 assert.match(chatModule, /queueOpenAniSpeechChunk/);
 assert.match(coordinator, /this\.request\('\/avatar'/);
 assert.match(coordinator, /this\.request\('\/speech/);
