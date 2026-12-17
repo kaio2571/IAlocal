@@ -63,8 +63,6 @@ def inspect_avatar(data: bytes) -> dict[str, Any]:
         or not isinstance(skins, list) or not skins
     ):
         raise OpenAniError("openani_avatar_humanoid_incomplete")
-    if not isinstance(buffers[0].get("byteLength"), int) or not 0 < buffers[0]["byteLength"] <= binary_length:
-        raise OpenAniError("openani_avatar_glb_invalid")
     valid_skin = False
     for skin in skins:
         joints = skin.get("joints") if isinstance(skin, dict) else None
@@ -82,6 +80,8 @@ def inspect_avatar(data: bytes) -> dict[str, Any]:
         binary_type != 0x004E4942 or binary_length < 4 or binary_length % 4
         or json_end + 8 + binary_length != len(data)
     ):
+        raise OpenAniError("openani_avatar_glb_invalid")
+    if type(buffers[0].get("byteLength")) is not int or not 0 < buffers[0]["byteLength"] <= binary_length:
         raise OpenAniError("openani_avatar_glb_invalid")
 
     extensions = document.get("extensions") or {}
