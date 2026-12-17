@@ -158,6 +158,19 @@ class OpenAniRuntimeTests(unittest.TestCase):
         self.assertEqual(manager.avatar_path.read_bytes(), _glb_vrm("0"))
         self.assertEqual(manager.avatar_path.stat().st_mode & 0o777, 0o600)
 
+    def test_pose_stream_records_use_real_newline_delimiters(self):
+        message = {
+            "type": "pose",
+            "time_ms": 33,
+            "rotations": {"hips": [0.0, 0.0, 0.0, 1.0]},
+        }
+        record = openani_runtime.encode_pose_stream_record(message)
+
+        self.assertTrue(record.endswith(b"\n"))
+        self.assertFalse(record.endswith(b"\\n"))
+        self.assertEqual(record.count(b"\n"), 1)
+        self.assertEqual(json.loads(record), message)
+
     def test_pose_stream_allows_bounded_prefetch_before_first_pose(self):
         manager = openani_runtime.OpenAniRuntime(self.root / "AI")
         manager._require_session = lambda session_id: None
