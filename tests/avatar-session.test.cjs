@@ -111,6 +111,63 @@ async function main() {
   assert.equal(stateSession.state.reaction, "Frustrated");
   assert.equal(stateSession.state.motion_preset, "calm");
 
+
+  // Regression: native Window timers require the Window receiver. The
+  // coordinator stores the defaults and later invokes them as instance methods.
+  const originalGlobalSetTimeout = globalThis.setTimeout;
+  const originalGlobalClearTimeout = globalThis.clearTimeout;
+  const nativeTimerCalls = [];
+  const nativeClearCalls = [];
+  globalThis.setTimeout = function(callback, delay) {
+    assert.equal(this, globalThis, "default setTimer must retain the global timer receiver");
+    const handle = { callback, delay };
+    nativeTimerCalls.push(handle);
+    return handle;
+  };
+  globalThis.clearTimeout = function(handle) {
+    assert.equal(this, globalThis, "default clearTimer must retain the global timer receiver");
+    nativeClearCalls.push(handle);
+  };
+  try {
+    const nativeTimerSession = new AvatarSessionCoordinator({
+      fetchImpl: async () => { throw new Error("unexpected network call"); }
+    });
+    nativeTimerSession.active = true;
+    nativeTimerSession.resetStreamWatchdog();
+    assert.equal(nativeTimerCalls[0].delay, OPENANI_POSE_STARTUP_TIMEOUT_MS);
+    nativeTimerSession.firstPoseReceived = true;
+    nativeTimerSession.resetStreamWatchdog();
+    assert.equal(nativeTimerCalls[1].delay, OPENANI_POSE_STALE_TIMEOUT_MS);
+    assert.ok(nativeClearCalls.includes(nativeTimerCalls[0]),
+      "watchdog reset must clear its previous native timer");
+    nativeTimerSession.clearTimer(nativeTimerCalls[1]);
+    assert.ok(nativeClearCalls.includes(nativeTimerCalls[1]));
+  } finally {
+    globalThis.setTimeout = originalGlobalSetTimeout;
+    globalThis.clearTimeout = originalGlobalClearTimeout;
+  }
+
+  // Request deadlines and stream watchdogs share the same injectable timer API.
+  const requestTimerCalls = [];
+  const requestClearCalls = [];
+  const requestTimerSession = new AvatarSessionCoordinator({
+    fetchImpl: async () => ({
+      ok: true,
+      headers: { get: () => "" },
+      json: async () => ({})
+    }),
+    setTimer: (callback, delay) => {
+      const handle = { callback, delay };
+      requestTimerCalls.push(handle);
+      return handle;
+    },
+    clearTimer: handle => requestClearCalls.push(handle)
+  });
+  await requestTimerSession.request("/status", { timeoutMs: 321 });
+  assert.equal(requestTimerCalls.length, 1, "request() must use the injected timer");
+  assert.equal(requestTimerCalls[0].delay, 321);
+  assert.deepEqual(requestClearCalls, [requestTimerCalls[0]]);
+
   console.log("OpenANI semantic reaction, motion-style and gesture routing tests passed.");
 }
 
