@@ -2164,13 +2164,13 @@ def heuristic_avatar_motion_intent(assistant_content: str) -> dict[str, Any]:
     text = re.sub(r"[^a-z0-9]+", " ", text).strip()
     if re.match(r"^(ola|oi|bom dia|boa tarde|boa noite|hello|hi|hey|welcome)(?:\\s|$)", text):
         return {"expression": "neutral", "gesture": "wave"}
-    if re.search(r"\\b(tchau|ate logo|ate mais|ate breve|goodbye|bye)\\b", text):
+    if re.search(r"\b(tchau|ate logo|ate mais|ate breve|goodbye|bye)\b", text):
         return {"expression": "neutral", "gesture": "wave"}
-    if re.search(r"\\b(parabens|feliz aniversario|congratulations|well done)\\b", text):
+    if re.search(r"\b(parabens|feliz aniversario|congratulations|well done)\b", text):
         return {"expression": "joy", "gesture": "heart-send"}
-    if re.search(r"\\b(sinto muito|meus sentimentos|lamento pela perda|my condolences)\\b", text):
+    if re.search(r"\b(sinto muito|meus sentimentos|lamento pela perda|my condolences)\b", text):
         return {"expression": "sadness", "gesture": None}
-    if re.search(r"\\b(que descoberta|muito interessante|vamos explorar|curioso)\\b", text):
+    if re.search(r"\b(que descoberta|muito interessante|vamos explorar|curioso)\b", text):
         return {"expression": "curiosity", "gesture": None}
     return neutral
 
