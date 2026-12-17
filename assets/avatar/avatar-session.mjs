@@ -9,14 +9,39 @@ const API_HEADER = 'X-IAlocal-Client';
 const MAX_PENDING_SPEECH = 8;
 const MAX_SPEECH_BYTES = 8 * 1024 * 1024;
 
-function safeReaction(value) {
-  const key = String(value || '').toLowerCase();
-  if (key === 'happy') return 'Happy';
-  if (['puzzled', 'surprised', 'curious'].includes(key)) return 'Puzzled';
+export const OPENANI_AUTO_GESTURES = Object.freeze([
+  'wave', 'wave-high', 'wave-left', 'wave-both',
+  'heart', 'heart-cheek', 'heart-send'
+]);
+const OPENANI_AUTO_GESTURE_SET = new Set(OPENANI_AUTO_GESTURES);
+const OPENANI_MOTION_PRESETS = new Set(['calm', 'lively', 'weight-shift']);
+
+export function sanitizeOpenAniGesture(value) {
+  if (typeof value !== 'string') return null;
+  const name = value.trim().toLowerCase();
+  return OPENANI_AUTO_GESTURE_SET.has(name) ? name : null;
+}
+
+export function normalizeOpenAniReaction(value) {
+  const key = String(value || '').trim().toLowerCase();
+  if (['joy', 'happy'].includes(key)) return 'Happy';
+  if (['curiosity', 'curious', 'puzzled', 'surprise', 'surprised'].includes(key)) return 'Puzzled';
   if (key === 'embarrassed') return 'Embarrassed';
-  if (['frustrated', 'sad'].includes(key)) return 'Frustrated';
-  if (['irritated', 'angry'].includes(key)) return 'Irritated';
+  if (['sadness', 'sad', 'frustrated'].includes(key)) return 'Frustrated';
+  if (['anger', 'angry', 'irritated'].includes(key)) return 'Irritated';
   return 'Neutral';
+}
+
+export function resolveOpenAniMotionPreset(expression, requestedPreset) {
+  if (typeof requestedPreset === 'string' && OPENANI_MOTION_PRESETS.has(requestedPreset)) {
+    return requestedPreset;
+  }
+  const key = String(expression || '').trim().toLowerCase();
+  if (['joy', 'happy'].includes(key)) return 'lively';
+  if (['curiosity', 'curious', 'surprise', 'surprised', 'anger', 'angry', 'irritated'].includes(key)) {
+    return 'weight-shift';
+  }
+  return 'calm';
 }
 
 function safeActivity(generationState, speechState) {
@@ -77,6 +102,7 @@ export class AvatarSessionCoordinator {
     this.streamPromise = null;
     this.streamWatchdog = null;
     this.ready = null;
+    this.availableGestures = new Set();
   }
 
   async request(path, {
@@ -129,11 +155,9 @@ export class AvatarSessionCoordinator {
     const next = {
       pose: 'Front',
       activity: safeActivity(generationState, speechState),
-      reaction: safeReaction(expression),
+      reaction: normalizeOpenAniReaction(expression),
       contact: null,
-      motion_preset: motionPreset === 'lively' || motionPreset === 'weight-shift'
-        ? motionPreset
-        : (String(expression).toLowerCase() === 'happy' ? 'lively' : 'calm')
+      motion_preset: resolveOpenAniMotionPreset(expression, motionPreset)
     };
     if (JSON.stringify(next) === JSON.stringify(this.state)) return;
     this.state = next;
@@ -197,6 +221,11 @@ export class AvatarSessionCoordinator {
         throw new Error('openani_session_handshake_invalid');
       }
       this.sessionId = ready.session_id;
+      this.availableGestures = new Set(
+        (Array.isArray(ready.gestures) ? ready.gestures : [])
+          .map(sanitizeOpenAniGesture)
+          .filter(Boolean)
+      );
       if (this.stopRequested) {
         await this.request('/stop', {
           method: 'POST', contentType: 'application/json',
@@ -295,17 +324,25 @@ export class AvatarSessionCoordinator {
     return this.speechFlushPromise;
   }
 
-  async gesture(name, durationSec = 3, scheduledAtMs = this.now()) {
-    if (!this.active || !this.sessionId) return false;
-    const startMs = Math.max(0, Math.round(scheduledAtMs - this.startedAtMs));
+  async gesture(name, durationSec = 3.6, scheduledAtMs = this.now()) {
+    const safeName = sanitizeOpenAniGesture(name);
+    if (!this.active || !this.sessionId || !safeName ||
+        !this.availableGestures.has(safeName)) return false;
+    const requestedDuration = Number(durationSec);
+    const duration = Math.min(8, Math.max(2,
+      Number.isFinite(requestedDuration) ? requestedDuration : 3.6));
+    const scheduledTime = Number(scheduledAtMs);
+    const startMs = Math.max(0, Math.round(
+      (Number.isFinite(scheduledTime) ? scheduledTime : this.now()) - this.startedAtMs
+    ));
     return this.request('/gesture', {
       method: 'POST',
       contentType: 'application/json',
       body: JSON.stringify({
         session_id: this.sessionId,
-        name,
+        name: safeName,
         start_ms: startMs,
-        duration_sec: durationSec
+        duration_sec: duration
       }),
       timeoutMs: 5000
     });
@@ -384,6 +421,7 @@ export class AvatarSessionCoordinator {
     const sessionId = this.sessionId;
     this.active = false;
     this.sessionId = null;
+    this.availableGestures.clear();
     this.pendingSpeech = [];
     this.pendingState = null;
     try { this.streamController?.abort(); } catch {}
@@ -407,6 +445,7 @@ export class AvatarSessionCoordinator {
     const sessionId = this.sessionId;
     this.active = false;
     this.sessionId = null;
+    this.availableGestures.clear();
     this.pendingSpeech = [];
     this.pendingState = null;
     try { this.streamController?.abort(); } catch {}
