@@ -120,7 +120,7 @@ assert.match(renderer, /get hasLiveBodyPose\(\)\s*\{\s*return this\.liveBonePose
 assert.match(renderer, /get hasLivePose\(\)\s*\{\s*return this\.hasLiveBodyPose \|\| this\.liveFacePose\.size > 0;/);
 assert.doesNotMatch(chatModule, /VRMA|vrma-fallback|bodyAnimation|resolveAvatarChatBodyAnimation|loadChatBodyAnimation|syncChatBodyAnimation/,
   "Chat must not contain the removed clip fallback pipeline");
-assert.match(chatModule, /corpo em repouso/);
+assert.match(chatModule, /pose de referência permanece oculta/);
 
 assert.ok(renderer.includes("availableMorphChannels"));
 assert.ok(renderer.includes("outOfRangeInfluenceCount"));
