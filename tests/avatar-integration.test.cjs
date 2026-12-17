@@ -71,8 +71,12 @@ const stopAnimationIndex = closeImplementation.indexOf("runCleanup('body animati
 assert.ok(closeDialogIndex >= 0 && stopAnimationIndex > closeDialogIndex,
   "dialog must close before renderer and animation cleanup");
 assert.match(closeImplementation, /const runCleanup = \(label, operation\)/);
-assert.match(closeImplementation, /runCleanup\('restore messages'/);
-assert.match(closeImplementation, /runCleanup\('restore composer'/);
+assert.match(closeImplementation, /const messagesReturnPoint = messagesPlaceholder/);
+assert.match(closeImplementation, /const composerReturnPoint = composerPlaceholder/);
+assert.match(closeImplementation, /runCleanup\('restore messages', \(\) => restoreNode\(messagesNode, messagesReturnPoint, chatPanel\)\)/);
+assert.match(closeImplementation, /runCleanup\('restore composer', \(\) => restoreNode\(composerNode, composerReturnPoint, chatPanel\)\)/);
+assert.match(closeImplementation, /runCleanup\('messages fallback'/);
+assert.match(closeImplementation, /runCleanup\('composer fallback'/);
 const stopOpenAniImplementation = chatModule.slice(
   chatModule.indexOf("async function stopOpenAni"),
   chatModule.indexOf("function queueOpenAniSpeechChunk")
