@@ -296,6 +296,7 @@ if (document.body.dataset.page === 'chat') {
     if (!visible) return;
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
       closeImmersive();
       return;
     }
@@ -782,7 +783,8 @@ if (document.body.dataset.page === 'chat') {
   });
   closeButton?.addEventListener('click', () => closeImmersive());
   // Capture Escape before nested chat controls or popovers can stop propagation.
-  document.addEventListener('keydown', handleOverlayKeydown, true);
+  // The modal owns Escape before document-level Chat popovers can process it.
+  window.addEventListener('keydown', handleOverlayKeydown, true);
   window.addEventListener('ialocal-avatar-open', () => openImmersive());
   window.addEventListener('ialocal-avatar-close', () => closeImmersive());
 
