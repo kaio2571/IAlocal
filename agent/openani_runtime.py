@@ -144,6 +144,8 @@ class OpenAniRuntime:
         self.avatar_path = self.state_root / "active-avatar.vrm"
         self.log_path = self.state_root / "producer.log"
         self._lock = threading.RLock()
+        self._write_lock = threading.Lock()
+        self._sample_lock = threading.Lock()
         self._process: subprocess.Popen[str] | None = None
         self._stdout_thread: threading.Thread | None = None
         self._messages: queue.Queue[dict[str, Any]] = queue.Queue()
@@ -152,6 +154,16 @@ class OpenAniRuntime:
         self._log_stream: Any = None
         self._last_activity = time.monotonic()
         self._monitor_thread: threading.Thread | None = None
+        self._session_id: str | None = None
+        self._session_started_monotonic = 0.0
+        self._client_clock_anchor_ms = 0
+        self._client_clock_anchor_monotonic = 0.0
+        self._last_sample_time_ms = 0
+        self._session_state: dict[str, Any] = {
+            "pose": "Front", "activity": "Idle", "reaction": "Neutral",
+            "contact": None, "motion_preset": "calm",
+        }
+        self._stream_active = False
 
     @staticmethod
     def _safe_directory(path: Path) -> None:
@@ -201,6 +213,8 @@ class OpenAniRuntime:
                 "avatar": self._avatar,
                 "face": bool(self._ready and self._ready.get("face")),
                 "gestures": list(self._ready.get("gestures") or []) if self._ready else [],
+                "session_id": self._session_id if alive else None,
+                "stream_active": bool(alive and self._stream_active),
                 "runtime_root": str(code_root) if code_root else None,
                 "reason": None if code_root and python else "openani_runtime_not_installed",
             }
@@ -250,15 +264,49 @@ class OpenAniRuntime:
             self._messages.put({"type": "__process_exit", "return_code": process.poll()})
 
     def _send(self, payload: dict[str, Any]) -> None:
-        process = self._process
-        if process is None or process.poll() is not None or process.stdin is None:
-            raise OpenAniError("openani_producer_not_running")
-        try:
-            line = json.dumps(payload, separators=(",", ":"), allow_nan=False)
-            process.stdin.write(line + "\n")
-            process.stdin.flush()
-        except (OSError, ValueError):
-            raise OpenAniError("openani_producer_write_failed") from None
+        with self._write_lock:
+            process = self._process
+            if process is None or process.poll() is not None or process.stdin is None:
+                raise OpenAniError("openani_producer_not_running")
+            try:
+                line = json.dumps(payload, separators=(",", ":"), allow_nan=False)
+                process.stdin.write(line + "\n")
+                process.stdin.flush()
+            except (OSError, ValueError):
+                raise OpenAniError("openani_producer_write_failed") from None
+
+    def _require_session(self, session_id: str) -> None:
+        if not isinstance(session_id, str) or not re.fullmatch(r"[a-f0-9]{32}", session_id):
+            raise OpenAniError("openani_session_invalid")
+        with self._lock:
+            if not self._session_id or self._session_id != session_id:
+                raise OpenAniError("openani_session_expired")
+            if self._process is None or self._process.poll() is not None:
+                raise OpenAniError("openani_producer_not_running")
+            self._last_activity = time.monotonic()
+
+    @staticmethod
+    def _normalize_state(state: dict[str, Any]) -> dict[str, Any]:
+        allowed = {"pose", "activity", "reaction", "contact", "motion_preset"}
+        if not isinstance(state, dict) or set(state) - allowed:
+            raise OpenAniError("openani_sample_state_invalid")
+        activity = state.get("activity") or "Idle"
+        reaction = state.get("reaction") or "Neutral"
+        pose = state.get("pose") or "Front"
+        if activity not in {"Idle", "Thinking", "Generating", "Speaking", "Paused"}:
+            raise OpenAniError("openani_sample_state_invalid")
+        if reaction not in {"Neutral", "Happy", "Puzzled", "Embarrassed", "Frustrated", "Irritated"}:
+            raise OpenAniError("openani_sample_state_invalid")
+        preset = state.get("motion_preset")
+        if preset not in {"calm", "lively", "weight-shift"}:
+            preset = "calm"
+        return {
+            "pose": str(pose)[:32],
+            "activity": activity,
+            "reaction": reaction,
+            "contact": None,
+            "motion_preset": preset,
+        }
 
     def _next_message(self, timeout: float) -> dict[str, Any]:
         try:
@@ -276,7 +324,15 @@ class OpenAniRuntime:
             raise OpenAniError("openani_device_invalid")
         with self._lock:
             if self._process is not None and self._process.poll() is None and self._ready:
-                return {"ready": True, **self._ready, "already_running": True}
+                if self._session_id is None:
+                    self._session_id = uuid.uuid4().hex
+                    self._session_started_monotonic = time.monotonic()
+                    self._client_clock_anchor_monotonic = self._session_started_monotonic
+                return {
+                    "ready": True, **self._ready,
+                    "session_id": self._session_id,
+                    "already_running": True,
+                }
             code_root, python = self._runtime_paths()
             if code_root is None or python is None:
                 raise OpenAniError("openani_runtime_not_installed")
@@ -336,11 +392,25 @@ class OpenAniRuntime:
                     raise OpenAniError("openani_producer_handshake_invalid")
                 self._ready = ready
                 self._last_activity = time.monotonic()
+                self._session_id = uuid.uuid4().hex
+                self._session_started_monotonic = self._last_activity
+                self._client_clock_anchor_ms = 0
+                self._client_clock_anchor_monotonic = self._session_started_monotonic
+                self._last_sample_time_ms = 0
+                self._session_state = {
+                    "pose": "Front", "activity": "Idle", "reaction": "Neutral",
+                    "contact": None, "motion_preset": "calm",
+                }
+                self._stream_active = False
                 self._monitor_thread = threading.Thread(
                     target=self._watch_idle, name="ialocal-openani-idle-watch", daemon=True
                 )
                 self._monitor_thread.start()
-                return {"ready": True, **ready, "already_running": False}
+                return {
+                    "ready": True, **ready,
+                    "session_id": self._session_id,
+                    "already_running": False,
+                }
             except Exception:
                 self.stop()
                 raise
@@ -357,47 +427,132 @@ class OpenAniRuntime:
                 self.stop()
                 return
 
-    def sample(self, time_ms: int, state: dict[str, Any]) -> dict[str, Any]:
+    def update_state(self, session_id: str, time_ms: int, state: dict[str, Any]) -> dict[str, Any]:
+        if isinstance(time_ms, bool) or not isinstance(time_ms, int) or not 0 <= time_ms <= 3_600_000:
+            raise OpenAniError("openani_state_time_invalid")
+        safe_state = self._normalize_state(state)
+        self._require_session(session_id)
+        now = time.monotonic()
+        with self._lock:
+            if time_ms < self._last_sample_time_ms:
+                raise OpenAniError("openani_state_time_regressed")
+            self._session_state = safe_state
+            self._client_clock_anchor_ms = time_ms
+            self._client_clock_anchor_monotonic = now
+            self._last_sample_time_ms = max(self._last_sample_time_ms, time_ms)
+        return {"queued": True, "time_ms": time_ms}
+
+    def _session_clock_snapshot(self, session_id: str) -> tuple[int, dict[str, Any]]:
+        self._require_session(session_id)
+        now = time.monotonic()
+        with self._lock:
+            elapsed_ms = max(0, int((now - self._client_clock_anchor_monotonic) * 1000))
+            time_ms = max(self._last_sample_time_ms, self._client_clock_anchor_ms + elapsed_ms)
+            return min(time_ms, 3_600_000), dict(self._session_state)
+
+    def sample(
+        self,
+        time_ms: int,
+        state: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        timeout: float = 2.0,
+    ) -> dict[str, Any]:
         if isinstance(time_ms, bool) or not isinstance(time_ms, int) or not 0 <= time_ms <= 3_600_000:
             raise OpenAniError("openani_sample_time_invalid")
-        if not isinstance(state, dict):
-            raise OpenAniError("openani_sample_state_invalid")
-        allowed = {"pose", "activity", "reaction", "contact", "motion_preset"}
-        if set(state) - allowed:
-            raise OpenAniError("openani_sample_state_invalid")
-        safe_state = {
-            "pose": str(state.get("pose") or "Front")[:32],
-            "activity": str(state.get("activity") or "Idle")[:32],
-            "reaction": str(state.get("reaction") or "Neutral")[:32],
-            "contact": None,
-            "motion_preset": state.get("motion_preset") if state.get("motion_preset") in {"calm", "lively", "weight-shift"} else "calm",
-        }
-        with self._lock:
-            self._last_activity = time.monotonic()
+        safe_state = self._normalize_state(state)
+        if session_id is not None:
+            self._require_session(session_id)
+        with self._sample_lock:
             self._send({"type": "sample", "time_ms": time_ms, "state": safe_state})
-            pose = self._next_message(timeout=5.0)
-            if pose.get("type") != "pose" or pose.get("time_ms") != time_ms:
+            deadline = time.monotonic() + max(0.1, min(float(timeout), 5.0))
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise OpenAniError("openani_producer_timeout")
+                pose = self._next_message(timeout=remaining)
+                if pose.get("type") != "pose":
+                    raise OpenAniError("openani_pose_response_invalid")
+                returned_time = pose.get("time_ms")
+                if returned_time == time_ms:
+                    return pose
+                if isinstance(returned_time, int) and returned_time < time_ms:
+                    continue
                 raise OpenAniError("openani_pose_response_invalid")
-            return pose
 
-    def gesture(self, name: str, start_ms: int, duration_sec: float) -> dict[str, Any]:
+    def iter_pose_stream(self, session_id: str, *, fps: int = 30):
+        if isinstance(fps, bool) or not isinstance(fps, int) or not 1 <= fps <= 30:
+            raise OpenAniError("openani_stream_fps_invalid")
+        self._require_session(session_id)
+        with self._lock:
+            if self._stream_active:
+                raise OpenAniError("openani_stream_already_active")
+            self._stream_active = True
+        interval = 1.0 / fps
+        deadline = time.monotonic()
+        consecutive_failures = 0
+        try:
+            while True:
+                time_ms, state = self._session_clock_snapshot(session_id)
+                sample_started = time.monotonic()
+                try:
+                    pose = self.sample(time_ms, state, session_id=session_id, timeout=2.0)
+                    latency = time.monotonic() - sample_started
+                    if latency <= 0.5:
+                        consecutive_failures = 0
+                        yield pose
+                    else:
+                        consecutive_failures += 1
+                except OpenAniError as exc:
+                    if str(exc) in {"openani_session_expired", "openani_producer_not_running"}:
+                        return
+                    consecutive_failures += 1
+                    if consecutive_failures >= 4:
+                        yield {"type": "error", "error": str(exc)[:120]}
+                        return
+                if consecutive_failures >= 4:
+                    yield {"type": "error", "error": "openani_pose_stream_stale"}
+                    return
+                deadline = max(deadline + interval, time.monotonic())
+                time.sleep(max(0.0, deadline - time.monotonic()))
+        finally:
+            with self._lock:
+                self._stream_active = False
+
+    def gesture(
+        self,
+        name: str,
+        start_ms: int,
+        duration_sec: float,
+        *,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
         if not isinstance(name, str) or not _GESTURE_NAME.fullmatch(name):
             raise OpenAniError("openani_gesture_invalid")
-        if name not in set((self._ready or {}).get("gestures") or []):
+        with self._lock:
+            ready = dict(self._ready or {})
+        if name not in set(ready.get("gestures") or []):
             raise OpenAniError("openani_gesture_unknown")
         if isinstance(start_ms, bool) or not isinstance(start_ms, int) or not 0 <= start_ms <= 3_600_000:
             raise OpenAniError("openani_gesture_time_invalid")
-        if not isinstance(duration_sec, (int, float)) or not 0.1 <= float(duration_sec) <= 30:
+        if not isinstance(duration_sec, (int, float)) or isinstance(duration_sec, bool) or not 0.1 <= float(duration_sec) <= 30:
             raise OpenAniError("openani_gesture_duration_invalid")
-        with self._lock:
-            self._last_activity = time.monotonic()
-            self._send({
-                "type": "gesture", "name": name,
-                "start_ms": start_ms, "duration_sec": float(duration_sec),
-            })
+        if session_id is not None:
+            self._require_session(session_id)
+        self._send({
+            "type": "gesture", "name": name,
+            "start_ms": start_ms, "duration_sec": float(duration_sec),
+        })
         return {"queued": True, "name": name}
 
-    def speech(self, pcm16: bytes, sample_rate_hz: int, start_ms: int) -> dict[str, Any]:
+    def speech(
+        self,
+        pcm16: bytes,
+        sample_rate_hz: int,
+        start_ms: int,
+        *,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
         if not isinstance(pcm16, bytes) or not pcm16 or len(pcm16) % 2 or len(pcm16) > MAX_SPEECH_BYTES:
             raise OpenAniError("openani_speech_chunk_invalid")
         if isinstance(sample_rate_hz, bool) or not isinstance(sample_rate_hz, int) or not MIN_SAMPLE_RATE <= sample_rate_hz <= MAX_SAMPLE_RATE:
@@ -406,9 +561,11 @@ class OpenAniRuntime:
             raise OpenAniError("openani_speech_duration_invalid")
         if isinstance(start_ms, bool) or not isinstance(start_ms, int) or not 0 <= start_ms <= 3_600_000:
             raise OpenAniError("openani_speech_time_invalid")
+        if session_id is not None:
+            self._require_session(session_id)
+        self._send_speech_chunk(pcm16, sample_rate_hz, start_ms)
         with self._lock:
             self._last_activity = time.monotonic()
-            self._send_speech_chunk(pcm16, sample_rate_hz, start_ms)
         return {"queued": True, "sample_rate_hz": sample_rate_hz, "start_ms": start_ms}
 
     def _send_speech_chunk(self, pcm16: bytes, sample_rate_hz: int, start_ms: int) -> None:
@@ -433,11 +590,15 @@ class OpenAniRuntime:
                 pass
             raise
 
-    def stop(self) -> dict[str, Any]:
+    def stop(self, session_id: str | None = None) -> dict[str, Any]:
         with self._lock:
+            if session_id is not None and self._session_id != session_id:
+                raise OpenAniError("openani_session_expired")
             process = self._process
             if process is None:
                 self._ready = None
+                self._session_id = None
+                self._stream_active = False
                 for chunk in self.state_root.glob("openani-speech-*.wav"):
                     try:
                         chunk.unlink(missing_ok=True)
@@ -475,6 +636,12 @@ class OpenAniRuntime:
             self._stdout_thread = None
             self._monitor_thread = None
             self._ready = None
+            self._session_id = None
+            self._stream_active = False
+            self._session_state = {
+                "pose": "Front", "activity": "Idle", "reaction": "Neutral",
+                "contact": None, "motion_preset": "calm",
+            }
             if self._log_stream is not None:
                 try:
                     self._log_stream.close()
