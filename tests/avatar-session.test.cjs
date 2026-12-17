@@ -194,7 +194,10 @@ async function main() {
       }), { status: 200, headers: { "Content-Type": "application/x-ndjson" } });
     },
     now: () => 1000,
-    onPose: pose => streamPoses.push(pose),
+    onPose: pose => {
+      streamPoses.push(pose);
+      return Object.keys(pose.bones || {}).length > 0;
+    },
     onError: error => streamErrors.push(error),
     setTimer: (callback, delay) => ({ callback, delay }),
     clearTimer: () => {}
@@ -207,7 +210,18 @@ async function main() {
   for (let attempt = 0; attempt < 20 && streamPoses.length === 0; attempt += 1) {
     await new Promise(resolve => setImmediate(resolve));
   }
-  assert.equal(streamPoses.length, 1, "a valid NDJSON pose must reach the session coordinator");
+  assert.equal(streamPoses.length, 1, "an empty body sample must reach the consumer for validation");
+  assert.equal(streamSession.firstPoseReceived, false,
+    "an empty body sample must not satisfy first-pose readiness");
+  streamController.enqueue(new TextEncoder().encode(
+    JSON.stringify({ type: "pose", time_ms: 1, bones: { hips: { rotation: [0, 0, 0, 1] } } }) + "\n"
+  ));
+  for (let attempt = 0; attempt < 20 && streamPoses.length < 2; attempt += 1) {
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(streamPoses.length, 2, "a subsequent valid body pose must reach the consumer");
+  assert.equal(streamSession.firstPoseReceived, true,
+    "the first-pose gate must open only after the consumer accepts a body pose");
   assert.equal(streamErrors.length, 0, "a healthy stream must not trigger fallback");
   streamSession.active = false;
   streamSession.sessionId = null;
