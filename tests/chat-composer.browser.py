@@ -534,7 +534,7 @@ def main() -> int:
 
             # Markdown HTML artifacts must open the existing isolated runtime preview,
             # including sibling CSS and JavaScript fences from the same response.
-            markdown_html_preview = page.evaluate("""() => {
+            markdown_html_preview = page.evaluate(r"""() => {
               const host=document.createElement("div");
               host.id="markdown-html-preview-fixture";
               document.querySelector("#chatMessages").appendChild(host);
@@ -692,7 +692,7 @@ def main() -> int:
             assert "Voz desligada" in page.locator("#chatAutoSpeakToggle").inner_text()
             assert page.locator("#chatAutoSpeakToggle").get_attribute("aria-pressed") == "false"
 
-            # The avatar is now opened from an assistant reply, not from a persistent floating dock.
+            # The avatar opens from an assistant reply in a non-modal side panel.
             page.wait_for_function("() => window.IAlocalAvatar?.available === true", timeout=15000)
             assistant_messages = page.locator(".chat-message.assistant")
             assert assistant_messages.count() == 2, "fixture must include an older and a latest assistant response"
@@ -724,104 +724,109 @@ def main() -> int:
             page.evaluate("""() => {
               window.__avatarMessagesNode = document.querySelector("#chatMessages");
               window.__avatarComposerNode = document.querySelector("#chatForm");
+              window.__avatarMessagesParent = window.__avatarMessagesNode.parentElement;
+              window.__avatarComposerParent = window.__avatarComposerNode.parentElement;
             }""")
             before_history = page.evaluate("""() => JSON.parse(localStorage.getItem("ialocal.chat.history.v1"))""")
             assert before_history["activeId"] == "immersive-fixture"
             assert len(before_history["conversations"][0]["messages"]) == 4
 
-            # A hidden avatar must not receive agent expression control.
-            await_probe = page.evaluate("""async () => {
+            # A hidden avatar must not receive Agent expression control.
+            page.evaluate("""async () => {
               await fetch("http://127.0.0.1:47653/v1/chat/stream", {
                 method:"POST", mode:"no-cors", headers:{"Content-Type":"text/plain"}, body:JSON.stringify({probe:"hidden"})
               });
             }""")
             assert avatar_stream_requests and avatar_stream_requests[-1].get("avatar_control") is False, (
-                f"Agent avatar control must stay disabled while immersive mode is closed: {avatar_stream_requests}"
+                f"Agent avatar control must stay disabled while the panel is closed: {avatar_stream_requests}"
             )
 
             avatar_action.click()
             page.locator("#avatarConversationMode").wait_for(state="visible", timeout=5000)
             assert page.locator("#avatarConversationMode").get_attribute("aria-hidden") == "false"
-            assert page.locator("#chatPanel").is_hidden()
-            assert page.locator("#chatMessages").evaluate("(node) => node.parentElement.id") == "avatarConversationMessagesHost"
-            assert page.locator("#chatForm").evaluate("(node) => node.parentElement.id") == "avatarConversationComposerHost"
+            assert not page.locator("#chatPanel").is_hidden(), "showing the avatar must not hide the Chat panel"
+            assert page.locator("#chatMessages").evaluate("(node) => node === window.__avatarMessagesNode")
+            assert page.locator("#chatForm").evaluate("(node) => node === window.__avatarComposerNode")
+            assert page.locator("#chatMessages").evaluate("(node) => node.parentElement === window.__avatarMessagesParent")
+            assert page.locator("#chatForm").evaluate("(node) => node.parentElement === window.__avatarComposerParent")
+            assert page.locator("#chatMessages").evaluate("(node) => node.parentElement.id") == "chatPanel"
+            assert page.locator("#chatForm").evaluate("(node) => node.parentElement.id") == "chatPanel"
             assert page.locator("#ialocalAvatarCanvas").evaluate("(node) => node.parentElement.id") == "avatarConversationStage"
-            assert page.locator(".app-shell").evaluate("(node) => node.inert"), "background app shell must be inert while dialog is open"
-            assert page.locator("#avatarConversationClose").evaluate("(node) => document.activeElement === node"), (
-                "immersive mode must move keyboard focus to its close control"
+            assert not page.locator(".app-shell").evaluate("(node) => node.inert"), (
+                "the side panel must not make the application inert"
             )
-            stage_metrics = page.locator("#avatarConversationStage").evaluate("""node => {
+            assert page.locator(".chat-avatar-open-button").first.evaluate("(node) => document.activeElement === node"), (
+                "showing the avatar must not steal keyboard focus from the Chat"
+            )
+            assert page.locator("#avatarConversationClose").get_attribute("aria-label") == "Ocultar avatar"
+            panel_metrics = page.locator("#avatarConversationMode").evaluate("""node => {
               const rect=node.getBoundingClientRect();
-              return {width:rect.width,height:rect.height,documentWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth};
+              const stage=document.querySelector("#avatarConversationStage").getBoundingClientRect();
+              return {
+                x:rect.x,y:rect.y,right:rect.right,bottom:rect.bottom,width:rect.width,height:rect.height,
+                stageWidth:stage.width,stageHeight:stage.height,
+                documentWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,viewportHeight:innerHeight
+              };
             }""")
-            assert stage_metrics["width"] > 0 and stage_metrics["height"] >= 280, f"immersive face stage must be prominent: {stage_metrics}"
-            assert stage_metrics["documentWidth"] <= stage_metrics["viewportWidth"], f"immersive mode overflows horizontally: {stage_metrics}"
+            assert panel_metrics["width"] >= 260 and panel_metrics["width"] <= 350, (
+                f"desktop avatar panel width is outside the compact side-window range: {panel_metrics}"
+            )
+            assert panel_metrics["height"] >= 280 and panel_metrics["height"] <= 480, (
+                f"desktop avatar panel height is outside the compact side-window range: {panel_metrics}"
+            )
+            assert panel_metrics["stageWidth"] > 0 and panel_metrics["stageHeight"] >= 240, (
+                f"desktop avatar render stage is not usable: {panel_metrics}"
+            )
+            assert panel_metrics["x"] >= 0 and panel_metrics["right"] <= panel_metrics["viewportWidth"], (
+                f"avatar panel must stay inside the viewport: {panel_metrics}"
+            )
+            assert panel_metrics["bottom"] <= panel_metrics["viewportHeight"], (
+                f"avatar panel must not extend below the viewport: {panel_metrics}"
+            )
+            assert panel_metrics["documentWidth"] <= panel_metrics["viewportWidth"], (
+                f"avatar panel must not introduce horizontal page overflow: {panel_metrics}"
+            )
 
-            # The exact same form and message list are active, and Agent control is enabled only in this mode.
-            await_probe = page.evaluate("""async () => {
+            # The Chat remains interactive while the avatar is visible.
+            think = page.locator("#chatThinkToggle")
+            assert think.get_attribute("aria-pressed") == "false"
+            think.click()
+            assert think.get_attribute("aria-pressed") == "true", "Chat controls must remain usable with the avatar visible"
+            think.click()
+            assert think.get_attribute("aria-pressed") == "false"
+
+            # Agent avatar control is active only while the side panel is visible.
+            page.evaluate("""async () => {
               await fetch("http://127.0.0.1:47653/v1/chat/stream", {
                 method:"POST", mode:"no-cors", headers:{"Content-Type":"text/plain"}, body:JSON.stringify({probe:"visible"})
               });
             }""")
             assert avatar_stream_requests[-1].get("avatar_control") is True, (
-                f"Agent avatar control must be active in immersive mode: {avatar_stream_requests}"
+                f"Agent avatar control must activate while the panel is visible: {avatar_stream_requests}"
             )
 
-            # Escape closes the presentation and restores the original Chat nodes and focus.
-            page.evaluate("""() => {
-              window.__avatarEscapeDiagnostics = [];
-              const record = label => event => {
-                if (event.key !== "Escape") return;
-                window.__avatarEscapeDiagnostics.push({
-                  listener: label,
-                  phase: event.eventPhase,
-                  target: event.target?.id || event.target?.tagName || null,
-                  currentTarget: event.currentTarget === window ? "window" :
-                    event.currentTarget === document ? "document" :
-                    event.currentTarget?.id || event.currentTarget?.tagName || null,
-                  defaultPrevented: event.defaultPrevented,
-                  activeElement: document.activeElement?.id || document.activeElement?.tagName || null
-                });
-              };
-              const close = document.querySelector("#avatarConversationClose");
-              window.addEventListener("keydown", record("window-capture-diagnostic"), true);
-              document.addEventListener("keydown", record("document-capture-diagnostic"), true);
-              close?.addEventListener("keydown", record("button-capture-diagnostic"), true);
-              close?.addEventListener("keydown", record("button-bubble-diagnostic"));
-              document.addEventListener("keydown", record("document-bubble-diagnostic"));
-              window.addEventListener("keydown", record("window-bubble-diagnostic"));
-            }""")
+            # Escape belongs to normal Chat controls; it must not dismiss the non-modal avatar.
             page.keyboard.press("Escape")
-            try:
-                page.locator("#avatarConversationMode").wait_for(state="hidden", timeout=5000)
-            except Exception as error:
-                diagnostics = page.evaluate("""() => ({
-                  events: window.__avatarEscapeDiagnostics || [],
-                  activeElement: document.activeElement?.id || document.activeElement?.tagName || null,
-                  overlay: {
-                    hidden: document.querySelector("#avatarConversationMode")?.hidden,
-                    ariaHidden: document.querySelector("#avatarConversationMode")?.getAttribute("aria-hidden"),
-                    dataOpen: document.querySelector("#avatarConversationMode")?.getAttribute("data-open"),
-                    display: getComputedStyle(document.querySelector("#avatarConversationMode")).display
-                  },
-                  closeButton: {
-                    exists: !!document.querySelector("#avatarConversationClose"),
-                    disabled: document.querySelector("#avatarConversationClose")?.disabled,
-                    connected: document.querySelector("#avatarConversationClose")?.isConnected
-                  },
-                  avatarApiOpen: window.IAlocalAvatar?.isOpen ?? null
-                })""")
-                raise AssertionError(f"Escape did not close avatar dialog; diagnostics={diagnostics}") from error
+            assert not page.locator("#avatarConversationMode").is_hidden(), (
+                "Escape must not close a non-modal avatar panel or intercept Chat shortcuts"
+            )
+            assert page.locator("#avatarConversationMode").get_attribute("aria-hidden") == "false"
+            assert not page.locator("#chatPanel").is_hidden()
+
+            # The explicit close button hides only the avatar and restores focus to its opener.
+            page.locator("#avatarConversationClose").click()
+            page.locator("#avatarConversationMode").wait_for(state="hidden", timeout=5000)
             assert page.locator("#avatarConversationMode").evaluate("(node) => node.hidden")
             assert page.locator("#avatarConversationMode").get_attribute("aria-hidden") == "true"
             assert page.locator("#avatarConversationMode").get_attribute("data-open") is None
             assert page.locator("#chatMessages").evaluate("(node) => node === window.__avatarMessagesNode")
             assert page.locator("#chatForm").evaluate("(node) => node === window.__avatarComposerNode")
-            assert page.locator("#chatMessages").evaluate("(node) => node.parentElement.id") == "chatPanel"
-            assert page.locator("#chatForm").evaluate("(node) => node.parentElement.id") == "chatPanel"
+            assert page.locator("#chatMessages").evaluate("(node) => node.parentElement === window.__avatarMessagesParent")
+            assert page.locator("#chatForm").evaluate("(node) => node.parentElement === window.__avatarComposerParent")
+            assert not page.locator("#chatPanel").is_hidden()
             assert not page.locator(".app-shell").evaluate("(node) => node.inert")
             assert page.locator(".chat-avatar-open-button").first.evaluate("(node) => document.activeElement === node"), (
-                "closing immersive mode must restore focus to the assistant reply action"
+                "closing the side panel must restore focus to the assistant reply action"
             )
 
             # The normal History store is unchanged; no duplicate conversation database is introduced.
@@ -830,23 +835,44 @@ def main() -> int:
             assert after_history["conversations"][0]["messages"] == before_history["conversations"][0]["messages"]
             assert after_history["conversations"][0]["imageEditReference"]["filename"]=="sdcpp_job_19ab_00000001_0.png"
 
-            # Check the responsive dialog on a narrow phone and close with the visible button.
+            # Check the responsive side panel on a narrow phone and close it explicitly.
             page.set_viewport_size({"width": 390, "height": 844})
             page.locator(".chat-avatar-open-button").first.click()
             page.locator("#avatarConversationMode").wait_for(state="visible", timeout=5000)
-            mobile_metrics = page.locator("#avatarConversationStage").evaluate("""node => {
-              const rect=node.getBoundingClientRect();
-              return {width:rect.width,height:rect.height,documentWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth};
+            mobile_metrics = page.locator("#avatarConversationMode").evaluate("""node => {
+              const panel=node.getBoundingClientRect();
+              const stage=document.querySelector("#avatarConversationStage").getBoundingClientRect();
+              return {
+                panelX:panel.x,panelY:panel.y,panelRight:panel.right,panelBottom:panel.bottom,
+                panelWidth:panel.width,panelHeight:panel.height,
+                stageWidth:stage.width,stageHeight:stage.height,
+                documentWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,viewportHeight:innerHeight
+              };
             }""")
-            assert mobile_metrics["width"] > 0 and mobile_metrics["height"] >= 190, f"mobile avatar stage is not usable: {mobile_metrics}"
-            assert mobile_metrics["documentWidth"] <= mobile_metrics["viewportWidth"], f"mobile immersive mode overflows: {mobile_metrics}"
-            page.screenshot(path=str(artifacts / "avatar-conversation-mobile.png"),full_page=True,animations="disabled")
+            assert mobile_metrics["panelWidth"] >= 220 and mobile_metrics["panelHeight"] >= 205, (
+                f"mobile avatar side panel must remain large enough to use: {mobile_metrics}"
+            )
+            assert mobile_metrics["stageWidth"] > 0 and mobile_metrics["stageHeight"] >= 180, (
+                f"mobile avatar stage is not usable: {mobile_metrics}"
+            )
+            assert mobile_metrics["panelX"] >= 0 and mobile_metrics["panelRight"] <= mobile_metrics["viewportWidth"], (
+                f"mobile avatar panel must stay within the viewport: {mobile_metrics}"
+            )
+            assert mobile_metrics["panelBottom"] <= mobile_metrics["viewportHeight"], (
+                f"mobile avatar panel must not extend below the viewport: {mobile_metrics}"
+            )
+            assert mobile_metrics["documentWidth"] <= mobile_metrics["viewportWidth"], (
+                f"mobile avatar panel must not cause horizontal overflow: {mobile_metrics}"
+            )
+            page.screenshot(path=str(artifacts / "avatar-side-panel-mobile.png"),full_page=True,animations="disabled")
             page.locator("#avatarConversationClose").click()
             page.locator("#avatarConversationMode").wait_for(state="hidden", timeout=5000)
             page.set_viewport_size({"width": 1440, "height": 900})
             page.locator(".chat-avatar-open-button").first.click()
-            page.screenshot(path=str(artifacts / "avatar-conversation-desktop.png"),full_page=True,animations="disabled")
+            page.locator("#avatarConversationMode").wait_for(state="visible", timeout=5000)
+            page.screenshot(path=str(artifacts / "avatar-side-panel-desktop.png"),full_page=True,animations="disabled")
             page.locator("#avatarConversationClose").click()
+            page.locator("#avatarConversationMode").wait_for(state="hidden", timeout=5000)
 
             assert local_asset_status.get("app.css") == 200, f"Chat stylesheet did not load: {local_asset_status}"
             assert local_asset_status.get("app.js") == 200, f"Chat application script did not load: {local_asset_status}"
