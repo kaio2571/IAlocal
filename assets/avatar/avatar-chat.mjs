@@ -130,13 +130,13 @@ if (document.body.dataset.page === 'chat') {
         speechState,
         expression: agentExpression
       });
-      const ready = await session.start(blob, { device: 'cpu' });
+      const ready = await session.start(blob, { device: 'auto' });
       if (ready.stopped || !ready.ready || !visible || avatarSessionCoordinator !== session) {
         await session.stop();
         throw new Error('openani_producer_not_ready');
       }
       openAniActive = true;
-      setStatus('OpenANI generativo ativo · CPU · ' + Number(ready.gestures?.length || 0) + ' gestos disponíveis.');
+      setStatus('OpenANI generativo ativo · dispositivo automático · ' + Number(ready.gestures?.length || 0) + ' gestos disponíveis.');
       for (const chunk of openAniPendingSpeech.splice(0)) session.queueSpeechChunk(chunk);
       for (const gesture of openAniPendingGestures.splice(0)) {
         scheduleOpenAniGesture(gesture.name, gesture.durationSec);
