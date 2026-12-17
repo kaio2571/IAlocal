@@ -990,6 +990,8 @@ class OllamaChatTests(unittest.TestCase):
             ("Não acene, por favor.", None),
             ("Sem gestos durante esta resposta.", None),
             ("Não quero um coração.", None),
+            ("Não faça uma saudação.", None),
+            ("Sem despedida, por favor.", None),
         )
         for request, expected in cases:
             with self.subTest(request=request):

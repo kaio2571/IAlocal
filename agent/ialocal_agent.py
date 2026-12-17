@@ -2116,7 +2116,7 @@ def resolve_avatar_gesture_intent(user_request: Any) -> str | None:
 
     if re.search(
         r"\b(?:nao|nunca|sem|evite|evitar|dispenso|dispense|pare de)\b.{0,80}"
-        r"\b(?:acen\w*|cumprim\w*|wave|coracao|heart|gesto)\b",
+        r"\b(?:acen\w*|cumprim\w*|wave|coracao|heart|gesto|saudacao|despedida|tchau|aceno)\b",
         text,
     ):
         return None
