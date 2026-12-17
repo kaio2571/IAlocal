@@ -301,7 +301,7 @@ const addedOllamaNames = [
   "qwen2.5-coder:1.5b","qwen2.5-coder:7b","starcoder2:7b","granite-code:3b",
   "yi-coder:1.5b","phi4-mini:3.8b","llama3.2:3b","qwen3:8b"
 ];
-assert.equal(modelCatalog.length,36,"quick Ollama catalog must contain 20 existing and 16 additional entries");
+assert.equal(modelCatalog.length,37,"quick Ollama catalog must contain 20 existing and 17 additional entries");
 assert.equal(new Set(modelCatalog.map(item=>item.name)).size,modelCatalog.length,
   "Ollama model identifiers must be unique");
 for(const name of addedOllamaNames){
@@ -355,6 +355,28 @@ for (const name of specializedCodingModels) {
   assert.ok(item.requirements.contextTokens>0&&item.maxContextTokens>=item.requirements.contextTokens,
     name+" must separate safe initial context from the published maximum");
 }
+
+const qwenThinking = modelCatalog.find(item =>
+  item.name === "hf.co/bartowski/Qwen_Qwen3-4B-Thinking-2507-GGUF:Q6_K"
+);
+assert.ok(qwenThinking, "Qwen3-4B-Thinking-2507 Q6_K must be available in the quick catalog");
+assert.equal(qwenThinking.parameters, "4,0B");
+assert.equal(qwenThinking.maxContextTokens, 262144);
+assert.equal(qwenThinking.requirements.contextTokens, 8192,
+  "the catalog must use a conservative initial context instead of allocating the full native 256K window");
+assert.equal(qwenThinking.requirements.quantization, "GGUF Q6_K · 3,31 GB");
+assert.equal(qwenThinking.license, "Apache-2.0");
+assert.equal(qwenThinking.source, "https://huggingface.co/bartowski/Qwen_Qwen3-4B-Thinking-2507-GGUF");
+assert.equal(qwenThinking.source_url, "https://huggingface.co/Qwen/Qwen3-4B-Thinking-2507");
+assert.match(qwenThinking.description, /exclusivamente em modo thinking/);
+assert.equal(qwenThinking.requirements.cpuFallback, true);
+const qwenThinkingFit = compatibility.evaluateModelFit({
+  ...qwenThinking.requirements, amdBackendUnverified: true
+}, zyphonCatalogHost);
+assert.notEqual(qwenThinkingFit.fit, "red",
+  "Qwen3-4B-Thinking Q6_K must not be marked physically incompatible on the 15 GiB RAM / 8 GiB RX 5700 XT host");
+assert.equal(qwenThinkingFit.backendUnverified, true,
+  "the catalog must not claim the AMD/Vulkan backend has been validated by memory estimation alone");
 
 const deepseekR1 = modelCatalog.find(item => item.name === "deepseek-r1:8b");
 assert.ok(deepseekR1, "DeepSeek-R1 8B must exist in the Ollama catalog");
