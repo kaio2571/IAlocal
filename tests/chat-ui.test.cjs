@@ -116,7 +116,7 @@ assert.ok(fileCardsCss.includes(".chat-code-action-download") && fileCardsCss.in
 assert.ok(fileCardsCss.includes("@container chat-main"), "File cards must adapt to the actual Chat column width");
 assert.ok(fileCardsCss.includes("@media(prefers-reduced-motion:reduce)"), "Card transitions must respect reduced-motion preferences");
 assert.match(agentsHtml, /chatCodeCards=0\.1\.1/, "Agents must refresh shared app.css after removing the legacy generated-file arrow");
-assert.match(html, /avatar-conversation\.css\?v=0\.2\.0/);
+assert.match(html, /avatar-conversation\.css\?v=0\.3\.0/);
 assert.match(html, /chat-artifact-surgical-edit-0\.1\.0/);
 assert.match(html, /chatBackendRouting=0\.1\.0/, "the browser must load the backend-aware chat bundle");
 assert.match(html, /rustingStrataChat=0\.1\.6/, "the Chat page must load the current RustingStrata-aware bundle");
