@@ -114,6 +114,8 @@ assert.equal((html.match(/class="avatar-control-group(?: |")/g)||[]).length, 3,
   "avatar settings must group interaction, voice and tuning controls");
 assert.match(html, /id="avatarInteractionTitle"/);
 assert.match(html, /id="avatarVoiceTitle"/);
+assert.match(html, /id="avatarGestureControl"/);
+assert.match(html, /Permitir gestos sociais do Agent/);
 assert.match(html, /id="avatarTuningTitle"/);
 assert.doesNotMatch(html, /avatar-animation-library|avatarAnimationButtons|avatarAnimationLoop|avatarAnimationStopButton|07 CLIPES/,
   "the settings page must not expose the removed seven-clip VRMA library");

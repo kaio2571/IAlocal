@@ -4995,6 +4995,10 @@ function setupChat(){
     void playSpeech({...message,content:getChatSpeechText(message)},button,{automatic:true,contextPromise});
     return true;
   }
+  function openAvatarConversation(){
+    if(window.IAlocalAvatar?.open)window.IAlocalAvatar.open();
+    else window.dispatchEvent(new CustomEvent("ialocal-avatar-open"));
+  }
   function createAvatarConversationAction(){
     const button=document.createElement("button");
     button.type="button";
@@ -5003,21 +5007,26 @@ function setupChat(){
     button.disabled=button.hidden;
     button.setAttribute("aria-label","Abrir modo de conversa com avatar facial");
     button.innerHTML='<span class="chat-avatar-open-icon">'+lucideSvg("scan-face")+'</span><span>Conversar com avatar</span>';
-    button.addEventListener("click",()=>{
-      if(window.IAlocalAvatar?.open)window.IAlocalAvatar.open();
-      else window.dispatchEvent(new CustomEvent("ialocal-avatar-open"));
-    });
+    button.addEventListener("click",openAvatarConversation);
     return button;
   }
   function updateAvatarConversationActions(available){
+    const headerButton=document.getElementById("chatAvatarOpenButton");
+    if(headerButton){
+      headerButton.hidden=!available;
+      headerButton.disabled=!available;
+      headerButton.style.display=available?"":"none";
+    }
     for(const button of messagesNode.querySelectorAll(".chat-avatar-open-button")){
       button.hidden=!available;
       button.disabled=!available;
     }
   }
+  document.getElementById("chatAvatarOpenButton")?.addEventListener("click",openAvatarConversation);
   window.addEventListener("ialocal-avatar-availability",event=>{
     updateAvatarConversationActions(event.detail?.available===true);
   });
+  updateAvatarConversationActions(window.IAlocalAvatar?.available===true);
 
   function formatChatAttachmentSize(bytes){
     const size=Math.max(0,Number(bytes)||0);

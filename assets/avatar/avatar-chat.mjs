@@ -21,7 +21,7 @@ if (document.body.dataset.page === 'chat') {
   window.IAlocalAvatar = api;
 
   const DEFAULTS = Object.freeze({
-    enabled: true, followCursor: false, voiceSync: true, aiControl: true,
+    enabled: true, followCursor: false, voiceSync: true, aiControl: true, gestureControl: true,
     scale: 1, gazeSensitivity: 1, mouthGain: 1.25, frameRate: 30
   });
 
@@ -130,7 +130,13 @@ if (document.body.dataset.page === 'chat') {
       }
       openAniActive = true;
       if (stage) stage.dataset.motionEngine = 'openani';
-      setStatus('OpenANI generativo ativo · dispositivo automático · ' + Number(ready.gestures?.length || 0) + ' gestos disponíveis.');
+      const rigCheck = ready.rig_diagnostics;
+      if (rigCheck && rigCheck.state !== 'contract_verified') {
+        console.warn('OpenANI rig.py contract not verified:', rigCheck);
+      }
+      setStatus('OpenANI generativo ativo · ' +
+        (rigCheck?.state === 'contract_verified' ? 'rig.py verificado' : 'rig.py externo não verificado') +
+        ' · ' + Number(ready.gestures?.length || 0) + ' gestos disponíveis.');
       for (const chunk of openAniPendingSpeech.splice(0)) session.queueSpeechChunk(chunk);
       for (const gesture of openAniPendingGestures.splice(0)) {
         scheduleOpenAniGesture(gesture.name, gesture.durationSec);
@@ -189,10 +195,12 @@ if (document.body.dataset.page === 'chat') {
   }
 
   function scheduleOpenAniGesture(name, durationSec = 3.6) {
+    if (settings.gestureControl !== true) return false;
     const gestureName = sanitizeOpenAniGesture(name);
     if (!gestureName) return false;
     if (openAniStarting && !openAniActive) {
-      if (openAniPendingGestures.length >= 2) openAniPendingGestures.shift();
+      if (openAniPendingGestures.some(item => item.name === gestureName)) return false;
+      if (openAniPendingGestures.length >= 1) return false;
       openAniPendingGestures.push({ name: gestureName, durationSec });
       return true;
     }
@@ -442,7 +450,9 @@ if (document.body.dataset.page === 'chat') {
   function applyAgentEvent(event) {
     if (!event || typeof event !== 'object') return;
     if (event.type === 'avatar_gesture') {
-      scheduleOpenAniGesture(event.name, event.duration_sec);
+      if (settings.gestureControl === true) {
+        scheduleOpenAniGesture(event.name, event.duration_sec);
+      }
       return;
     }
     if (event.type === 'avatar_expression') {
@@ -613,7 +623,10 @@ if (document.body.dataset.page === 'chat') {
           const payload = JSON.parse(init.body);
           const canControl = settings.enabled === true && settings.aiControl === true &&
             visible === true;
+          const canControlGestures = settings.enabled === true && settings.gestureControl === true &&
+            visible === true;
           payload.avatar_control = canControl;
+          payload.avatar_gesture_control = canControlGestures;
           requestInit = { ...init, body: JSON.stringify(payload) };
         } catch (error) {
           console.debug('Avatar control request metadata was not attached:', error);

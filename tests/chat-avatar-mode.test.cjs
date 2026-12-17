@@ -21,7 +21,8 @@ for (const id of [
   "avatarConversationMessagesHost",
   "avatarConversationComposerHost",
   "chatMessages",
-  "chatForm"
+  "chatForm",
+  "chatAvatarOpenButton"
 ]) {
   assert.ok(html.includes('id="' + id + '"'), "Chat must include " + id);
 }
@@ -56,6 +57,9 @@ assert.match(avatar, /if \(appShell\) appShell\.inert = true/);
 assert.match(avatar, /if \(appShell\) appShell\.inert = previousAppShellInert/);
 assert.match(avatar, /const canControl = settings\.enabled === true && settings\.aiControl === true &&\s*visible === true/);
 assert.match(avatar, /payload\.avatar_control = canControl/);
+assert.match(avatar, /const canControlGestures = settings\.enabled === true && settings\.gestureControl === true &&\s*visible === true/);
+assert.match(avatar, /payload\.avatar_gesture_control = canControlGestures/);
+assert.match(avatar, /gestureControl: true/);
 assert.doesNotMatch(avatar, /VRMA|vrma-fallback|stopChatBodyAnimation|syncChatBodyAnimation|bodyAnimation/,
   "Chat must not load bundled body clips or retain a fallback animation pipeline");
 assert.match(avatar, /corpo em repouso/,
@@ -78,6 +82,10 @@ assert.match(app, /function createAvatarConversationAction\(\)/);
 assert.match(app, /button\.className="chat-avatar-open-button"/);
 assert.match(app, /window\.IAlocalAvatar\?\.open/);
 assert.match(app, /window\.addEventListener\("ialocal-avatar-availability"/);
+assert.match(app, /document\.getElementById\("chatAvatarOpenButton"\)/,
+  "Chat must keep an avatar entry in its page header");
+assert.match(app, /updateAvatarConversationActions\(window\.IAlocalAvatar\?\.available===true\)/,
+  "the persistent Chat header entry must sync with avatar readiness");
 assert.match(app, /const latestMessageIndex=state\.messages\.length-1/);
 assert.match(app, /const isLatestAssistantResponse=messageIndex===latestMessageIndex/);
 assert.match(app, /if\s*\(isLatestAssistantResponse\)\s*header\.appendChild\(createAvatarConversationAction\(\)\)/);

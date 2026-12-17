@@ -11,6 +11,7 @@ const DEFAULTS = Object.freeze({
   followCursor: false,
   voiceSync: true,
   aiControl: true,
+  gestureControl: true,
   scale: 1,
   gazeSensitivity: 1,
   mouthGain: 1.25,
@@ -101,6 +102,7 @@ function applyControls() {
   $('avatarFollowCursor').checked = Boolean(settings.followCursor);
   $('avatarVoiceSync').checked = Boolean(settings.voiceSync);
   $('avatarAiControl').checked = Boolean(settings.aiControl);
+  $('avatarGestureControl').checked = Boolean(settings.gestureControl);
   $('avatarScale').value = String(settings.scale);
   $('avatarGazeSensitivity').value = String(settings.gazeSensitivity);
   $('avatarMouthGain').value = String(settings.mouthGain);
@@ -305,12 +307,13 @@ $('avatarRemoveButton').addEventListener('click', async () => {
   }
 });
 
-for (const id of ['avatarEnabled', 'avatarFollowCursor', 'avatarVoiceSync', 'avatarAiControl']) {
+for (const id of ['avatarEnabled', 'avatarFollowCursor', 'avatarVoiceSync', 'avatarAiControl', 'avatarGestureControl']) {
   $(id).addEventListener('change', () => {
     settings.enabled = $('avatarEnabled').checked;
     settings.followCursor = $('avatarFollowCursor').checked;
     settings.voiceSync = $('avatarVoiceSync').checked;
     settings.aiControl = $('avatarAiControl').checked;
+    settings.gestureControl = $('avatarGestureControl').checked;
     if (renderer && renderer.loaded) applyPreviewGaze();
     void persistSettings();
   });
