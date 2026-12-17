@@ -119,6 +119,14 @@ assert.match(renderer, /morphTargetInfluences/);
 assert.ok(renderer.includes("getPoseDiagnostics()"));
 assert.ok(renderer.includes("outOfRangeInfluenceCount"));
 assert.ok(renderer.includes("poseLagCount"));
+assert.match(renderer, /get hasLiveBodyPose\(\)\s*\{\s*return this\.liveBonePose\.size > 0;/,
+  "renderer must distinguish generative body motion from face-only pose");
+assert.match(renderer, /get hasLivePose\(\)\s*\{\s*return this\.hasLiveBodyPose \|\| this\.liveFacePose\.size > 0;/);
+assert.match(chatModule, /applied\.boneCount > 0 && \(activeBodyAnimationId \|\| pendingBodyAnimationId\)/,
+  "a live body pose must cancel both active and in-flight VRMA loads");
+assert.match(chatModule, /if \(renderer\.hasLiveBodyPose\) \{\s*if \(pendingBodyAnimationId === item\.id\) pendingBodyAnimationId = null;\s*return;/,
+  "a completed VRMA load must not start over a generative body pose");
+
 assert.ok(renderer.includes("availableMorphChannels"));
 assert.ok(renderer.includes("outOfRangeInfluenceCount"));
 assert.match(renderer, /clearModel\(\)/);
