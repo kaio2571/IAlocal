@@ -2,9 +2,9 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Chat</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><link rel="stylesheet" href="../assets/app.css?v=chat-image-reference-edit-0.1.0&llamaRuntime=adaptive-0.8.0&streamCaret=0.1.0&chatImageEdit=0.2.0&liveTokenTelemetry=0.1.0&resourceMonitor=0.7.0&sidebarBrand=geometric-logo-centered-0.3.0&chatModelPicker=0.1.2&chatRuntimePreview=0.1.1&chatCodeCards=0.2.1&chatPreviewComposer=0.1.0">
+<title>IAlocal — Chat</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><link rel="stylesheet" href="../assets/app.css?v=chat-image-reference-edit-0.1.0&llamaRuntime=adaptive-0.8.0&streamCaret=0.1.0&chatImageEdit=0.2.0&liveTokenTelemetry=0.1.0&resourceMonitor=0.7.0&sidebarBrand=geometric-logo-centered-0.3.0&chatModelPicker=0.1.2&chatRuntimePreview=0.1.1&chatCodeCards=0.2.1&chatPreviewComposer=0.1.0&chatHeaderActions=0.2.0">
 <link rel="stylesheet" href="../assets/chat-file-cards.css?v=0.3.0">
-<link rel="stylesheet" href="../assets/avatar/avatar-conversation.css?v=0.3.0">
+<link rel="stylesheet" href="../assets/avatar/avatar-conversation.css?v=0.4.0">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","@pixiv/three-vrm":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.5.0/lib/three-vrm.module.js"}}</script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG" crossorigin="anonymous">
 </head><body data-page="chat">
@@ -21,10 +21,10 @@
 <main class="content chat-content">
 <div class="chat-workbench"><div class="chat-main-column"><div class="page-head">
   <div><div id="pageEyebrow" class="eyebrow">CONVERSA LOCAL</div><h1 id="pageHeading">Chat</h1><p id="pageDescription" class="page-description">Converse diretamente com os modelos instalados no seu computador.</p></div>
-  <div class="page-action chat-page-actions">
-    <button id="chatAvatarOpenButton" class="text-button" type="button" aria-label="Mostrar avatar" title="Mostrar avatar" hidden disabled><span data-lucide="scan-face" aria-hidden="true"></span> Mostrar avatar</button>
-    <button id="chatHistoryButton" class="text-button chat-history-tab" type="button" aria-pressed="false">Histórico <span id="chatHistoryCount" class="chat-history-count">0</span></button>
-    <button id="chatNewButton" class="text-button" type="button">Nova conversa</button>
+  <div class="page-action chat-page-actions" role="group" aria-label="Ações da conversa">
+    <button id="chatAvatarOpenButton" class="text-button chat-header-action chat-header-action-avatar" type="button" aria-label="Mostrar avatar" title="Mostrar avatar" hidden disabled><span class="chat-header-action-icon" data-lucide="scan-face" aria-hidden="true"></span><span>Mostrar avatar</span></button>
+    <button id="chatHistoryButton" class="text-button chat-history-tab chat-header-action chat-header-action-history" type="button" aria-pressed="false"><span>Histórico</span><span id="chatHistoryCount" class="chat-history-count">0</span></button>
+    <button id="chatNewButton" class="text-button chat-header-action chat-header-action-new" type="button"><span class="chat-header-action-icon" data-lucide="plus" aria-hidden="true"></span><span>Nova conversa</span></button>
   </div>
 </div>
 <div id="chatNotice" class="page-status" role="status" aria-live="polite">Conectando ao agente local…</div>

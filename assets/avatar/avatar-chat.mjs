@@ -230,6 +230,98 @@ if (document.body.dataset.page === 'chat') {
     }
   }
 
+  let resourceMonitorMutationObserver = null;
+  let resourceMonitorResizeObserver = null;
+  let panelGeometryFrame = 0;
+
+  function syncAvatarPanelToResourceMonitor() {
+    if (!visible || !overlay || overlay.hidden) return false;
+    const monitor = $('ialocalResourceMonitor');
+    if (!monitor) return false;
+    const monitorRect = monitor.getBoundingClientRect();
+    if (!(monitorRect.width > 0)) return false;
+
+    const sidePlacement = monitor.dataset.placement === 'side';
+    // Use the live preview rectangle instead of duplicating its CSS width rules.
+    // The dock changes from 400px/500px previews to viewport-relative mobile
+    // widths, and can expand while hovered; its actual rectangle is canonical.
+    const panelWidth = monitorRect.width;
+    const panelLeft = monitorRect.left;
+    overlay.style.width = panelWidth + 'px';
+    overlay.style.left = panelLeft + 'px';
+    overlay.style.right = 'auto';
+    overlay.style.transform = 'none';
+
+    const compactFan = monitor.querySelector('[data-resource-fan-compact]');
+    const compactFanTop = compactFan && getComputedStyle(compactFan).visibility !== 'hidden'
+      ? compactFan.getBoundingClientRect().top
+      : Number.POSITIVE_INFINITY;
+    const referenceTop = Math.min(
+      Number.isFinite(compactFanTop) ? compactFanTop : monitorRect.top,
+      monitor.classList.contains('is-expanded') ? monitorRect.top : Number.POSITIVE_INFINITY
+    );
+    const safeTop = sidePlacement ? Math.max(108, Math.min(184, window.innerHeight * 0.2)) : 88;
+    const preferredHeight = sidePlacement
+      ? Math.min(480, window.innerHeight * 0.44)
+      : window.innerWidth <= 480
+        ? Math.min(300, window.innerHeight * 0.36)
+        : window.innerWidth <= 850
+          ? Math.min(320, window.innerHeight * 0.40)
+          : Math.min(370, window.innerHeight * 0.42);
+    const minimumHeight = sidePlacement ? 280 : window.innerWidth <= 480 ? 210 : window.innerWidth <= 850 ? 220 : 230;
+    const availableHeight = Math.max(minimumHeight, referenceTop - safeTop - 12);
+    const panelHeight = Math.max(minimumHeight, Math.min(preferredHeight, availableHeight));
+    const panelTop = sidePlacement ? safeTop : Math.max(safeTop, referenceTop - panelHeight - 12);
+
+    overlay.style.top = panelTop + 'px';
+    overlay.style.bottom = 'auto';
+    overlay.style.height = panelHeight + 'px';
+    overlay.style.maxHeight = panelHeight + 'px';
+    return true;
+  }
+
+  function queueAvatarPanelGeometrySync() {
+    if (!visible || panelGeometryFrame) return;
+    panelGeometryFrame = requestAnimationFrame(() => {
+      panelGeometryFrame = 0;
+      if (syncAvatarPanelToResourceMonitor()) renderer?.resize();
+    });
+  }
+
+  function observeResourceMonitorGeometry() {
+    const monitor = $('ialocalResourceMonitor');
+    if (!monitor) return;
+    resourceMonitorMutationObserver?.disconnect();
+    resourceMonitorResizeObserver?.disconnect();
+    if (typeof MutationObserver === 'function') {
+      resourceMonitorMutationObserver = new MutationObserver(queueAvatarPanelGeometrySync);
+      resourceMonitorMutationObserver.observe(monitor, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-placement']
+      });
+    }
+    if (typeof ResizeObserver === 'function') {
+      resourceMonitorResizeObserver = new ResizeObserver(queueAvatarPanelGeometrySync);
+      resourceMonitorResizeObserver.observe(monitor);
+    }
+  }
+
+  function disconnectResourceMonitorGeometry() {
+    resourceMonitorMutationObserver?.disconnect();
+    resourceMonitorMutationObserver = null;
+    resourceMonitorResizeObserver?.disconnect();
+    resourceMonitorResizeObserver = null;
+    if (panelGeometryFrame) {
+      cancelAnimationFrame(panelGeometryFrame);
+      panelGeometryFrame = 0;
+    }
+    if (overlay) {
+      for (const property of ['width','left','right','transform','top','bottom','height','max-height']) {
+        overlay.style.removeProperty(property);
+      }
+    }
+  }
+
   function openImmersive() {
     if (visible) return true;
     if (!publishAvailability()) {
@@ -246,10 +338,13 @@ if (document.body.dataset.page === 'chat') {
       }
 
       setVisible(true);
+      syncAvatarPanelToResourceMonitor();
+      observeResourceMonitorGeometry();
       setStatus('Avatar visível no painel lateral.');
       void startOpenAni();
       requestAnimationFrame(() => {
         if (!visible) return;
+        syncAvatarPanelToResourceMonitor();
         renderer?.resize();
         startTick();
       });
@@ -268,6 +363,7 @@ if (document.body.dataset.page === 'chat') {
 
     // Hide the visual panel first. Runtime/renderer cleanup remains best-effort.
     visible = false;
+    disconnectResourceMonitorGeometry();
     const runCleanup = (label, operation) => {
       try { operation(); }
       catch (error) { console.warn('Avatar close cleanup failed (' + label + '):', error); }
@@ -635,7 +731,10 @@ if (document.body.dataset.page === 'chat') {
     }
   });
   window.addEventListener('resize', () => {
-    if (visible) renderer?.resize();
+    if (visible) {
+      syncAvatarPanelToResourceMonitor();
+      renderer?.resize();
+    }
   }, { passive: true });
   window.addEventListener('ialocal-speech-state', event => {
     if (event.detail && typeof event.detail.type === 'string') setSpeechState(event.detail.type);
