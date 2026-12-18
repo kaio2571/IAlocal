@@ -30,6 +30,8 @@ This HTTP endpoint is an execution transport for a trusted local host caller, no
 - agent/codehub_broker.py: catalog, minimal task anchor, grant issuance/revocation, authorization, dispatch and append-only invocation events.
 - agent/ialocal_agent.py: fixed local HTTP route for executing an existing grant; grant issuance remains host-internal.
 - agent/codehub.py: creation and registration of a new local repository, initialized on the requested branch with an initial README commit.
+- agent/codehub_tool_adapter.py: provider-neutral conversion of the four active read-only Broker manifests to function-tool schemas; mutating IDs are rejected. The adapter is not registered in SAFE_TOOLS or connected to generation.
+- agent/codehub_approval.py: local HMAC approval ledger and Broker verifier callback; its current UID+Origin principal has the documented same-UID/XSS limitations.
 - agent/tests/test_codehub_broker.py: integration tests using temporary real Git repositories and real worktrees.
 - A separate broker schema revision stored in the existing Codehub SQLite database. The Codehub Git schema remains version 2; the broker migration has its own version table.
 - Agent package manifest updated to include the new module.
@@ -50,6 +52,8 @@ The initial catalog is intentionally small:
 | codehub.create_commit | git.commit | mutate | Commits only the staged index |
 
 There is no shell, model-authored argv, arbitrary process execution, test execution, file deletion, push, PR, review, check or merge tool in this catalog.
+
+`CodehubToolAdapter` translates only `codehub.project_status`, `codehub.list_files`, `codehub.read_file` and `codehub.get_diff`. It rejects all mutation manifests even if a caller attempts to relabel them as read-only. The adapter is an internal G2 component; it does not add names to the Agent `SAFE_TOOLS` allowlist, issue grants or participate in model generation. Broker grants remain the authorization source for every execution.
 
 ## 4. Grant lifecycle and authority
 
