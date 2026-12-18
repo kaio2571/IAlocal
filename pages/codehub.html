@@ -63,6 +63,29 @@
           <div class="codehub-metrics"><div><span>Branch atual</span><strong id="codehubCurrentBranch">—</strong></div><div><span>HEAD</span><strong id="codehubHead">—</strong></div><div><span>Alterações</span><strong id="codehubChangeCount">0</strong></div></div>
           <pre id="codehubGitStatus" class="codehub-git-status">—</pre>
         </section>
+        <section class="panel codehub-inspect-panel" aria-labelledby="codehubInspectTitle">
+          <div class="codehub-section-heading">
+            <div>
+              <span class="codehub-kicker">MODELO + CODEHUB · SOMENTE LEITURA</span>
+              <h2 id="codehubInspectTitle">Inspecionar com o modelo</h2>
+              <p>O modelo poderá consultar arquivos, estado Git e diffs somente na worktree de desenvolvimento selecionada. Nenhum arquivo será alterado nesta fase.</p>
+            </div>
+          </div>
+          <div class="codehub-inspect-fields">
+            <label for="codehubInspectModel">Modelo local (Ollama)</label>
+            <select id="codehubInspectModel" disabled><option value="">Carregando modelos…</option></select>
+            <label for="codehubInspectPrompt">O que deseja investigar?</label>
+            <textarea id="codehubInspectPrompt" rows="3" maxlength="4096" placeholder="Ex.: Analise a arquitetura deste projeto, identifique os módulos principais e possíveis riscos."></textarea>
+          </div>
+          <div class="codehub-inspect-actions">
+            <small id="codehubInspectHelp" role="status">Crie ou selecione uma worktree de desenvolvimento limpa para habilitar a inspeção.</small>
+            <button id="codehubInspectButton" type="button" class="primary-button" disabled>Inspecionar repositório</button>
+          </div>
+          <div id="codehubInspectResult" class="codehub-inspect-result" hidden>
+            <div id="codehubInspectMeta" class="codehub-inspect-meta"></div>
+            <pre id="codehubInspectAnswer" class="codehub-inspect-answer"></pre>
+          </div>
+        </section>
         <section class="panel codehub-changes-panel">
           <div class="codehub-section-heading"><div><span class="codehub-kicker">WORKTREE ATUAL</span><h2>Alterações</h2><p>Selecione arquivos para adicioná-los ao stage. Commits usam somente o conteúdo staged.</p></div><button id="codehubStageSelected" type="button" class="secondary-button" disabled>Adicionar ao stage</button></div>
           <div id="codehubChanges" class="codehub-change-list"><div class="codehub-empty">Nenhuma alteração detectada.</div></div>
