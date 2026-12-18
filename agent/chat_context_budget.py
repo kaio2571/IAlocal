@@ -52,14 +52,15 @@ def estimate_prompt_tokens(messages: list[dict[str, Any]]) -> dict[str, int]:
         content = message.get("content")
         if role not in {"system", "user", "assistant", "tool"} or not isinstance(content, str):
             raise ValueError("invalid_message")
+        budget_content = content
         if role == "tool":
             tool_name = message.get("tool_name")
             if not isinstance(tool_name, str) or not tool_name.strip() or len(tool_name) > 128:
                 raise ValueError("invalid_tool_result_message")
             if not content.strip():
                 raise ValueError("invalid_tool_result_message")
+            budget_content += tool_name
         tool_calls = message.get("tool_calls")
-        budget_content = content
         if tool_calls is not None:
             if (
                 role != "assistant"
