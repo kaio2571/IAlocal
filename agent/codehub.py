@@ -331,7 +331,7 @@ class Codehub:
             not isinstance(parent_path, str)
             or not parent_path
             or len(parent_path) > 4096
-            or "\\x00" in parent_path
+            or "\x00" in parent_path
         ):
             raise CodehubError("invalid_repository_parent")
         requested_parent = Path(parent_path).expanduser()
@@ -350,14 +350,11 @@ class Codehub:
             or len(name) > 180
             or name != name.strip()
             or name in {".", "..", ".git", ".codehub"}
-            or any(char in name for char in ("/", "\\\\", "\\x00"))
+            or any(char in name for char in ("/", "\\", "\x00"))
             or any(ord(char) < 32 or ord(char) == 127 for char in name)
         ):
             raise CodehubError("invalid_repository_name")
-        if (
-            not isinstance(initial_branch, str)
-            or not _BRANCH_RE.fullmatch(initial_branch)
-        ):
+        if not isinstance(initial_branch, str) or not _BRANCH_RE.fullmatch(initial_branch):
             raise CodehubError("invalid_initial_branch")
         self._run_git(
             canonical_parent, ["check-ref-format", "--branch", initial_branch]
@@ -402,8 +399,8 @@ class Codehub:
                 )
                 try:
                     readme = (
-                        f"# {name}\\n\\n"
-                        "Repositório criado localmente pelo IALocal CodeHub.\\n"
+                        f"# {name}\n\n"
+                        "Repositório criado localmente pelo IALocal CodeHub.\n"
                     ).encode("utf-8")
                     view = memoryview(readme)
                     while view:
