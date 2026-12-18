@@ -176,7 +176,7 @@ class AttachmentHybridRetrievalTests(unittest.TestCase):
         fake = FakeSemanticClient()
         self.write_calibration(fake)
         content = (
-            ("unrelated notes without matching terms.\n" * 500)
+            ("unrelated notes without matching terms.\n" * 900)
             + "A SEMANTICNEEDLE identifies relevant material.\n"
         ).encode("utf-8")
         manifest = self.ingest(content)
@@ -200,6 +200,7 @@ class AttachmentHybridRetrievalTests(unittest.TestCase):
                         return_value={"status": "approved", "admitted": True},
                     ):
                         _messages, info = self.prepare(manifest)
+        self.assertEqual(info["mode"], "deep_inspection")
         source = info["sources"][0]
         self.assertEqual(source["retrieval_method"], "hybrid_rrf")
         self.assertEqual(source["segments"][0]["retrieval_routes"], ["semantic"])
