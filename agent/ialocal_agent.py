@@ -65,6 +65,7 @@ import codehub_approval
 import codehub_broker
 import codehub_tool_adapter
 import codehub_orchestrator
+import adaptive_tool_router
 import stable_diffusion_cpp_runtime
 import environment_provisioner
 import gguf_inspector
@@ -77,7 +78,7 @@ import model_runtime_lifecycle
 import launcher_bridge
 import openani_runtime
 
-VERSION = "0.31.60"
+VERSION = "0.31.61"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -1751,6 +1752,41 @@ def llama_cpp_chat_models() -> list[dict[str, Any]]:
         "moe_cache_cpu_share": float(state.get("moe_cache_cpu_share") or 0.0),
         "inference_validated": True,
     }]
+
+
+def _prepare_adaptive_chat_context(
+    messages: list[dict[str, Any]],
+    model: str,
+    conversation_id: str | None,
+    *,
+    on_status: Callable[[str], None] | None = None,
+) -> dict[str, Any]:
+    """Resolve and retrieve safe CodeHub context without blocking ordinary Chat."""
+    unchanged = {"messages": messages, "applied": False, "status": "skipped"}
+    if not isinstance(conversation_id, str) or not conversation_id:
+        return {**unchanged, "reason": "conversation_identity_unavailable"}
+    ai_root = Path(os.environ.get(
+        "IALOCAL_AI_ROOT",
+        str(Path.home() / ".local" / "share" / "ialocal" / "AI"),
+    )).expanduser()
+    try:
+        router = adaptive_tool_router.build_default_router(
+            ai_root,
+            chat_completion=ollama_chat,
+            model_context_window=ollama_attachment_context_window,
+        )
+        return router.prepare(
+            messages,
+            conversation_id=conversation_id,
+            model=model,
+            principal_id=adaptive_tool_router.local_chat_principal(),
+            on_status=on_status,
+        )
+    except Exception as exc:
+        logging.getLogger("ialocal.adaptive_context").warning(
+            "Adaptive CodeHub context unavailable: %s", type(exc).__name__
+        )
+        return {**unchanged, "status": "unavailable", "reason": "adaptive_context_runtime_failed"}
 
 
 @model_runtime_lifecycle.generation_leased
@@ -6250,6 +6286,27 @@ class AgentHandler(BaseHTTPRequestHandler):
                         "num_predict": attachment_processor.OUTPUT_RESERVE_TOKENS,
                     }
                     emit({"type": "attachment_context", "context": attachment_context})
+                if (
+                    not is_files
+                    and not attachment_ids
+                    and isinstance(payload.get("conversation_id"), str)
+                    and not is_llama_cpp
+                    and not is_rustingstrata
+                ):
+                    def adaptive_status(message: str) -> None:
+                        emit({
+                            "type": "status",
+                            "phase": "adaptive_context",
+                            "message": str(message)[:240],
+                        })
+                    adaptive = _prepare_adaptive_chat_context(
+                        messages,
+                        model,
+                        payload.get("conversation_id"),
+                        on_status=adaptive_status,
+                    )
+                    if adaptive.get("applied"):
+                        messages = adaptive.get("messages", messages)
                 if is_rustingstrata:
                     emit({"type": "status", "phase": "model_ready",
                           "message": "Servidor RustingStrata conectado. Estou organizando o pedido."})
@@ -6663,8 +6720,20 @@ class AgentHandler(BaseHTTPRequestHandler):
                 think = payload.get("think", False)
                 if not isinstance(think, bool):
                     raise ValueError("invalid_think_mode")
-                result = ollama_chat(payload.get("model"), payload.get("messages"), think=think)
-                self._json(200, {"success": True, **result})
+                adaptive = _prepare_adaptive_chat_context(
+                    payload.get("messages"),
+                    payload.get("model"),
+                    payload.get("conversation_id"),
+                )
+                messages = adaptive.get("messages", payload.get("messages"))
+                result = ollama_chat(payload.get("model"), messages, think=think)
+                response_payload = {"success": True, **result}
+                if adaptive.get("applied"):
+                    response_payload["adaptive_context"] = {
+                        key: adaptive.get(key)
+                        for key in ("project", "branch", "head", "task_id", "tool_calls", "confidence")
+                    }
+                self._json(200, response_payload)
             except chat_context_budget.ChatContextBudgetError as exc:
                 self._json(422, {"error": exc.code, "details": exc.details})
             except ValueError:
