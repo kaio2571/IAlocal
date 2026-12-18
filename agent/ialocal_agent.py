@@ -2251,16 +2251,40 @@ def run_codehub_model_inspection(
                 if not isinstance(arguments, dict):
                     raise codehub_tool_adapter.CodehubToolAdapterError("codehub_tool_arguments_invalid")
                 if provider_name == "codehub_read_file":
-                    requested_bytes = arguments.get("max_bytes", 65_536)
+                    requested_bytes = arguments.get("max_bytes", 16_384)
                     if type(requested_bytes) is not int or requested_bytes < 1:
                         raise codehub_tool_adapter.CodehubToolAdapterError("codehub_read_limit_invalid")
-                    arguments = {**arguments, "max_bytes": min(requested_bytes, 65_536)}
+                    arguments = {**arguments, "max_bytes": min(requested_bytes, 16_384)}
                 result = adapter.execute(
                     grant_token,
                     provider_name,
                     arguments,
                     allowed_tool_ids=CODEHUB_READ_ONLY_TOOL_IDS,
                 )
+                result_data = result.get("data") if isinstance(result, dict) else None
+                if provider_name == "codehub_get_diff" and isinstance(result_data, dict):
+                    diff = result_data.get("diff")
+                    if isinstance(diff, str) and len(diff.encode("utf-8")) > 16_384:
+                        returned_bytes = diff.encode("utf-8")[:16_384]
+                        returned_diff = returned_bytes.decode("utf-8", "replace")
+                        result_data = dict(result_data)
+                        result_data["source_sha256"] = result_data.get("sha256")
+                        result_data["returned_sha256"] = hashlib.sha256(
+                            returned_diff.encode("utf-8")
+                        ).hexdigest()
+                        result_data["source_size_bytes"] = result_data.get("size_bytes")
+                        result_data["size_bytes"] = len(returned_diff.encode("utf-8"))
+                        result_data["diff"] = returned_diff
+                        result_data["truncated"] = True
+                        result_data["truncated_for_model_context"] = True
+                        result["data"] = result_data
+                elif provider_name == "codehub_project_status" and isinstance(result_data, dict):
+                    changes = result_data.get("changes")
+                    if isinstance(changes, list) and len(changes) > 25:
+                        result_data = dict(result_data)
+                        result_data["changes"] = changes[:25]
+                        result_data["changes_truncated"] = True
+                        result["data"] = result_data
                 result_content = json.dumps(
                     result, ensure_ascii=False, sort_keys=True, separators=(",", ":")
                 )
