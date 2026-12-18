@@ -28,6 +28,17 @@ _CONTINUATION_SIGNALS = re.compile(
 )
 
 
+_LOCAL_REFERENCE_SIGNALS = re.compile(
+    r"\b(?:meu|minha|nosso|nossa|este|esta|esse|essa|neste|nessa|nesse|"
+    r"deste|dessa|do|da|no|na|o|a)\s+(?:projeto|repositorio|c[oó]digo|"
+    r"arquivo|m[oó]dulo|branch|commit|diff)\b"
+    r"|\b(?:repo|reposit[oó]rio|project)\s+[\w.-]+\b"
+    r"|\b[\w./-]+\.(?:py|rs|js|ts|toml|json|ya?ml|html|css)\b"
+    r"|\b(?:codehub|ialocal)\b",
+    re.IGNORECASE,
+)
+
+
 def _normalize(value: str) -> str:
     normalized = unicodedata.normalize("NFKD", value or "")
     return "".join(char for char in normalized if not unicodedata.combining(char)).lower()
@@ -138,7 +149,10 @@ class AdaptiveContextResolver:
         # Only the current user turn can start a new CodeHub inspection.
         # Earlier turns disambiguate projects but cannot force repository access
         # for an unrelated question later in the same conversation.
-        explicit_intent = bool(_DEVELOPMENT_SIGNALS.search(latest))
+        explicit_intent = bool(
+            _DEVELOPMENT_SIGNALS.search(latest)
+            and _LOCAL_REFERENCE_SIGNALS.search(latest)
+        )
         continuation = bool(_CONTINUATION_SIGNALS.search(latest))
         if not explicit_intent and not (binding and continuation):
             return {"status": "skipped", "reason": "no_development_intent"}
