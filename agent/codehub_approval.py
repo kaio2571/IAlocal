@@ -113,15 +113,21 @@ class CodehubApprovalAuthority:
             raise CodehubApprovalError("approval_storage_symlink_rejected", 500)
         try:
             self.state_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-            info = self.state_root.stat()
+            info = self.state_root.stat(follow_symlinks=False)
         except OSError:
             raise CodehubApprovalError("approval_storage_unavailable", 500) from None
-        if not stat.S_ISDIR(info.st_mode):
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or (hasattr(os, "getuid") and info.st_uid != os.getuid())
+        ):
             raise CodehubApprovalError("approval_storage_invalid", 500)
         try:
-            os.chmod(self.state_root, 0o700)
+            os.chmod(self.state_root, 0o700, follow_symlinks=False)
+            info = self.state_root.stat(follow_symlinks=False)
         except OSError:
             raise CodehubApprovalError("approval_storage_permissions_failed", 500) from None
+        if stat.S_IMODE(info.st_mode) != 0o700:
+            raise CodehubApprovalError("approval_storage_permissions_failed", 500)
         self._prepare_private_file(self.database_path)
 
     @staticmethod
