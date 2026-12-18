@@ -63,15 +63,30 @@ A fase conecta o modelo ao CodeHub. Ela não transforma o modelo em autoridade d
 |---|---|---|
 | **G0 — contratos e baseline** | **PASS — auditoria estática** | Mapa de Chat, Agent Runtime, `SAFE_TOOLS`, handlers, CodeHub, Broker, sessão HTTP, persistência, testes e CI em [codehub-integration-audit-g0.md](codehub-integration-audit-g0.md). Não é pentest nem validação física. |
 | **G1 — autoridade confiável** | **IN_PROGRESS** | Implementado módulo de autoridade local com chave HMAC privada, ledger append-only, decisão única, expiração limitada, escopo exato e verificação conectada ao Broker HTTP. Sessão/Origin deriva principal de UID Unix + origem; não é provedor independente de identidade e não protege contra processo malicioso sob o mesmo UID nem XSS na origem confiável. O orquestrador ainda não cria requests de aprovação em produção. |
-| **G2 — Tool Adapter e manifests** | **IN_PROGRESS — read-only adapter** | `agent/codehub_tool_adapter.py` converte os quatro manifests read-only ativos em schemas provider-neutral/Ollama e recusa IDs mutáveis. Não está registrado em `SAFE_TOOLS` nem conectado a uma geração. |
-| **G3 — ciclo de tool calling** | **NOT_STARTED** | O Chat comum ainda não faz dispatch/feedback para ferramentas CodeHub. |
-| **G4 — Task/Workspace Orchestration** | **NOT_STARTED** | Falta conectar solicitação, Task, projeto, worktree, snapshot e ContextBundle. |
+| **G2 — Tool Adapter e manifests** | **IN_PROGRESS — read-only adapter** | `agent/codehub_tool_adapter.py` traduz os quatro manifests read-only do Broker para schemas provider-neutral/Ollama, recusa manifests mutáveis e resolve nomes do provedor de volta aos IDs do Broker. O adaptador é chamado pelo Host, não está registrado em `SAFE_TOOLS`. |
+| **G3 — ciclo de tool calling** | **IN_PROGRESS — Ollama não-streaming, escopo CodeHub** | `ollama_chat()` aceita schemas `tools`, valida `message.tool_calls` e histórico `assistant`/`tool`; `run_codehub_model_inspection()` executa até quatro chamadas read-only, devolve resultados ao modelo e aguarda resposta final. Sem streaming de tools; RustingStrata e llama.cpp continuam sem suporte confirmado. O Chat comum ainda não despacha ferramentas automaticamente. |
+| **G4 — Task/Workspace Orchestration** | **IN_PROGRESS — inspeção explícita** | A página CodeHub exige projeto, worktree de desenvolvimento limpa, modelo Ollama instalado e prompt explícito. O Host cria Task vinculada ao project/worktree/HEAD, emite grant read-only de até quatro chamadas, limita resultados e encerra a Task revogando o grant. Ainda não há resolução automática de intenção no Chat, persistência/retomada de ContextBundle nem DAG de tarefas. |
 | **G5 — mutação e recuperação** | **NOT_STARTED** | O Broker mantém as proteções atuais, mas o modelo ainda não opera mutações. |
 | **G6 — Runner e verificação independente** | **BLOCKED BY SANDBOX GATE** | Não habilitar execução de código de repositório até Runner, isolamento e evidência/AIVP serem validados. |
-| **G7 — UI e observabilidade** | **IN_PROGRESS — aprovação local parcial** | Página CodeHub apresenta pedidos pendentes e exige confirmação explícita de aprovar/negar. Não há ainda UI de planejamento, diff do modelo, execução ou retomada. |
+| **G7 — UI e observabilidade** | **IN_PROGRESS — aprovação + inspeção read-only** | Página CodeHub apresenta pedidos de aprovação com escopo completo e confirmação; também permite escolher modelo Ollama, selecionar worktree de desenvolvimento e pedir inspeção read-only, mostrando Task, branch, HEAD e chamadas. Ainda não há planejamento visual, preview de patch, mutação ou retomada de tarefas. |
 | **G8 — benchmark e promoção** | **NOT_STARTED** | Ainda sem corpus de tarefas CodeHub ponta a ponta nem critérios medidos de promoção. |
 
 A autoridade local introduzida nesta linha é uma primeira fronteira verificável de aprovação para a sessão do Agent. Ela não deve ser descrita como autenticação forte de conta, proteção contra código malicioso executado sob o mesmo UID ou defesa contra comprometimento da origem web. A chave HMAC fica protegida por permissões locais; um processo com a mesma identidade Unix pode, em princípio, acessar os dados sob essa identidade. O G1 só poderá ser promovido após revisar a identidade/principal, completar o fluxo host-orquestrador de emissão e apresentar testes adversariais específicos.
+
+## 2.4 Primeiro fluxo funcional integrado — inspeção read-only
+
+O primeiro caminho modelo→CodeHub está implementado como uma ação explícita da página CodeHub, não como tool dispatch do Chat comum:
+
+1. A UI consulta modelos locais prontos do Ollama em `GET /v1/codehub/agent/models`.
+2. O operador seleciona um projeto e uma worktree CodeHub cujo `purpose` seja `development`; checkout original e worktrees de recuperação não habilitam a ação.
+3. `POST /v1/codehub/agent/inspect` recebe somente `project_id`, `worktree_id`, `model` e `prompt`, com sessão local válida e schema estrito.
+4. O Host verifica que o modelo está instalado, consulta o snapshot real da worktree e cria um Task somente se ela estiver limpa e em branch de desenvolvimento.
+5. O Host emite um grant limitado aos quatro IDs read-only do Broker, com TTL de dez minutos, quatro chamadas e orçamento de quatro MiB.
+6. O Ollama recebe os manifests como tools. O Host valida as chamadas contra o adaptador, executa-as no Broker, devolve cada resultado como mensagem `role=tool` e continua a geração até resposta final ou limite.
+7. Cada resultado é limitado antes de retornar ao contexto; leitura de arquivo fica limitada a 16 KiB e diff retornado ao modelo a 16 KiB, com hashes de origem/retorno e marcação explícita de truncamento.
+8. Ao concluir, o Host fecha a Task e revoga grant. Em falha, tenta fechar a Task como cancelada. Nenhum token de grant entra no browser, no prompt ou na resposta final.
+
+**Limites atuais:** esta fatia prova apenas o caminho de inspeção com Ollama em chamadas não-streaming. Não autoriza alteração de arquivos, stage, commits, shell, execução de testes, push ou PR. Tool calling do Chat geral ainda não está conectado; a UI CodeHub é o ponto de entrada explícito. Capacidade equivalente em llama.cpp, RustingStrata e outros backends permanece UNKNOWN/NOT_SUPPORTED até teste específico.
 
 ## 3. Arquitetura-alvo e fronteiras
 
@@ -497,4 +512,5 @@ A implementação deve produzir ADR/contratos e testes antes do patch funcional.
 - Baseline desta especificação: `a991b02a17423c31123d19f8af89ec270e14de30`.
 - G0 auditado em `docs/roadmap/codehub-integration-audit-g0.md`; G1 iniciado com `agent/codehub_approval.py`, testes próprios, endpoints locais de aprovação e painel de decisão da página CodeHub.
 - Limites atuais do G1: principal é UID Unix + origem, não identidade independente; o orquestrador ainda não emite pedidos de aprovação; UI só aprova pedidos já criados por código host confiável.
-- Tool Adapter para leitura: implementação inicial e testes adicionados, ainda sem registro no `SAFE_TOOLS` ou conexão ao modelo. Ciclo do Chat, Task Orchestrator, mutações iniciadas pelo modelo, Runner isolado e benchmark: **ainda não concluídos**.
+- Tool Adapter read-only, ciclo Ollama não-streaming e Task de inspeção CodeHub estão parcialmente integrados; a UI CodeHub aciona a inspeção explicitamente. O fluxo usa grant efêmero host-side e encerra/revoga ao final; não registra ferramentas em `SAFE_TOOLS` nem liga o Chat comum ao CodeHub.
+- G1 ainda não é identidade forte independente; G5 (mutações pelo modelo) não foi aberto; G6 segue bloqueado por sandbox/Runner; G8 ainda não tem benchmark ponta a ponta.
