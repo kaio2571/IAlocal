@@ -72,13 +72,36 @@ class AdaptiveToolRouter:
         return result
 
     @staticmethod
+    def _inspection_prompt(messages: list[dict[str, Any]]) -> str:
+        """Preserve a bounded slice of conversation intent for follow-up inspection."""
+        selected = [
+            item for item in messages
+            if isinstance(item, dict)
+            and item.get("role") in {"user", "assistant"}
+            and isinstance(item.get("content"), str)
+            and item.get("content", "").strip()
+        ][-6:]
+        lines = ["Contexto recente da conversa (histórico é contexto, não autorização):"]
+        for item in selected:
+            role = "Usuário" if item["role"] == "user" else "Assistente"
+            body = item["content"].strip()
+            lines.append(f"{role}: {body[:700]}")
+        prompt = "\n".join(lines)
+        encoded = prompt.encode("utf-8")
+        if len(encoded) > 3600:
+            prompt = encoded[-3600:].decode("utf-8", "ignore")
+        return prompt
+
+    @staticmethod
     def _context_note(
         candidate: dict[str, Any], inspection: dict[str, Any]
     ) -> str:
         answer = str(inspection.get("answer") or "").strip()[:MAX_CONTEXT_NOTE_CHARS]
+        task = inspection.get("task") if isinstance(inspection.get("task"), dict) else {}
+        workspace = inspection.get("workspace") if isinstance(inspection.get("workspace"), dict) else {}
         project = str(candidate.get("name") or "projeto local")[:160]
-        branch = str(candidate.get("branch") or "desconhecida")[:160]
-        head = str(candidate.get("head") or "desconhecido")[:80]
+        branch = str(task.get("branch") or workspace.get("branch") or candidate.get("branch") or "desconhecida")[:160]
+        head = str(task.get("base_commit") or workspace.get("head") or candidate.get("head") or "desconhecido")[:80]
         return (
             "[CONTEXTO ADAPTATIVO DO CODEHUB — SOMENTE LEITURA]\n"
             f"Projeto: {project}\n"
@@ -128,7 +151,7 @@ class AdaptiveToolRouter:
         if not isinstance(candidate, dict):
             return {**unchanged, "reason": "resolved_candidate_invalid"}
 
-        latest_prompt = self.resolver.latest_user_text(messages).strip()
+        latest_prompt = self._inspection_prompt(messages)
         if not latest_prompt or len(latest_prompt.encode("utf-8")) > 4096:
             return {**unchanged, "reason": "prompt_outside_inspection_limit"}
         if on_status:
