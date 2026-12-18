@@ -149,22 +149,24 @@ class AdaptiveContextResolver:
             ):
                 continue
             selected_project = selected.get("project")
+            selected_name = (
+                selected_project.get("name")
+                if isinstance(selected_project, dict)
+                else None
+            ) or project.get("name") or ""
+            selected_root = (
+                selected_project.get("root_path")
+                if isinstance(selected_project, dict)
+                else None
+            ) or project.get("root_path") or ""
             candidates.append({
                 "worktree_inventory_truncated": (
                     worktree_inventory_truncated if not preferred_worktree_id else False
                 ),
                 "project_id": project_id,
                 "worktree_id": worktree_id,
-                "name": str(
-                    (selected_project or {}).get("name")
-                    if isinstance(selected_project, dict)
-                    else project.get("name") or ""
-                ),
-                "root_path": str(
-                    (selected_project or {}).get("root_path")
-                    if isinstance(selected_project, dict)
-                    else project.get("root_path") or ""
-                ),
+                "name": str(selected_name),
+                "root_path": str(selected_root),
                 "branch": branch,
                 "head": str(git.get("head") or ""),
                 "workspace": workspace,
@@ -231,9 +233,9 @@ class AdaptiveContextResolver:
                 if isinstance(item, dict)
                 and item.get("project_id") == binding["project_id"]
             ), None)
-            names_different_project = bool(
-                latest_project_matches
-                and all(item.get("project_id") != binding["project_id"] for item in latest_project_matches)
+            names_different_project = any(
+                item.get("project_id") != binding["project_id"]
+                for item in latest_project_matches
             )
             if bound_project is not None and not names_different_project:
                 try:
