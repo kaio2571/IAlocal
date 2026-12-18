@@ -604,6 +604,163 @@ class OllamaChatTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent.ollama_chat("qwen3.5:9b", [{"role": "assistant", "content": "resposta antiga"}])
 
+    def test_chat_tools_sends_read_only_schemas_and_returns_empty_content_tool_call(self):
+        tool = {
+            "type": "function",
+            "function": {
+                "name": "codehub_read_file",
+                "description": "Read one assigned worktree file.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "required": ["path"],
+                },
+            },
+        }
+        payload = {
+            "message": {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{
+                    "type": "function",
+                    "function": {"name": "codehub_read_file", "arguments": {"path": "README.md"}},
+                }],
+            },
+            "done": True,
+            "prompt_eval_count": 10,
+            "eval_count": 2,
+            "total_duration": 1000,
+        }
+
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit): return json.dumps(payload).encode("utf-8")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:4b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat(
+                "qwen3:4b",
+                [{"role": "user", "content": "Leia o README do projeto."}],
+                tools=[tool],
+            )
+
+        request_body = json.loads(opener.open.call_args.args[0].data.decode("utf-8"))
+        self.assertEqual(request_body["tools"], [tool])
+        self.assertFalse(request_body["stream"])
+        self.assertEqual(result["content"], "")
+        self.assertEqual(result["tool_calls"][0]["function"]["name"], "codehub_read_file")
+        self.assertEqual(result["tool_calls"][0]["function"]["arguments"], {"path": "README.md"})
+
+    def test_chat_tools_accepts_tool_result_history_and_returns_final_text(self):
+        tool = {
+            "type": "function",
+            "function": {
+                "name": "codehub_read_file",
+                "description": "Read one assigned worktree file.",
+                "parameters": {"type": "object", "properties": {"path": {"type": "string"}}},
+            },
+        }
+        payload = {"message": {"role": "assistant", "content": "O README descreve o projeto."}, "done": True}
+
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit): return json.dumps(payload).encode("utf-8")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        messages = [
+            {"role": "user", "content": "Leia o README."},
+            {"role": "assistant", "content": "", "tool_calls": [{
+                "type": "function",
+                "function": {"name": "codehub_read_file", "arguments": {"path": "README.md"}},
+            }]},
+            {"role": "tool", "tool_name": "codehub_read_file", "content": "{\"content\":\"# Projeto\"}"},
+        ]
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:4b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat("qwen3:4b", messages, tools=[tool])
+
+        request_body = json.loads(opener.open.call_args.args[0].data.decode("utf-8"))
+        self.assertEqual([item["role"] for item in request_body["messages"]], ["user", "assistant", "tool"])
+        self.assertEqual(request_body["messages"][-1]["tool_name"], "codehub_read_file")
+        self.assertEqual(result["content"], "O README descreve o projeto.")
+        self.assertEqual(result["tool_calls"], [])
+
+    def test_chat_tools_rejects_unknown_function_and_untrusted_tool_result(self):
+        tool = {
+            "type": "function",
+            "function": {
+                "name": "codehub_read_file",
+                "description": "Read one assigned worktree file.",
+                "parameters": {"type": "object", "properties": {"path": {"type": "string"}}},
+            },
+        }
+        payload = {
+            "message": {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{
+                    "function": {"name": "shell", "arguments": {"command": "id"}},
+                }],
+            },
+            "done": True,
+        }
+
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit): return json.dumps(payload).encode("utf-8")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:4b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            with self.assertRaisesRegex(RuntimeError, "ollama_invalid_tool_call"):
+                agent.ollama_chat(
+                    "qwen3:4b",
+                    [{"role": "user", "content": "Inspecione o projeto."}],
+                    tools=[tool],
+                )
+        with self.assertRaisesRegex(ValueError, "invalid_tool_result_message"):
+            agent.ollama_chat(
+                "qwen3:4b",
+                [
+                    {"role": "user", "content": "Leia."},
+                    {"role": "tool", "tool_name": "shell", "content": "uid=1000"},
+                ],
+                tools=[tool],
+            )
+
+    def test_chat_tools_are_not_assumed_for_rustingstrata_or_streaming(self):
+        tool = {
+            "type": "function",
+            "function": {
+                "name": "codehub_project_status",
+                "description": "Read project status.",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        }
+        with self.assertRaisesRegex(RuntimeError, "rustingstrata_tool_calling_unsupported"):
+            agent.ollama_chat(
+                "rustingstrata:test",
+                [{"role": "user", "content": "Inspecione."}],
+                tools=[tool],
+            )
+        with self.assertRaisesRegex(RuntimeError, "ollama_tool_call_streaming_not_supported"):
+            agent.ollama_chat(
+                "qwen3:4b",
+                [{"role": "user", "content": "Inspecione."}],
+                tools=[tool],
+                on_chunk=lambda *_args: None,
+            )
+
     def test_chat_rejects_oversized_conversation(self):
         with self.assertRaises(ValueError):
             agent.ollama_chat("qwen3.5:9b", [{"role": "user", "content": "x" * 131073}])
