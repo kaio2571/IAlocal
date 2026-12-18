@@ -174,6 +174,23 @@ class TaskContextManager:
             )
             return cursor.rowcount > 0
 
+    def forget_conversation(self, conversation_id: str) -> dict[str, int]:
+        """Delete all persisted workspace affinity and task receipts for a chat."""
+        conversation = self._validate_conversation_id(conversation_id)
+        with self._connect() as db:
+            binding = db.execute(
+                "DELETE FROM conversation_bindings WHERE conversation_id=?",
+                (conversation,),
+            )
+            receipts = db.execute(
+                "DELETE FROM task_receipts WHERE conversation_id=?",
+                (conversation,),
+            )
+            return {
+                "bindings_deleted": int(binding.rowcount),
+                "task_receipts_deleted": int(receipts.rowcount),
+            }
+
     def record_task(self, conversation_id: str, task: dict[str, Any], *, tool_calls: int) -> None:
         conversation = self._validate_conversation_id(conversation_id)
         if not isinstance(task, dict):
