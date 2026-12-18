@@ -49,7 +49,7 @@ import model_runtime_lifecycle
 import retrieval_fusion
 
 MAX_CORPUS_BYTES = 100 * 1024 * 1024
-MAX_DOCUMENTS = 100
+MAX_DOCUMENTS = attachment_store.MAX_ATTACHMENTS_PER_CONVERSATION
 MAX_QUERIES = 1000
 MAX_MARKERS_PER_QUERY = 32
 

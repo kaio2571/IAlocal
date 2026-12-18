@@ -468,7 +468,7 @@ Na fusão, somente resultados lexicais com score positivo participam. Pré-visua
 
 ### Benchmark de qualidade e recursos RAG no host-alvo
 
-Depois de criar a política de relevância, prepare um corpus JSON com documentos de texto e consultas rotuladas manualmente por `relevant_markers`. Cada marcador deve ser uma frase distintiva presente no trecho esperado. O script aceita até 8 MiB por documento, até 100 documentos e até 1.000 consultas.
+Depois de criar a política de relevância, prepare um corpus JSON com documentos de texto e consultas rotuladas manualmente por `relevant_markers`. Cada marcador deve ser uma frase distintiva presente no trecho esperado. O script aceita até 8 MiB por documento, até 10 documentos e até 1.000 consultas.
 
 Execute no próprio Zyphon:
 
