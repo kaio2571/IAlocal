@@ -1786,6 +1786,7 @@ class HttpSecurityTests(unittest.TestCase):
 
             with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": str(ai_root)}), \
                  mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:4b"}], True)), \
+                 mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
                  mock.patch.object(agent, "ollama_chat", side_effect=fake_ollama_chat):
                 headers = self._codehub_session_headers()
                 status, _, body = self.request(
