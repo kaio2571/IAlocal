@@ -56,6 +56,8 @@ jobs:
         run: python -m unittest discover -s agent/tests -p "test_platform_contracts.py" -v
       - name: Test CodeHub Approval Authority
         run: python -m unittest discover -s agent/tests -p "test_codehub_approval.py" -v
+      - name: Test CodeHub read-only Tool Adapter
+        run: python -m unittest discover -s agent/tests -p "test_codehub_tool_adapter.py" -v
       - name: Test Codehub Tool Broker and Execution Grants
         run: python -m unittest discover -s agent/tests -p "test_codehub_broker.py" -v
       - name: Test chat image intent and model selection
