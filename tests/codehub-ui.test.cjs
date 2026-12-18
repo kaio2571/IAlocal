@@ -51,8 +51,8 @@ assert.match(agent, /\/v1\/codehub\/projects\/create/, "Local repository creatio
 assert.match(agent, /\/v1\/codehub\/broker\/execute/, "Authenticated broker execution route is missing");
 assert.match(agent, /\/v1\/codehub\/agent\/models/, "Local Ollama model inventory route is missing");
 assert.match(agent, /\/v1\/codehub\/agent\/inspect/, "Read-only CodeHub model inspection route is missing");
-assert.match(agent, /run_codehub_model_inspection/, "Host-side CodeHub task orchestrator is missing");
-assert.match(agent, /CODEHUB_READ_ONLY_TOOL_IDS/, "CodeHub model task must pin its read-only tool allowlist");
+assert.match(orchestrator, /class CodehubTaskOrchestrator/, "Host-side CodeHub task orchestrator is missing");
+assert.match(orchestrator, /CODEHUB_READ_ONLY_TOOL_IDS/, "CodeHub model task must pin its read-only tool allowlist");
 assert.match(script, /\/v1\/codehub\/agent\/models/, "CodeHub UI must load the local Ollama model inventory");
 assert.match(script, /\/v1\/codehub\/agent\/inspect/, "CodeHub UI must dispatch explicit read-only inspection tasks");
 assert.match(page, /codehubInspectPanel/, "Model inspection panel is missing");
