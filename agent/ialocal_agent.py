@@ -1760,12 +1760,15 @@ def ollama_chat(
     timeout: float | None = None,
     think: bool | None = None,
     on_chunk: Callable[[str, dict[str, Any] | None], None] | None = None,
+    tools: list[dict[str, Any]] | None = None,
     _empty_retry: bool = False,
 ) -> dict[str, Any]:
-    """Generate a local chat response; optionally report genuine Ollama stream chunks."""
+    """Generate a local chat response; optionally enable validated Ollama tool calls."""
     if not isinstance(model, str) or not model or len(model) > 200:
         raise ValueError("invalid_model")
     if model.startswith(rustingstrata_runtime.MODEL_PREFIX):
+        if tools is not None:
+            raise RuntimeError("rustingstrata_tool_calling_unsupported")
         if format_schema is not None or options is not None:
             raise RuntimeError("rustingstrata_file_generation_unsupported")
         return rustingstrata_runtime.chat_completion(
@@ -1775,25 +1778,92 @@ def ollama_chat(
     if not isinstance(messages, list) or not 1 <= len(messages) <= 40:
         raise ValueError("invalid_messages")
 
-    normalized: list[dict[str, str]] = []
+    normalized_tools: list[dict[str, Any]] | None = None
+    allowed_tool_names: set[str] = set()
+    if tools is not None:
+        if on_chunk is not None:
+            raise RuntimeError("ollama_tool_call_streaming_not_supported")
+        if not isinstance(tools, list) or not 1 <= len(tools) <= 4:
+            raise ValueError("invalid_tools")
+        normalized_tools = []
+        for item in tools:
+            if not isinstance(item, dict) or set(item) != {"type", "function"} or item.get("type") != "function":
+                raise ValueError("invalid_tool_definition")
+            function = item.get("function")
+            if not isinstance(function, dict) or set(function) - {"name", "description", "parameters"}:
+                raise ValueError("invalid_tool_definition")
+            name = function.get("name")
+            description = function.get("description", "")
+            parameters = function.get("parameters")
+            if (
+                not isinstance(name, str)
+                or not re.fullmatch(r"[a-z][a-z0-9_]{1,80}", name)
+                or name in allowed_tool_names
+                or not isinstance(description, str)
+                or len(description) > 1000
+                or not isinstance(parameters, dict)
+                or parameters.get("type") != "object"
+            ):
+                raise ValueError("invalid_tool_definition")
+            allowed_tool_names.add(name)
+            normalized_tools.append({
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "description": description,
+                    "parameters": json.loads(json.dumps(parameters, ensure_ascii=False, allow_nan=False)),
+                },
+            })
+
+    normalized: list[dict[str, Any]] = []
     total_bytes = 0
     for message in messages:
         if not isinstance(message, dict):
             raise ValueError("invalid_message")
         role = message.get("role")
-        content = message.get("content")
-        if role not in {"system", "user", "assistant"} or not isinstance(content, str) or not content.strip():
+        content = message.get("content", "")
+        allowed_roles = {"system", "user", "assistant", "tool"} if normalized_tools is not None else {"system", "user", "assistant"}
+        if role not in allowed_roles or not isinstance(content, str):
             raise ValueError("invalid_message")
+        tool_calls = message.get("tool_calls")
+        if tool_calls is not None:
+            if role != "assistant" or normalized_tools is None or not isinstance(tool_calls, list) or not 1 <= len(tool_calls) <= 4:
+                raise ValueError("invalid_message_tool_calls")
+            safe_calls: list[dict[str, Any]] = []
+            for call in tool_calls:
+                function = call.get("function") if isinstance(call, dict) else None
+                name = function.get("name") if isinstance(function, dict) else None
+                arguments = function.get("arguments") if isinstance(function, dict) else None
+                if not isinstance(name, str) or name not in allowed_tool_names or not isinstance(arguments, dict):
+                    raise ValueError("invalid_message_tool_call")
+                safe_calls.append({
+                    "type": "function",
+                    "function": {"name": name, "arguments": arguments},
+                })
+            normalized.append({"role": "assistant", "content": content, "tool_calls": safe_calls})
+        elif role == "tool":
+            tool_name = message.get("tool_name")
+            if normalized_tools is None or not isinstance(tool_name, str) or tool_name not in allowed_tool_names or not content.strip():
+                raise ValueError("invalid_tool_result_message")
+            normalized.append({"role": "tool", "tool_name": tool_name, "content": content})
+        else:
+            if not content.strip():
+                raise ValueError("invalid_message")
+            if "tool_name" in message:
+                raise ValueError("invalid_message")
+            normalized.append({"role": role, "content": content})
         encoded_size = len(content.encode("utf-8"))
         if encoded_size > 131072:
             raise ValueError("message_too_large")
         total_bytes += encoded_size
         if total_bytes > 524288:
             raise ValueError("conversation_too_large")
-        normalized.append({"role": role, "content": content})
 
-    if normalized[-1]["role"] != "user":
-        raise ValueError("last_message_must_be_user")
+    if normalized_tools is None:
+        if normalized[-1]["role"] != "user":
+            raise ValueError("last_message_must_be_user")
+    elif normalized[-1]["role"] not in {"user", "tool"}:
+        raise ValueError("last_tool_turn_message_invalid")
     if not isinstance(_empty_retry, bool):
         raise ValueError("invalid_empty_retry_state")
 
@@ -1814,6 +1884,8 @@ def ollama_chat(
         if not isinstance(think, bool):
             raise ValueError("invalid_think_mode")
         request_body["think"] = think
+    if normalized_tools is not None:
+        request_body["tools"] = normalized_tools
     if format_schema is not None:
         if not isinstance(format_schema, dict):
             raise ValueError("invalid_format_schema")
@@ -1872,6 +1944,7 @@ def ollama_chat(
             timeout=timeout,
             think=False,
             on_chunk=on_chunk,
+            tools=normalized_tools,
             _empty_retry=True,
         )
         metrics = recovered.get("metrics") if isinstance(recovered.get("metrics"), dict) else {}
@@ -1905,15 +1978,31 @@ def ollama_chat(
                 message = result.get("message") if isinstance(result, dict) else None
                 content = message.get("content") if isinstance(message, dict) else None
                 thinking = message.get("thinking", "") if isinstance(message, dict) else ""
-                if not isinstance(thinking, str):
+                tool_calls: list[dict[str, Any]] = []
+                if not isinstance(thinking, str) or not isinstance(content, str):
                     raise RuntimeError("ollama_invalid_response")
-                if not isinstance(content, str) or not content.strip():
-                    thinking_chars = len(thinking) if isinstance(thinking, str) else 0
+                if normalized_tools is not None:
+                    raw_tool_calls = message.get("tool_calls", []) if isinstance(message, dict) else []
+                    if not isinstance(raw_tool_calls, list) or len(raw_tool_calls) > 4:
+                        raise RuntimeError("ollama_invalid_tool_calls")
+                    for call in raw_tool_calls:
+                        function = call.get("function") if isinstance(call, dict) else None
+                        name = function.get("name") if isinstance(function, dict) else None
+                        arguments = function.get("arguments") if isinstance(function, dict) else None
+                        if not isinstance(name, str) or name not in allowed_tool_names or not isinstance(arguments, dict):
+                            raise RuntimeError("ollama_invalid_tool_call")
+                        tool_calls.append({
+                            "type": "function",
+                            "function": {"name": name, "arguments": arguments},
+                        })
+                if not content.strip() and not tool_calls:
+                    thinking_chars = len(thinking)
                     return retry_empty_response("non_stream_empty_content", thinking_chars)
             else:
                 chunks: list[str] = []
                 thinking_chunks: list[str] = []
                 result: dict[str, Any] = {}
+                tool_calls = []
                 total_chars = 0
                 completed = False
                 while True:
@@ -2038,6 +2127,7 @@ def ollama_chat(
         "model": model,
         "content": content,
         "thinking": thinking,
+        "tool_calls": tool_calls if normalized_tools is not None else [],
         "prompt_eval_count": prompt_eval_count,
         "eval_count": eval_count,
         "done_reason": str(result.get("done_reason") or ""),
