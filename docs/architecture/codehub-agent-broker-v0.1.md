@@ -103,6 +103,8 @@ This Gate A base does not provide:
 
 Those are later parts of the same Codehub protection-and-PR phase. The local HTTP route makes pre-authorized broker execution reachable to trusted host code, but it does not provide model autonomy or complete end-user authentication.
 
+A integração futura do Broker ao ciclo de geração do modelo está especificada em [`docs/roadmap/codehub-model-orchestration-phase.md`](../roadmap/codehub-model-orchestration-phase.md). Até que os gates dessa fase sejam implementados e aprovados, o Broker continua sendo uma fronteira interna de execução pré-autorizada, não uma ferramenta disponível ao modelo.
+
 ## 7. Acceptance evidence
 
 The dedicated tests cover catalog restrictions, real Git worktree binding, read/list scoping, secret-path blocking, trusted approval verifier fail-closed behavior, approval scope binding and single-use consumption, file creation/replacement hash preconditions, concurrent compare-and-replace, byte-budget reservation under concurrent reads, per-tool concurrency limits, idempotency replay rejection, selected-path staging, commit-only-on-worktree, post-commit grant revocation, traversal, symlink/hardlink rejection, grant revocation, append-only invocation log and stale HEAD rejection.
