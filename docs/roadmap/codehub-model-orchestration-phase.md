@@ -179,7 +179,7 @@ O catálogo deve ser versionado e derivado dos manifests do Broker. A camada de 
 |---|---|---|
 | `codehub.project.list` | Enumerar projetos visíveis à tarefa/usuário | read |
 | `codehub.project.create` | Criar projeto sob raiz autorizada | mutate |
-| `codehub.project.status` | Consultar estado Git e identidade do workspace | read |
+| `codehub.project_status` | Consultar estado Git e identidade do workspace | read |
 | `codehub.worktree.create` | Abrir branch/worktree isolada para a tarefa | mutate |
 | `codehub.list_files` | Listar diretório limitado | read |
 | `codehub.read_file` | Ler arquivo UTF-8 com limites | read |
@@ -190,7 +190,7 @@ O catálogo deve ser versionado e derivado dos manifests do Broker. A camada de 
 | `codehub.checkpoint.restore` | Materializar recuperação em nova worktree | mutate |
 | `codehub.create_commit` | Commit apenas do índice staged após gates | mutate |
 
-As ferramentas `project.create` e `worktree.create` são operações de host/serviço existentes ou propostas, mas ainda precisam de manifests, validação de escopo, grants e testes antes de aparecerem ao modelo. A tabela é o catálogo-alvo da fase, não uma declaração de que todas já estão disponíveis.
+As operações de criação de projeto, worktree e checkpoint já possuem lógica de serviço/rotas locais, mas ainda não são tools do Broker. Seus IDs e manifests propostos precisam ser definidos e validados antes de aparecerem ao modelo. `codehub.project_status`, `codehub.list_files`, `codehub.read_file`, `codehub.get_diff`, `codehub.write_file`, `codehub.stage_paths` e `codehub.create_commit` correspondem aos IDs do catálogo atual do Broker. A tabela é o catálogo-alvo da fase, não uma declaração de que todas já estão disponíveis ao modelo.
 
 **Fora do catálogo inicial:** shell genérico, argv arbitrário, execução de scripts livres, exclusão de arquivos, remoção de repositório/branch, push remoto, criação de PR remota, aprovação de review, merge e operações administrativas. Cada capacidade futura exige uma fase/ADR e uma revisão de risco própria.
 
