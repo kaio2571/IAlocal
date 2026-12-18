@@ -144,18 +144,18 @@ def calibrate_with_ollama(
     if not admission.get("admitted"):
         raise CalibrationError("calibration_memory_admission_blocked")
     scored: list[dict[str, Any]] = []
-    with model_runtime_lifecycle.exclusive_runtime_lease(timeout=5.0):
-        for start in range(0, len(judgments), attachment_semantic.DEFAULT_BATCH_SIZE):
-            batch = judgments[start:start + attachment_semantic.DEFAULT_BATCH_SIZE]
+    for start in range(0, len(judgments), attachment_semantic.DEFAULT_BATCH_SIZE):
+        batch = judgments[start:start + attachment_semantic.DEFAULT_BATCH_SIZE]
+        with model_runtime_lifecycle.exclusive_runtime_lease(timeout=5.0):
             query_vectors = client.embed(
                 [item["query"] for item in batch], task="query"
             )
             document_vectors = client.embed(
                 [item["text"] for item in batch], task="document"
             )
-            for item, query_vector, document_vector in zip(batch, query_vectors, document_vectors):
-                score = sum(left * right for left, right in zip(query_vector, document_vector))
-                scored.append({"score": score, "relevant": item["relevant"]})
+        for item, query_vector, document_vector in zip(batch, query_vectors, document_vectors):
+            score = sum(left * right for left, right in zip(query_vector, document_vector))
+            scored.append({"score": score, "relevant": item["relevant"]})
     return {
         **choose_threshold(scored, target_precision=target_precision),
         "model": model,

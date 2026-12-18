@@ -74,7 +74,7 @@ O arquivo é gravado por padrão em `$IALOCAL_AI_ROOT/Embeddings/relevance-calib
 A rota semântica reutiliza as autoridades existentes; não cria um segundo controlador de memória ou de ciclo de vida.
 
 - O Adaptive Memory Controller aplica a política de 40% da RAM disponível, a reserva existente e os limites do cgroup do Agent. O tamanho do modelo é reservado conservadoramente como working set de host; o arquivo-fonte é processado em fluxo, com overhead temporário limitado.
-- A barreira exclusiva de `model_runtime_lifecycle` impede gerações do Chat e trocas de runtime durante indexação/consulta semântica. Se a barreira estiver ocupada, o recurso retorna ao lexical sem bloquear a conversa.
+- Cada requisição de embedding adquire a barreira exclusiva de `model_runtime_lifecycle` por poucos segundos e a libera entre lotes; assim, geração e troca de modelo não se sobrepõem a uma chamada de embeddings, mas o Chat pode executar entre lotes. Se a barreira não puder ser obtida, a operação semântica recua para o lexical.
 - A permanência do modelo no Ollama é limitada pelo `keep_alive` configurado.
 - RAM e VRAM não são somadas. A autoridade atual não mede independentemente a admissão de VRAM; o diagnóstico registra essa limitação em vez de inventar um valor.
 

@@ -461,7 +461,7 @@ python agent/embedding_threshold_calibration.py \\
 
 O calibrador mede embeddings reais, exige que a precisão-alvo seja alcançável e grava a política atomicamente com permissão privada. A calibração deve ser refeita quando o digest dos pesos mudar. O download do modelo não ativa a recuperação semântica.
 
-A indexação e consulta reutilizam o `adaptive_memory_controller` e a barreira de ciclo de vida já existente. A RAM disponível e o cgroup do Agent são respeitados; RAM e VRAM não são somadas e a VRAM ainda não recebe uma estimativa independente. O modelo de embeddings mantém `keep_alive` limitado (padrão 15 segundos). O caminho semântico não concorre com geração de Chat ou troca de runtime; quando a barreira não pode ser obtida, a conversa recua para a recuperação lexical.
+A indexação e consulta reutilizam o `adaptive_memory_controller` e a barreira de ciclo de vida já existente. A RAM disponível e o cgroup do Agent são respeitados; RAM e VRAM não são somadas e a VRAM ainda não recebe uma estimativa independente. O modelo de embeddings mantém `keep_alive` limitado (padrão 15 segundos). Cada chamada de embedding adquire a barreira exclusiva somente durante a requisição ao Ollama e a libera entre lotes; assim, geração/troca de modelo não se sobrepõe a uma chamada de embedding, mas o Chat pode executar entre lotes. Se a barreira estiver ocupada ou a admissão falhar, a conversa recua para a recuperação lexical.
 
 Na fusão, somente resultados lexicais com score positivo participam. Pré-visualizações lexicais sem correspondência permanecem fora do ranking. Se duas rotas encontrarem o mesmo chunk, a posição é fundida, mas a janela semântica completa é preservada como conteúdo enviado ao modelo.
 

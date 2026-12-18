@@ -466,6 +466,20 @@ class AttachmentSemanticIndex:
             [(str(key), str(value)) for key, value in values.items()],
         )
 
+    def _embed_with_runtime_lease(
+        self,
+        texts: Sequence[str],
+        *,
+        task: str,
+        title: str | None = None,
+    ) -> list[list[float]]:
+        """Serialize one Ollama embedding request against active model generations."""
+        try:
+            with model_runtime_lifecycle.exclusive_runtime_lease(timeout=5.0):
+                return self.client.embed(texts, task=task, title=title)
+        except RuntimeError:
+            raise SemanticRetrievalError("semantic_runtime_busy") from None
+
     def ensure_index(
         self,
         attachment_id: str,
@@ -589,7 +603,9 @@ class AttachmentSemanticIndex:
                         nonlocal pending_texts, pending_rows, segment_count, dimensions
                         if not pending_texts:
                             return
-                        vectors = self.client.embed(pending_texts, task="document", title=document_title)
+                        vectors = self._embed_with_runtime_lease(
+                            pending_texts, task="document", title=document_title
+                        )
                         if not isinstance(vectors, list) or len(vectors) != len(pending_texts):
                             raise SemanticRetrievalError("semantic_invalid_response")
                         normalized = [_normalize_vector(vector) for vector in vectors]
@@ -710,18 +726,18 @@ class AttachmentSemanticIndex:
         limit: int = DEFAULT_SEARCH_LIMIT,
         on_progress: Callable[[dict[str, Any]], None] | None = None,
     ) -> dict[str, Any]:
+        if not _EMBEDDING_LOCK.acquire(blocking=False):
+            raise SemanticRetrievalError("semantic_runtime_busy")
         try:
-            with model_runtime_lifecycle.exclusive_runtime_lease(timeout=5.0):
-                with _EMBEDDING_LOCK:
-                    return self._search_exclusive(
-                        attachment_id,
-                        conversation_id=conversation_id,
-                        query=query,
-                        limit=limit,
-                        on_progress=on_progress,
-                    )
-        except RuntimeError:
-            raise SemanticRetrievalError("semantic_runtime_busy") from None
+            return self._search_exclusive(
+                attachment_id,
+                conversation_id=conversation_id,
+                query=query,
+                limit=limit,
+                on_progress=on_progress,
+            )
+        finally:
+            _EMBEDDING_LOCK.release()
 
     def _search_exclusive(
         self,
@@ -744,7 +760,9 @@ class AttachmentSemanticIndex:
             model_digest=str(indexed["model_digest"]),
         )
         try:
-            query_vector = _normalize_vector(self.client.embed([query], task="query")[0])
+            query_vector = _normalize_vector(
+                self._embed_with_runtime_lease([query], task="query")[0]
+            )
             _manifest, stream = self.store.open_source_stream(
                 attachment_id=attachment_id, conversation_id=conversation_id
             )

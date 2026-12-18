@@ -190,10 +190,9 @@ def run_benchmark(corpus: list[dict[str, Any]], *, model: str, top_k: int = 8) -
             lexical = attachment_intelligence.AttachmentIntelligenceIndex(store)
             semantic = attachment_semantic.AttachmentSemanticIndex(store, model=model, client=client)
             started = time.perf_counter()
-            with model_runtime_lifecycle.exclusive_runtime_lease(timeout=5.0):
-                semantic.ensure_index(
-                    manifest["attachment_id"], conversation_id="rag-benchmark"
-                )
+            semantic.ensure_index(
+                manifest["attachment_id"], conversation_id="rag-benchmark"
+            )
             index_durations.append((time.perf_counter() - started) * 1000.0)
             lexical_indexes.append(lexical)
             semantic_indexes.append(semantic)
