@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Internal capability-scoped Tool Broker for Codehub Gate A.
 
-Grant issuance and execution are service-to-service APIs only. This module is
-not registered in the model-facing SAFE_TOOLS catalog and has no HTTP route.
-The trusted orchestrator keeps the opaque token outside model-visible context.
+This module is not registered in the model-facing SAFE_TOOLS catalog and owns
+no HTTP handler. The local Agent exposes an explicit session-bound execution
+transport for grants already issued by trusted host code; it never issues
+grants on behalf of a browser or model. Opaque tokens must stay out of prompts
+and logs and must not be persisted in browser storage.
 """
 from __future__ import annotations
 
