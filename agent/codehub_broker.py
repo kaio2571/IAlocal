@@ -747,6 +747,11 @@ class CodehubToolBroker:
                     (lease["invocation_id"],),
                 )
 
+            # Refresh counters after expired lease cleanup; the initial row
+            # snapshot predates the transactional reservation recovery above.
+            row = db.execute(
+                "SELECT * FROM codehub_execution_grants WHERE grant_id=?", (row["grant_id"],)
+            ).fetchone()
             active_count = db.execute(
                 "SELECT COUNT(*) FROM codehub_tool_active_invocations WHERE grant_id=? AND tool_id=?",
                 (row["grant_id"], manifest["tool_id"]),
