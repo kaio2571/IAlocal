@@ -118,6 +118,7 @@ const CHAT_FILES_STREAM_URL = "http://127.0.0.1:47653/v1/chat/files/stream";
 const CHAT_SPEECH_URL = "http://127.0.0.1:47653/v1/speech";
 const CHAT_ATTACHMENTS_INGEST_URL = "http://127.0.0.1:47653/v1/chat/attachments/ingest";
 const CHAT_ATTACHMENTS_DELETE_URL = "http://127.0.0.1:47653/v1/chat/attachments/delete";
+const CHAT_CONTEXT_FORGET_URL = "http://127.0.0.1:47653/v1/chat/context/forget";
 const CHAT_UPLOAD_INIT_URL = "http://127.0.0.1:47653/v1/chat/uploads/init";
 const CHAT_UPLOADS_URL = "http://127.0.0.1:47653/v1/chat/uploads";
 const VOICE_STATUS_URL = "http://127.0.0.1:47653/v1/voice/status";
@@ -3696,6 +3697,22 @@ function setupChat(){
       setNotice("Não foi possível remover o anexo: "+(error.message||"erro de conexão")+". Ele continua vinculado à conversa.");
     }
   }
+  async function forgetConversationContext(conversation){
+    try{
+      const response=await fetch(CHAT_CONTEXT_FORGET_URL,{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",
+        body:JSON.stringify({conversation_id:conversation.id})
+      });
+      const result=await response.json().catch(()=>null);
+      if(!response.ok||result?.success!==true)throw new Error(result?.error||("HTTP "+response.status));
+      return true;
+    }catch(error){
+      console.warn("IAlocal: não foi possível apagar a memória contextual desta conversa.",error);
+      return false;
+    }
+  }
   async function deleteConversationAttachments(conversation){
     const references=getChatConversationAttachmentReferences(conversation);
     if(!references.length)return true;
@@ -3825,6 +3842,16 @@ function setupChat(){
           remove.setAttribute("aria-label","Excluir conversa "+conversation.title);
           remove.removeAttribute("aria-busy");
           setNotice("O Agent não confirmou a exclusão dos anexos. A conversa foi mantida no histórico; verifique o Agent e tente novamente.");
+          if(notice)notice.hidden=false;
+          return;
+        }
+        const contextForgotten=await forgetConversationContext(conversation);
+        if(!contextForgotten){
+          remove.disabled=false;
+          remove.textContent="×";
+          remove.setAttribute("aria-label","Excluir conversa "+conversation.title);
+          remove.removeAttribute("aria-busy");
+          setNotice("O Agent não confirmou a exclusão da memória contextual. A conversa foi mantida no histórico para evitar deixar associações órfãs.");
           if(notice)notice.hidden=false;
           return;
         }
