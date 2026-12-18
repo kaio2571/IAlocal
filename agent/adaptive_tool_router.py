@@ -268,6 +268,24 @@ def build_default_router(
     )
 
 
+def forget_conversation_context(
+    ai_root: str | Path, conversation_id: str
+) -> dict[str, int]:
+    """Remove one conversation's affinity, task receipts and attributable graph edges."""
+    root = Path(ai_root).expanduser()
+    state_root = root / "Agents" / "ialocal-agent" / "state" / "adaptive-context"
+    task_contexts = task_context_manager.TaskContextManager(state_root)
+    associations = context_association_graph.ContextAssociationGraph(
+        state_root / "associations.sqlite3"
+    )
+    task_receipts = task_contexts.forget_conversation(conversation_id)
+    associations_deleted = associations.forget_conversation(conversation_id)
+    return {
+        **task_receipts,
+        "associations_deleted": int(associations_deleted),
+    }
+
+
 def local_chat_principal() -> str:
     """Return a host-local principal label; it does not expand tool permissions."""
     try:
