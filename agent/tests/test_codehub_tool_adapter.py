@@ -108,7 +108,7 @@ class CodehubToolAdapterTests(unittest.TestCase):
             codehub_tool_adapter.CodehubToolAdapterError,
             "codehub_tool_manifest_not_read_only",
         ):
-            self.adapter.describe(["codehub.write_file"])
+            self.adapter.describe(["codehub.read_file"])
 
     def test_provider_tool_name_resolves_only_inside_the_selected_subset(self):
         self.assertEqual(
