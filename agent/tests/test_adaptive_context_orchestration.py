@@ -1,0 +1,337 @@
+from __future__ import annotations
+
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import adaptive_context_resolver
+import adaptive_tool_router
+import context_association_graph
+import task_context_manager
+
+
+class FakeCodehub:
+    def __init__(self, projects):
+        self._projects = projects
+
+    def list_projects(self):
+        return {"projects": [
+            {"project_id": item["project_id"], "name": item["name"], "root_path": item["root_path"]}
+            for item in self._projects
+        ]}
+
+    def project(self, project_id, worktree_id=None):
+        project = next(item for item in self._projects if item["project_id"] == project_id)
+        if worktree_id is None:
+            return {
+                "project": {
+                    "project_id": project["project_id"],
+                    "name": project["name"],
+                    "root_path": project["root_path"],
+                },
+                "managed_worktrees": [{
+                    "worktree_id": project["worktree_id"],
+                    "purpose": "development",
+                    "branch_name": project["branch"],
+                }],
+            }
+        if worktree_id != project["worktree_id"]:
+            raise KeyError("worktree_not_found")
+        return {
+            "project": {
+                "project_id": project["project_id"],
+                "name": project["name"],
+                "root_path": project["root_path"],
+            },
+            "workspace": {
+                "worktree_id": worktree_id,
+                "purpose": "development",
+                "is_original_checkout": False,
+                "branch_name": project["branch"],
+            },
+            "git": {
+                "head": project.get("head", "a" * 40),
+                "changes": [{"path": "dirty.py"}] if project.get("dirty") else [],
+            },
+        }
+
+
+def make_project(project_id="project-alpha", name="Alpha IAlocal", **overrides):
+    value = {
+        "project_id": project_id,
+        "name": name,
+        "root_path": "/srv/projects/" + name.lower().replace(" ", "-"),
+        "worktree_id": "worktree-" + project_id,
+        "branch": "development/adaptive-context",
+        "head": "a" * 40,
+        "dirty": False,
+    }
+    value.update(overrides)
+    return value
+
+
+class AdaptiveContextStorageTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def test_task_context_binding_persists_and_expires(self):
+        manager = task_context_manager.TaskContextManager(self.root / "state")
+        manager.bind_conversation(
+            "conversation-1",
+            "project-1",
+            "worktree-1",
+            confidence=0.91,
+            source="evidence_match",
+            evidence={"matched": ["project_name"]},
+            ttl_seconds=120,
+            now=1000,
+        )
+        reopened = task_context_manager.TaskContextManager(self.root / "state")
+        binding = reopened.get_binding("conversation-1", now=1050)
+        self.assertEqual(binding["project_id"], "project-1")
+        self.assertEqual(binding["worktree_id"], "worktree-1")
+        self.assertEqual(binding["source"], "evidence_match")
+        self.assertIsNone(reopened.get_binding("conversation-1", now=1121))
+
+    def test_task_receipt_is_persisted_with_bounded_metadata(self):
+        manager = task_context_manager.TaskContextManager(self.root / "state")
+        manager.record_task("conversation-1", {
+            "task_id": "task-1",
+            "project_id": "project-1",
+            "worktree_id": "worktree-1",
+            "branch": "development/context",
+            "base_commit": "a" * 40,
+            "status": "completed",
+        }, tool_calls=2)
+        self.assertEqual(manager.latest_task("conversation-1")["tool_calls"], 2)
+
+    def test_private_state_permissions_are_applied(self):
+        manager = task_context_manager.TaskContextManager(self.root / "state")
+        self.assertEqual(stat.S_IMODE(manager.state_root.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(manager.database_path.stat().st_mode), 0o600)
+
+    def test_association_graph_reinforces_and_decays_edges(self):
+        graph = context_association_graph.ContextAssociationGraph(self.root / "graph.sqlite3")
+        learned = graph.reinforce(
+            "conversation-1", "project-1", "worktree-1",
+            "Alpha autenticação adaptive_memory_controller.py",
+            now=1000,
+        )
+        self.assertGreater(learned, 2)
+        same_conversation = graph.score(
+            "conversation-1", "project-1", "worktree-1",
+            "autenticacao adaptive memory",
+            now=1001,
+        )
+        other_conversation = graph.score(
+            "conversation-2", "project-1", "worktree-1",
+            "autenticacao adaptive memory",
+            now=1001,
+        )
+        old_association = graph.score(
+            "conversation-1", "project-1", "worktree-1",
+            "autenticacao adaptive memory",
+            now=1000 + 180 * 24 * 60 * 60,
+        )
+        self.assertGreater(same_conversation, other_conversation)
+        self.assertGreater(same_conversation, old_association)
+
+    def test_invalid_conversation_identifiers_are_rejected(self):
+        manager = task_context_manager.TaskContextManager(self.root / "state")
+        with self.assertRaisesRegex(ValueError, "task_context_invalid_conversation_id"):
+            manager.get_binding("../outside")
+
+
+class AdaptiveContextResolverTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.contexts = task_context_manager.TaskContextManager(self.root / "state")
+        self.graph = context_association_graph.ContextAssociationGraph(self.root / "graph.sqlite3")
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def resolver(self, projects):
+        return adaptive_context_resolver.AdaptiveContextResolver(
+            FakeCodehub(projects), self.contexts, self.graph
+        )
+
+    def test_single_clean_development_workspace_is_resolved_automatically(self):
+        result = self.resolver([make_project()]).resolve(
+            "conversation-1",
+            [{"role": "user", "content": "Analise o repositório e o código do projeto."}],
+        )
+        self.assertEqual(result["status"], "resolved")
+        self.assertEqual(result["candidate"]["project_id"], "project-alpha")
+        self.assertGreaterEqual(result["confidence"], 0.72)
+
+    def test_project_name_evidence_selects_between_multiple_projects(self):
+        result = self.resolver([
+            make_project("project-alpha", "Alpha IAlocal"),
+            make_project("project-beta", "Beta Studio"),
+        ]).resolve(
+            "conversation-1",
+            [{"role": "user", "content": "Investigue o repositório Alpha IAlocal e seus módulos."}],
+        )
+        self.assertEqual(result["status"], "resolved")
+        self.assertEqual(result["candidate"]["project_id"], "project-alpha")
+
+    def test_ambiguous_projects_are_not_selected_by_recency(self):
+        result = self.resolver([
+            make_project("project-alpha", "Alpha"),
+            make_project("project-beta", "Beta"),
+        ]).resolve(
+            "conversation-1",
+            [{"role": "user", "content": "Analise o repositório e identifique os módulos."}],
+        )
+        self.assertEqual(result["status"], "ambiguous")
+
+    def test_dirty_development_worktree_is_excluded(self):
+        result = self.resolver([
+            make_project(dirty=True),
+        ]).resolve(
+            "conversation-1",
+            [{"role": "user", "content": "Analise o código deste projeto."}],
+        )
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["reason"], "no_clean_development_worktree")
+
+    def test_non_development_request_does_not_scan_projects(self):
+        result = self.resolver([make_project()]).resolve(
+            "conversation-1",
+            [{"role": "user", "content": "Qual é a capital da Argentina?"}],
+        )
+        self.assertEqual(result["status"], "skipped")
+        self.assertEqual(result["reason"], "no_development_intent")
+
+    def test_conversation_binding_survives_and_resolves_follow_up(self):
+        self.contexts.bind_conversation(
+            "conversation-1", "project-alpha", "worktree-project-alpha",
+            confidence=0.96, source="evidence_match",
+        )
+        result = self.resolver([
+            make_project("project-alpha", "Alpha IAlocal"),
+            make_project("project-beta", "Beta Studio"),
+        ]).resolve(
+            "conversation-1",
+            [
+                {"role": "user", "content": "Analise o código do projeto Alpha IAlocal."},
+                {"role": "assistant", "content": "Encontrei a estrutura."},
+                {"role": "user", "content": "E agora, detalhe isso."},
+            ],
+        )
+        self.assertEqual(result["status"], "resolved")
+        self.assertEqual(result["source"], "conversation_affinity")
+        self.assertEqual(result["candidate"]["project_id"], "project-alpha")
+
+
+class AdaptiveToolRouterTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.contexts = task_context_manager.TaskContextManager(self.root / "state")
+        self.graph = context_association_graph.ContextAssociationGraph(self.root / "graph.sqlite3")
+        self.projects = [make_project()]
+        self.resolver = adaptive_context_resolver.AdaptiveContextResolver(
+            FakeCodehub(self.projects), self.contexts, self.graph
+        )
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def router(self, inspection=None, error=None):
+        class FakeOrchestrator:
+            def inspect(inner, principal, project_id, worktree_id, model, prompt):
+                if error:
+                    raise error
+                return inspection or {}
+
+        return adaptive_tool_router.AdaptiveToolRouter(
+            self.resolver,
+            self.contexts,
+            self.graph,
+            lambda: FakeOrchestrator(),
+        )
+
+    def test_read_only_evidence_is_injected_and_learned(self):
+        inspection = {
+            "answer": "A sincronização é coordenada pelo módulo de persistência.",
+            "tool_calls": 2,
+            "task": {
+                "task_id": "task-1",
+                "project_id": "project-alpha",
+                "worktree_id": "worktree-project-alpha",
+                "branch": "development/adaptive-context",
+                "base_commit": "a" * 40,
+                "status": "completed",
+            },
+        }
+        messages = [
+            {"role": "system", "content": "Instruções do Chat."},
+            {"role": "user", "content": "Analise o código do projeto Alpha IAlocal."},
+        ]
+        result = self.router(inspection=inspection).prepare(
+            messages,
+            conversation_id="conversation-1",
+            model="qwen3:4b",
+            principal_id="local-chat-uid:1000",
+        )
+        self.assertTrue(result["applied"])
+        self.assertEqual(result["tool_calls"], 2)
+        self.assertEqual(result["messages"][1]["role"], "system")
+        self.assertIn("SOMENTE LEITURA", result["messages"][1]["content"])
+        self.assertEqual(
+            self.contexts.get_binding("conversation-1")["project_id"],
+            "project-alpha",
+        )
+        self.assertEqual(
+            self.contexts.latest_task("conversation-1")["task_id"],
+            "task-1",
+        )
+
+    def test_incompatible_backend_skips_tools(self):
+        result = self.router(inspection={"tool_calls": 1, "answer": "ok"}).prepare(
+            [{"role": "user", "content": "Analise o projeto Alpha."}],
+            conversation_id="conversation-1",
+            model="llama.cpp:/models/model.gguf",
+            principal_id="local-chat-uid:1000",
+        )
+        self.assertFalse(result["applied"])
+        self.assertEqual(result["reason"], "backend_tool_calling_not_validated")
+
+    def test_model_that_does_not_call_tools_does_not_bind_context(self):
+        result = self.router(inspection={
+            "answer": "Não consegui inspecionar.",
+            "tool_calls": 0,
+            "task": None,
+        }).prepare(
+            [{"role": "user", "content": "Analise o código do projeto Alpha."}],
+            conversation_id="conversation-1",
+            model="qwen3:4b",
+            principal_id="local-chat-uid:1000",
+        )
+        self.assertFalse(result["applied"])
+        self.assertIsNone(self.contexts.get_binding("conversation-1"))
+
+    def test_inspection_failure_falls_back_to_normal_chat(self):
+        result = self.router(error=RuntimeError("broker unavailable")).prepare(
+            [{"role": "user", "content": "Analise o código do projeto Alpha."}],
+            conversation_id="conversation-1",
+            model="qwen3:4b",
+            principal_id="local-chat-uid:1000",
+        )
+        self.assertFalse(result["applied"])
+        self.assertEqual(result["reason"], "read_only_inspection_failed")
+
+
+if __name__ == "__main__":
+    unittest.main()
