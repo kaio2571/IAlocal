@@ -6182,9 +6182,8 @@ function setupChat(){
         });
         const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...conversationMessages];
         const attachmentReferences=normalizeChatAttachmentReferences(pendingUserMessage?.attachments);
-        const requestPayload={model:selected.name,messages:conversation,think:thinkEnabled};
+        const requestPayload={model:selected.name,messages:conversation,think:thinkEnabled,conversation_id:activeConversation.id};
         if(attachmentReferences.length){
-          requestPayload.conversation_id=activeConversation.id;
           requestPayload.attachments=attachmentReferences.map(item=>item.id);
         }
         const response=await fetch(CHAT_STREAM_URL,{
