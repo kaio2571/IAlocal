@@ -1755,7 +1755,7 @@ def llama_cpp_chat_models() -> list[dict[str, Any]]:
 @model_runtime_lifecycle.generation_leased
 def ollama_chat(
     model: str,
-    messages: list[dict[str, str]],
+    messages: list[dict[str, Any]],
     *,
     format_schema: dict[str, Any] | None = None,
     options: dict[str, Any] | None = None,
