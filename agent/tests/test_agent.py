@@ -1831,7 +1831,7 @@ class HttpSecurityTests(unittest.TestCase):
                 "size_bytes": 20_000,
             },
         }
-        encoded = agent._bound_codehub_inspection_result(
+        encoded = agent.codehub_orchestrator.CodehubTaskOrchestrator._bound_tool_result(
             result, "codehub_read_file", 4096
         )
         self.assertLessEqual(len(encoded.encode("utf-8")), 4096)
