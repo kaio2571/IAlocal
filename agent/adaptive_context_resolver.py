@@ -17,13 +17,19 @@ _DEVELOPMENT_SIGNALS = re.compile(
     r"m[oó]dulo(?:s)?|implementa[cç][aã]o|classe|fun[cç][aã]o|bug|"
     r"depura[cç][aã]o|refatora[cç][aã]o|pull request|merge|branch|commit|"
     r"diff|git|ci|testes? do projeto|test suite|stack trace|traceback|"
+    r"integra[cç][aã]o|sincroniza[cç][aã]o|endpoint|api|runtime|frontend|backend|"
+    r"pipeline|workflow|compila[cç][aã]o|build|deploy|"
     r"\.py|\.rs|\.js|\.ts|\.toml|\.yaml|\.yml)\b",
     re.IGNORECASE,
 )
 _CONTINUATION_SIGNALS = re.compile(
     r"\b(continue|continua|continuar|e agora|isso|esse projeto|nesse projeto|"
-    r"a partir disso|explique melhor|detalhe|corrija|corrigir|investigue|"
-    r"investigar|analise|analisar|qual o proximo|pr[oó]ximo passo)\b",
+    r"a partir disso|explique melhor|detalhe|corrija|corrige|corrigir|"
+    r"conserte|consertar|arrume|arrumar|modifique|modificar|altere|alterar|"
+    r"ajuste|ajustar|revise|revisar|implemente|implementar|integre|integrar|"
+    r"sincronize|sincronizar|otimize|otimizar|teste|testar|valide|validar|"
+    r"erros?|falhas?|problemas?|bugs?|quebrou|falhando|nao funciona|não funciona|"
+    r"investigue|investigar|analise|analisar|qual o proximo|pr[oó]ximo passo)\b",
     re.IGNORECASE,
 )
 
@@ -124,7 +130,9 @@ class AdaptiveContextResolver:
             ]
             if branch_matches:
                 development = branch_matches
-                worktree_inventory_truncated = False
+                worktree_inventory_truncated = (
+                    len(branch_matches) > MAX_WORKTREES_PER_PROJECT
+                )
             else:
                 worktree_inventory_truncated = len(development) > MAX_WORKTREES_PER_PROJECT
             snapshots = [
@@ -139,13 +147,15 @@ class AdaptiveContextResolver:
             if not isinstance(workspace, dict) or not isinstance(git, dict):
                 continue
             branch = str(workspace.get("branch_name") or "")
+            changes = git.get("changes")
             if (
                 workspace.get("worktree_id") != worktree_id
                 or workspace.get("purpose") != "development"
                 or workspace.get("is_original_checkout") is not False
                 or not branch
-                or branch in {"main", "master"}
-                or git.get("changes")
+                or branch.casefold() in {"main", "master"}
+                or not isinstance(changes, list)
+                or changes
             ):
                 continue
             selected_project = selected.get("project")

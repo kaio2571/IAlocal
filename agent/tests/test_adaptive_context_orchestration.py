@@ -217,6 +217,17 @@ class AdaptiveContextResolverTests(unittest.TestCase):
         self.assertEqual(result["candidate"]["project_id"], "project-alpha")
         self.assertGreaterEqual(result["confidence"], 0.72)
 
+    def test_explicit_project_request_recognizes_synchronization_work(self):
+        result = self.resolver([make_project()]).resolve(
+            "conversation-sync",
+            [{
+                "role": "user",
+                "content": "Corrija a sincronização no projeto Alpha IAlocal.",
+            }],
+        )
+        self.assertEqual(result["status"], "resolved")
+        self.assertEqual(result["candidate"]["project_id"], "project-alpha")
+
     def test_project_name_evidence_selects_between_multiple_projects(self):
         result = self.resolver([
             make_project("project-alpha", "Alpha IAlocal"),
@@ -290,6 +301,23 @@ class AdaptiveContextResolverTests(unittest.TestCase):
             ],
         )
         self.assertEqual(result["status"], "skipped")
+
+    def test_bound_conversation_accepts_natural_technical_correction_follow_up(self):
+        self.contexts.bind_conversation(
+            "conversation-1", "project-alpha", "worktree-project-alpha",
+            confidence=0.96, source="evidence_match",
+        )
+        result = self.resolver([make_project()]).resolve(
+            "conversation-1",
+            [
+                {"role": "user", "content": "Analise o código do projeto Alpha IAlocal."},
+                {"role": "assistant", "content": "Encontrei o módulo de persistência."},
+                {"role": "user", "content": "Corrige a sincronização entre conversas."},
+            ],
+        )
+        self.assertEqual(result["status"], "resolved")
+        self.assertEqual(result["source"], "conversation_affinity")
+        self.assertEqual(result["candidate"]["project_id"], "project-alpha")
 
     def test_stale_conversation_binding_is_invalidated_when_branch_changes(self):
         self.contexts.bind_conversation(
@@ -458,7 +486,7 @@ class AdaptiveToolRouterTests(unittest.TestCase):
             def inspect(inner, principal, project_id, worktree_id, model, prompt):
                 if error:
                     raise error
-                return inspection or {}
+                return inspection if inspection is not None else {}
 
         return adaptive_tool_router.AdaptiveToolRouter(
             self.resolver,
@@ -514,6 +542,36 @@ class AdaptiveToolRouterTests(unittest.TestCase):
         )
         self.assertFalse(result["applied"])
         self.assertEqual(result["reason"], "backend_tool_calling_not_validated")
+
+    def test_invalid_inspection_payload_falls_back_to_normal_chat(self):
+        result = self.router(inspection=[]).prepare(
+            [{"role": "user", "content": "Analise o código do projeto Alpha."}],
+            conversation_id="conversation-1",
+            model="qwen3:4b",
+            principal_id="local-chat-uid:1000",
+        )
+        self.assertFalse(result["applied"])
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["reason"], "invalid_inspection_response")
+
+    def test_status_callback_failure_does_not_interrupt_chat(self):
+        inspection = {
+            "answer": "A sincronização é coordenada pelo módulo de persistência.",
+            "tool_calls": 1,
+            "task": None,
+        }
+
+        def failing_status(_message):
+            raise RuntimeError("status channel unavailable")
+
+        result = self.router(inspection=inspection).prepare(
+            [{"role": "user", "content": "Analise o código do projeto Alpha."}],
+            conversation_id="conversation-status",
+            model="qwen3:4b",
+            principal_id="local-chat-uid:1000",
+            on_status=failing_status,
+        )
+        self.assertTrue(result["applied"])
 
     def test_model_that_does_not_call_tools_does_not_bind_context(self):
         result = self.router(inspection={

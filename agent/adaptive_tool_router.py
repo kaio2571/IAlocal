@@ -78,6 +78,18 @@ class AdaptiveToolRouter:
         return result
 
     @staticmethod
+    def _notify_status(
+        callback: Callable[[str], None] | None, message: str
+    ) -> None:
+        """Progress reporting is auxiliary and must never interrupt Chat."""
+        if callback is None:
+            return
+        try:
+            callback(message)
+        except Exception as exc:
+            LOGGER.debug("Adaptive context status callback failed: %s", type(exc).__name__)
+
+    @staticmethod
     def _inspection_prompt(messages: list[dict[str, Any]]) -> str:
         """Preserve a bounded slice of conversation intent for follow-up inspection."""
         selected = [
@@ -160,8 +172,10 @@ class AdaptiveToolRouter:
         latest_prompt = self._inspection_prompt(messages)
         if not latest_prompt or len(latest_prompt.encode("utf-8")) > 4096:
             return {**unchanged, "reason": "prompt_outside_inspection_limit"}
-        if on_status:
-            on_status("Contexto do projeto identificado. Consultando evidências read-only.")
+        self._notify_status(
+            on_status,
+            "Contexto do projeto identificado. Consultando evidências read-only.",
+        )
 
         try:
             inspection = self.orchestrator_factory().inspect(
@@ -174,6 +188,14 @@ class AdaptiveToolRouter:
         except Exception as exc:
             LOGGER.info("Adaptive CodeHub inspection skipped: %s", type(exc).__name__)
             return {**unchanged, "status": "unavailable", "reason": "read_only_inspection_failed"}
+
+        if not isinstance(inspection, dict):
+            LOGGER.info("Adaptive CodeHub inspection returned an invalid payload")
+            return {
+                **unchanged,
+                "status": "unavailable",
+                "reason": "invalid_inspection_response",
+            }
 
         tool_calls = inspection.get("tool_calls")
         answer = inspection.get("answer")
@@ -220,13 +242,13 @@ class AdaptiveToolRouter:
 
         context_message = self._context_note(candidate, inspection)
         enriched = self._insert_context(messages, context_message)
-        if on_status:
-            on_status(
-                "Contexto recuperado: "
-                + str(candidate.get("name") or "projeto")
-                + " · "
-                + str(candidate.get("branch") or "worktree")
-            )
+        self._notify_status(
+            on_status,
+            "Contexto recuperado: "
+            + str(candidate.get("name") or "projeto")
+            + " · "
+            + str(candidate.get("branch") or "worktree"),
+        )
         return {
             "messages": enriched,
             "applied": True,
