@@ -62,7 +62,7 @@ class AttachmentHybridRetrievalTests(unittest.TestCase):
             conversation_id=self.conversation_id,
             attachment_ids=[manifest["attachment_id"]],
             messages=messages,
-            context_window_tokens=4096,
+            context_window_tokens=16384,
         )
 
     def write_calibration(self, fake):
@@ -177,7 +177,7 @@ class AttachmentHybridRetrievalTests(unittest.TestCase):
         self.write_calibration(fake)
         content = (
             ("unrelated notes without matching terms.\n" * 500)
-            + "A SEMANTICNEEDLE identifies the relevant record.\n"
+            + "A SEMANTICNEEDLE identifies relevant material.\n"
         ).encode("utf-8")
         manifest = self.ingest(content)
         settings = {

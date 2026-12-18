@@ -36,7 +36,11 @@ MAX_INPUT_BYTES = 10 * 1024 * 1024
 
 
 class CalibrationError(ValueError):
-    pass
+    """Stable calibration error code suitable for CLI and tests."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
 
 
 def _read_judgments(path: Path) -> list[dict[str, Any]]:
