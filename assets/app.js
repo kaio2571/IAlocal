@@ -3835,16 +3835,6 @@ function setupChat(){
         remove.textContent="…";
         remove.setAttribute("aria-label","Excluindo conversa "+conversation.title);
         remove.setAttribute("aria-busy","true");
-        const attachmentsDeleted=await deleteConversationAttachments(conversation);
-        if(!attachmentsDeleted){
-          remove.disabled=false;
-          remove.textContent="×";
-          remove.setAttribute("aria-label","Excluir conversa "+conversation.title);
-          remove.removeAttribute("aria-busy");
-          setNotice("O Agent não confirmou a exclusão dos anexos. A conversa foi mantida no histórico; verifique o Agent e tente novamente.");
-          if(notice)notice.hidden=false;
-          return;
-        }
         const contextForgotten=await forgetConversationContext(conversation);
         if(!contextForgotten){
           remove.disabled=false;
@@ -3852,6 +3842,16 @@ function setupChat(){
           remove.setAttribute("aria-label","Excluir conversa "+conversation.title);
           remove.removeAttribute("aria-busy");
           setNotice("O Agent não confirmou a exclusão da memória contextual. A conversa foi mantida no histórico para evitar deixar associações órfãs.");
+          if(notice)notice.hidden=false;
+          return;
+        }
+        const attachmentsDeleted=await deleteConversationAttachments(conversation);
+        if(!attachmentsDeleted){
+          remove.disabled=false;
+          remove.textContent="×";
+          remove.setAttribute("aria-label","Excluir conversa "+conversation.title);
+          remove.removeAttribute("aria-busy");
+          setNotice("O Agent não confirmou a exclusão dos anexos. A conversa foi mantida no histórico; verifique o Agent e tente novamente.");
           if(notice)notice.hidden=false;
           return;
         }
