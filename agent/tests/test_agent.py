@@ -1562,6 +1562,107 @@ class HttpSecurityTests(unittest.TestCase):
             self.assertEqual(status, 400)
             self.assertEqual(json.loads(body)["error"], "invalid_codehub_request")
 
+    def test_codehub_approval_requires_session_and_returns_no_broker_reference(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            ai_root = Path(temporary) / "AI"
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": str(ai_root)}):
+                base_headers = {
+                    "Host": f"{agent.HOST}:{self.port}",
+                    "Origin": agent.PUBLIC_ORIGIN,
+                    agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+                }
+                status, _, body = self.request(
+                    "GET", "/v1/codehub/approvals/pending", base_headers
+                )
+                self.assertEqual(status, 401)
+                self.assertEqual(json.loads(body)["error"], "codehub_session_required")
+
+                headers = self._codehub_session_headers()
+                token = headers["X-IAlocal-Codehub-Session"]
+                principal = agent._CODEHUB_SESSIONS[token]["principal_id"]
+                service = agent.codehub.Codehub(ai_root)
+                authority = agent.codehub_approval.CodehubApprovalAuthority(service.state_root)
+                scope = {
+                    "task_id": "1" * 32,
+                    "project_id": "2" * 32,
+                    "worktree_id": "3" * 32,
+                    "snapshot_id": "a" * 40,
+                    "tool_ids": ["codehub.write_file"],
+                }
+                request = authority.request_approval(
+                    principal, scope, summary="Criar um arquivo na worktree selecionada."
+                )
+
+                status, _, body = self.request(
+                    "GET", "/v1/codehub/approvals/pending", headers
+                )
+                self.assertEqual(status, 200)
+                approvals = json.loads(body)["approvals"]
+                self.assertEqual(len(approvals), 1)
+                self.assertEqual(approvals[0]["request_id"], request["request_id"])
+                self.assertEqual(approvals[0]["scope"], scope)
+
+                status, _, body = self.request(
+                    "POST", "/v1/codehub/approvals/decide", headers,
+                    {"request_id": request["request_id"], "approved": True},
+                )
+                self.assertEqual(status, 200)
+                decision = json.loads(body)
+                self.assertEqual(decision["status"], "approved")
+                self.assertEqual(decision["request_id"], request["request_id"])
+                self.assertNotIn("approval_id", decision)
+                self.assertNotIn("approval_ref", decision)
+
+                internal_reference = authority.approval_ref_for_request(
+                    request["request_id"], principal
+                )
+                verified = authority.verify_approval_ref(
+                    internal_reference,
+                    {"approved_by": principal, **scope},
+                )
+                self.assertTrue(verified["approved"])
+
+    def test_codehub_approval_decision_rejects_extra_fields_and_replay(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            ai_root = Path(temporary) / "AI"
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": str(ai_root)}):
+                headers = self._codehub_session_headers()
+                status, _, body = self.request(
+                    "POST", "/v1/codehub/approvals/decide", headers,
+                    {"request_id": "a" * 32, "approved": True, "approval_ref": "forged"},
+                )
+                self.assertEqual(status, 400)
+                self.assertEqual(json.loads(body)["error"], "invalid_codehub_request")
+
+                token = headers["X-IAlocal-Codehub-Session"]
+                principal = agent._CODEHUB_SESSIONS[token]["principal_id"]
+                service = agent.codehub.Codehub(ai_root)
+                authority = agent.codehub_approval.CodehubApprovalAuthority(service.state_root)
+                request = authority.request_approval(
+                    principal,
+                    {
+                        "task_id": "1" * 32,
+                        "project_id": "2" * 32,
+                        "worktree_id": "3" * 32,
+                        "snapshot_id": "b" * 40,
+                        "tool_ids": ["codehub.write_file"],
+                    },
+                    summary="Decisão única para teste de replay.",
+                )
+                body_payload = {"request_id": request["request_id"], "approved": False}
+                status, _, first = self.request(
+                    "POST", "/v1/codehub/approvals/decide", headers, body_payload
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(first)["status"], "denied")
+                status, _, second = self.request(
+                    "POST", "/v1/codehub/approvals/decide", headers, body_payload
+                )
+                self.assertEqual(status, 409)
+                self.assertEqual(
+                    json.loads(second)["error"], "approval_request_already_decided"
+                )
+
     @classmethod
     def setUpClass(cls):
         cls.server = ThreadingHTTPServer((agent.HOST, 0), agent.AgentHandler)
