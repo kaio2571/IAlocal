@@ -155,6 +155,8 @@ class CodehubApprovalAuthority:
             os.close(descriptor)
 
     def _load_or_create_key(self) -> bytes:
+        if self.key_path.is_symlink():
+            raise CodehubApprovalError("approval_signing_key_unsafe", 500)
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
         try:
             descriptor = os.open(self.key_path, flags)
