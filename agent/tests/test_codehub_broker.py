@@ -351,7 +351,7 @@ class CodehubToolBrokerTests(unittest.TestCase):
                 ) VALUES(?,?,?,?,?)
                 """,
                 ("f" * 32, grant["grant"]["grant_id"], "codehub.project_status", 0,
-                 (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=1)).isoformat().replace("+00:00", "Z")),
+                 codehub_broker._ts(dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=1))),
             )
         with self.assertRaisesRegex(
             codehub_broker.CodehubBrokerError, "task_invocation_still_active"
