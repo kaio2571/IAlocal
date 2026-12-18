@@ -9,8 +9,8 @@ import context_association_graph
 import task_context_manager
 
 MIN_CONTEXT_CONFIDENCE = 0.72
-MAX_PROJECTS_TO_SCAN = 24
-MAX_WORKTREES_PER_PROJECT = 6
+MAX_PROJECTS_TO_SCAN = 4
+MAX_WORKTREES_PER_PROJECT = 3
 
 _DEVELOPMENT_SIGNALS = re.compile(
     r"\b(codehub|repositor(?:io|y)|projeto|c[oó]digo|arquivo(?:s)?|"
@@ -88,22 +88,49 @@ class AdaptiveContextResolver:
         return values[-1] if values else ""
 
     @staticmethod
-    def _candidate_worktrees(service: Any, project: dict[str, Any]) -> list[dict[str, Any]]:
+    def _candidate_worktrees(
+        service: Any,
+        project: dict[str, Any],
+        *,
+        preferred_worktree_id: str | None = None,
+        normalized_text: str = "",
+    ) -> list[dict[str, Any]]:
         project_id = str(project.get("project_id") or "")
         if not project_id:
             return []
-        snapshot = service.project(project_id)
-        managed = snapshot.get("managed_worktrees")
-        if not isinstance(managed, list):
-            return []
+
+        if preferred_worktree_id:
+            # A conversation binding is already a precise workspace reference:
+            # validate just that worktree instead of enumerating every project.
+            snapshots = [
+                (preferred_worktree_id, service.project(project_id, preferred_worktree_id))
+            ]
+        else:
+            snapshot = service.project(project_id)
+            managed = snapshot.get("managed_worktrees")
+            if not isinstance(managed, list):
+                return []
+            development = [
+                item for item in managed
+                if isinstance(item, dict)
+                and item.get("purpose") == "development"
+                and isinstance(item.get("worktree_id"), str)
+                and item.get("worktree_id")
+            ]
+            if normalized_text:
+                branch_matches = [
+                    item for item in development
+                    if _normalize(str(item.get("branch_name") or "")) in normalized_text
+                ]
+                if branch_matches:
+                    development = branch_matches
+            snapshots = [
+                (item["worktree_id"], service.project(project_id, item["worktree_id"]))
+                for item in development[:MAX_WORKTREES_PER_PROJECT]
+            ]
+
         candidates: list[dict[str, Any]] = []
-        for worktree in managed[:MAX_WORKTREES_PER_PROJECT]:
-            if not isinstance(worktree, dict) or worktree.get("purpose") != "development":
-                continue
-            worktree_id = worktree.get("worktree_id")
-            if not isinstance(worktree_id, str) or not worktree_id:
-                continue
-            selected = service.project(project_id, worktree_id)
+        for worktree_id, selected in snapshots:
             workspace = selected.get("workspace") if isinstance(selected, dict) else None
             git = selected.get("git") if isinstance(selected, dict) else None
             if not isinstance(workspace, dict) or not isinstance(git, dict):
@@ -118,11 +145,20 @@ class AdaptiveContextResolver:
                 or git.get("changes")
             ):
                 continue
+            selected_project = selected.get("project")
             candidates.append({
                 "project_id": project_id,
                 "worktree_id": worktree_id,
-                "name": str((selected.get("project") or {}).get("name") or project.get("name") or ""),
-                "root_path": str((selected.get("project") or {}).get("root_path") or project.get("root_path") or ""),
+                "name": str(
+                    (selected_project or {}).get("name")
+                    if isinstance(selected_project, dict)
+                    else project.get("name") or ""
+                ),
+                "root_path": str(
+                    (selected_project or {}).get("root_path")
+                    if isinstance(selected_project, dict)
+                    else project.get("root_path") or ""
+                ),
                 "branch": branch,
                 "head": str(git.get("head") or ""),
                 "workspace": workspace,
@@ -137,6 +173,7 @@ class AdaptiveContextResolver:
         if not user_texts:
             return {"status": "skipped", "reason": "no_user_message"}
         latest = user_texts[-1]
+        latest_normalized = _normalize(latest)
         binding = None
         if isinstance(conversation_id, str) and conversation_id:
             try:
@@ -165,36 +202,97 @@ class AdaptiveContextResolver:
         except Exception:
             return {"status": "unavailable", "reason": "project_inventory_unavailable"}
 
+        def project_matches(project: dict[str, Any], text: str) -> bool:
+            name = str(project.get("name") or "")
+            root_name = str(project.get("root_path") or "").rstrip("/").split("/")[-1]
+            normalized_name = _normalize(name)
+            normalized_root = _normalize(root_name)
+            return bool(
+                (len(normalized_name) >= 3 and normalized_name in text)
+                or (len(normalized_root) >= 3 and normalized_root in text)
+            )
+
+        latest_project_matches = [
+            item for item in projects
+            if isinstance(item, dict) and project_matches(item, latest_normalized)
+        ]
+
+        # Preserve an established conversation binding, unless the current
+        # user turn explicitly names a different registered project.
+        if binding:
+            bound_project = next((
+                item for item in projects
+                if isinstance(item, dict)
+                and item.get("project_id") == binding["project_id"]
+            ), None)
+            names_different_project = bool(
+                latest_project_matches
+                and all(item.get("project_id") != binding["project_id"] for item in latest_project_matches)
+            )
+            if bound_project is not None and not names_different_project:
+                try:
+                    pinned = self._candidate_worktrees(
+                        self.codehub,
+                        bound_project,
+                        preferred_worktree_id=str(binding.get("worktree_id") or ""),
+                    )
+                except Exception:
+                    pinned = []
+                if pinned:
+                    return {
+                        "status": "resolved",
+                        "candidate": pinned[0],
+                        "confidence": max(0.98, float(binding.get("confidence") or 0.0)),
+                        "source": "conversation_affinity",
+                        "evidence": ["persistent_conversation_binding"],
+                    }
+            self.task_contexts.clear_binding(conversation_id)
+            binding = None
+            if continuation and not explicit_intent and not names_different_project:
+                return {
+                    "status": "unavailable",
+                    "reason": "bound_workspace_no_longer_safe",
+                }
+
+        # Match project labels before starting Git subprocesses. If the user
+        # names a project/repository, only inspect matching projects.
+        named_projects = [
+            item for item in projects
+            if isinstance(item, dict) and project_matches(item, normalized_text)
+        ]
+        if named_projects:
+            projects_to_scan = named_projects
+            inventory_truncated = False
+        else:
+            projects_to_scan = [
+                item for item in projects[:MAX_PROJECTS_TO_SCAN]
+                if isinstance(item, dict)
+            ]
+            inventory_truncated = len(projects) > len(projects_to_scan)
+
         candidates: list[dict[str, Any]] = []
-        for project in projects[:MAX_PROJECTS_TO_SCAN]:
-            if not isinstance(project, dict):
-                continue
+        for project in projects_to_scan:
             try:
-                candidates.extend(self._candidate_worktrees(self.codehub, project))
+                candidates.extend(
+                    self._candidate_worktrees(
+                        self.codehub, project, normalized_text=normalized_text
+                    )
+                )
             except Exception:
                 # A stale/unavailable project is not a candidate and cannot block Chat.
                 continue
 
         if not candidates:
-            if binding and isinstance(conversation_id, str):
-                self.task_contexts.clear_binding(conversation_id)
             return {"status": "unavailable", "reason": "no_clean_development_worktree"}
 
-        if binding:
-            pinned = next((
-                item for item in candidates
-                if item["project_id"] == binding["project_id"]
-                and item["worktree_id"] == binding["worktree_id"]
-            ), None)
-            if pinned is not None:
-                return {
-                    "status": "resolved",
-                    "candidate": pinned,
-                    "confidence": max(0.98, float(binding.get("confidence") or 0.0)),
-                    "source": "conversation_affinity",
-                    "evidence": ["persistent_conversation_binding"],
-                }
-            self.task_contexts.clear_binding(conversation_id)
+        # When more projects exist than the bounded scan can inspect, a single
+        # candidate is not proof that it is the user's intended project.
+        if inventory_truncated and len(candidates) == 1:
+            return {
+                "status": "ambiguous",
+                "reason": "project_inventory_truncated",
+                "candidate_count": 1,
+            }
 
         terms = context_association_graph.normalize_terms(combined)
         ranked: list[tuple[float, dict[str, Any], list[str]]] = []
@@ -206,8 +304,9 @@ class AdaptiveContextResolver:
             label_terms = set(context_association_graph.normalize_terms(labels))
             overlap = len(label_terms.intersection(terms)) / max(1, len(label_terms))
             direct_name = bool(name and len(_normalize(name)) >= 3 and _normalize(name) in normalized_text)
-            direct_root = bool(root_name and len(root_name) >= 3 and _normalize(root_name) in normalized_text)
-            lexical = 0.99 if direct_name or direct_root else min(0.82, overlap * 0.82)
+            direct_root = bool(root_name and len(_normalize(root_name)) >= 3 and _normalize(root_name) in normalized_text)
+            direct_branch = bool(branch and _normalize(branch) in normalized_text)
+            lexical = 0.99 if direct_name or direct_root or direct_branch else min(0.82, overlap * 0.82)
             learned = self.associations.score(
                 conversation_id, candidate["project_id"], candidate["worktree_id"], terms
             )
@@ -217,6 +316,8 @@ class AdaptiveContextResolver:
                 evidence.append("project_name_mentioned")
             if direct_root:
                 evidence.append("repository_directory_mentioned")
+            if direct_branch:
+                evidence.append("development_branch_mentioned")
             if overlap:
                 evidence.append("project_or_branch_terms_matched")
             if learned > 0:
