@@ -73,6 +73,40 @@
 .codehub-change-path { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#ddd; font:11px ui-monospace,SFMono-Regular,Consolas,monospace; }
 .codehub-commit-form { border-top:1px solid var(--codehub-line); padding-top:14px; }
 .codehub-commit-form small { display:block; margin-top:8px; color:#767676; font-size:10px; line-height:1.5; }
+
+.codehub-approvals-panel { margin:0 0 18px; border-color:rgba(255,255,255,.14); }
+.codehub-approval-list { display:grid; gap:10px; }
+.codehub-approval-card { min-width:0; padding:13px; border:1px solid var(--codehub-line); border-radius:10px; background:rgba(255,255,255,.025); }
+.codehub-approval-copy { display:grid; gap:5px; }
+.codehub-approval-copy strong { color:#ededed; font-size:12px; font-weight:650; }
+.codehub-approval-copy small { color:#888; font-size:10px; }
+.codehub-approval-scope { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin:13px 0; }
+.codehub-approval-scope > div { display:grid; gap:4px; min-width:0; }
+.codehub-approval-scope > .wide { grid-column:1/-1; }
+.codehub-approval-scope dt { color:#777; font-size:9px; text-transform:uppercase; letter-spacing:.07em; }
+.codehub-approval-scope dd { display:flex; flex-wrap:wrap; gap:5px; margin:0; color:#bbb; font-size:10px; overflow-wrap:anywhere; }
+.codehub-approval-scope code { max-width:100%; color:#c9c9c9; font:10px ui-monospace,SFMono-Regular,Consolas,monospace; overflow-wrap:anywhere; }
+.codehub-approval-actions { display:flex; justify-content:flex-end; gap:8px; border-top:1px solid var(--codehub-line); padding-top:11px; }
+.codehub-approval-actions button { min-width:110px; }
+
+.codehub-inspect-panel { display:grid; gap:13px; border-color:rgba(124,168,255,.24); }
+.codehub-inspect-fields { display:grid; grid-template-columns:minmax(0,1fr); gap:7px; }
+.codehub-inspect-fields select, .codehub-inspect-fields textarea {
+  width:100%; min-width:0; padding:10px 11px; color:#e4e4e4;
+  background:#141414; border:1px solid var(--codehub-line); border-radius:8px;
+  font:11px inherit; outline:none;
+}
+.codehub-inspect-fields textarea { min-height:88px; resize:vertical; line-height:1.55; }
+.codehub-inspect-fields select:focus, .codehub-inspect-fields textarea:focus { border-color:rgba(124,168,255,.55); }
+.codehub-inspect-actions { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.codehub-inspect-actions small { color:#858585; font-size:10px; line-height:1.5; }
+.codehub-inspect-result { display:grid; gap:10px; border-top:1px solid var(--codehub-line); padding-top:13px; }
+.codehub-inspect-meta { color:#898989; font-size:10px; line-height:1.6; overflow-wrap:anywhere; }
+.codehub-inspect-answer { max-height:520px; overflow:auto; margin:0; padding:14px; color:#d5d5d5; background:#101010; border:1px solid var(--codehub-line); border-radius:9px; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace; }
+@media (max-width:760px) {
+  .codehub-inspect-actions { align-items:stretch; flex-direction:column; }
+  .codehub-inspect-actions button { width:100%; }
+}
 .codehub-two-column { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
 .codehub-two-column .panel { min-width:0; }
 .codehub-inline-form { margin-bottom:14px; }

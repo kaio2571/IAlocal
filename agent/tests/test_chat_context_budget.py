@@ -62,6 +62,54 @@ class ChatContextBudgetTests(unittest.TestCase):
             with self.subTest(invalid=type(invalid).__name__), self.assertRaises(ValueError):
                 budget.plan_chat_context(invalid, context_tokens=4096, output_tokens=512)
 
+    def test_tool_call_history_and_tool_results_are_counted_in_context_budget(self):
+        messages = [
+            {"role": "user", "content": "Leia o README."},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{
+                    "type": "function",
+                    "function": {
+                        "name": "codehub_read_file",
+                        "arguments": {"path": "README.md"},
+                    },
+                }],
+            },
+            {
+                "role": "tool",
+                "tool_name": "codehub_read_file",
+                "content": '{"content":"# Projeto"}',
+            },
+        ]
+        estimate = budget.estimate_prompt_tokens(messages)
+        self.assertEqual(estimate["message_count"], 3)
+        self.assertGreater(estimate["content_bytes"], len('{"content":"# Projeto"}'.encode("utf-8")))
+        plan = budget.plan_chat_context(
+            messages, context_tokens=4096, output_tokens=1024
+        )
+        self.assertEqual(plan["status"], "accepted")
+        self.assertGreater(plan["estimated_prompt_tokens"], 0)
+
+    def test_tool_result_and_assistant_tool_call_shapes_are_strict(self):
+        invalid_messages = [
+            [
+                {"role": "user", "content": "Leia."},
+                {"role": "tool", "content": "resultado sem tool_name"},
+            ],
+            [
+                {"role": "user", "content": "Leia."},
+                {"role": "assistant", "content": "", "tool_calls": []},
+            ],
+            [
+                {"role": "user", "content": "Leia."},
+                {"role": "user", "content": "Não pode declarar tool_calls", "tool_calls": [{"x": 1}]},
+            ],
+        ]
+        for messages in invalid_messages:
+            with self.subTest(messages=messages), self.assertRaises(ValueError):
+                budget.estimate_prompt_tokens(messages)
+
     def test_conversation_byte_ceiling_is_enforced(self):
         messages = [
             {"role": "user", "content": "A" * 104_858},

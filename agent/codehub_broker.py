@@ -626,6 +626,75 @@ class CodehubToolBroker:
                 "grant_id": grant_id, "actor_id": actor_id, "reason": reason[:256],
             })
 
+    def finish_task(
+        self, task_id: str, actor_id: str, *, status: str = "completed"
+    ) -> None:
+        """Close a host-managed task and revoke any remaining grant atomically."""
+        if not isinstance(task_id, str) or not codehub._ID_RE.fullmatch(task_id):
+            raise CodehubBrokerError("invalid_task_id")
+        if not isinstance(actor_id, str) or not actor_id.strip() or len(actor_id) > 128:
+            raise CodehubBrokerError("invalid_task_actor")
+        if status not in {"completed", "cancelled"}:
+            raise CodehubBrokerError("invalid_task_terminal_status")
+        now = _ts()
+        with self.service._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            task = db.execute(
+                "SELECT * FROM codehub_tasks WHERE task_id=?", (task_id,)
+            ).fetchone()
+            if task is None:
+                raise CodehubBrokerError("task_not_found", 404)
+            if task["status"] == status:
+                return
+            if task["status"] != "active":
+                raise CodehubBrokerError("task_not_active", 409)
+            active_invocation = db.execute(
+                """
+                SELECT 1 FROM codehub_tool_active_invocations
+                WHERE grant_id IN (
+                    SELECT grant_id FROM codehub_execution_grants
+                    WHERE task_id=? AND status='issued'
+                ) AND expires_at>?
+                LIMIT 1
+                """,
+                (task_id, now),
+            ).fetchone()
+            if active_invocation:
+                raise CodehubBrokerError("task_invocation_still_active", 409)
+            grants = db.execute(
+                """
+                SELECT grant_id,envelope_json FROM codehub_execution_grants
+                WHERE task_id=? AND status='issued'
+                """,
+                (task_id,),
+            ).fetchall()
+            for grant in grants:
+                envelope = json.loads(grant["envelope_json"])
+                envelope["status"] = "revoked"
+                envelope["revoked_at"] = now
+                envelope["decision_ref"] = "task_" + status
+                platform_contracts.validate_record(
+                    "execution_grant", envelope, schema_path=_SCHEMA_PATH
+                )
+                db.execute(
+                    """
+                    UPDATE codehub_execution_grants
+                    SET status='revoked',revoked_at=?,envelope_json=?
+                    WHERE grant_id=? AND status='issued'
+                    """,
+                    (now, _json(envelope), grant["grant_id"]),
+                )
+            db.execute(
+                "UPDATE codehub_tasks SET status=?,updated_at=? WHERE task_id=? AND status='active'",
+                (status, now, task_id),
+            )
+            self.service._record_event(db, task["project_id"], "AGENT_TASK_" + status.upper(), {
+                "task_id": task_id,
+                "actor_id": actor_id,
+                "status": status,
+                "revoked_grants": len(grants),
+            })
+
     def execute(self, grant_token: str, tool_id: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(grant_token, str) or not 32 <= len(grant_token) <= 256:
             raise CodehubBrokerError("invalid_grant_token", 401)

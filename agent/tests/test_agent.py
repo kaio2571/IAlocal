@@ -604,6 +604,163 @@ class OllamaChatTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent.ollama_chat("qwen3.5:9b", [{"role": "assistant", "content": "resposta antiga"}])
 
+    def test_chat_tools_sends_read_only_schemas_and_returns_empty_content_tool_call(self):
+        tool = {
+            "type": "function",
+            "function": {
+                "name": "codehub_read_file",
+                "description": "Read one assigned worktree file.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "required": ["path"],
+                },
+            },
+        }
+        payload = {
+            "message": {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{
+                    "type": "function",
+                    "function": {"name": "codehub_read_file", "arguments": {"path": "README.md"}},
+                }],
+            },
+            "done": True,
+            "prompt_eval_count": 10,
+            "eval_count": 2,
+            "total_duration": 1000,
+        }
+
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit): return json.dumps(payload).encode("utf-8")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:4b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat(
+                "qwen3:4b",
+                [{"role": "user", "content": "Leia o README do projeto."}],
+                tools=[tool],
+            )
+
+        request_body = json.loads(opener.open.call_args.args[0].data.decode("utf-8"))
+        self.assertEqual(request_body["tools"], [tool])
+        self.assertFalse(request_body["stream"])
+        self.assertEqual(result["content"], "")
+        self.assertEqual(result["tool_calls"][0]["function"]["name"], "codehub_read_file")
+        self.assertEqual(result["tool_calls"][0]["function"]["arguments"], {"path": "README.md"})
+
+    def test_chat_tools_accepts_tool_result_history_and_returns_final_text(self):
+        tool = {
+            "type": "function",
+            "function": {
+                "name": "codehub_read_file",
+                "description": "Read one assigned worktree file.",
+                "parameters": {"type": "object", "properties": {"path": {"type": "string"}}},
+            },
+        }
+        payload = {"message": {"role": "assistant", "content": "O README descreve o projeto."}, "done": True}
+
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit): return json.dumps(payload).encode("utf-8")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        messages = [
+            {"role": "user", "content": "Leia o README."},
+            {"role": "assistant", "content": "", "tool_calls": [{
+                "type": "function",
+                "function": {"name": "codehub_read_file", "arguments": {"path": "README.md"}},
+            }]},
+            {"role": "tool", "tool_name": "codehub_read_file", "content": "{\"content\":\"# Projeto\"}"},
+        ]
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:4b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat("qwen3:4b", messages, tools=[tool])
+
+        request_body = json.loads(opener.open.call_args.args[0].data.decode("utf-8"))
+        self.assertEqual([item["role"] for item in request_body["messages"]], ["user", "assistant", "tool"])
+        self.assertEqual(request_body["messages"][-1]["tool_name"], "codehub_read_file")
+        self.assertEqual(result["content"], "O README descreve o projeto.")
+        self.assertEqual(result["tool_calls"], [])
+
+    def test_chat_tools_rejects_unknown_function_and_untrusted_tool_result(self):
+        tool = {
+            "type": "function",
+            "function": {
+                "name": "codehub_read_file",
+                "description": "Read one assigned worktree file.",
+                "parameters": {"type": "object", "properties": {"path": {"type": "string"}}},
+            },
+        }
+        payload = {
+            "message": {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{
+                    "function": {"name": "shell", "arguments": {"command": "id"}},
+                }],
+            },
+            "done": True,
+        }
+
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit): return json.dumps(payload).encode("utf-8")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:4b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            with self.assertRaisesRegex(RuntimeError, "ollama_invalid_tool_call"):
+                agent.ollama_chat(
+                    "qwen3:4b",
+                    [{"role": "user", "content": "Inspecione o projeto."}],
+                    tools=[tool],
+                )
+        with self.assertRaisesRegex(ValueError, "invalid_tool_result_message"):
+            agent.ollama_chat(
+                "qwen3:4b",
+                [
+                    {"role": "user", "content": "Leia."},
+                    {"role": "tool", "tool_name": "shell", "content": "uid=1000"},
+                ],
+                tools=[tool],
+            )
+
+    def test_chat_tools_are_not_assumed_for_rustingstrata_or_streaming(self):
+        tool = {
+            "type": "function",
+            "function": {
+                "name": "codehub_project_status",
+                "description": "Read project status.",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        }
+        with self.assertRaisesRegex(RuntimeError, "rustingstrata_tool_calling_unsupported"):
+            agent.ollama_chat(
+                "rustingstrata:test",
+                [{"role": "user", "content": "Inspecione."}],
+                tools=[tool],
+            )
+        with self.assertRaisesRegex(RuntimeError, "ollama_tool_call_streaming_not_supported"):
+            agent.ollama_chat(
+                "qwen3:4b",
+                [{"role": "user", "content": "Inspecione."}],
+                tools=[tool],
+                on_chunk=lambda *_args: None,
+            )
+
     def test_chat_rejects_oversized_conversation(self):
         with self.assertRaises(ValueError):
             agent.ollama_chat("qwen3.5:9b", [{"role": "user", "content": "x" * 131073}])
@@ -1561,6 +1718,275 @@ class HttpSecurityTests(unittest.TestCase):
                 )
             self.assertEqual(status, 400)
             self.assertEqual(json.loads(body)["error"], "invalid_codehub_request")
+
+    def test_codehub_agent_models_requires_session_and_lists_local_ollama_models(self):
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:4b"}], True)):
+            base_headers = {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }
+            status, _, body = self.request("GET", "/v1/codehub/agent/models", base_headers)
+            self.assertEqual(status, 401)
+            self.assertEqual(json.loads(body)["error"], "codehub_session_required")
+
+            headers = self._codehub_session_headers()
+            status, _, body = self.request("GET", "/v1/codehub/agent/models", headers)
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(result["provider"], "ollama")
+        self.assertEqual(result["models"], ["qwen3:4b"])
+
+    def test_codehub_agent_inspect_runs_read_only_tool_cycle_and_closes_task(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            ai_root = root / "AI"
+            projects_root = root / "projects"
+            projects_root.mkdir()
+            service = agent.codehub.Codehub(ai_root)
+            created = service.create_repository(str(projects_root), "inspection-project")
+            project_id = created["project"]["project_id"]
+            worktree = service.create_worktree(project_id, "agent/read-only-inspection")
+            worktree_id = worktree["worktree_id"]
+            headers = None
+            model_calls = []
+
+            def fake_ollama_chat(model, messages, **kwargs):
+                model_calls.append((model, messages, kwargs))
+                self.assertEqual(model, "qwen3:4b")
+                self.assertTrue(kwargs["tools"])
+                self.assertEqual(
+                    {item["function"]["name"] for item in kwargs["tools"]},
+                    {
+                        "codehub_project_status",
+                        "codehub_list_files",
+                        "codehub_read_file",
+                        "codehub_get_diff",
+                    },
+                )
+                self.assertFalse(any("grant_token" in json.dumps(item) for item in messages))
+                if len(model_calls) == 1:
+                    return {
+                        "content": "",
+                        "tool_calls": [{
+                            "type": "function",
+                            "function": {
+                                "name": "codehub_read_file",
+                                "arguments": {"path": "README.md"},
+                            },
+                        }],
+                    }
+                self.assertEqual(messages[-1]["role"], "tool")
+                self.assertEqual(messages[-1]["tool_name"], "codehub_read_file")
+                self.assertIn("inspection-project", messages[-1]["content"])
+                return {
+                    "content": "O README identifica o projeto e a branch isolada. Nenhum arquivo foi modificado.",
+                    "tool_calls": [],
+                }
+
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": str(ai_root)}), \
+                 mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:4b"}], True)), \
+                 mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
+                 mock.patch.object(agent, "ollama_chat", side_effect=fake_ollama_chat):
+                headers = self._codehub_session_headers()
+                status, _, body = self.request(
+                    "POST", "/v1/codehub/agent/inspect", headers,
+                    {
+                        "project_id": project_id,
+                        "worktree_id": worktree_id,
+                        "model": "qwen3:4b",
+                        "prompt": "Leia o README e resuma o objetivo do projeto.",
+                    },
+                )
+
+            self.assertEqual(status, 200)
+            result = json.loads(body)
+            self.assertTrue(result["read_only"])
+            self.assertEqual(result["tool_calls"], 1)
+            self.assertEqual(result["task"]["status"], "completed")
+            self.assertEqual(result["task"]["branch"], "agent/read-only-inspection")
+            self.assertIn("Nenhum arquivo foi modificado", result["answer"])
+            self.assertNotIn("grant_token", result)
+            self.assertEqual(len(model_calls), 2)
+
+            with service._db() as db:
+                task = db.execute(
+                    "SELECT status FROM codehub_tasks WHERE task_id=?",
+                    (result["task"]["task_id"],),
+                ).fetchone()
+                grant = db.execute(
+                    "SELECT status FROM codehub_execution_grants WHERE task_id=?",
+                    (result["task"]["task_id"],),
+                ).fetchone()
+            self.assertEqual(task["status"], "completed")
+            self.assertEqual(grant["status"], "revoked")
+            self.assertEqual(service.project(project_id, worktree_id)["git"]["changes"], [])
+
+    def test_codehub_inspection_result_budget_truncates_with_source_and_returned_hashes(self):
+        result = {
+            "ok": True,
+            "tool_id": "codehub_read_file",
+            "data": {
+                "content": "A" * 20_000,
+                "sha256": hashlib.sha256(("A" * 20_000).encode("utf-8")).hexdigest(),
+                "size_bytes": 20_000,
+            },
+        }
+        encoded = agent.codehub_orchestrator.CodehubTaskOrchestrator._bound_tool_result(
+            result, "codehub_read_file", 4096
+        )
+        self.assertLessEqual(len(encoded.encode("utf-8")), 4096)
+        returned = json.loads(encoded)
+        self.assertTrue(returned["data"]["truncated_for_model_context"])
+        self.assertEqual(returned["data"]["source_size_bytes"], 20_000)
+        self.assertEqual(
+            returned["data"]["source_sha256"],
+            hashlib.sha256(("A" * 20_000).encode("utf-8")).hexdigest(),
+        )
+        self.assertEqual(
+            returned["data"]["returned_sha256"],
+            hashlib.sha256(returned["data"]["content"].encode("utf-8")).hexdigest(),
+        )
+
+    def test_codehub_inspection_result_budget_rejects_too_small_remaining_context(self):
+        with self.assertRaisesRegex(
+            agent.codehub_broker.CodehubBrokerError,
+            "tool_result_context_budget_exhausted",
+        ):
+            agent.codehub_orchestrator.CodehubTaskOrchestrator._bound_tool_result(
+                {"ok": True, "tool_id": "codehub_project_status", "data": {}},
+                "codehub_project_status",
+                256,
+            )
+
+    def test_codehub_agent_inspect_rejects_extra_fields_and_uninstalled_models(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            ai_root = Path(temporary) / "AI"
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": str(ai_root)}), \
+                 mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:4b"}], True)):
+                headers = self._codehub_session_headers()
+                status, _, body = self.request(
+                    "POST", "/v1/codehub/agent/inspect", headers,
+                    {"project_id": "1" * 32, "worktree_id": "2" * 32, "model": "qwen3:4b",
+                     "prompt": "Inspecione.", "shell": "forbidden"},
+                )
+                self.assertEqual(status, 400)
+                self.assertEqual(json.loads(body)["error"], "invalid_codehub_request")
+
+                status, _, body = self.request(
+                    "POST", "/v1/codehub/agent/inspect", headers,
+                    {"project_id": "1" * 32, "worktree_id": "2" * 32,
+                     "model": "missing:latest", "prompt": "Inspecione."},
+                )
+            self.assertEqual(status, 404)
+            self.assertEqual(json.loads(body)["error"], "ollama_model_not_available")
+
+    def test_codehub_approval_requires_session_and_returns_no_broker_reference(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            ai_root = Path(temporary) / "AI"
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": str(ai_root)}):
+                base_headers = {
+                    "Host": f"{agent.HOST}:{self.port}",
+                    "Origin": agent.PUBLIC_ORIGIN,
+                    agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+                }
+                status, _, body = self.request(
+                    "GET", "/v1/codehub/approvals/pending", base_headers
+                )
+                self.assertEqual(status, 401)
+                self.assertEqual(json.loads(body)["error"], "codehub_session_required")
+                status, _, body = self.request(
+                    "POST", "/v1/codehub/approvals/decide", base_headers,
+                    {"request_id": "1" * 32, "approved": True},
+                )
+                self.assertEqual(status, 401)
+                self.assertEqual(json.loads(body)["error"], "codehub_session_required")
+
+                headers = self._codehub_session_headers()
+                token = headers["X-IAlocal-Codehub-Session"]
+                principal = agent._CODEHUB_SESSIONS[token]["principal_id"]
+                service = agent.codehub.Codehub(ai_root)
+                authority = agent.codehub_approval.CodehubApprovalAuthority(service.state_root)
+                scope = {
+                    "task_id": "1" * 32,
+                    "project_id": "2" * 32,
+                    "worktree_id": "3" * 32,
+                    "snapshot_id": "a" * 40,
+                    "tool_ids": ["codehub.write_file"],
+                }
+                request = authority.request_approval(
+                    principal, scope, summary="Criar um arquivo na worktree selecionada."
+                )
+
+                status, _, body = self.request(
+                    "GET", "/v1/codehub/approvals/pending", headers
+                )
+                self.assertEqual(status, 200)
+                approvals = json.loads(body)["approvals"]
+                self.assertEqual(len(approvals), 1)
+                self.assertEqual(approvals[0]["request_id"], request["request_id"])
+                self.assertEqual(approvals[0]["scope"], scope)
+
+                status, _, body = self.request(
+                    "POST", "/v1/codehub/approvals/decide", headers,
+                    {"request_id": request["request_id"], "approved": True},
+                )
+                self.assertEqual(status, 200)
+                decision = json.loads(body)
+                self.assertEqual(decision["status"], "approved")
+                self.assertEqual(decision["request_id"], request["request_id"])
+                self.assertNotIn("approval_id", decision)
+                self.assertNotIn("approval_ref", decision)
+
+                internal_reference = authority.approval_ref_for_request(
+                    request["request_id"], principal
+                )
+                verified = authority.verify_approval_ref(
+                    internal_reference,
+                    {"approved_by": principal, **scope},
+                )
+                self.assertTrue(verified["approved"])
+
+    def test_codehub_approval_decision_rejects_extra_fields_and_replay(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            ai_root = Path(temporary) / "AI"
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": str(ai_root)}):
+                headers = self._codehub_session_headers()
+                status, _, body = self.request(
+                    "POST", "/v1/codehub/approvals/decide", headers,
+                    {"request_id": "a" * 32, "approved": True, "approval_ref": "forged"},
+                )
+                self.assertEqual(status, 400)
+                self.assertEqual(json.loads(body)["error"], "invalid_codehub_request")
+
+                token = headers["X-IAlocal-Codehub-Session"]
+                principal = agent._CODEHUB_SESSIONS[token]["principal_id"]
+                service = agent.codehub.Codehub(ai_root)
+                authority = agent.codehub_approval.CodehubApprovalAuthority(service.state_root)
+                request = authority.request_approval(
+                    principal,
+                    {
+                        "task_id": "1" * 32,
+                        "project_id": "2" * 32,
+                        "worktree_id": "3" * 32,
+                        "snapshot_id": "b" * 40,
+                        "tool_ids": ["codehub.write_file"],
+                    },
+                    summary="Decisão única para teste de replay.",
+                )
+                body_payload = {"request_id": request["request_id"], "approved": False}
+                status, _, first = self.request(
+                    "POST", "/v1/codehub/approvals/decide", headers, body_payload
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(first)["status"], "denied")
+                status, _, second = self.request(
+                    "POST", "/v1/codehub/approvals/decide", headers, body_payload
+                )
+                self.assertEqual(status, 409)
+                self.assertEqual(
+                    json.loads(second)["error"], "approval_request_already_decided"
+                )
 
     @classmethod
     def setUpClass(cls):

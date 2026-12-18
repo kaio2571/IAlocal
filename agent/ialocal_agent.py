@@ -61,7 +61,10 @@ import image_generation
 import image_model_bridge
 import comfyui_runtime
 import codehub
+import codehub_approval
 import codehub_broker
+import codehub_tool_adapter
+import codehub_orchestrator
 import stable_diffusion_cpp_runtime
 import environment_provisioner
 import gguf_inspector
@@ -213,6 +216,8 @@ _POST_ROUTES = frozenset({
     "/v1/runtime/dependencies/inspect",
     "/v1/runtime/dependencies/install",
     "/v1/codehub/session",
+    "/v1/codehub/approvals/decide",
+    "/v1/codehub/agent/inspect",
     "/v1/codehub/projects/register",
     "/v1/codehub/projects/create",
     "/v1/codehub/broker/execute",
@@ -1751,19 +1756,22 @@ def llama_cpp_chat_models() -> list[dict[str, Any]]:
 @model_runtime_lifecycle.generation_leased
 def ollama_chat(
     model: str,
-    messages: list[dict[str, str]],
+    messages: list[dict[str, Any]],
     *,
     format_schema: dict[str, Any] | None = None,
     options: dict[str, Any] | None = None,
     timeout: float | None = None,
     think: bool | None = None,
     on_chunk: Callable[[str, dict[str, Any] | None], None] | None = None,
+    tools: list[dict[str, Any]] | None = None,
     _empty_retry: bool = False,
 ) -> dict[str, Any]:
-    """Generate a local chat response; optionally report genuine Ollama stream chunks."""
+    """Generate a local chat response; optionally enable validated Ollama tool calls."""
     if not isinstance(model, str) or not model or len(model) > 200:
         raise ValueError("invalid_model")
     if model.startswith(rustingstrata_runtime.MODEL_PREFIX):
+        if tools is not None:
+            raise RuntimeError("rustingstrata_tool_calling_unsupported")
         if format_schema is not None or options is not None:
             raise RuntimeError("rustingstrata_file_generation_unsupported")
         return rustingstrata_runtime.chat_completion(
@@ -1773,25 +1781,92 @@ def ollama_chat(
     if not isinstance(messages, list) or not 1 <= len(messages) <= 40:
         raise ValueError("invalid_messages")
 
-    normalized: list[dict[str, str]] = []
+    normalized_tools: list[dict[str, Any]] | None = None
+    allowed_tool_names: set[str] = set()
+    if tools is not None:
+        if on_chunk is not None:
+            raise RuntimeError("ollama_tool_call_streaming_not_supported")
+        if not isinstance(tools, list) or not 1 <= len(tools) <= 4:
+            raise ValueError("invalid_tools")
+        normalized_tools = []
+        for item in tools:
+            if not isinstance(item, dict) or set(item) != {"type", "function"} or item.get("type") != "function":
+                raise ValueError("invalid_tool_definition")
+            function = item.get("function")
+            if not isinstance(function, dict) or set(function) - {"name", "description", "parameters"}:
+                raise ValueError("invalid_tool_definition")
+            name = function.get("name")
+            description = function.get("description", "")
+            parameters = function.get("parameters")
+            if (
+                not isinstance(name, str)
+                or not re.fullmatch(r"[a-z][a-z0-9_]{1,80}", name)
+                or name in allowed_tool_names
+                or not isinstance(description, str)
+                or len(description) > 1000
+                or not isinstance(parameters, dict)
+                or parameters.get("type") != "object"
+            ):
+                raise ValueError("invalid_tool_definition")
+            allowed_tool_names.add(name)
+            normalized_tools.append({
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "description": description,
+                    "parameters": json.loads(json.dumps(parameters, ensure_ascii=False, allow_nan=False)),
+                },
+            })
+
+    normalized: list[dict[str, Any]] = []
     total_bytes = 0
     for message in messages:
         if not isinstance(message, dict):
             raise ValueError("invalid_message")
         role = message.get("role")
-        content = message.get("content")
-        if role not in {"system", "user", "assistant"} or not isinstance(content, str) or not content.strip():
+        content = message.get("content", "")
+        allowed_roles = {"system", "user", "assistant", "tool"} if normalized_tools is not None else {"system", "user", "assistant"}
+        if role not in allowed_roles or not isinstance(content, str):
             raise ValueError("invalid_message")
+        tool_calls = message.get("tool_calls")
+        if tool_calls is not None:
+            if role != "assistant" or normalized_tools is None or not isinstance(tool_calls, list) or not 1 <= len(tool_calls) <= 4:
+                raise ValueError("invalid_message_tool_calls")
+            safe_calls: list[dict[str, Any]] = []
+            for call in tool_calls:
+                function = call.get("function") if isinstance(call, dict) else None
+                name = function.get("name") if isinstance(function, dict) else None
+                arguments = function.get("arguments") if isinstance(function, dict) else None
+                if not isinstance(name, str) or name not in allowed_tool_names or not isinstance(arguments, dict):
+                    raise ValueError("invalid_message_tool_call")
+                safe_calls.append({
+                    "type": "function",
+                    "function": {"name": name, "arguments": arguments},
+                })
+            normalized.append({"role": "assistant", "content": content, "tool_calls": safe_calls})
+        elif role == "tool":
+            tool_name = message.get("tool_name")
+            if normalized_tools is None or not isinstance(tool_name, str) or tool_name not in allowed_tool_names or not content.strip():
+                raise ValueError("invalid_tool_result_message")
+            normalized.append({"role": "tool", "tool_name": tool_name, "content": content})
+        else:
+            if not content.strip():
+                raise ValueError("invalid_message")
+            if "tool_name" in message:
+                raise ValueError("invalid_message")
+            normalized.append({"role": role, "content": content})
         encoded_size = len(content.encode("utf-8"))
         if encoded_size > 131072:
             raise ValueError("message_too_large")
         total_bytes += encoded_size
         if total_bytes > 524288:
             raise ValueError("conversation_too_large")
-        normalized.append({"role": role, "content": content})
 
-    if normalized[-1]["role"] != "user":
-        raise ValueError("last_message_must_be_user")
+    if normalized_tools is None:
+        if normalized[-1]["role"] != "user":
+            raise ValueError("last_message_must_be_user")
+    elif normalized[-1]["role"] not in {"user", "tool"}:
+        raise ValueError("last_tool_turn_message_invalid")
     if not isinstance(_empty_retry, bool):
         raise ValueError("invalid_empty_retry_state")
 
@@ -1812,6 +1887,8 @@ def ollama_chat(
         if not isinstance(think, bool):
             raise ValueError("invalid_think_mode")
         request_body["think"] = think
+    if normalized_tools is not None:
+        request_body["tools"] = normalized_tools
     if format_schema is not None:
         if not isinstance(format_schema, dict):
             raise ValueError("invalid_format_schema")
@@ -1870,6 +1947,7 @@ def ollama_chat(
             timeout=timeout,
             think=False,
             on_chunk=on_chunk,
+            tools=normalized_tools,
             _empty_retry=True,
         )
         metrics = recovered.get("metrics") if isinstance(recovered.get("metrics"), dict) else {}
@@ -1903,15 +1981,31 @@ def ollama_chat(
                 message = result.get("message") if isinstance(result, dict) else None
                 content = message.get("content") if isinstance(message, dict) else None
                 thinking = message.get("thinking", "") if isinstance(message, dict) else ""
-                if not isinstance(thinking, str):
+                tool_calls: list[dict[str, Any]] = []
+                if not isinstance(thinking, str) or not isinstance(content, str):
                     raise RuntimeError("ollama_invalid_response")
-                if not isinstance(content, str) or not content.strip():
-                    thinking_chars = len(thinking) if isinstance(thinking, str) else 0
+                if normalized_tools is not None:
+                    raw_tool_calls = message.get("tool_calls", []) if isinstance(message, dict) else []
+                    if not isinstance(raw_tool_calls, list) or len(raw_tool_calls) > 4:
+                        raise RuntimeError("ollama_invalid_tool_calls")
+                    for call in raw_tool_calls:
+                        function = call.get("function") if isinstance(call, dict) else None
+                        name = function.get("name") if isinstance(function, dict) else None
+                        arguments = function.get("arguments") if isinstance(function, dict) else None
+                        if not isinstance(name, str) or name not in allowed_tool_names or not isinstance(arguments, dict):
+                            raise RuntimeError("ollama_invalid_tool_call")
+                        tool_calls.append({
+                            "type": "function",
+                            "function": {"name": name, "arguments": arguments},
+                        })
+                if not content.strip() and not tool_calls:
+                    thinking_chars = len(thinking)
                     return retry_empty_response("non_stream_empty_content", thinking_chars)
             else:
                 chunks: list[str] = []
                 thinking_chunks: list[str] = []
                 result: dict[str, Any] = {}
+                tool_calls = []
                 total_chars = 0
                 completed = False
                 while True:
@@ -2036,6 +2130,7 @@ def ollama_chat(
         "model": model,
         "content": content,
         "thinking": thinking,
+        "tool_calls": tool_calls if normalized_tools is not None else [],
         "prompt_eval_count": prompt_eval_count,
         "eval_count": eval_count,
         "done_reason": str(result.get("done_reason") or ""),
@@ -4209,18 +4304,28 @@ class AgentHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Headers", CLIENT_HEADER + ", Content-Type, X-IAlocal-Chunk-SHA256, X-IAlocal-Codehub-Session")
             self.send_header("Access-Control-Max-Age", "600")
 
-    def _codehub_session_valid(self) -> bool:
+    def _codehub_session_principal(self) -> str | None:
         token = self.headers.get("X-IAlocal-Codehub-Session", "")
         origin = self.headers.get("Origin", "")
         if not isinstance(token, str) or len(token) < 32:
-            return False
+            return None
         now = time.monotonic()
         with _CODEHUB_SESSIONS_LOCK:
             expired = [key for key, value in _CODEHUB_SESSIONS.items() if value["expires_at"] <= now]
             for key in expired:
                 _CODEHUB_SESSIONS.pop(key, None)
             session = _CODEHUB_SESSIONS.get(token)
-            return bool(session and secrets.compare_digest(session["origin"], origin) and session["expires_at"] > now)
+            if (
+                not session
+                or not secrets.compare_digest(session["origin"], origin)
+                or session["expires_at"] <= now
+            ):
+                return None
+            principal_id = session.get("principal_id")
+            return principal_id if isinstance(principal_id, str) else None
+
+    def _codehub_session_valid(self) -> bool:
+        return self._codehub_session_principal() is not None
 
     def _binary(self, status: int, body: bytes, content_type: str, cors: bool = True) -> None:
         if not isinstance(body, bytes) or len(body) > image_generation.MAX_RESPONSE_BYTES:
@@ -4371,6 +4476,38 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(exc.status, {"error": exc.code})
             except Exception as exc:
                 self._json(500, {"error": "codehub_status_failed", "message": type(exc).__name__})
+        elif route == "/v1/codehub/approvals/pending":
+            try:
+                principal_id = self._codehub_session_principal()
+                if not principal_id:
+                    self._json(401, {"error": "codehub_session_required"})
+                    return
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                service = codehub.Codehub(ai_root)
+                authority = codehub_approval.CodehubApprovalAuthority(service.state_root)
+                self._json(200, {"approvals": authority.list_pending_requests(principal_id)})
+            except codehub_approval.CodehubApprovalError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except codehub_tool_adapter.CodehubToolAdapterError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except codehub.CodehubError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except Exception as exc:
+                self._json(500, {"error": "codehub_approval_list_failed", "message": type(exc).__name__})
+        elif route == "/v1/codehub/agent/models":
+            try:
+                if not self._codehub_session_principal():
+                    self._json(401, {"error": "codehub_session_required"})
+                    return
+                models, online = _ollama_api()
+                names = sorted({
+                    str(item.get("name") or "")
+                    for item in models
+                    if isinstance(item, dict) and isinstance(item.get("name"), str) and item.get("name")
+                })
+                self._json(200, {"online": bool(online), "provider": "ollama", "models": names})
+            except Exception as exc:
+                self._json(503, {"error": "codehub_ollama_model_inventory_unavailable", "detail": type(exc).__name__})
         elif route == "/v1/codehub/projects":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -4856,7 +4993,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 2 * 1024 * 1024 if route == "/v1/images/generate" else 64 * 1024 if upload_json_route else 131072 if route == "/v1/agents/team/run" else 8192 if route in {"/v1/chat/model/switch", "/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/recommend", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test", "/v1/models/gguf/runtime/warmup", "/v1/models/gguf/runtime/residency/enable"} else 32768 if route == "/v1/speech" else 16384 if route == "/v1/settings/preferences" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 73728 if route == "/v1/codehub/broker/execute" else 8192 if route == "/v1/codehub/projects/create" else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 2 * 1024 * 1024 if route == "/v1/images/generate" else 64 * 1024 if upload_json_route else 131072 if route == "/v1/agents/team/run" else 8192 if route in {"/v1/chat/model/switch", "/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/recommend", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test", "/v1/models/gguf/runtime/warmup", "/v1/models/gguf/runtime/residency/enable"} else 32768 if route == "/v1/speech" else 16384 if route == "/v1/settings/preferences" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 8192 if route == "/v1/codehub/agent/inspect" else 4096 if route == "/v1/codehub/approvals/decide" else 73728 if route == "/v1/codehub/broker/execute" else 8192 if route == "/v1/codehub/projects/create" else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -4946,6 +5083,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                     return
                 token = secrets.token_urlsafe(48)
                 now = time.monotonic()
+                origin = self.headers.get("Origin", "")
+                uid = os.getuid() if hasattr(os, "getuid") else 0
+                origin_digest = hashlib.sha256(origin.encode("utf-8")).hexdigest()[:32]
+                principal_id = f"local-user:{uid}:origin:{origin_digest}"
                 with _CODEHUB_SESSIONS_LOCK:
                     expired = [key for key, value in _CODEHUB_SESSIONS.items() if value["expires_at"] <= now]
                     for key in expired:
@@ -4954,7 +5095,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                         oldest = min(_CODEHUB_SESSIONS, key=lambda key: _CODEHUB_SESSIONS[key]["expires_at"])
                         _CODEHUB_SESSIONS.pop(oldest, None)
                     expires_at = now + _CODEHUB_SESSION_TTL_SECONDS
-                    _CODEHUB_SESSIONS[token] = {"origin": self.headers.get("Origin", ""), "expires_at": expires_at}
+                    _CODEHUB_SESSIONS[token] = {
+                        "origin": origin,
+                        "principal_id": principal_id,
+                        "expires_at": expires_at,
+                    }
                 self._json(200, {"token": token, "expires_in_seconds": _CODEHUB_SESSION_TTL_SECONDS})
                 return
             try:
@@ -4969,6 +5114,44 @@ class AgentHandler(BaseHTTPRequestHandler):
                         payload.get("initial_branch", "main"),
                     )
                     response_status = 201
+                elif route == "/v1/codehub/agent/inspect" and set(payload) == {"project_id", "worktree_id", "model", "prompt"}:
+                    principal_id = self._codehub_session_principal()
+                    if not principal_id:
+                        self._json(401, {"error": "codehub_session_required"})
+                        return
+                    project_id = payload["project_id"]
+                    worktree_id = payload["worktree_id"]
+                    model = payload["model"]
+                    prompt = payload["prompt"]
+                    if (
+                        not isinstance(project_id, str)
+                        or not codehub._ID_RE.fullmatch(project_id)
+                        or not isinstance(worktree_id, str)
+                        or not codehub._ID_RE.fullmatch(worktree_id)
+                        or not isinstance(model, str)
+                        or not model
+                        or len(model) > 200
+                        or not isinstance(prompt, str)
+                        or not prompt.strip()
+                        or len(prompt.encode("utf-8")) > 4096
+                    ):
+                        raise codehub_broker.CodehubBrokerError("invalid_inspection_request")
+                    models, online = _ollama_api()
+                    if not online:
+                        raise codehub_broker.CodehubBrokerError("ollama_unavailable", 503)
+                    available_models = {
+                        str(item.get("name") or "") for item in models if isinstance(item, dict)
+                    }
+                    if model not in available_models:
+                        raise codehub_broker.CodehubBrokerError("ollama_model_not_available", 404)
+                    task_orchestrator = codehub_orchestrator.CodehubTaskOrchestrator(
+                        service,
+                        chat_completion=ollama_chat,
+                        model_context_window=ollama_attachment_context_window,
+                    )
+                    result = task_orchestrator.inspect(
+                        principal_id, project_id, worktree_id, model, prompt
+                    )
                 elif route == "/v1/codehub/projects/register" and set(payload) == {"root_path"}:
                     result = service.register_project(payload["root_path"])
                 elif route == "/v1/codehub/worktrees/create" and set(payload) == {"project_id", "branch_name", "base_worktree_id"}:
@@ -4981,10 +5164,22 @@ class AgentHandler(BaseHTTPRequestHandler):
                     result = service.create_checkpoint(payload["project_id"], payload["worktree_id"])
                 elif route == "/v1/codehub/checkpoints/restore" and set(payload) == {"project_id", "checkpoint_id"}:
                     result = service.restore_checkpoint(payload["project_id"], payload["checkpoint_id"])
+                elif route == "/v1/codehub/approvals/decide" and set(payload) == {"request_id", "approved"}:
+                    principal_id = self._codehub_session_principal()
+                    if not principal_id:
+                        self._json(401, {"error": "codehub_session_required"})
+                        return
+                    authority = codehub_approval.CodehubApprovalAuthority(service.state_root)
+                    result = authority.decide_request(
+                        payload["request_id"], principal_id, approved=payload["approved"]
+                    )
                 elif route == "/v1/codehub/broker/execute" and set(payload) == {"grant_token", "tool_id", "arguments"}:
                     if not isinstance(payload["arguments"], dict):
                         raise codehub_broker.CodehubBrokerError("invalid_tool_arguments", 400)
-                    broker = codehub_broker.CodehubToolBroker(service)
+                    authority = codehub_approval.CodehubApprovalAuthority(service.state_root)
+                    broker = codehub_broker.CodehubToolBroker(
+                        service, approval_verifier=authority.verify_approval_ref
+                    )
                     result = broker.execute(
                         payload["grant_token"], payload["tool_id"], payload["arguments"]
                     )
@@ -4992,6 +5187,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                     self._json(400, {"error": "invalid_codehub_request"})
                     return
                 self._json(response_status, result)
+            except codehub_broker.CodehubBrokerError as exc:
+                self._json(exc.status, {"error": exc.code, "detail": exc.detail})
+            except codehub_approval.CodehubApprovalError as exc:
+                self._json(exc.status, {"error": exc.code})
             except codehub.CodehubError as exc:
                 self._json(exc.status, {"error": exc.code, "detail": exc.detail})
             except OSError as exc:

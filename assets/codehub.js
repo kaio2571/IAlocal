@@ -7,6 +7,7 @@
   let sessionToken = "";
   let selectedProjectId = "";
   let selectedWorktreeId = null;
+  let selectedWorktreePurpose = null;
   let busy = false;
   const $ = (id) => document.getElementById(id);
   const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -96,6 +97,7 @@
     } finally {
       setBusy(false);
       updateStageButton();
+      updateInspectionButton();
     }
   }
   function renderProjects(projects) {
@@ -132,6 +134,9 @@
     const detail = $("codehubProjectDetail");
     if (empty) empty.hidden = false;
     if (detail) detail.hidden = true;
+    selectedWorktreeId = null;
+    selectedWorktreePurpose = null;
+    updateInspectionButton();
   }
   function renderChanges(changes, truncated) {
     const target = $("codehubChanges");
@@ -169,6 +174,8 @@
     target.innerHTML = options.join("");
     target.value = currentId;
     selectedWorktreeId = currentId || null;
+    selectedWorktreePurpose = workspace?.purpose || null;
+    updateInspectionButton();
   }
 
   function renderWorktrees(worktrees, managed) {
@@ -233,6 +240,103 @@
       escapeHTML(item.event_id) + '</code></div>'
     ).join("");
   }
+  function renderApprovals(approvals) {
+    const target = $("codehubApprovalsList");
+    if (!target) return;
+    if (!approvals.length) {
+      target.innerHTML = '<div class="codehub-empty">Nenhum pedido de aprovação pendente.</div>';
+      return;
+    }
+    target.innerHTML = approvals.map((item) => {
+      const scope = item.scope || {};
+      const tools = Array.isArray(scope.tool_ids) ? scope.tool_ids : [];
+      return '<article class="codehub-approval-card">' +
+        '<div class="codehub-approval-copy"><strong>' + escapeHTML(item.summary || "Operação CodeHub") + '</strong>' +
+        '<small>Expira em ' + escapeHTML(formatDate(item.expires_at)) + '</small></div>' +
+        '<dl class="codehub-approval-scope">' +
+        '<div><dt>Task</dt><dd><code>' + escapeHTML(scope.task_id || "—") + '</code></dd></div>' +
+        '<div><dt>Projeto</dt><dd><code>' + escapeHTML(scope.project_id || "—") + '</code></dd></div>' +
+        '<div><dt>Worktree</dt><dd><code>' + escapeHTML(scope.worktree_id || "—") + '</code></dd></div>' +
+        '<div><dt>Snapshot / HEAD</dt><dd><code>' + escapeHTML(scope.snapshot_id || "—") + '</code></dd></div>' +
+        '<div class="wide"><dt>Ferramentas autorizadas</dt><dd>' +
+        (tools.length ? tools.map((tool) => '<code>' + escapeHTML(tool) + '</code>').join(" ") : "Nenhuma") +
+        '</dd></div></dl>' +
+        '<div class="codehub-approval-actions">' +
+        '<button type="button" class="secondary-button" data-codehub-approval="deny" data-approval-request="' +
+        escapeHTML(item.request_id) + '">Negar</button>' +
+        '<button type="button" class="primary-button" data-codehub-approval="approve" data-approval-request="' +
+        escapeHTML(item.request_id) + '">Aprovar operação</button>' +
+        '</div></article>';
+    }).join("");
+  }
+  async function loadApprovals() {
+    const result = await request("/v1/codehub/approvals/pending");
+    const approvals = Array.isArray(result.approvals) ? result.approvals : [];
+    renderApprovals(approvals);
+    return approvals;
+  }
+
+  function updateInspectionButton() {
+    const button = $("codehubInspectButton");
+    const model = $("codehubInspectModel");
+    const prompt = $("codehubInspectPrompt");
+    const help = $("codehubInspectHelp");
+    if (!button) return;
+    const worktreeReady = Boolean(selectedWorktreeId && selectedWorktreePurpose === "development");
+    const modelReady = Boolean(model?.value);
+    const promptReady = Boolean(prompt?.value.trim());
+    button.disabled = busy || !selectedProjectId || !worktreeReady || !modelReady || !promptReady;
+    if (help) {
+      if (!selectedProjectId) help.textContent = "Selecione um projeto.";
+      else if (!selectedWorktreeId || !worktreeReady) help.textContent = "Selecione ou crie uma worktree de desenvolvimento limpa; o checkout principal e worktrees de recuperação não são aceitos.";
+      else if (!modelReady) help.textContent = "Nenhum modelo Ollama disponível para inspeção.";
+      else if (!promptReady) help.textContent = "Descreva o que o modelo deve investigar.";
+      else help.textContent = "Inspeção read-only limitada à worktree selecionada; nenhuma alteração será aplicada.";
+    }
+  }
+
+  async function loadAgentModels() {
+    const select = $("codehubInspectModel");
+    if (!select) return [];
+    try {
+      const result = await request("/v1/codehub/agent/models");
+      const models = Array.isArray(result.models) ? result.models.filter((name) => typeof name === "string" && name) : [];
+      select.innerHTML = models.length
+        ? models.map((name) => '<option value="' + escapeHTML(name) + '">' + escapeHTML(name) + '</option>').join("")
+        : '<option value="">Ollama indisponível ou sem modelos</option>';
+      select.disabled = models.length === 0;
+      if (models.length) {
+        const preferred = models.find((name) => /qwen3/i.test(name)) || models[0];
+        select.value = preferred;
+      }
+      updateInspectionButton();
+      return models;
+    } catch {
+      select.innerHTML = '<option value="">Não foi possível consultar o Ollama</option>';
+      select.disabled = true;
+      updateInspectionButton();
+      return [];
+    }
+  }
+
+  function showInspectionResult(result) {
+    const panel = $("codehubInspectResult");
+    const answer = $("codehubInspectAnswer");
+    const meta = $("codehubInspectMeta");
+    if (!panel || !answer || !meta) return;
+    const task = result.task || {};
+    answer.textContent = result.answer || "O modelo não retornou uma resposta final.";
+    meta.textContent = [
+      "Modelo: " + (result.model || "—"),
+      "Branch: " + (task.branch || "—"),
+      "HEAD: " + (task.base_commit || "—"),
+      "Chamadas read-only: " + String(result.tool_calls ?? 0),
+      "Task: " + (task.task_id || "—"),
+      "Nenhum arquivo foi alterado."
+    ].join(" · ");
+    panel.hidden = false;
+  }
+
   function updateStageButton() {
     const button = $("codehubStageSelected");
     if (!button) return;
@@ -287,6 +391,8 @@
     if (document.body.dataset.page !== "codehub") return;
     try {
       await refreshAll();
+      await loadApprovals();
+      await loadAgentModels();
     } catch {
       setConnection(false, "Agente local indisponível");
       notice("Não foi possível conectar ao IAlocal Agent. Verifique se o serviço está ativo e se o navegador está autorizado.", "error");
@@ -309,6 +415,56 @@
     $("codehubRefreshProjects")?.addEventListener("click", () => runAction(
       () => loadProjects(selectedProjectId), "Lista de projetos atualizada."
     ));
+    $("codehubRefreshApprovals")?.addEventListener("click", () => runAction(
+      () => loadApprovals(), "Pedidos de aprovação atualizados."
+    ));
+    $("codehubInspectModel")?.addEventListener("change", updateInspectionButton);
+    $("codehubInspectPrompt")?.addEventListener("input", updateInspectionButton);
+    $("codehubInspectButton")?.addEventListener("click", () => {
+      if (!selectedProjectId || !selectedWorktreeId || selectedWorktreePurpose !== "development") return;
+      const model = $("codehubInspectModel")?.value || "";
+      const prompt = $("codehubInspectPrompt")?.value.trim() || "";
+      if (!model || !prompt) return;
+      const resultPanel = $("codehubInspectResult");
+      if (resultPanel) resultPanel.hidden = true;
+      const help = $("codehubInspectHelp");
+      if (help) help.textContent = "Inspeção em andamento; o Agent está consultando somente a worktree selecionada…";
+      runAction(async () => {
+        const result = await request("/v1/codehub/agent/inspect", {
+          method: "POST",
+          body: {
+            project_id: selectedProjectId,
+            worktree_id: selectedWorktreeId,
+            model,
+            prompt
+          }
+        });
+        showInspectionResult(result);
+        return result;
+      }, "Inspeção concluída. Nenhum arquivo foi alterado.");
+    });
+    $("codehubApprovalsList")?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-codehub-approval]");
+      if (!button) return;
+      const requestId = button.dataset.approvalRequest;
+      const approved = button.dataset.codehubApproval === "approve";
+      if (!requestId || !["approve", "deny"].includes(button.dataset.codehubApproval)) return;
+      const card = button.closest(".codehub-approval-card");
+      const summary = card?.querySelector(".codehub-approval-copy strong")?.textContent || "operação CodeHub";
+      const action = approved ? "Aprovar" : "Negar";
+      const detail = approved
+        ? "A aprovação autoriza somente as ferramentas, tarefa, worktree e snapshot exibidos. Ela não é transferível para outro estado."
+        : "A operação será negada. Nenhuma permissão será concedida.";
+      if (!window.confirm(action + " " + summary + "?\n\n" + detail)) return;
+      runAction(async () => {
+        const result = await request("/v1/codehub/approvals/decide", {
+          method: "POST",
+          body: { request_id: requestId, approved }
+        });
+        await loadApprovals();
+        return result;
+      }, approved ? "Aprovação registrada para o escopo exibido." : "Pedido negado.");
+    });
     $("codehubRefreshProject")?.addEventListener("click", () => {
       if (selectedProjectId) runAction(() => loadProject(selectedProjectId, selectedWorktreeId), "Estado Git atualizado.");
     });

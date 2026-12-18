@@ -23,13 +23,17 @@ Both routes require `X-IAlocal-Codehub-Session`, the normal local Agent client h
 
 The broker execution endpoint does not issue grants or accept caller-selected capabilities. It reconstructs the Broker against the local Codehub database and invokes the exact `tool_id` with the supplied token and strict arguments. The grant's persisted policy, task/worktree/HEAD binding, expiry, budgets and tool allowlist remain authoritative. The endpoint must not log request bodies or grant tokens.
 
-This HTTP endpoint is an execution transport for a trusted local host caller, not a model tool interface. The broker remains absent from `SAFE_TOOLS`, and no automatic mapping from chat messages to grants is added in this stage. The production approval verifier is not yet configured in the Agent runtime; therefore mutating grants continue to fail closed. Read-only grants can be executed once minted by trusted host code.
+This HTTP endpoint is an execution transport for a trusted local host caller, not a model tool interface. The broker remains absent from `SAFE_TOOLS`, and no automatic mapping from normal Chat messages to grants is added. A separate CodeHub page action now supports a bounded read-only Ollama inspection task over a selected clean development worktree; it uses the internal adapter/Broker loop and revokes the grant when the task closes. It does not expose mutation tools, execute tests or support streaming tool calls. The local approval verifier is connected, but its current UID+Origin principal is not strong independent account identity; autonomous mutations remain disabled and G1 remains in progress.
 
 ## 2. Delivered components
 
 - agent/codehub_broker.py: catalog, minimal task anchor, grant issuance/revocation, authorization, dispatch and append-only invocation events.
 - agent/ialocal_agent.py: fixed local HTTP route for executing an existing grant; grant issuance remains host-internal.
 - agent/codehub.py: creation and registration of a new local repository, initialized on the requested branch with an initial README commit.
+- agent/codehub_tool_adapter.py: provider-neutral conversion of the four active read-only Broker manifests to function-tool schemas; mutating IDs are rejected. The adapter is not registered in SAFE_TOOLS or connected to generation.
+- agent/codehub_orchestrator.py: dedicated Host-side Task/worktree orchestrator; it issues a four-call read-only grant, bounds model-visible results against the active context budget, feeds tool results back to Ollama and closes/revokes the task.
+- agent/ialocal_agent.py: local HTTP boundary and dependency injection for the CodeHub Task Orchestrator.
+- agent/codehub_approval.py: local HMAC approval ledger and Broker verifier callback; its current UID+Origin principal has the documented same-UID/XSS limitations.
 - agent/tests/test_codehub_broker.py: integration tests using temporary real Git repositories and real worktrees.
 - A separate broker schema revision stored in the existing Codehub SQLite database. The Codehub Git schema remains version 2; the broker migration has its own version table.
 - Agent package manifest updated to include the new module.
@@ -50,6 +54,8 @@ The initial catalog is intentionally small:
 | codehub.create_commit | git.commit | mutate | Commits only the staged index |
 
 There is no shell, model-authored argv, arbitrary process execution, test execution, file deletion, push, PR, review, check or merge tool in this catalog.
+
+`CodehubToolAdapter` translates only `codehub.project_status`, `codehub.list_files`, `codehub.read_file` and `codehub.get_diff`. It rejects all mutation manifests even if a caller attempts to relabel them as read-only. The adapter is an internal G2 component; it does not add names to the Agent `SAFE_TOOLS` allowlist, issue grants or participate in model generation. Broker grants remain the authorization source for every execution.
 
 ## 4. Grant lifecycle and authority
 
@@ -87,14 +93,24 @@ Filesystem checks reduce path and symlink risks, but this prototype has not yet 
 
 A non-empty `approval_ref` is no longer sufficient to authorize mutation. `CodehubToolBroker` accepts an injected `approval_verifier` callback from trusted host code. The callback must authenticate the issuer, validate the explicit user decision/signature and freshness, and return a decision bound to the exact principal, task, project, worktree, HEAD snapshot and approved tool IDs. The Broker checks those bindings and stores the approval ID in an append-only, unique-use ledger in the same transaction that creates the grant. An approval ID cannot be consumed twice.
 
-When no verifier is configured, every mutating grant fails closed with `authenticated_approval_authority_unavailable`. Read-only grants remain available. The repository does not yet provide a production identity/approval adapter or configure such a verifier in the Agent runtime; integration of that trusted adapter is a separate gate. Therefore this change closes the unsafe acceptance of arbitrary approval strings, but must not be represented as a completed end-user authentication system.
+When no verifier is configured, every mutating grant fails closed with `authenticated_approval_authority_unavailable`. Read-only grants remain available. The G0/G1 integration branch adds `agent/codehub_approval.py`: a local HMAC-signed, append-only decision ledger with one decision per request, a short expiry, and exact principal/task/project/worktree/HEAD/tool binding. The local Agent stores the approval key and ledger under the private CodeHub state root, exposes pending requests to the Origin-bound session, and accepts an explicit approve/deny action. The Broker HTTP transport now injects this verifier.
+
+**Trust limitation:** the current local principal is derived from the Agent process UID and the trusted IAlocal browser Origin; it is not an independent account identity or a cryptographic proof of a physical human gesture. The UI requires an explicit confirmation, but compromised same-origin JavaScript (for example, XSS) or another malicious process running as the same Unix UID is outside this protection boundary. HMAC detects database-only tampering when the key remains private; it does not protect against an attacker who can read the key under the same OS identity. The trusted Task Orchestrator does not yet create approval requests in production. Therefore G1 remains in progress and this adapter must not be represented as strong end-user authentication or as permission for autonomous model mutation.
+
+## 5.3 Read-only model inspection slice
+
+The Agent exposes `GET /v1/codehub/agent/models` and `POST /v1/codehub/agent/inspect` for the explicit CodeHub page action. The request selects a registered project, a managed `development` worktree, an installed Ollama model and a bounded inspection prompt. The Host rejects the original checkout, recovery worktrees, unknown models and extra request fields.
+
+The Host creates a clean Broker Task, issues a grant for exactly `codehub.project_status`, `codehub.list_files`, `codehub.read_file` and `codehub.get_diff`, and keeps the bearer token in server memory. `CodehubToolAdapter` maps provider function names to Broker IDs; `ollama_chat()` validates the function definitions, returned calls and tool-result history. The loop permits at most four calls and five model rounds, caps file reads and model-visible diffs, bounds each result payload, and closes the Task while revoking its grant. Tool results are treated as untrusted repository data and are never authority.
+
+This is an explicit, read-only inspection path. It is not the normal Chat tool router, does not add CodeHub to `SAFE_TOOLS`, does not write/stage/commit, does not execute repository tests and currently supports only Ollama non-streaming tool calls. RustingStrata/llama.cpp capability remains unknown or unsupported until separately tested. The shared context budget estimator counts assistant tool-call JSON and tool-result messages.
 
 ## 6. Explicitly not implemented
 
 This Gate A base does not provide:
 
 - an HTTP endpoint for grant issuance; grants remain host-internal;
-- automatic binding from chat messages to Codehub tasks;
+- automatic intent routing from ordinary Chat messages to Codehub tasks; the page-level read-only inspection slice is explicit and scoped;
 - registration of Codehub operations in the model-facing SAFE_TOOLS catalog;
 - a complete user/session approval ledger or an authenticated identity adapter;
 - an OS sandbox, Test Runner or successful isolation attestation;
@@ -102,6 +118,8 @@ This Gate A base does not provide:
 - PR objects, independent reviews, checks or protected merge service.
 
 Those are later parts of the same Codehub protection-and-PR phase. The local HTTP route makes pre-authorized broker execution reachable to trusted host code, but it does not provide model autonomy or complete end-user authentication.
+
+A integração futura do Broker ao ciclo de geração do modelo está especificada em [`docs/roadmap/codehub-model-orchestration-phase.md`](../roadmap/codehub-model-orchestration-phase.md). Até que os gates dessa fase sejam implementados e aprovados, o Broker continua sendo uma fronteira interna de execução pré-autorizada, não uma ferramenta disponível ao modelo.
 
 ## 7. Acceptance evidence
 

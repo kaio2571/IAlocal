@@ -318,6 +318,46 @@ class CodehubToolBrokerTests(unittest.TestCase):
         self.assertEqual(row["bytes_used"], 8)
         self.assertEqual(row["bytes_reserved"], 0)
 
+    def test_finish_task_revokes_grant_and_marks_task_terminal(self):
+        grant = self._grant(allowed_tools=["codehub.project_status"])
+        grant_id = grant["grant"]["grant_id"]
+
+        self.broker.finish_task(self.task["task_id"], "user-test", status="completed")
+        self.broker.finish_task(self.task["task_id"], "user-test", status="completed")
+
+        with self.service._db() as db:
+            task = db.execute(
+                "SELECT status FROM codehub_tasks WHERE task_id=?",
+                (self.task["task_id"],),
+            ).fetchone()
+            stored_grant = db.execute(
+                "SELECT status FROM codehub_execution_grants WHERE grant_id=?",
+                (grant_id,),
+            ).fetchone()
+        self.assertEqual(task["status"], "completed")
+        self.assertEqual(stored_grant["status"], "revoked")
+        with self.assertRaises(codehub_broker.CodehubBrokerError):
+            self.broker.execute(
+                grant["grant_token"], "codehub.project_status", {}
+            )
+
+    def test_finish_task_rejects_terminal_transition_while_invocation_is_active(self):
+        grant = self._grant(allowed_tools=["codehub.project_status"])
+        with self.service._db() as db:
+            db.execute(
+                """
+                INSERT INTO codehub_tool_active_invocations(
+                    invocation_id,grant_id,tool_id,reserved_bytes,expires_at
+                ) VALUES(?,?,?,?,?)
+                """,
+                ("f" * 32, grant["grant"]["grant_id"], "codehub.project_status", 0,
+                 codehub_broker._ts(dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=1))),
+            )
+        with self.assertRaisesRegex(
+            codehub_broker.CodehubBrokerError, "task_invocation_still_active"
+        ):
+            self.broker.finish_task(self.task["task_id"], "user-test", status="completed")
+
     def test_manifest_concurrency_limit_is_enforced(self):
         grant = self._grant(allowed_tools=["codehub.write_file"], max_bytes=16)
         entered = threading.Event()

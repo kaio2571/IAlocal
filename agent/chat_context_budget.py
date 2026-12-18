@@ -6,6 +6,7 @@ normal chat and attachment-enriched chat obey the same context/output contract.
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import adaptive_memory_controller
@@ -35,7 +36,7 @@ def _positive_integer(value: Any, code: str) -> int:
     return value
 
 
-def estimate_prompt_tokens(messages: list[dict[str, str]]) -> dict[str, int]:
+def estimate_prompt_tokens(messages: list[dict[str, Any]]) -> dict[str, int]:
     """Estimate prompt tokens using the shared UTF-8 byte heuristic.
 
     Message framing is budgeted separately from content bytes. The estimator is
@@ -49,10 +50,38 @@ def estimate_prompt_tokens(messages: list[dict[str, str]]) -> dict[str, int]:
             raise ValueError("invalid_message")
         role = message.get("role")
         content = message.get("content")
-        if role not in {"system", "user", "assistant"} or not isinstance(content, str) or not content.strip():
+        if role not in {"system", "user", "assistant", "tool"} or not isinstance(content, str):
+            raise ValueError("invalid_message")
+        budget_content = content
+        if role == "tool":
+            tool_name = message.get("tool_name")
+            if not isinstance(tool_name, str) or not tool_name.strip() or len(tool_name) > 128:
+                raise ValueError("invalid_tool_result_message")
+            if not content.strip():
+                raise ValueError("invalid_tool_result_message")
+            budget_content += tool_name
+        tool_calls = message.get("tool_calls")
+        if tool_calls is not None:
+            if (
+                role != "assistant"
+                or not isinstance(tool_calls, list)
+                or not 1 <= len(tool_calls) <= 4
+            ):
+                raise ValueError("invalid_message_tool_calls")
+            try:
+                serialized_calls = json.dumps(
+                    tool_calls, ensure_ascii=False, sort_keys=True,
+                    separators=(",", ":"), allow_nan=False,
+                )
+            except (TypeError, ValueError):
+                raise ValueError("invalid_message_tool_calls") from None
+            budget_content += serialized_calls
+        elif role == "assistant" and not content.strip():
+            raise ValueError("invalid_message")
+        elif role != "assistant" and not content.strip():
             raise ValueError("invalid_message")
         try:
-            encoded_size = len(content.encode("utf-8", errors="strict"))
+            encoded_size = len(budget_content.encode("utf-8", errors="strict"))
         except UnicodeEncodeError:
             raise ValueError("invalid_message_encoding") from None
         if encoded_size > MAX_MESSAGE_BYTES:
@@ -72,7 +101,7 @@ def estimate_prompt_tokens(messages: list[dict[str, str]]) -> dict[str, int]:
 
 
 def plan_chat_context(
-    messages: list[dict[str, str]],
+    messages: list[dict[str, Any]],
     *,
     context_tokens: int,
     output_tokens: int,

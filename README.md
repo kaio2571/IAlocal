@@ -236,6 +236,8 @@ Os workflows do GitHub Actions também verificam sintaxe de Python, JavaScript e
 ## Documentação
 
 - [Runtime de agentes](docs/agents-runtime-v1.md)
+- [Fase de orquestração de desenvolvimento com CodeHub pelo modelo](docs/roadmap/codehub-model-orchestration-phase.md) — especificação e estado atual dos gates G0–G8.
+- [Auditoria G0 da integração CodeHub](docs/roadmap/codehub-integration-audit-g0.md) — mapa de Chat, Agent Runtime, Broker, sessões, contratos e dependências.
 - [Artifact Workspace](docs/architecture/artifact-workspace.md)
 - [Inteligência de anexos e arquivos do Chat](docs/architecture/chat-file-intelligence.md)
 - [Provisionamento do ambiente](docs/environment-provisioning.md)
