@@ -492,8 +492,10 @@ class AdaptiveToolRouterTests(unittest.TestCase):
         )
         self.assertTrue(result["applied"])
         self.assertEqual(result["tool_calls"], 2)
-        self.assertEqual(result["messages"][1]["role"], "system")
+        self.assertEqual(result["messages"][1]["role"], "user")
         self.assertIn("SOMENTE LEITURA", result["messages"][1]["content"])
+        self.assertNotEqual(result["messages"][1]["role"], "system",
+                            "repository-derived evidence must not receive system authority")
         self.assertEqual(
             self.contexts.get_binding("conversation-1")["project_id"],
             "project-alpha",
