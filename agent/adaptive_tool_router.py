@@ -61,11 +61,15 @@ class AdaptiveToolRouter:
                 ):
                     drop_end += 1
                 del result[first_user:drop_end]
-                last_user = next(
-                    (index for index in range(len(result) - 1, -1, -1)
-                     if isinstance(result[index], dict) and result[index].get("role") == "user"),
-                    None,
-                )
+            elif len(result) > 1:
+                # Defensive fallback for nonstandard histories without an
+                # earlier user turn: trim the oldest message after system.
+                del result[1]
+            last_user = next(
+                (index for index in range(len(result) - 1, -1, -1)
+                 if isinstance(result[index], dict) and result[index].get("role") == "user"),
+                None,
+            )
         if last_user is None:
             return result
         result.insert(last_user, {"role": "system", "content": context_message})
@@ -179,10 +183,17 @@ class AdaptiveToolRouter:
                 "reason": "model_did_not_use_read_only_tools",
             }
 
+        task_workspace = inspection.get("workspace") if isinstance(inspection.get("workspace"), dict) else {}
+        actual_branch = str(
+            (task or {}).get("branch") if isinstance(task, dict) else ""
+        ) or str(task_workspace.get("branch") or candidate.get("branch") or "")
+        actual_head = str(
+            (task or {}).get("base_commit") if isinstance(task, dict) else ""
+        ) or str(task_workspace.get("head") or candidate.get("head") or "")
         evidence = {
             "evidence": resolution.get("evidence", []),
-            "branch": candidate.get("branch"),
-            "head": candidate.get("head"),
+            "branch": actual_branch,
+            "head": actual_head,
         }
         try:
             self.task_contexts.bind_conversation(
