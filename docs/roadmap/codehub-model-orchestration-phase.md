@@ -2,7 +2,7 @@
 
 **ID:** `CODEHUB-MODEL-ORCHESTRATION`  
 **Revisão:** `0.1.0`  
-**Estado:** **PLANEJADA — especificação consolidada; implementação do acesso do modelo ainda não iniciada.**  
+**Estado:** **EM IMPLEMENTAÇÃO — G0 auditado; G1 parcialmente integrado; G2–G8 ainda não iniciados.**  
 **Repositório:** IAlocal  
 **Baseline:** `main` em `a991b02a17423c31123d19f8af89ec270e14de30`  
 **Pré-requisitos já incorporados:** PR #360 (integridade, reservas e grants do Broker) e PR #361 (criação de repositório local e transporte HTTP de execução).
@@ -56,6 +56,22 @@ A fase conecta o modelo ao CodeHub. Ela não transforma o modelo em autoridade d
 - O catálogo atual não inclui criação de projeto, criação de worktree, execução de testes, exclusão, push, abertura de PR ou merge como ferramentas do Broker.
 - A existência de `execute_local_code` ou de uma rota de execução local não prova isolamento adequado para executar conteúdo arbitrário de um repositório.
 - Suporte a tool calling, saída JSON estruturada, streaming e cancelamento varia conforme o modelo/backend. A compatibilidade precisa ser detectada e testada; não deve ser inferida pelo nome do modelo.
+
+## 2.3 Estado da integração dos gates — 17/12/2026
+
+| Gate | Estado | Evidência / limite |
+|---|---|---|
+| **G0 — contratos e baseline** | **PASS — auditoria estática** | Mapa de Chat, Agent Runtime, `SAFE_TOOLS`, handlers, CodeHub, Broker, sessão HTTP, persistência, testes e CI em [codehub-integration-audit-g0.md](codehub-integration-audit-g0.md). Não é pentest nem validação física. |
+| **G1 — autoridade confiável** | **IN_PROGRESS** | Implementado módulo de autoridade local com chave HMAC privada, ledger append-only, decisão única, expiração limitada, escopo exato e verificação conectada ao Broker HTTP. Sessão/Origin deriva principal de UID Unix + origem; não é provedor independente de identidade e não protege contra processo malicioso sob o mesmo UID nem XSS na origem confiável. O orquestrador ainda não cria requests de aprovação em produção. |
+| **G2 — Tool Adapter e manifests** | **NOT_STARTED** | O Broker ainda não está registrado em `SAFE_TOOLS`; nenhuma ferramenta CodeHub é enviada ao modelo. |
+| **G3 — ciclo de tool calling** | **NOT_STARTED** | O Chat comum ainda não faz dispatch/feedback para ferramentas CodeHub. |
+| **G4 — Task/Workspace Orchestration** | **NOT_STARTED** | Falta conectar solicitação, Task, projeto, worktree, snapshot e ContextBundle. |
+| **G5 — mutação e recuperação** | **NOT_STARTED** | O Broker mantém as proteções atuais, mas o modelo ainda não opera mutações. |
+| **G6 — Runner e verificação independente** | **BLOCKED BY SANDBOX GATE** | Não habilitar execução de código de repositório até Runner, isolamento e evidência/AIVP serem validados. |
+| **G7 — UI e observabilidade** | **IN_PROGRESS — aprovação local parcial** | Página CodeHub apresenta pedidos pendentes e exige confirmação explícita de aprovar/negar. Não há ainda UI de planejamento, diff do modelo, execução ou retomada. |
+| **G8 — benchmark e promoção** | **NOT_STARTED** | Ainda sem corpus de tarefas CodeHub ponta a ponta nem critérios medidos de promoção. |
+
+A autoridade local introduzida nesta linha é uma primeira fronteira verificável de aprovação para a sessão do Agent. Ela não deve ser descrita como autenticação forte de conta, proteção contra código malicioso executado sob o mesmo UID ou defesa contra comprometimento da origem web. A chave HMAC fica protegida por permissões locais; um processo com a mesma identidade Unix pode, em princípio, acessar os dados sob essa identidade. O G1 só poderá ser promovido após revisar a identidade/principal, completar o fluxo host-orquestrador de emissão e apresentar testes adversariais específicos.
 
 ## 3. Arquitetura-alvo e fronteiras
 
@@ -474,9 +490,11 @@ A primeira implementação deverá iniciar em **G0 — contratos e baseline**. A
 
 A implementação deve produzir ADR/contratos e testes antes do patch funcional. **Esta especificação não habilita o modelo a usar o CodeHub por si só**; ela define o trabalho, a sequência e os gates necessários para fazê-lo de maneira verificável e segura.
 
-## 14. Evidências e histórico
+## 15. Evidências e histórico
 
 - PR #360 — atomic writes, broker budgets e approval gates: incorporada à `main`.
 - PR #361 — criação de repositório local e transporte HTTP do Broker: incorporada à `main`.
 - Baseline desta especificação: `a991b02a17423c31123d19f8af89ec270e14de30`.
-- Implementação de tool calling do modelo, autoridade de aprovação de produção, orquestração automática e Runner isolado: **ainda não realizadas nesta revisão**.
+- G0 auditado em `docs/roadmap/codehub-integration-audit-g0.md`; G1 iniciado com `agent/codehub_approval.py`, testes próprios, endpoints locais de aprovação e painel de decisão da página CodeHub.
+- Limites atuais do G1: principal é UID Unix + origem, não identidade independente; o orquestrador ainda não emite pedidos de aprovação; UI só aprova pedidos já criados por código host confiável.
+- Tool Adapter no `SAFE_TOOLS`, ciclo do Chat, Task Orchestrator, Runner isolado e benchmark: **ainda não concluídos**.
