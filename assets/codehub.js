@@ -247,10 +247,10 @@
         '<div class="codehub-approval-copy"><strong>' + escapeHTML(item.summary || "Operação CodeHub") + '</strong>' +
         '<small>Expira em ' + escapeHTML(formatDate(item.expires_at)) + '</small></div>' +
         '<dl class="codehub-approval-scope">' +
-        '<div><dt>Task</dt><dd><code>' + escapeHTML(shortHash(scope.task_id)) + '</code></dd></div>' +
-        '<div><dt>Projeto</dt><dd><code>' + escapeHTML(shortHash(scope.project_id)) + '</code></dd></div>' +
-        '<div><dt>Worktree</dt><dd><code>' + escapeHTML(shortHash(scope.worktree_id)) + '</code></dd></div>' +
-        '<div><dt>Snapshot / HEAD</dt><dd><code>' + escapeHTML(shortHash(scope.snapshot_id)) + '</code></dd></div>' +
+        '<div><dt>Task</dt><dd><code>' + escapeHTML(scope.task_id || "—") + '</code></dd></div>' +
+        '<div><dt>Projeto</dt><dd><code>' + escapeHTML(scope.project_id || "—") + '</code></dd></div>' +
+        '<div><dt>Worktree</dt><dd><code>' + escapeHTML(scope.worktree_id || "—") + '</code></dd></div>' +
+        '<div><dt>Snapshot / HEAD</dt><dd><code>' + escapeHTML(scope.snapshot_id || "—") + '</code></dd></div>' +
         '<div class="wide"><dt>Ferramentas autorizadas</dt><dd>' +
         (tools.length ? tools.map((tool) => '<code>' + escapeHTML(tool) + '</code>').join(" ") : "Nenhuma") +
         '</dd></div></dl>' +
