@@ -36,6 +36,7 @@ MAX_TTL_SECONDS = 3600
 DEFAULT_MAX_CALLS = 80
 MAX_CALLS = 200
 MAX_GRANT_BYTES = 20 * 1024 * 1024
+MAX_APPROVAL_TTL_SECONDS = 900
 MAX_READ_BYTES = 256 * 1024
 MAX_WRITE_BYTES = 1024 * 1024
 MAX_DIFF_BYTES = 256 * 1024
@@ -425,16 +426,25 @@ class CodehubToolBroker:
         approved_tools = decision.get("tool_ids")
         if (
             not isinstance(approved_tools, list)
+            or any(not isinstance(tool, str) for tool in approved_tools)
             or len(set(approved_tools)) != len(approved_tools)
             or not set(expected["tool_ids"]).issubset(set(approved_tools))
         ):
             raise CodehubBrokerError("approval_tool_scope_mismatch", 403)
         try:
+            issued_at = _parse_ts(decision["issued_at"])
             expires_at = _parse_ts(decision["expires_at"])
         except (KeyError, TypeError, ValueError):
             raise CodehubBrokerError("approval_expiry_invalid", 403) from None
-        if expires_at.tzinfo is None or _now() >= expires_at:
-            raise CodehubBrokerError("approval_expired", 403)
+        now = _now()
+        if (
+            issued_at.tzinfo is None
+            or expires_at.tzinfo is None
+            or issued_at > now + dt.timedelta(seconds=5)
+            or expires_at <= now
+            or expires_at > issued_at + dt.timedelta(seconds=MAX_APPROVAL_TTL_SECONDS)
+        ):
+            raise CodehubBrokerError("approval_expired_or_too_long", 403)
         return {"approval_id": approval_id, "approved_by": decision["approved_by"]}
 
     def create_task(self, project_id: str, worktree_id: str, goal: str) -> dict[str, Any]:
