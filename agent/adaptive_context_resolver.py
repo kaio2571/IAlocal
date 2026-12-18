@@ -9,8 +9,8 @@ import context_association_graph
 import task_context_manager
 
 MIN_CONTEXT_CONFIDENCE = 0.72
-MAX_PROJECTS_TO_SCAN = 48
-MAX_WORKTREES_PER_PROJECT = 12
+MAX_PROJECTS_TO_SCAN = 24
+MAX_WORKTREES_PER_PROJECT = 6
 
 _DEVELOPMENT_SIGNALS = re.compile(
     r"\b(codehub|repositor(?:io|y)|projeto|c[oó]digo|arquivo(?:s)?|"
