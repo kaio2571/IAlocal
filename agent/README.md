@@ -17,7 +17,9 @@ A interface local usa sessão temporária vinculada à origem do navegador. O en
 
 A linha G0/G1 adiciona uma autoridade de aprovação local com ledger HMAC append-only, pedidos de decisão e painel de aprovação/negar na página CodeHub. O principal atual deriva do UID Unix do Agent e da origem do IAlocal; isso não é autenticação independente de conta nem protege contra XSS na origem confiável ou processos maliciosos sob o mesmo UID. O orquestrador ainda não cria pedidos de aprovação automaticamente, e o modelo continua sem acesso ao Broker. A execução de testes do repositório permanece bloqueada até o Runner isolado passar seus gates.
 
-A fase completa está em [`docs/roadmap/codehub-model-orchestration-phase.md`](../docs/roadmap/codehub-model-orchestration-phase.md); a auditoria G0 está em [`docs/roadmap/codehub-integration-audit-g0.md`](../docs/roadmap/codehub-integration-audit-g0.md). O estado atual é G0 PASS (auditoria estática) e G1 IN_PROGRESS; G2–G8 ainda não estão implementados. A Bridge Browser–Repository continua limitada a C0/C1 somente leitura conforme ADR-0003.
+O G2 adiciona `codehub_tool_adapter.py`, que converte apenas os quatro manifests read-only do Broker para schemas provider-neutral e para o formato de tools do Ollama. O adaptador rejeita ferramentas mutáveis e ainda não está ligado a `SAFE_TOOLS`, ao Agent Runtime ou ao Chat; isso fica para o G3 após a validação do ciclo de geração.
+
+A fase completa está em [`docs/roadmap/codehub-model-orchestration-phase.md`](../docs/roadmap/codehub-model-orchestration-phase.md); a auditoria G0 está em [`docs/roadmap/codehub-integration-audit-g0.md`](../docs/roadmap/codehub-integration-audit-g0.md). O estado atual é G0 PASS (auditoria estática), G1 IN_PROGRESS e G2 IN_PROGRESS (adaptador read-only sem dispatch); G3–G8 ainda não estão implementados. A Bridge Browser–Repository continua limitada a C0/C1 somente leitura conforme ADR-0003.
 
 ### Artifact Workspace (0.31.45)
 
