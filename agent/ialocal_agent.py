@@ -216,6 +216,7 @@ _POST_ROUTES = frozenset({
     "/v1/runtime/dependencies/install",
     "/v1/codehub/session",
     "/v1/codehub/approvals/decide",
+    "/v1/codehub/agent/inspect",
     "/v1/codehub/projects/register",
     "/v1/codehub/projects/create",
     "/v1/codehub/broker/execute",
@@ -4651,10 +4652,26 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, {"approvals": authority.list_pending_requests(principal_id)})
             except codehub_approval.CodehubApprovalError as exc:
                 self._json(exc.status, {"error": exc.code})
+            except codehub_tool_adapter.CodehubToolAdapterError as exc:
+                self._json(exc.status, {"error": exc.code})
             except codehub.CodehubError as exc:
                 self._json(exc.status, {"error": exc.code})
             except Exception as exc:
                 self._json(500, {"error": "codehub_approval_list_failed", "message": type(exc).__name__})
+        elif route == "/v1/codehub/agent/models":
+            try:
+                if not self._codehub_session_principal():
+                    self._json(401, {"error": "codehub_session_required"})
+                    return
+                models, online = _ollama_api()
+                names = sorted({
+                    str(item.get("name") or "")
+                    for item in models
+                    if isinstance(item, dict) and isinstance(item.get("name"), str) and item.get("name")
+                })
+                self._json(200, {"online": bool(online), "provider": "ollama", "models": names})
+            except Exception as exc:
+                self._json(503, {"error": "codehub_ollama_model_inventory_unavailable", "detail": type(exc).__name__})
         elif route == "/v1/codehub/projects":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -5140,7 +5157,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 2 * 1024 * 1024 if route == "/v1/images/generate" else 64 * 1024 if upload_json_route else 131072 if route == "/v1/agents/team/run" else 8192 if route in {"/v1/chat/model/switch", "/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/recommend", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test", "/v1/models/gguf/runtime/warmup", "/v1/models/gguf/runtime/residency/enable"} else 32768 if route == "/v1/speech" else 16384 if route == "/v1/settings/preferences" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 4096 if route == "/v1/codehub/approvals/decide" else 73728 if route == "/v1/codehub/broker/execute" else 8192 if route == "/v1/codehub/projects/create" else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 2 * 1024 * 1024 if route == "/v1/images/generate" else 64 * 1024 if upload_json_route else 131072 if route == "/v1/agents/team/run" else 8192 if route in {"/v1/chat/model/switch", "/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/recommend", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test", "/v1/models/gguf/runtime/warmup", "/v1/models/gguf/runtime/residency/enable"} else 32768 if route == "/v1/speech" else 16384 if route == "/v1/settings/preferences" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 8192 if route == "/v1/codehub/agent/inspect" else 4096 if route == "/v1/codehub/approvals/decide" else 73728 if route == "/v1/codehub/broker/execute" else 8192 if route == "/v1/codehub/projects/create" else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -5261,6 +5278,39 @@ class AgentHandler(BaseHTTPRequestHandler):
                         payload.get("initial_branch", "main"),
                     )
                     response_status = 201
+                elif route == "/v1/codehub/agent/inspect" and set(payload) == {"project_id", "worktree_id", "model", "prompt"}:
+                    principal_id = self._codehub_session_principal()
+                    if not principal_id:
+                        self._json(401, {"error": "codehub_session_required"})
+                        return
+                    project_id = payload["project_id"]
+                    worktree_id = payload["worktree_id"]
+                    model = payload["model"]
+                    prompt = payload["prompt"]
+                    if (
+                        not isinstance(project_id, str)
+                        or not codehub._ID_RE.fullmatch(project_id)
+                        or not isinstance(worktree_id, str)
+                        or not codehub._ID_RE.fullmatch(worktree_id)
+                        or not isinstance(model, str)
+                        or not model
+                        or len(model) > 200
+                        or not isinstance(prompt, str)
+                        or not prompt.strip()
+                        or len(prompt.encode("utf-8")) > 4096
+                    ):
+                        raise codehub_broker.CodehubBrokerError("invalid_inspection_request")
+                    models, online = _ollama_api()
+                    if not online:
+                        raise codehub_broker.CodehubBrokerError("ollama_unavailable", 503)
+                    available_models = {
+                        str(item.get("name") or "") for item in models if isinstance(item, dict)
+                    }
+                    if model not in available_models:
+                        raise codehub_broker.CodehubBrokerError("ollama_model_not_available", 404)
+                    result = run_codehub_model_inspection(
+                        service, principal_id, project_id, worktree_id, model, prompt
+                    )
                 elif route == "/v1/codehub/projects/register" and set(payload) == {"root_path"}:
                     result = service.register_project(payload["root_path"])
                 elif route == "/v1/codehub/worktrees/create" and set(payload) == {"project_id", "branch_name", "base_worktree_id"}:
