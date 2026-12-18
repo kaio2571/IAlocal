@@ -31,7 +31,7 @@ O Chat agora pode resolver automaticamente o contexto CodeHub sem seletor obriga
 
 A continuidade conversa→worktree e recibos de tarefa são armazenados localmente em \`Agents/ialocal-agent/state/adaptive-context/\`, com diretório 0700 e bancos SQLite 0600. O grafo aprende termos associados a inspeções bem-sucedidas e aplica decaimento temporal. Ele não armazena transcrições ou conteúdo de arquivos.
 
-A resolução exige confiança suficiente. Contextos ambíguos, worktrees sujas, ausência de worktree \`development\`, backends sem tool calling validado e falhas do Broker não bloqueiam o Chat: nesses casos a geração segue sem contexto CodeHub. Nenhuma mutação ou execução de testes foi habilitada. Consulte a [arquitetura Adaptive Context & Tool Orchestration](../docs/architecture/adaptive-context-tool-orchestration.md).
+A resolução exige confiança suficiente. Contextos ambíguos, worktrees sujas, ausência de worktree `development`, backends sem tool calling validado e falhas do Broker não bloqueiam o Chat: nesses casos a geração segue sem contexto CodeHub. Ao excluir uma conversa no histórico, o Agent remove seus vínculos, recibos de tarefa e contribuições no grafo por `POST /v1/chat/context/forget`, preservando associações aprendidas em outros diálogos. Nenhuma mutação ou execução de testes foi habilitada. Consulte a [arquitetura Adaptive Context & Tool Orchestration](../docs/architecture/adaptive-context-tool-orchestration.md).
 
 ### Artifact Workspace (0.31.45)
 
