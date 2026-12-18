@@ -7,6 +7,7 @@
   let sessionToken = "";
   let selectedProjectId = "";
   let selectedWorktreeId = null;
+  let selectedWorktreePurpose = null;
   let busy = false;
   const $ = (id) => document.getElementById(id);
   const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -96,6 +97,7 @@
     } finally {
       setBusy(false);
       updateStageButton();
+      updateInspectionButton();
     }
   }
   function renderProjects(projects) {
@@ -169,6 +171,8 @@
     target.innerHTML = options.join("");
     target.value = currentId;
     selectedWorktreeId = currentId || null;
+    selectedWorktreePurpose = workspace?.purpose || null;
+    updateInspectionButton();
   }
 
   function renderWorktrees(worktrees, managed) {
@@ -269,6 +273,67 @@
     return approvals;
   }
 
+  function updateInspectionButton() {
+    const button = $("codehubInspectButton");
+    const model = $("codehubInspectModel");
+    const prompt = $("codehubInspectPrompt");
+    const help = $("codehubInspectHelp");
+    if (!button) return;
+    const worktreeReady = Boolean(selectedWorktreeId && selectedWorktreePurpose === "development");
+    const modelReady = Boolean(model?.value);
+    const promptReady = Boolean(prompt?.value.trim());
+    button.disabled = busy || !selectedProjectId || !worktreeReady || !modelReady || !promptReady;
+    if (help) {
+      if (!selectedProjectId) help.textContent = "Selecione um projeto.";
+      else if (!selectedWorktreeId || !worktreeReady) help.textContent = "Selecione ou crie uma worktree de desenvolvimento limpa; o checkout principal e worktrees de recuperação não são aceitos.";
+      else if (!modelReady) help.textContent = "Nenhum modelo Ollama disponível para inspeção.";
+      else if (!promptReady) help.textContent = "Descreva o que o modelo deve investigar.";
+      else help.textContent = "Inspeção read-only limitada à worktree selecionada; nenhuma alteração será aplicada.";
+    }
+  }
+
+  async function loadAgentModels() {
+    const select = $("codehubInspectModel");
+    if (!select) return [];
+    try {
+      const result = await request("/v1/codehub/agent/models");
+      const models = Array.isArray(result.models) ? result.models.filter((name) => typeof name === "string" && name) : [];
+      select.innerHTML = models.length
+        ? models.map((name) => '<option value="' + escapeHTML(name) + '">' + escapeHTML(name) + '</option>').join("")
+        : '<option value="">Ollama indisponível ou sem modelos</option>';
+      select.disabled = models.length === 0;
+      if (models.length) {
+        const preferred = models.find((name) => /qwen3/i.test(name)) || models[0];
+        select.value = preferred;
+      }
+      updateInspectionButton();
+      return models;
+    } catch {
+      select.innerHTML = '<option value="">Não foi possível consultar o Ollama</option>';
+      select.disabled = true;
+      updateInspectionButton();
+      return [];
+    }
+  }
+
+  function showInspectionResult(result) {
+    const panel = $("codehubInspectResult");
+    const answer = $("codehubInspectAnswer");
+    const meta = $("codehubInspectMeta");
+    if (!panel || !answer || !meta) return;
+    const task = result.task || {};
+    answer.textContent = result.answer || "O modelo não retornou uma resposta final.";
+    meta.textContent = [
+      "Modelo: " + (result.model || "—"),
+      "Branch: " + (task.branch || "—"),
+      "HEAD: " + (task.base_commit || "—"),
+      "Chamadas read-only: " + String(result.tool_calls ?? 0),
+      "Task: " + (task.task_id || "—"),
+      "Nenhum arquivo foi alterado."
+    ].join(" · ");
+    panel.hidden = false;
+  }
+
   function updateStageButton() {
     const button = $("codehubStageSelected");
     if (!button) return;
@@ -324,6 +389,7 @@
     try {
       await refreshAll();
       await loadApprovals();
+      await loadAgentModels();
     } catch {
       setConnection(false, "Agente local indisponível");
       notice("Não foi possível conectar ao IAlocal Agent. Verifique se o serviço está ativo e se o navegador está autorizado.", "error");
@@ -349,6 +415,31 @@
     $("codehubRefreshApprovals")?.addEventListener("click", () => runAction(
       () => loadApprovals(), "Pedidos de aprovação atualizados."
     ));
+    $("codehubInspectModel")?.addEventListener("change", updateInspectionButton);
+    $("codehubInspectPrompt")?.addEventListener("input", updateInspectionButton);
+    $("codehubInspectButton")?.addEventListener("click", () => {
+      if (!selectedProjectId || !selectedWorktreeId || selectedWorktreePurpose !== "development") return;
+      const model = $("codehubInspectModel")?.value || "";
+      const prompt = $("codehubInspectPrompt")?.value.trim() || "";
+      if (!model || !prompt) return;
+      const resultPanel = $("codehubInspectResult");
+      if (resultPanel) resultPanel.hidden = true;
+      const help = $("codehubInspectHelp");
+      if (help) help.textContent = "Inspeção em andamento; o Agent está consultando somente a worktree selecionada…";
+      runAction(async () => {
+        const result = await request("/v1/codehub/agent/inspect", {
+          method: "POST",
+          body: {
+            project_id: selectedProjectId,
+            worktree_id: selectedWorktreeId,
+            model,
+            prompt
+          }
+        });
+        showInspectionResult(result);
+        return result;
+      }, "Inspeção concluída. Nenhum arquivo foi alterado.");
+    });
     $("codehubApprovalsList")?.addEventListener("click", (event) => {
       const button = event.target.closest("[data-codehub-approval]");
       if (!button) return;
