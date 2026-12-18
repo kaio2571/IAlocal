@@ -256,9 +256,12 @@ class CodehubApprovalAuthorityTests(unittest.TestCase):
             approval_ref=reference,
         )
         self.assertTrue(grant["grant_token"])
-        self.assertEqual(grant["grant"]["approval_refs"], [reference] if "grant" in grant else [reference])
+        self.assertEqual(grant["grant"]["approval_refs"], [reference])
+        broker.revoke_grant(
+            grant["grant"]["grant_id"], self.principal, reason="approval-replay-test"
+        )
 
-        with self.assertRaises(codehub_broker.CodehubBrokerError):
+        with self.assertRaises(codehub_broker.CodehubBrokerError) as raised:
             broker.issue_grant(
                 task["task_id"],
                 "codehub-agent-test-replay",
@@ -266,6 +269,7 @@ class CodehubApprovalAuthorityTests(unittest.TestCase):
                 allowed_tools=["codehub.write_file"],
                 approval_ref=reference,
             )
+        self.assertEqual(raised.exception.code, "approval_already_used")
 
 
     def test_signing_key_symlink_is_rejected(self):
