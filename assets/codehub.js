@@ -134,6 +134,9 @@
     const detail = $("codehubProjectDetail");
     if (empty) empty.hidden = false;
     if (detail) detail.hidden = true;
+    selectedWorktreeId = null;
+    selectedWorktreePurpose = null;
+    updateInspectionButton();
   }
   function renderChanges(changes, truncated) {
     const target = $("codehubChanges");
