@@ -225,8 +225,9 @@ class CodehubApprovalAuthorityTests(unittest.TestCase):
         project = service.create_repository(str(parent), "approval-project")
         project_id = project["project"]["project_id"]
         worktree = service.create_worktree(project_id, "agent/approval-test")
+        approval_authority = codehub_approval.CodehubApprovalAuthority(service.state_root)
         broker = codehub_broker.CodehubToolBroker(
-            service, approval_verifier=self.authority.verify_approval_ref
+            service, approval_verifier=approval_authority.verify_approval_ref
         )
         task = broker.create_task(
             project_id, worktree["worktree_id"], "Write one authorized file"
@@ -238,13 +239,13 @@ class CodehubApprovalAuthorityTests(unittest.TestCase):
             "snapshot_id": task["base_commit"],
             "tool_ids": ["codehub.write_file"],
         }
-        request = self.authority.request_approval(
+        request = approval_authority.request_approval(
             self.principal, scope, summary="Criar um arquivo na worktree aprovada."
         )
-        self.authority.decide_request(
+        approval_authority.decide_request(
             request["request_id"], self.principal, approved=True
         )
-        reference = self.authority.approval_ref_for_request(
+        reference = approval_authority.approval_ref_for_request(
             request["request_id"], self.principal
         )
 
