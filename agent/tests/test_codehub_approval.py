@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
 import tempfile
 import unittest
@@ -9,6 +10,8 @@ from pathlib import Path
 from unittest import mock
 
 import codehub_approval
+import codehub
+import codehub_broker
 
 
 class CodehubApprovalAuthorityTests(unittest.TestCase):
@@ -213,6 +216,57 @@ class CodehubApprovalAuthorityTests(unittest.TestCase):
         mode = self.authority.key_path.stat().st_mode & 0o777
         self.assertEqual(mode, 0o600)
         self.assertEqual(self.authority.state_root.stat().st_mode & 0o777, 0o700)
+
+    @unittest.skipUnless(shutil.which("git"), "Git is required for Broker approval integration")
+    def test_signed_approval_authorizes_only_the_exact_mutating_broker_grant(self):
+        parent = self.root.parent / "repositories"
+        parent.mkdir()
+        service = codehub.Codehub(self.root.parent / "ai-root")
+        project = service.create_repository(str(parent), "approval-project")
+        project_id = project["project"]["project_id"]
+        worktree = service.create_worktree(project_id, "agent/approval-test")
+        broker = codehub_broker.CodehubToolBroker(
+            service, approval_verifier=self.authority.verify_approval_ref
+        )
+        task = broker.create_task(
+            project_id, worktree["worktree_id"], "Write one authorized file"
+        )
+        scope = {
+            "task_id": task["task_id"],
+            "project_id": project_id,
+            "worktree_id": worktree["worktree_id"],
+            "snapshot_id": task["base_commit"],
+            "tool_ids": ["codehub.write_file"],
+        }
+        request = self.authority.request_approval(
+            self.principal, scope, summary="Criar um arquivo na worktree aprovada."
+        )
+        self.authority.decide_request(
+            request["request_id"], self.principal, approved=True
+        )
+        reference = self.authority.approval_ref_for_request(
+            request["request_id"], self.principal
+        )
+
+        grant = broker.issue_grant(
+            task["task_id"],
+            "codehub-agent-test",
+            self.principal,
+            allowed_tools=["codehub.write_file"],
+            approval_ref=reference,
+        )
+        self.assertTrue(grant["grant_token"])
+        self.assertEqual(grant["grant"]["approval_refs"], [reference] if "grant" in grant else [reference])
+
+        with self.assertRaises(codehub_broker.CodehubBrokerError):
+            broker.issue_grant(
+                task["task_id"],
+                "codehub-agent-test-replay",
+                self.principal,
+                allowed_tools=["codehub.write_file"],
+                approval_ref=reference,
+            )
+
 
     def test_signing_key_symlink_is_rejected(self):
         other_root = Path(self.temporary.name) / "other"
