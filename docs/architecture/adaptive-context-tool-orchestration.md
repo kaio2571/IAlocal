@@ -27,7 +27,7 @@ O diretório recebe permissões 0700 e os bancos SQLite 0600. O grafo conserva t
 ## Fluxo operacional
 
 1. O Chat envia sempre o \`conversation_id\` local, inclusive quando não há anexos.
-2. O runtime detecta sinais de intenção de engenharia. Perguntas sem relação com código não iniciam busca no CodeHub.
+2. O runtime detecta intenção de engenharia na mensagem atual e exige também uma referência local identificável (projeto, repositório, arquivo ou CodeHub). Perguntas genéricas sobre programação/Git e perguntas sem relação com código não iniciam busca no CodeHub; o histórico anterior só ajuda a desambiguar.
 3. O resolvedor consulta os projetos registrados e só considera worktrees gerenciadas com propósito \`development\`, branch não protegida e árvore de trabalho limpa.
 4. Uma associação persistida da mesma conversa tem prioridade, desde que o workspace continue válido. Sem vínculo anterior, nomes, caminhos, branch e o grafo associativo classificam os candidatos.
 5. A resolução exige confiança mínima. Se houver empate, sujeira, indisponibilidade ou ausência de worktree segura, o Chat continua sem contexto de repositório.
