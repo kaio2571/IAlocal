@@ -140,7 +140,11 @@ class CodehubApprovalAuthority:
                 info = path.stat(follow_symlinks=False)
             except OSError:
                 raise CodehubApprovalError("approval_storage_file_unavailable", 500) from None
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_nlink != 1
+                or (hasattr(os, "getuid") and info.st_uid != os.getuid())
+            ):
                 raise CodehubApprovalError("approval_storage_file_unsafe", 500)
             try:
                 os.chmod(path, 0o600, follow_symlinks=False)
@@ -195,6 +199,7 @@ class CodehubApprovalAuthority:
             if (
                 not stat.S_ISREG(info.st_mode)
                 or info.st_nlink != 1
+                or (hasattr(os, "getuid") and info.st_uid != os.getuid())
                 or stat.S_IMODE(info.st_mode) != 0o600
                 or info.st_size != 32
             ):
@@ -214,6 +219,18 @@ class CodehubApprovalAuthority:
     @contextlib.contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
         with _DB_LOCK, self._lock:
+            try:
+                info = self.database_path.stat(follow_symlinks=False)
+            except OSError:
+                raise CodehubApprovalError("approval_database_unavailable", 500) from None
+            if (
+                self.database_path.is_symlink()
+                or not stat.S_ISREG(info.st_mode)
+                or info.st_nlink != 1
+                or (hasattr(os, "getuid") and info.st_uid != os.getuid())
+                or stat.S_IMODE(info.st_mode) != 0o600
+            ):
+                raise CodehubApprovalError("approval_database_unsafe", 500)
             connection = sqlite3.connect(self.database_path, timeout=5.0)
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA busy_timeout = 5000")
