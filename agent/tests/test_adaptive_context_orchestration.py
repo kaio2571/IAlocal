@@ -19,14 +19,18 @@ import ialocal_agent as agent
 class FakeCodehub:
     def __init__(self, projects):
         self._projects = projects
+        self.list_projects_calls = 0
+        self.project_calls = []
 
     def list_projects(self):
+        self.list_projects_calls += 1
         return {"projects": [
             {"project_id": item["project_id"], "name": item["name"], "root_path": item["root_path"]}
             for item in self._projects
         ]}
 
     def project(self, project_id, worktree_id=None):
+        self.project_calls.append((project_id, worktree_id))
         project = next(item for item in self._projects if item["project_id"] == project_id)
         if worktree_id is None:
             return {
@@ -286,6 +290,133 @@ class AdaptiveContextResolverTests(unittest.TestCase):
             ],
         )
         self.assertEqual(result["status"], "skipped")
+
+    def test_stale_conversation_binding_is_invalidated_when_branch_changes(self):
+        self.contexts.bind_conversation(
+            "conversation-1",
+            "project-alpha",
+            "worktree-project-alpha",
+            confidence=0.96,
+            source="evidence_match",
+            evidence={"branch": "development/old-branch"},
+        )
+        resolver = self.resolver([make_project()])
+        result = resolver.resolve(
+            "conversation-1",
+            [
+                {"role": "user", "content": "Analise o código do projeto Alpha IAlocal."},
+                {"role": "assistant", "content": "Encontrei a estrutura."},
+                {"role": "user", "content": "E agora, detalhe isso."},
+            ],
+        )
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["reason"], "bound_workspace_no_longer_safe")
+        self.assertIsNone(self.contexts.get_binding("conversation-1"))
+
+    def test_explicit_new_project_overrides_existing_conversation_binding(self):
+        self.contexts.bind_conversation(
+            "conversation-1",
+            "project-alpha",
+            "worktree-project-alpha",
+            confidence=0.96,
+            source="evidence_match",
+            evidence={"branch": "development/adaptive-context"},
+        )
+        resolver = self.resolver([
+            make_project("project-alpha", "Alpha IAlocal"),
+            make_project("project-beta", "Beta Studio"),
+        ])
+        result = resolver.resolve(
+            "conversation-1",
+            [
+                {"role": "user", "content": "Analise o código do projeto Alpha IAlocal."},
+                {"role": "assistant", "content": "Encontrei a estrutura."},
+                {"role": "user", "content": "Analise o repositório do projeto Beta Studio."},
+            ],
+        )
+        self.assertEqual(result["status"], "resolved")
+        self.assertEqual(result["candidate"]["project_id"], "project-beta")
+
+    def test_large_unidentified_project_inventory_is_not_scanned(self):
+        projects = [
+            make_project(f"project-{index}", f"Project {index}")
+            for index in range(5)
+        ]
+        service = FakeCodehub(projects)
+        resolver = adaptive_context_resolver.AdaptiveContextResolver(
+            service, self.contexts, self.graph
+        )
+        result = resolver.resolve(
+            "conversation-1",
+            [{"role": "user", "content": "Analise o repositório do projeto."}],
+        )
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["reason"], "project_inventory_truncated")
+        self.assertEqual(service.project_calls, [])
+
+    def test_large_worktree_inventory_requires_explicit_branch(self):
+        project = make_project()
+        worktrees = [
+            {
+                "worktree_id": f"worktree-{index}",
+                "purpose": "development",
+                "branch_name": f"development/branch-{index}",
+            }
+            for index in range(4)
+        ]
+
+        class MultiWorktreeCodehub(FakeCodehub):
+            def project(inner, project_id, worktree_id=None):
+                inner.project_calls.append((project_id, worktree_id))
+                selected_project = next(
+                    item for item in inner._projects if item["project_id"] == project_id
+                )
+                if worktree_id is None:
+                    return {
+                        "project": {
+                            "project_id": project_id,
+                            "name": selected_project["name"],
+                            "root_path": selected_project["root_path"],
+                        },
+                        "managed_worktrees": worktrees,
+                    }
+                item = next(item for item in worktrees if item["worktree_id"] == worktree_id)
+                return {
+                    "project": {
+                        "project_id": project_id,
+                        "name": selected_project["name"],
+                        "root_path": selected_project["root_path"],
+                    },
+                    "workspace": {
+                        "worktree_id": worktree_id,
+                        "purpose": "development",
+                        "is_original_checkout": False,
+                        "branch_name": item["branch_name"],
+                    },
+                    "git": {"head": "a" * 40, "changes": []},
+                }
+
+        service = MultiWorktreeCodehub([project])
+        resolver = adaptive_context_resolver.AdaptiveContextResolver(
+            service, self.contexts, self.graph
+        )
+        ambiguous = resolver.resolve(
+            "conversation-1",
+            [{"role": "user", "content": "Analise o repositório do projeto Alpha IAlocal."}],
+        )
+        self.assertEqual(ambiguous["status"], "ambiguous")
+        self.assertEqual(ambiguous["reason"], "worktree_inventory_truncated")
+
+        service.project_calls.clear()
+        selected = resolver.resolve(
+            "conversation-2",
+            [{
+                "role": "user",
+                "content": "Analise o código do projeto Alpha IAlocal na branch development/branch-3.",
+            }],
+        )
+        self.assertEqual(selected["status"], "resolved")
+        self.assertEqual(selected["candidate"]["worktree_id"], "worktree-3")
 
     def test_conversation_binding_survives_and_resolves_follow_up(self):
         self.contexts.bind_conversation(
