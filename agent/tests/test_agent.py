@@ -1821,6 +1821,43 @@ class HttpSecurityTests(unittest.TestCase):
             self.assertEqual(grant["status"], "revoked")
             self.assertEqual(service.project(project_id, worktree_id)["git"]["changes"], [])
 
+    def test_codehub_inspection_result_budget_truncates_with_source_and_returned_hashes(self):
+        result = {
+            "ok": True,
+            "tool_id": "codehub_read_file",
+            "data": {
+                "content": "A" * 20_000,
+                "sha256": hashlib.sha256(("A" * 20_000).encode("utf-8")).hexdigest(),
+                "size_bytes": 20_000,
+            },
+        }
+        encoded = agent._bound_codehub_inspection_result(
+            result, "codehub_read_file", 4096
+        )
+        self.assertLessEqual(len(encoded.encode("utf-8")), 4096)
+        returned = json.loads(encoded)
+        self.assertTrue(returned["data"]["truncated_for_model_context"])
+        self.assertEqual(returned["data"]["source_size_bytes"], 20_000)
+        self.assertEqual(
+            returned["data"]["source_sha256"],
+            hashlib.sha256(("A" * 20_000).encode("utf-8")).hexdigest(),
+        )
+        self.assertEqual(
+            returned["data"]["returned_sha256"],
+            hashlib.sha256(returned["data"]["content"].encode("utf-8")).hexdigest(),
+        )
+
+    def test_codehub_inspection_result_budget_rejects_too_small_remaining_context(self):
+        with self.assertRaisesRegex(
+            agent.codehub_broker.CodehubBrokerError,
+            "tool_result_context_budget_exhausted",
+        ):
+            agent._bound_codehub_inspection_result(
+                {"ok": True, "tool_id": "codehub_project_status", "data": {}},
+                "codehub_project_status",
+                256,
+            )
+
     def test_codehub_agent_inspect_rejects_extra_fields_and_uninstalled_models(self):
         with tempfile.TemporaryDirectory() as temporary:
             ai_root = Path(temporary) / "AI"
