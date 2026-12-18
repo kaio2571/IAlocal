@@ -117,13 +117,16 @@ class AdaptiveContextResolver:
                 and isinstance(item.get("worktree_id"), str)
                 and item.get("worktree_id")
             ]
-            if normalized_text:
-                branch_matches = [
-                    item for item in development
-                    if _normalize(str(item.get("branch_name") or "")) in normalized_text
-                ]
-                if branch_matches:
-                    development = branch_matches
+            branch_matches = [
+                item for item in development
+                if normalized_text
+                and _normalize(str(item.get("branch_name") or "")) in normalized_text
+            ]
+            if branch_matches:
+                development = branch_matches
+                worktree_inventory_truncated = False
+            else:
+                worktree_inventory_truncated = len(development) > MAX_WORKTREES_PER_PROJECT
             snapshots = [
                 (item["worktree_id"], service.project(project_id, item["worktree_id"]))
                 for item in development[:MAX_WORKTREES_PER_PROJECT]
@@ -147,6 +150,9 @@ class AdaptiveContextResolver:
                 continue
             selected_project = selected.get("project")
             candidates.append({
+                "worktree_inventory_truncated": (
+                    worktree_inventory_truncated if not preferred_worktree_id else False
+                ),
                 "project_id": project_id,
                 "worktree_id": worktree_id,
                 "name": str(
@@ -239,13 +245,23 @@ class AdaptiveContextResolver:
                 except Exception:
                     pinned = []
                 if pinned:
-                    return {
-                        "status": "resolved",
-                        "candidate": pinned[0],
-                        "confidence": max(0.98, float(binding.get("confidence") or 0.0)),
-                        "source": "conversation_affinity",
-                        "evidence": ["persistent_conversation_binding"],
-                    }
+                    stored_evidence = binding.get("evidence")
+                    stored_branch = (
+                        stored_evidence.get("branch")
+                        if isinstance(stored_evidence, dict)
+                        else None
+                    )
+                    branch_unchanged = (
+                        not stored_branch or pinned[0].get("branch") == stored_branch
+                    )
+                    if branch_unchanged:
+                        return {
+                            "status": "resolved",
+                            "candidate": pinned[0],
+                            "confidence": max(0.98, float(binding.get("confidence") or 0.0)),
+                            "source": "conversation_affinity",
+                            "evidence": ["persistent_conversation_binding"],
+                        }
             self.task_contexts.clear_binding(conversation_id)
             binding = None
             if continuation and not explicit_intent and not names_different_project:
@@ -256,7 +272,9 @@ class AdaptiveContextResolver:
 
         # Match project labels before starting Git subprocesses. If the user
         # names a project/repository, only inspect matching projects.
-        named_projects = [
+        # A project explicitly named in the current turn overrides historical
+        # mentions; otherwise prior turns can disambiguate a generic follow-up.
+        named_projects = latest_project_matches or [
             item for item in projects
             if isinstance(item, dict) and project_matches(item, normalized_text)
         ]
@@ -285,13 +303,18 @@ class AdaptiveContextResolver:
         if not candidates:
             return {"status": "unavailable", "reason": "no_clean_development_worktree"}
 
-        # When more projects exist than the bounded scan can inspect, a single
-        # candidate is not proof that it is the user's intended project.
-        if inventory_truncated and len(candidates) == 1:
+        # A truncated inventory cannot support a reliable automatic choice.
+        if inventory_truncated:
             return {
                 "status": "ambiguous",
                 "reason": "project_inventory_truncated",
-                "candidate_count": 1,
+                "candidate_count": len(candidates),
+            }
+        if any(item.get("worktree_inventory_truncated") for item in candidates):
+            return {
+                "status": "ambiguous",
+                "reason": "worktree_inventory_truncated",
+                "candidate_count": len(candidates),
             }
 
         terms = context_association_graph.normalize_terms(combined)
