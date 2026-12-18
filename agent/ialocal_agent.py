@@ -190,6 +190,7 @@ _POST_ROUTES = frozenset({
     "/v1/voice/activate",
     "/v1/chat/model/switch",
     "/v1/chat",
+    "/v1/chat/context/forget",
     "/v1/chat/files",
     "/v1/chat/stream",
     "/v1/chat/files/stream",
@@ -6713,6 +6714,29 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(502, {"error": error})
             except Exception as exc:
                 self._json(500, {"error": "file_generation_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/chat/context/forget":
+            conversation_id = payload.get("conversation_id")
+            if not isinstance(conversation_id, str) or not conversation_id:
+                self._json(400, {"error": "invalid_conversation_id"})
+                return
+            try:
+                ai_root = Path(os.environ.get(
+                    "IALOCAL_AI_ROOT",
+                    str(Path.home() / ".local" / "share" / "ialocal" / "AI"),
+                )).expanduser()
+                result = adaptive_tool_router.forget_conversation_context(
+                    ai_root, conversation_id
+                )
+                self._json(200, {"success": True, **result})
+            except ValueError:
+                self._json(400, {"error": "invalid_conversation_id"})
+            except Exception as exc:
+                logging.getLogger("ialocal.adaptive_context").exception(
+                    "Conversation context forgetting failed"
+                )
+                self._json(500, {"error": "chat_context_forget_failed", "message": type(exc).__name__})
             return
 
         if route == "/v1/chat":
