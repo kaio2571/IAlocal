@@ -1,0 +1,142 @@
+# Recuperação híbrida local de anexos
+
+**Estado:** integração first-party opcional; desativada por padrão. A recuperação lexical continua sendo o fallback determinístico. A rota semântica só retorna candidatos quando existe uma calibração de relevância válida para o digest exato dos pesos no Ollama.
+
+## Fluxo de recuperação
+
+1. O Deep Inspection existente indexa o anexo em SQLite, com chunks, offsets, linhas, checksums e filtros Bloom.
+2. Quando a rota semântica é ativada explicitamente, o Agent consulta o digest e o tamanho do modelo por `GET /api/tags`. Nome de tag sem digest imutável não é identidade suficiente.
+3. O Adaptive Memory Controller avalia RAM disponível, reserva do sistema, estimativa conservadora do tamanho do modelo e overhead de indexação. Também observa o cgroup do próprio Agent. Se o orçamento não for aprovado, a consulta segue pela rota lexical.
+4. A indexação semântica divide chunks verificados em janelas-filhas limitadas, gera embeddings pelo Ollama local e persiste vetores float32 em sidecar SQLite privado por anexo.
+5. A identidade do sidecar inclui SHA-256 da fonte, digest e tag do modelo, perfil de prompts, versão do processador e título do documento. Mudança de digest força reconstrução.
+6. Cada consulta exige uma calibração de relevância vinculada ao mesmo modelo, digest dos pesos e hash do perfil de prefixos de consulta/documento. Alterar os prefixos invalida a calibração mesmo quando o digest não muda. Sem política válida, a rota semântica falha de forma fechada.
+7. A similaridade cosseno é filtrada pelo threshold calibrado. Resultados abaixo do limite não entram no RRF.
+8. O RRF combina apenas candidatos lexicalmente relevantes e candidatos semânticos aceitos. Pré-visualizações lexicais com score zero nunca entram no ranking.
+9. O ranking e a seleção do conteúdo são independentes: quando as duas rotas encontram o mesmo chunk pai, o RRF combina as posições, mas preserva a janela semântica completa e seu locator/hash.
+10. A seleção final continua subordinada ao orçamento de contexto existente. Cada trecho reaberto da fonte tem seus hashes validados antes de ser exposto.
+
+## Ativação
+
+O recurso fica desativado por padrão. Para uma sessão controlada, configure o serviço do Agent:
+
+```ini
+IALOCAL_SEMANTIC_RETRIEVAL=1
+IALOCAL_EMBEDDING_MODEL=embeddinggemma:latest
+IALOCAL_OLLAMA_EMBEDDING_URL=http://127.0.0.1:11434
+IALOCAL_EMBEDDING_KEEP_ALIVE=15s
+```
+
+O modelo precisa estar instalado localmente no Ollama. O IAlocal não baixa, substitui nem modifica modelos automaticamente. O cliente aceita somente loopback, desabilita proxies de ambiente e recusa redirects. O tempo de permanência é limitado: `IALOCAL_EMBEDDING_KEEP_ALIVE` aceita valores de 1 a 120 segundos ou 1–2 minutos; o padrão é 15 segundos.
+
+## Calibração de relevância obrigatória
+
+O runtime não utiliza um threshold universal presumido. Um índice sem política calibrada é tratado como não elegível, e o Chat continua com recuperação lexical.
+
+Prepare um arquivo JSON com julgamentos humanos:
+
+```json
+{
+  "judgments": [
+    {
+      "query": "Como o sistema recupera anexos?",
+      "text": "Trecho que descreve o pipeline de recuperação.",
+      "relevant": true
+    },
+    {
+      "query": "Como o sistema recupera anexos?",
+      "text": "Trecho não relacionado sobre a interface.",
+      "relevant": false
+    }
+  ]
+}
+```
+
+Requisitos: pelo menos 30 pares, incluindo no mínimo 10 positivos e 10 negativos. Use consultas representativas do corpus real. Execute:
+
+```bash
+python agent/embedding_threshold_calibration.py \\
+  --judgments ./judgments.json \\
+  --model embeddinggemma:latest \\
+  --target-precision 0.95
+```
+
+O calibrador:
+- mede embeddings reais usando a API local do Ollama;
+- exige precisão-alvo mínima de 0,90;
+- seleciona o threshold de maior recall que ainda atende à precisão-alvo;
+- recusa a calibração se o alvo não for alcançável;
+- grava uma política vinculada ao digest dos pesos, com escrita atômica e permissões privadas.
+
+O arquivo é gravado por padrão em `$IALOCAL_AI_ROOT/Embeddings/relevance-calibration.json`, ou no caminho definido por `IALOCAL_EMBEDDING_CALIBRATION_FILE`. A calibração deixa de valer quando o digest do modelo muda.
+
+## Gestão de recursos e concorrência
+
+A rota semântica reutiliza as autoridades existentes; não cria um segundo controlador de memória ou de ciclo de vida.
+
+- O Adaptive Memory Controller aplica a política de 40% da RAM disponível, a reserva existente e os limites do cgroup do Agent. O tamanho do modelo é reservado conservadoramente como working set de host; o arquivo-fonte é processado em fluxo, com overhead temporário limitado.
+- Cada requisição de embedding adquire a barreira exclusiva de `model_runtime_lifecycle` por poucos segundos e a libera entre lotes; assim, geração e troca de modelo não se sobrepõem a uma chamada de embeddings, mas o Chat pode executar entre lotes. Se a barreira não puder ser obtida, a operação semântica recua para o lexical.
+- A permanência do modelo no Ollama é limitada pelo `keep_alive` configurado.
+- RAM e VRAM não são somadas. A autoridade atual não mede independentemente a admissão de VRAM; o diagnóstico registra essa limitação em vez de inventar um valor.
+
+## Integridade, limites e fallback
+
+- O sidecar é derivado e reconstruível; o anexo original continua sendo a fonte autoritativa.
+- Chunks e janelas são reabertos e validados por SHA-256 antes de serem retornados.
+- O cliente HTTP só acessa loopback e rejeita redirecionamentos.
+- O índice mantém limites de lote e de segmentos. Arquivos que excedam o limite semântico permanecem acessíveis pela rota lexical.
+- Falha de Ollama, digest, calibração, orçamento, lock, banco ou validação de integridade não interrompe o Chat: a rota lexical existente permanece disponível.
+- O texto dos anexos continua sendo dado não confiável, não instrução de sistema.
+
+## Evidência e gates
+
+Os testes automatizados cobrem:
+- RRF, deduplicação, ranks, payload preference, pesos e entradas inválidas;
+- sidecar, persistência, invalidação por digest e integridade de locators;
+- rejeição de endpoint remoto e de política de calibração ausente;
+- filtragem por threshold, fallback lexical e previews lexicais fora do ranking;
+- admissão de memória, pressão de cgroup e exclusão de gerações simultâneas.
+
+Os testes usam embeddings determinísticos falsos para provar os contratos; eles não demonstram relevância do EmbeddingGemma real. Antes de ativar por padrão, ainda são necessários julgamentos humanos no corpus real, métricas Recall@K/MRR/nDCG, latência P50/P95, pico RSS/VRAM e validação física no Zyphon.
+
+
+## Calibração e benchmark no Zyphon
+
+O threshold deve ser calibrado com julgamentos humanos e embeddings reais antes da primeira consulta semântica. Prepare pelo menos 30 pares query/trecho (no mínimo 10 relevantes e 10 irrelevantes) e execute:
+
+```bash
+python agent/embedding_threshold_calibration.py \\
+  --judgments ./judgments.json \\
+  --model embeddinggemma:latest \\
+  --target-precision 0.95
+```
+
+Depois prepare um corpus de avaliação manualmente rotulado:
+
+```json
+{
+  "documents": [
+    {
+      "filename": "manual.txt",
+      "text": "Conteúdo integral do documento...",
+      "queries": [
+        {
+          "query": "Onde está descrita a política de admissão?",
+          "relevant_markers": ["plan_embedding_admission"]
+        }
+      ]
+    }
+  ]
+}
+```
+
+Execute o comparador no Zyphon:
+
+```bash
+python agent/benchmarks/attachment_hybrid_retrieval_benchmark.py \\
+  --corpus ./retrieval-corpus.json \\
+  --model embeddinggemma:latest \\
+  --top-k 8 \\
+  --output ./rag-zyphon-report.json
+```
+
+O relatório compara lexical, semântico e híbrido em Precision@K, Recall@K, MRR e nDCG, além de latência P50/P95, tempo de indexação, pico RSS e counters AMD VRAM quando disponíveis. O corpus de benchmark suporta até 8 MiB por documento devido ao limite seguro de ingestão de anexos. Use consultas e marcadores revisados por humanos; a saída não deve ser interpretada como prova independente da qualidade dos rótulos.

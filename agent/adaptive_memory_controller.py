@@ -390,3 +390,97 @@ def plan_context_from_snapshot(
     else:
         plan["cgroup_observation"] = {"available": False}
     return plan
+
+
+EMBEDDING_INDEXER_OVERHEAD_BYTES = 128 * 1024 * 1024
+EMBEDDING_MINIMUM_HEADROOM_BYTES = 256 * 1024 * 1024
+EMBEDDING_CGROUP_OVERHEAD_BYTES = 96 * 1024 * 1024
+
+
+def plan_embedding_admission(
+    *,
+    model_size_bytes: int,
+    source_size_bytes: int,
+    memory_snapshot: dict[str, int] | None = None,
+    cgroup_snapshot: dict[str, Any] | None = None,
+    reserve_bytes: int = DEFAULT_SYSTEM_RESERVE_BYTES,
+    minimum_headroom_bytes: int = EMBEDDING_MINIMUM_HEADROOM_BYTES,
+    indexer_overhead_bytes: int = EMBEDDING_INDEXER_OVERHEAD_BYTES,
+    cgroup_overhead_bytes: int = EMBEDDING_CGROUP_OVERHEAD_BYTES,
+) -> dict[str, Any]:
+    """Fail-closed admission for local embedding work using the shared RAM policy.
+
+    Model size is treated as a conservative host-RAM reservation even when Ollama
+    may place some weights in VRAM. VRAM is deliberately not added to RAM; this
+    controller does not yet provide an independent GPU admission estimate.
+    """
+    model_size = _non_negative_integer(model_size_bytes, "embedding_model_size")
+    source_size = _non_negative_integer(source_size_bytes, "embedding_source_size")
+    reserve = _non_negative_integer(reserve_bytes, "embedding_reserve")
+    minimum_headroom = _non_negative_integer(minimum_headroom_bytes, "embedding_minimum_headroom")
+    indexer_overhead = _non_negative_integer(indexer_overhead_bytes, "embedding_indexer_overhead")
+    cgroup_overhead = _non_negative_integer(cgroup_overhead_bytes, "embedding_cgroup_overhead")
+    memory = memory_snapshot if isinstance(memory_snapshot, dict) else read_memory_snapshot()
+    available = _non_negative_integer(memory.get("available_bytes", 0), "memory_available")
+    total = _non_negative_integer(memory.get("total_bytes", 0), "memory_total")
+    cgroup = cgroup_snapshot if isinstance(cgroup_snapshot, dict) else read_cgroup_snapshot()
+
+    # The lexical/semantic indexes stream the source; cap the temporary source
+    # allowance rather than reserving the entire uploaded file in RAM.
+    source_working_set = min(source_size, 256 * 1024 * 1024)
+    agent_cgroup_working_set = indexer_overhead + source_working_set + cgroup_overhead
+    estimated_working_set = model_size + indexer_overhead + source_working_set
+    budget = calculate_kv_budget(
+        memory_available_bytes=available,
+        reserve_bytes=reserve,
+        non_kv_working_set_bytes=estimated_working_set,
+    )
+    reasons: list[str] = []
+    if available <= 0 or total <= 0:
+        reasons.append("host_memory_snapshot_unavailable")
+    if int(budget["safe_budget_bytes"]) < minimum_headroom:
+        reasons.append("host_memory_headroom_insufficient")
+
+    cgroup_available = cgroup.get("available") is True
+    cgroup_current = cgroup.get("current_bytes")
+    cgroup_max = cgroup.get("max_bytes")
+    cgroup_high = cgroup.get("high_bytes")
+    cgroup_remaining = None
+    if cgroup_available and isinstance(cgroup_current, int) and isinstance(cgroup_max, int):
+        cgroup_remaining = max(0, cgroup_max - cgroup_current)
+        if cgroup_remaining < agent_cgroup_working_set:
+            reasons.append("agent_cgroup_headroom_insufficient")
+    memory_high_reached = (
+        isinstance(cgroup_current, int)
+        and isinstance(cgroup_high, int)
+        and cgroup_current >= cgroup_high
+    )
+    if memory_high_reached:
+        reasons.append("agent_cgroup_memory_high_reached")
+    pressure = cgroup.get("pressure") if isinstance(cgroup.get("pressure"), dict) else {}
+    psi_some_avg10 = pressure.get("avg10")
+    if isinstance(psi_some_avg10, (int, float)) and psi_some_avg10 >= 10.0:
+        reasons.append("agent_cgroup_memory_pressure_high")
+
+    return {
+        "status": "approved" if not reasons else "blocked",
+        "admitted": not reasons,
+        "reason": reasons[0] if reasons else "shared_memory_policy_approved_embedding",
+        "reasons": reasons,
+        "model_size_bytes": model_size,
+        "source_size_bytes": source_size,
+        "estimated_working_set_bytes": estimated_working_set,
+        "agent_cgroup_working_set_bytes": agent_cgroup_working_set,
+        "memory_available_bytes": available,
+        "memory_total_bytes": total,
+        "reserve_bytes": reserve,
+        "minimum_headroom_bytes": minimum_headroom,
+        "safe_budget_bytes": int(budget["safe_budget_bytes"]),
+        "target_share": float(budget["target_share"]),
+        "cgroup_available": cgroup_available,
+        "cgroup_remaining_bytes": cgroup_remaining,
+        "memory_high_reached": memory_high_reached,
+        "psi_some_avg10": psi_some_avg10,
+        "gpu_memory_status": "not_estimated_by_amcs",
+        "estimate_only": True,
+    }

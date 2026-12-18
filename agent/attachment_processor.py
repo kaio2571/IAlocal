@@ -5,10 +5,13 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 from typing import Any, Callable
 
 import attachment_store
 import attachment_intelligence
+import attachment_semantic
+import retrieval_fusion
 import attachment_stream_validation
 import attachment_document_processors
 import attachment_media_processors
@@ -298,6 +301,100 @@ def _prepare_deep_inspection_context(
         except attachment_intelligence.IntelligenceIndexError as exc:
             raise AttachmentProcessingError(exc.code) from None
 
+        selected_segments = list(result["segments"])
+        retrieval_method = result["retrieval_method"]
+        retrieval_fallback = result.get("retrieval_fallback")
+        semantic_model = None
+        semantic_model_digest = None
+        semantic_threshold = None
+        semantic_memory_admission = None
+        semantic_enabled = os.environ.get("IALOCAL_SEMANTIC_RETRIEVAL", "").strip().lower() in {
+            "1", "true", "yes", "on",
+        }
+        if semantic_enabled:
+            semantic_model = os.environ.get(
+                "IALOCAL_EMBEDDING_MODEL", attachment_semantic.DEFAULT_EMBEDDING_MODEL
+            ).strip()
+            try:
+                embedding_client = attachment_semantic.OllamaEmbeddingClient(
+                    semantic_model,
+                    base_url=os.environ.get(
+                        "IALOCAL_OLLAMA_EMBEDDING_URL",
+                        attachment_semantic.DEFAULT_OLLAMA_BASE_URL,
+                    ),
+                    keep_alive=os.environ.get(
+                        "IALOCAL_EMBEDDING_KEEP_ALIVE",
+                        attachment_semantic.DEFAULT_KEEP_ALIVE,
+                    ),
+                )
+                semantic_index = attachment_semantic.AttachmentSemanticIndex(
+                    store, model=semantic_model, client=embedding_client,
+                )
+
+                def report_semantic_progress(event: dict[str, Any]) -> None:
+                    if on_progress:
+                        on_progress({
+                            "attachment_id": attachment_id,
+                            "filename": filename,
+                            "phase": "semantic_retrieval",
+                            **event,
+                        })
+
+                semantic_result = semantic_index.search(
+                    attachment_id,
+                    conversation_id=conversation_id,
+                    query=query,
+                    limit=8,
+                    on_progress=report_semantic_progress if on_progress else None,
+                )
+                # Lexical fallback previews have score 0 and are not relevance-ranked
+                # candidates. They remain available only when the semantic path fails.
+                lexical_ranked = [] if retrieval_fallback else [
+                    {
+                        **segment,
+                        "candidate_id": str(segment["locator"]["chunk_id"]),
+                        "retrieval_source": "lexical",
+                    }
+                    for segment in selected_segments
+                    if float(segment.get("score") or 0.0) > 0.0
+                ]
+                fused = retrieval_fusion.reciprocal_rank_fusion(
+                    [lexical_ranked, semantic_result["segments"]],
+                    rank_constant=60,
+                    limit=8,
+                    # Rank fusion and content selection are separate: retain the
+                    # fuller, hash-verified semantic window when both routes find
+                    # the same lexical parent chunk.
+                    payload_preference=(1, 0),
+                )
+                if not fused:
+                    raise attachment_semantic.SemanticRetrievalError(
+                        "semantic_no_relevant_results"
+                    )
+                route_names = ("lexical", "semantic")
+                for segment in fused:
+                    segment["retrieval_routes"] = [
+                        route_names[index]
+                        for index in segment.get("retrieval_sources", [])
+                        if isinstance(index, int) and 0 <= index < len(route_names)
+                    ]
+                    payload_route = segment.get("payload_retriever")
+                    segment["retrieval_source"] = (
+                        route_names[payload_route]
+                        if isinstance(payload_route, int) and 0 <= payload_route < len(route_names)
+                        else "hybrid"
+                    )
+                selected_segments = fused
+                retrieval_method = "hybrid_rrf"
+                retrieval_fallback = None
+                semantic_model_digest = semantic_result.get("model_digest")
+                semantic_threshold = semantic_result.get("relevance_threshold")
+                semantic_memory_admission = semantic_result.get("memory_admission")
+            except attachment_semantic.SemanticRetrievalError as exc:
+                # Keep the established deterministic lexical path when the
+                # embedding model, calibration, resource budget or lock is unavailable.
+                retrieval_fallback = "semantic_unavailable:" + exc.code
+
         index_info = result["index"]
         indexed_bytes_total += int(index_info.get("indexed_bytes") or 0)
         index_chunks_total += int(index_info.get("chunk_count") or 0)
@@ -313,10 +410,14 @@ def _prepare_deep_inspection_context(
             "source_bytes": size_bytes,
             "coverage": "selected_segments",
             "index": index_info,
-            "retrieval_method": result["retrieval_method"],
-            "retrieval_fallback": result.get("retrieval_fallback"),
+            "retrieval_method": retrieval_method,
+            "retrieval_fallback": retrieval_fallback,
+            "semantic_model": semantic_model if retrieval_method == "hybrid_rrf" else None,
+            "semantic_model_digest": semantic_model_digest,
+            "semantic_relevance_threshold": semantic_threshold,
+            "semantic_memory_admission": semantic_memory_admission,
             "structural_validation": structural_validation,
-            "segments": result["segments"],
+            "segments": selected_segments,
             "content": "",
         })
 
@@ -329,7 +430,10 @@ def _prepare_deep_inspection_context(
         primary.append((doc_index, document, segments[0]))
         for segment in segments[1:]:
             additional.append((doc_index, document, segment))
-    additional.sort(key=lambda item: (-float(item[2].get("score") or 0.0), item[0], item[2]["locator"]["start_byte"]))
+    additional.sort(key=lambda item: (
+        -float(item[2].get("fusion_score", item[2].get("score") or 0.0)),
+        item[0], item[2]["locator"]["start_byte"],
+    ))
     ordered_segments = primary + additional
 
     system_index = next((i for i, item in enumerate(messages) if item["role"] == "system"), None)
@@ -404,6 +508,10 @@ def _prepare_deep_inspection_context(
                 "index_chunk_count": document["index"]["chunk_count"],
                 "retrieval_method": document["retrieval_method"],
                 "retrieval_fallback": document.get("retrieval_fallback"),
+                "semantic_model": document.get("semantic_model"),
+                "semantic_model_digest": document.get("semantic_model_digest"),
+                "semantic_relevance_threshold": document.get("semantic_relevance_threshold"),
+                "semantic_memory_admission": document.get("semantic_memory_admission"),
                 "selected_segment_count": len(selected_for_doc),
                 "excluded_segment_count": max(0, int(document["index"]["chunk_count"]) - len(selected_for_doc)),
                 "structural_validation": document.get("structural_validation"),
@@ -422,8 +530,10 @@ def _prepare_deep_inspection_context(
                     marker_index += 1
                 segment_metadata = {
                     "locator": segment["locator"],
-                    "relevance_score": round(float(segment.get("score") or 0.0), 6),
+                    "relevance_score": round(float(segment.get("fusion_score", segment.get("score") or 0.0)), 6),
                     "matched_terms": segment.get("matched_terms") or [],
+                    "retrieval_source": segment.get("retrieval_source"),
+                    "retrieval_routes": segment.get("retrieval_routes", []),
                     "content_chars": len(content),
                     "content_utf8_bytes": len(content.encode("utf-8")),
                     "content_start_marker": start_marker,

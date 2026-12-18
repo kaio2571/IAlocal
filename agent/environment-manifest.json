@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.72",
-  "agent_version": "0.31.61",
+  "manifest_version": "1.0.73",
+  "agent_version": "0.31.62",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -20,6 +20,9 @@
     "attachment_document_processors.py",
     "attachment_intelligence.py",
     "attachment_media_processors.py",
+    "attachment_semantic.py",
+    "retrieval_fusion.py",
+    "embedding_threshold_calibration.py",
     "attachment_processor.py",
     "attachment_store.py",
     "attachment_stream_validation.py",

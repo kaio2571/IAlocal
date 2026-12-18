@@ -1,7 +1,7 @@
 # Adaptive Context & Tool Orchestration
 
 **Status:** primeira integração funcional — contexto adaptativo read-only no Chat.
-**Runtime:** IAlocal Agent 0.31.61.
+**Runtime:** IAlocal Agent 0.31.62.
 
 ## Objetivo
 
