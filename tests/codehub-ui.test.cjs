@@ -9,6 +9,7 @@ const script = fs.readFileSync(path.join(root, "assets/codehub.js"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets/codehub.css"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent/ialocal_agent.py"), "utf8");
 const adapter = fs.readFileSync(path.join(root, "agent/codehub.py"), "utf8");
+const orchestrator = fs.readFileSync(path.join(root, "agent/codehub_orchestrator.py"), "utf8");
 
 assert.match(page, /<!doctype html>/i, "Codehub must declare HTML5");
 assert.match(page, /<html lang="pt-BR">/i, "Codehub must declare its document language");
@@ -62,7 +63,7 @@ assert.match(agent, /\/v1\/codehub\/approvals\/decide/, "Approval decision route
 assert.match(agent, /\/v1\/codehub\/agent\/inspect/, "CodeHub read-only model inspection route is missing");
 assert.match(agent, /\/v1\/codehub\/agent\/models/, "CodeHub Ollama model inventory route is missing");
 assert.match(agent, /CodehubTaskOrchestrator/, "Server-side CodeHub task orchestrator is missing");
-assert.match(agent, /finish_task\(/, "CodeHub model tasks must be closed and their grants revoked");
+assert.match(orchestrator, /finish_task\(/, "CodeHub model tasks must be closed and their grants revoked");
 assert.match(script, /\/v1\/codehub\/agent\/inspect/, "CodeHub UI must call the read-only inspection endpoint");
 assert.match(script, /\/v1\/codehub\/agent\/models/, "CodeHub UI must use the local Ollama model inventory");
 assert.match(script, /selectedWorktreePurpose === "development"/, "Only development worktrees can enable inspection");
