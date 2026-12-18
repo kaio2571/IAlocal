@@ -2153,6 +2153,105 @@ CODEHUB_INSPECTION_MAX_ROUNDS = CODEHUB_INSPECTION_MAX_TOOL_CALLS + 1
 CODEHUB_INSPECTION_MAX_TOOL_RESULT_BYTES = 110_000
 
 
+def _codehub_inspection_tool_result_budget(
+    model: str, messages: list[dict[str, Any]]
+) -> int:
+    """Return the remaining model-visible bytes using the same admission policy as ollama_chat."""
+    options = adaptive_token_manager.build_generation_options(
+        context_tokens=ollama_attachment_context_window(model),
+    )
+    estimate = chat_context_budget.estimate_prompt_tokens(messages)["estimated_prompt_tokens"]
+    selected_context = adaptive_token_manager.select_context_window(
+        max_context_tokens=options["num_ctx"],
+        estimated_prompt_tokens=estimate,
+        output_tokens=options["num_predict"],
+        margin_tokens=chat_context_budget.DEFAULT_INSTRUCTION_MARGIN_TOKENS,
+    )
+    output_tokens = min(options["num_predict"], selected_context // 2)
+    remaining_tokens = (
+        selected_context
+        - output_tokens
+        - chat_context_budget.DEFAULT_INSTRUCTION_MARGIN_TOKENS
+        - estimate
+    )
+    return max(0, min(
+        CODEHUB_INSPECTION_MAX_TOOL_RESULT_BYTES,
+        (remaining_tokens * 3) // 2 - 512,
+    ))
+
+
+def _bound_codehub_inspection_result(
+    result: dict[str, Any], provider_name: str, max_bytes: int
+) -> str:
+    """Trim model-visible repository data without losing source/returned hashes."""
+    if max_bytes < 1024:
+        raise codehub_broker.CodehubBrokerError("tool_result_context_budget_exhausted", 413)
+    data = result.get("data")
+    if isinstance(data, dict):
+        field = "content" if provider_name == "codehub_read_file" else "diff" if provider_name == "codehub_get_diff" else None
+        if field:
+            value = data.get(field)
+            if isinstance(value, str):
+                raw = value.encode("utf-8")
+                content_limit = max_bytes - 1024
+                if len(raw) > content_limit:
+                    preview = raw[:content_limit].decode("utf-8", "replace")
+                    data = dict(data)
+                    data["source_sha256"] = data.get("sha256")
+                    data["returned_sha256"] = hashlib.sha256(preview.encode("utf-8")).hexdigest()
+                    data["source_size_bytes"] = data.get("size_bytes", len(raw))
+                    data["size_bytes"] = len(preview.encode("utf-8"))
+                    data[field] = preview
+                    data["truncated"] = True
+                    data["truncated_for_model_context"] = True
+                    result["data"] = data
+        elif provider_name == "codehub_list_files":
+            entries = data.get("entries")
+            if isinstance(entries, list) and len(entries) > 0:
+                data = dict(data)
+                data["original_entry_count"] = len(entries)
+                data["entries"] = entries[:max(1, min(len(entries), max_bytes // 180))]
+                data["truncated_for_model_context"] = len(data["entries"]) < len(entries)
+                result["data"] = data
+        elif provider_name == "codehub_project_status":
+            changes = data.get("changes")
+            if isinstance(changes, list) and len(changes) > 0:
+                data = dict(data)
+                data["original_change_count"] = len(changes)
+                data["changes"] = changes[:max(1, min(len(changes), max_bytes // 220))]
+                if len(data["changes"]) < len(changes):
+                    data["changes_truncated"] = True
+                    data["truncated_for_model_context"] = True
+                result["data"] = data
+
+    encoded = json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) <= max_bytes:
+        return encoded
+
+    # File lists and status manifests can contain long paths; reduce their
+    # arrays until the envelope fits instead of cutting JSON in the middle.
+    data = result.get("data")
+    if isinstance(data, dict):
+        for field in ("entries", "changes"):
+            values = data.get(field)
+            if isinstance(values, list):
+                data = dict(data)
+                values = list(values)
+                while values and len(json.dumps(
+                    {**result, "data": {**data, field: values}},
+                    ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                ).encode("utf-8")) > max_bytes:
+                    values.pop()
+                data[field] = values
+                data["truncated_for_model_context"] = True
+                result["data"] = data
+                encoded = json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                if len(encoded.encode("utf-8")) <= max_bytes:
+                    return encoded
+
+    raise codehub_broker.CodehubBrokerError("tool_result_context_budget_exhausted", 413)
+
+
 def run_codehub_model_inspection(
     service: codehub.Codehub,
     principal_id: str,
@@ -2250,46 +2349,28 @@ def run_codehub_model_inspection(
                 arguments = function.get("arguments") if isinstance(function, dict) else None
                 if not isinstance(arguments, dict):
                     raise codehub_tool_adapter.CodehubToolAdapterError("codehub_tool_arguments_invalid")
+                result_budget = _codehub_inspection_tool_result_budget(model, messages)
+                if result_budget < 1024:
+                    raise codehub_broker.CodehubBrokerError("tool_result_context_budget_exhausted", 413)
                 if provider_name == "codehub_read_file":
                     requested_bytes = arguments.get("max_bytes", 16_384)
                     if type(requested_bytes) is not int or requested_bytes < 1:
                         raise codehub_tool_adapter.CodehubToolAdapterError("codehub_read_limit_invalid")
-                    arguments = {**arguments, "max_bytes": min(requested_bytes, 16_384)}
+                    arguments = {**arguments, "max_bytes": min(requested_bytes, 16_384, result_budget - 1024)}
+                elif provider_name == "codehub_list_files":
+                    requested_limit = arguments.get("limit", 200)
+                    if type(requested_limit) is not int or requested_limit < 1:
+                        raise codehub_tool_adapter.CodehubToolAdapterError("codehub_list_limit_invalid")
+                    arguments = {**arguments, "limit": min(requested_limit, 50, max(1, result_budget // 180))}
                 result = adapter.execute(
                     grant_token,
                     provider_name,
                     arguments,
                     allowed_tool_ids=CODEHUB_READ_ONLY_TOOL_IDS,
                 )
-                result_data = result.get("data") if isinstance(result, dict) else None
-                if provider_name == "codehub_get_diff" and isinstance(result_data, dict):
-                    diff = result_data.get("diff")
-                    if isinstance(diff, str) and len(diff.encode("utf-8")) > 16_384:
-                        returned_bytes = diff.encode("utf-8")[:16_384]
-                        returned_diff = returned_bytes.decode("utf-8", "replace")
-                        result_data = dict(result_data)
-                        result_data["source_sha256"] = result_data.get("sha256")
-                        result_data["returned_sha256"] = hashlib.sha256(
-                            returned_diff.encode("utf-8")
-                        ).hexdigest()
-                        result_data["source_size_bytes"] = result_data.get("size_bytes")
-                        result_data["size_bytes"] = len(returned_diff.encode("utf-8"))
-                        result_data["diff"] = returned_diff
-                        result_data["truncated"] = True
-                        result_data["truncated_for_model_context"] = True
-                        result["data"] = result_data
-                elif provider_name == "codehub_project_status" and isinstance(result_data, dict):
-                    changes = result_data.get("changes")
-                    if isinstance(changes, list) and len(changes) > 25:
-                        result_data = dict(result_data)
-                        result_data["changes"] = changes[:25]
-                        result_data["changes_truncated"] = True
-                        result["data"] = result_data
-                result_content = json.dumps(
-                    result, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                result_content = _bound_codehub_inspection_result(
+                    result, provider_name, result_budget
                 )
-                if len(result_content.encode("utf-8")) > CODEHUB_INSPECTION_MAX_TOOL_RESULT_BYTES:
-                    raise codehub_broker.CodehubBrokerError("tool_result_context_limit_exceeded", 413)
                 messages.append({
                     "role": "tool",
                     "tool_name": provider_name,
