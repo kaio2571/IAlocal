@@ -25,7 +25,7 @@ O protocolo de orçamento agora conta também JSON de tool calls e mensagens `ro
 
 A fase completa está em [`docs/roadmap/codehub-model-orchestration-phase.md`](../docs/roadmap/codehub-model-orchestration-phase.md); a auditoria G0 está em [`docs/roadmap/codehub-integration-audit-g0.md`](../docs/roadmap/codehub-integration-audit-g0.md). O estado atual é G0 PASS, G1 IN_PROGRESS, G2 IN_PROGRESS, G3 IN_PROGRESS (Ollama não-streaming, read-only), G4 IN_PROGRESS (Task/worktree explícitas) e G7 IN_PROGRESS (UI parcial); G5 não iniciado, G6 bloqueado e G8 não iniciado. A Bridge Browser–Repository continua limitada a C0/C1 somente leitura conforme ADR-0003.
 
-### Adaptive Context & Tool Orchestration (0.31.61)
+### Adaptive Context & Tool Orchestration (0.31.62)
 
 O Chat agora pode resolver automaticamente o contexto CodeHub sem seletor obrigatório. O runtime usa a intenção da mensagem, a associação persistida da conversa e um grafo associativo ponderado para encontrar uma única worktree de desenvolvimento limpa. A inspeção é executada pelo \`CodehubTaskOrchestrator\` existente, limitada às ferramentas read-only do Broker; a síntese só é adicionada ao Chat quando houve chamadas de ferramenta efetivas.
 
@@ -442,3 +442,42 @@ APIs locais:
 O serviço de voz roda sob demanda somente em `127.0.0.1:47655`, com token local protegido e fluxo NDJSON compatível com o botão “Ouvir”. O Agent continua na porta 47653. O runtime não lê, executa nem instala código fornecido pelo repositório de pesos.
 
 **Limitação atual:** preparação automática com benchmark implementada apenas para Piper e Kokoro. Modelos de imagem e modelos de programação seguem seus executores próprios (Diffusers/ComfyUI e Ollama, respectivamente); não são marcados como preparados por este adaptador. Ganhos são específicos ao snapshot/modelo/hardware e não são prometidos antes do benchmark real.
+
+
+## Recuperação semântica híbrida de anexos
+
+O Deep Inspection mantém a recuperação lexical como fallback determinístico. A busca semântica opcional usa Ollama `/api/embed`, índices SQLite isolados por anexo, janelas-filhas com locators/hash e fusão RRF. A rota fica desligada por padrão (`IALOCAL_SEMANTIC_RETRIEVAL=1` é opt-in).
+
+Antes da primeira utilização, o IAlocal exige uma calibração de relevância vinculada ao digest imutável dos pesos do modelo. Sem um registro válido em `$IALOCAL_AI_ROOT/Embeddings/relevance-calibration.json`, a rota semântica falha de forma fechada e o Chat usa a recuperação lexical. Não use limiares de modelos ou digests diferentes.
+
+Para calibrar com seu Ollama local, prepare um JSON de julgamentos humanos com pelo menos 30 pares consulta/trecho, incluindo no mínimo 10 relevantes e 10 irrelevantes. O schema é documentado em [Recuperação híbrida de anexos](../docs/architecture/attachment-hybrid-retrieval.md). Execute:
+
+```bash
+python agent/embedding_threshold_calibration.py \\
+  --judgments ./judgments.json \\
+  --model embeddinggemma:latest \\
+  --target-precision 0.95
+```
+
+O calibrador mede embeddings reais, exige que a precisão-alvo seja alcançável e grava a política atomicamente com permissão privada. A calibração deve ser refeita quando o digest dos pesos mudar. O download do modelo não ativa a recuperação semântica.
+
+A indexação e consulta reutilizam o `adaptive_memory_controller` e a barreira de ciclo de vida já existente. A RAM disponível e o cgroup do Agent são respeitados; RAM e VRAM não são somadas e a VRAM ainda não recebe uma estimativa independente. O modelo de embeddings mantém `keep_alive` limitado (padrão 15 segundos). O caminho semântico não concorre com geração de Chat ou troca de runtime; quando a barreira não pode ser obtida, a conversa recua para a recuperação lexical.
+
+Na fusão, somente resultados lexicais com score positivo participam. Pré-visualizações lexicais sem correspondência permanecem fora do ranking. Se duas rotas encontrarem o mesmo chunk, a posição é fundida, mas a janela semântica completa é preservada como conteúdo enviado ao modelo.
+
+
+### Benchmark de qualidade e recursos RAG no host-alvo
+
+Depois de criar a política de relevância, prepare um corpus JSON com documentos de texto e consultas rotuladas manualmente por `relevant_markers`. Cada marcador deve ser uma frase distintiva presente no trecho esperado. O script aceita até 8 MiB por documento, até 100 documentos e até 1.000 consultas.
+
+Execute no próprio Zyphon:
+
+```bash
+python agent/benchmarks/attachment_hybrid_retrieval_benchmark.py \\
+  --corpus ./retrieval-corpus.json \\
+  --model embeddinggemma:latest \\
+  --top-k 8 \\
+  --output ./rag-zyphon-report.json
+```
+
+O relatório compara as rotas lexical, semântica e híbrida em Precision@K, Recall@K, MRR e nDCG; mede latência P50/P95, tempo de indexação, pico RSS e counters AMD VRAM quando exportados pelo kernel. Os marcadores avaliam somente o corpus fornecido e precisam de revisão humana. Os counters de VRAM ausentes são reportados como indisponíveis. A CI não substitui essa medição no hardware-alvo.

@@ -89,3 +89,14 @@ def state_snapshot() -> dict[str, Any]:
             "active_generations": _ACTIVE_GENERATIONS,
             "switching": _SWITCHING,
         }
+
+
+@contextmanager
+def exclusive_runtime_lease(timeout: float = 5.0) -> Iterator[None]:
+    """Run a memory-intensive auxiliary model operation without concurrent chat generations.
+
+    This reuses the existing admission barrier; it does not create a second
+    lifecycle authority or terminate any active runtime.
+    """
+    with model_switch(timeout=timeout):
+        yield
