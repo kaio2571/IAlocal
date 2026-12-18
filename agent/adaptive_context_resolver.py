@@ -281,12 +281,20 @@ class AdaptiveContextResolver:
         if named_projects:
             projects_to_scan = named_projects
             inventory_truncated = False
+        elif len(projects) > MAX_PROJECTS_TO_SCAN:
+            # Do not launch Git subprocesses against an arbitrary subset when
+            # the project inventory is too large and no project was identified.
+            return {
+                "status": "ambiguous",
+                "reason": "project_inventory_truncated",
+                "candidate_count": len(projects),
+            }
         else:
             projects_to_scan = [
                 item for item in projects[:MAX_PROJECTS_TO_SCAN]
                 if isinstance(item, dict)
             ]
-            inventory_truncated = len(projects) > len(projects_to_scan)
+            inventory_truncated = False
 
         candidates: list[dict[str, Any]] = []
         for project in projects_to_scan:
