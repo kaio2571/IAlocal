@@ -48,6 +48,15 @@ assert.match(agent, /_CODEHUB_SESSION_TTL_SECONDS\s*=\s*1800/, "Temporary Codehu
 assert.match(agent, /codehub_session_required/, "Codehub reads must require a session");
 assert.match(agent, /\/v1\/codehub\/projects\/create/, "Local repository creation route is missing");
 assert.match(agent, /\/v1\/codehub\/broker\/execute/, "Authenticated broker execution route is missing");
+assert.match(agent, /\/v1\/codehub\/agent\/models/, "Local Ollama model inventory route is missing");
+assert.match(agent, /\/v1\/codehub\/agent\/inspect/, "Read-only CodeHub model inspection route is missing");
+assert.match(agent, /run_codehub_model_inspection/, "Host-side CodeHub task orchestrator is missing");
+assert.match(agent, /CODEHUB_READ_ONLY_TOOL_IDS/, "CodeHub model task must pin its read-only tool allowlist");
+assert.match(script, /\/v1\/codehub\/agent\/models/, "CodeHub UI must load the local Ollama model inventory");
+assert.match(script, /\/v1\/codehub\/agent\/inspect/, "CodeHub UI must dispatch explicit read-only inspection tasks");
+assert.match(page, /codehubInspectPanel/, "Model inspection panel is missing");
+assert.match(page, /codehubInspectPrompt/, "Inspection prompt field is missing");
+assert.match(script, /selectedWorktreePurpose === "development"/, "Model inspection must require a development worktree");
 assert.match(agent, /\/v1\/codehub\/approvals\/pending/, "Pending approval route is missing");
 assert.match(agent, /\/v1\/codehub\/approvals\/decide/, "Approval decision route is missing");
 assert.match(script, /\/v1\/codehub\/approvals\/pending/, "CodeHub UI must load host-created pending approvals");
