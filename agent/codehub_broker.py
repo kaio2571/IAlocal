@@ -1234,11 +1234,6 @@ class CodehubToolBroker:
                  operation_id, arguments_hash, error_code or "ok", result_hash,
                  _ts(), _ts(), max(0, duration_ms), _ts()),
             )
-            if byte_count:
-                db.execute(
-                    "UPDATE codehub_execution_grants SET bytes_used=bytes_used+? WHERE grant_id=?",
-                    (byte_count, grant["grant_id"]),
-                )
             if operation_id:
                 db.execute(
                     "UPDATE codehub_tool_operations SET status=?,updated_at=? WHERE grant_id=? AND operation_id=?",
