@@ -25,6 +25,14 @@ O protocolo de orçamento agora conta também JSON de tool calls e mensagens `ro
 
 A fase completa está em [`docs/roadmap/codehub-model-orchestration-phase.md`](../docs/roadmap/codehub-model-orchestration-phase.md); a auditoria G0 está em [`docs/roadmap/codehub-integration-audit-g0.md`](../docs/roadmap/codehub-integration-audit-g0.md). O estado atual é G0 PASS, G1 IN_PROGRESS, G2 IN_PROGRESS, G3 IN_PROGRESS (Ollama não-streaming, read-only), G4 IN_PROGRESS (Task/worktree explícitas) e G7 IN_PROGRESS (UI parcial); G5 não iniciado, G6 bloqueado e G8 não iniciado. A Bridge Browser–Repository continua limitada a C0/C1 somente leitura conforme ADR-0003.
 
+### Adaptive Context & Tool Orchestration (0.31.61)
+
+O Chat agora pode resolver automaticamente o contexto CodeHub sem seletor obrigatório. O runtime usa a intenção da mensagem, a associação persistida da conversa e um grafo associativo ponderado para encontrar uma única worktree de desenvolvimento limpa. A inspeção é executada pelo \`CodehubTaskOrchestrator\` existente, limitada às ferramentas read-only do Broker; a síntese só é adicionada ao Chat quando houve chamadas de ferramenta efetivas.
+
+A continuidade conversa→worktree e recibos de tarefa são armazenados localmente em \`Agents/ialocal-agent/state/adaptive-context/\`, com diretório 0700 e bancos SQLite 0600. O grafo aprende termos associados a inspeções bem-sucedidas e aplica decaimento temporal. Ele não armazena transcrições ou conteúdo de arquivos.
+
+A resolução exige confiança suficiente. Contextos ambíguos, worktrees sujas, ausência de worktree \`development\`, backends sem tool calling validado e falhas do Broker não bloqueiam o Chat: nesses casos a geração segue sem contexto CodeHub. Nenhuma mutação ou execução de testes foi habilitada. Consulte a [arquitetura Adaptive Context & Tool Orchestration](../docs/architecture/adaptive-context-tool-orchestration.md).
+
 ### Artifact Workspace (0.31.45)
 
 O módulo independente `artifact_workspace.py` implementa a fundação persistente local dos artefatos colaborativos. Ele mantém manifestos por snapshot, blobs content-addressed por SHA-256, commits e snapshots imutáveis, refs de branches, controle compare-and-swap por hash da revisão-base, lock entre threads/processos (`flock`), recuperação verificável e limites de retenção.
