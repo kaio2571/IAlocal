@@ -1576,6 +1576,12 @@ class HttpSecurityTests(unittest.TestCase):
                 )
                 self.assertEqual(status, 401)
                 self.assertEqual(json.loads(body)["error"], "codehub_session_required")
+                status, _, body = self.request(
+                    "POST", "/v1/codehub/approvals/decide", base_headers,
+                    {"request_id": "1" * 32, "approved": True},
+                )
+                self.assertEqual(status, 401)
+                self.assertEqual(json.loads(body)["error"], "codehub_session_required")
 
                 headers = self._codehub_session_headers()
                 token = headers["X-IAlocal-Codehub-Session"]
