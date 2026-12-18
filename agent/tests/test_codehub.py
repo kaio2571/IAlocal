@@ -86,7 +86,7 @@ class CodehubTests(unittest.TestCase):
         self.assertEqual(self._git(repository, "log", "-1", "--pretty=%s"), "Initial commit")
         self.assertEqual(
             (repository / "README.md").read_text(encoding="utf-8"),
-            "# fresh-project\\n\\nRepositório criado localmente pelo IALocal CodeHub.\\n",
+            "# fresh-project\n\nRepositório criado localmente pelo IALocal CodeHub.\n",
         )
         self.assertEqual(self._git(repository, "status", "--short"), "")
         self.assertEqual(self.service.list_projects()["count"], 2)
