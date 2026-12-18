@@ -1,6 +1,6 @@
 # Codehub Tool Broker — Gate A (0.1.0)
 
-**Status:** prototype integrated on a feature branch; internal service only.  
+**Status:** internal broker with session-authenticated local HTTP execution route; not registered as a model tool.  
 **Contract:** Agent Platform v0.2.0.  
 **Scope:** first implementation of the Codehub protection layer.
 
@@ -8,11 +8,28 @@
 
 Introduce a Codehub-owned tool boundary so a trusted local orchestrator can authorize narrow operations for one agent, task, project and Git development worktree. Git remains the source of truth; the existing Codehub service continues to own repository registration, worktrees, staging, commits and recovery.
 
-This implementation does not connect tools to the generic Agent SAFE_TOOLS list. It does not expose an HTTP endpoint for grant issuance or tool execution. The local orchestrator must call the broker from trusted server-side code and must keep the opaque grant token out of model-visible prompts, logs and browser storage.
+This implementation does not connect tools to the generic Agent SAFE_TOOLS list and does not expose grant issuance over HTTP. It now exposes a session-authenticated local route for executing a previously issued grant. The caller must obtain that grant from trusted host code; the route does not create, widen or approve grants. The opaque grant token is a bearer credential and must never enter model-visible prompts, logs or browser storage.
+
+## 1.1 Local HTTP boundary
+
+The Agent exposes two additional fixed POST routes under the existing origin-bound Codehub session:
+
+| Route | Payload | Result |
+|---|---|---|
+| `/v1/codehub/projects/create` | `parent_path`, `name`, optional `initial_branch` | Creates a local Git repository, writes an initial `README.md` commit and registers the project. |
+| `/v1/codehub/broker/execute` | `grant_token`, `tool_id`, `arguments` | Executes exactly one catalog operation using an already-issued grant. |
+
+Both routes require `X-IAlocal-Codehub-Session`, the normal local Agent client header, and an allowed browser origin. Payloads are strict objects: unrecognized fields are rejected. Repository creation requires an existing absolute parent directory, a single safe directory name and a valid Git branch name. The destination is created exclusively with private permissions; Git is initialized without user/system templates and the initial commit is made with hooks and signing disabled for that invocation.
+
+The broker execution endpoint does not issue grants or accept caller-selected capabilities. It reconstructs the Broker against the local Codehub database and invokes the exact `tool_id` with the supplied token and strict arguments. The grant's persisted policy, task/worktree/HEAD binding, expiry, budgets and tool allowlist remain authoritative. The endpoint must not log request bodies or grant tokens.
+
+This HTTP endpoint is an execution transport for a trusted local host caller, not a model tool interface. The broker remains absent from `SAFE_TOOLS`, and no automatic mapping from chat messages to grants is added in this stage. The production approval verifier is not yet configured in the Agent runtime; therefore mutating grants continue to fail closed. Read-only grants can be executed once minted by trusted host code.
 
 ## 2. Delivered components
 
 - agent/codehub_broker.py: catalog, minimal task anchor, grant issuance/revocation, authorization, dispatch and append-only invocation events.
+- agent/ialocal_agent.py: fixed local HTTP route for executing an existing grant; grant issuance remains host-internal.
+- agent/codehub.py: creation and registration of a new local repository, initialized on the requested branch with an initial README commit.
 - agent/tests/test_codehub_broker.py: integration tests using temporary real Git repositories and real worktrees.
 - A separate broker schema revision stored in the existing Codehub SQLite database. The Codehub Git schema remains version 2; the broker migration has its own version table.
 - Agent package manifest updated to include the new module.
@@ -76,14 +93,15 @@ When no verifier is configured, every mutating grant fails closed with `authenti
 
 This Gate A base does not provide:
 
-- a public or browser-accessible endpoint for grant issuance or tool execution;
+- an HTTP endpoint for grant issuance; grants remain host-internal;
 - automatic binding from chat messages to Codehub tasks;
+- registration of Codehub operations in the model-facing SAFE_TOOLS catalog;
 - a complete user/session approval ledger or an authenticated identity adapter;
 - an OS sandbox, Test Runner or successful isolation attestation;
 - PatchProposal/preview/apply receipts;
 - PR objects, independent reviews, checks or protected merge service.
 
-Those are later parts of the same Codehub protection-and-PR phase. The broker is a callable internal foundation, not a claim that agents are already autonomously operating on repositories.
+Those are later parts of the same Codehub protection-and-PR phase. The local HTTP route makes pre-authorized broker execution reachable to trusted host code, but it does not provide model autonomy or complete end-user authentication.
 
 ## 7. Acceptance evidence
 

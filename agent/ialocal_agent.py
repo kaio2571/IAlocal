@@ -214,6 +214,8 @@ _POST_ROUTES = frozenset({
     "/v1/runtime/dependencies/install",
     "/v1/codehub/session",
     "/v1/codehub/projects/register",
+    "/v1/codehub/projects/create",
+    "/v1/codehub/broker/execute",
     "/v1/codehub/worktrees/create",
     "/v1/codehub/files/stage",
     "/v1/codehub/commits/create",
@@ -4854,7 +4856,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 2 * 1024 * 1024 if route == "/v1/images/generate" else 64 * 1024 if upload_json_route else 131072 if route == "/v1/agents/team/run" else 8192 if route in {"/v1/chat/model/switch", "/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/recommend", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test", "/v1/models/gguf/runtime/warmup", "/v1/models/gguf/runtime/residency/enable"} else 32768 if route == "/v1/speech" else 16384 if route == "/v1/settings/preferences" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 2 * 1024 * 1024 if route == "/v1/images/generate" else 64 * 1024 if upload_json_route else 131072 if route == "/v1/agents/team/run" else 8192 if route in {"/v1/chat/model/switch", "/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/recommend", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test", "/v1/models/gguf/runtime/warmup", "/v1/models/gguf/runtime/residency/enable"} else 32768 if route == "/v1/speech" else 16384 if route == "/v1/settings/preferences" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 73728 if route == "/v1/codehub/broker/execute" else 8192 if route == "/v1/codehub/projects/create" else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -4957,7 +4959,17 @@ class AgentHandler(BaseHTTPRequestHandler):
                 return
             try:
                 service = codehub.Codehub(ai_root)
-                if route == "/v1/codehub/projects/register" and set(payload) == {"root_path"}:
+                response_status = 200
+                if route == "/v1/codehub/projects/create" and set(payload) in (
+                    {"parent_path", "name"},
+                    {"parent_path", "name", "initial_branch"},
+                ):
+                    result = service.create_repository(
+                        payload["parent_path"], payload["name"],
+                        payload.get("initial_branch", "main"),
+                    )
+                    response_status = 201
+                elif route == "/v1/codehub/projects/register" and set(payload) == {"root_path"}:
                     result = service.register_project(payload["root_path"])
                 elif route == "/v1/codehub/worktrees/create" and set(payload) == {"project_id", "branch_name", "base_worktree_id"}:
                     result = service.create_worktree(payload["project_id"], payload["branch_name"], payload["base_worktree_id"])
@@ -4969,10 +4981,17 @@ class AgentHandler(BaseHTTPRequestHandler):
                     result = service.create_checkpoint(payload["project_id"], payload["worktree_id"])
                 elif route == "/v1/codehub/checkpoints/restore" and set(payload) == {"project_id", "checkpoint_id"}:
                     result = service.restore_checkpoint(payload["project_id"], payload["checkpoint_id"])
+                elif route == "/v1/codehub/broker/execute" and set(payload) == {"grant_token", "tool_id", "arguments"}:
+                    if not isinstance(payload["arguments"], dict):
+                        raise codehub_broker.CodehubBrokerError("invalid_tool_arguments", 400)
+                    broker = codehub_broker.CodehubToolBroker(service)
+                    result = broker.execute(
+                        payload["grant_token"], payload["tool_id"], payload["arguments"]
+                    )
                 else:
                     self._json(400, {"error": "invalid_codehub_request"})
                     return
-                self._json(200, result)
+                self._json(response_status, result)
             except codehub.CodehubError as exc:
                 self._json(exc.status, {"error": exc.code, "detail": exc.detail})
             except OSError as exc:

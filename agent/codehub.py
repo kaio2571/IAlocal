@@ -318,6 +318,129 @@ class Codehub:
             text = None
         return {"available": bool(text), "version": text, "storage": str(self.state_root)}
 
+    def create_repository(
+        self, parent_path: str, name: str, initial_branch: str = "main"
+    ) -> dict[str, Any]:
+        """Create and register a new local Git repository with a small initial commit.
+
+        The parent directory must already exist. The repository directory is
+        created exclusively, initialized without user/system Git templates,
+        and bootstrapped with README.md so Codehub has a valid HEAD to bind to.
+        """
+        if (
+            not isinstance(parent_path, str)
+            or not parent_path
+            or len(parent_path) > 4096
+            or "\x00" in parent_path
+        ):
+            raise CodehubError("invalid_repository_parent")
+        requested_parent = Path(parent_path).expanduser()
+        if not requested_parent.is_absolute():
+            raise CodehubError("repository_parent_must_be_absolute")
+        try:
+            canonical_parent = requested_parent.resolve(strict=True)
+        except OSError:
+            raise CodehubError("repository_parent_not_found", 404) from None
+        if not canonical_parent.is_dir():
+            raise CodehubError("repository_parent_not_directory", 400)
+
+        if (
+            not isinstance(name, str)
+            or not name
+            or len(name) > 180
+            or name != name.strip()
+            or name in {".", "..", ".git", ".codehub"}
+            or any(char in name for char in ("/", "\\", "\x00"))
+            or any(ord(char) < 32 or ord(char) == 127 for char in name)
+        ):
+            raise CodehubError("invalid_repository_name")
+        if not isinstance(initial_branch, str) or not _BRANCH_RE.fullmatch(initial_branch):
+            raise CodehubError("invalid_initial_branch")
+        self._run_git(
+            canonical_parent, ["check-ref-format", "--branch", initial_branch]
+        )
+
+        parent_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            parent_fd = os.open(canonical_parent, parent_flags)
+        except OSError:
+            raise CodehubError("repository_parent_unavailable", 409) from None
+
+        repository_path = canonical_parent / name
+        created_identity: tuple[int, int] | None = None
+        try:
+            try:
+                os.mkdir(name, mode=0o700, dir_fd=parent_fd)
+            except FileExistsError:
+                raise CodehubError("repository_path_already_exists", 409) from None
+            created = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+            if not stat.S_ISDIR(created.st_mode):
+                raise CodehubError("repository_directory_creation_failed", 500)
+            created_identity = (created.st_dev, created.st_ino)
+            os.chmod(name, 0o700, dir_fd=parent_fd, follow_symlinks=False)
+
+            self._run_git(
+                canonical_parent,
+                [
+                    "init", "--quiet", "--template=/dev/null",
+                    "--initial-branch=" + initial_branch, str(repository_path),
+                ],
+                timeout=WRITE_TIMEOUT_SECONDS,
+            )
+
+            repository_fd = os.open(repository_path, parent_flags)
+            try:
+                readme_fd = os.open(
+                    "README.md",
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                    | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+                    0o600,
+                    dir_fd=repository_fd,
+                )
+                try:
+                    readme = (
+                        f"# {name}\n\n"
+                        "Repositório criado localmente pelo IALocal CodeHub.\n"
+                    ).encode("utf-8")
+                    view = memoryview(readme)
+                    while view:
+                        written = os.write(readme_fd, view)
+                        if written <= 0:
+                            raise OSError("short README write")
+                        view = view[written:]
+                    os.fsync(readme_fd)
+                finally:
+                    os.close(readme_fd)
+            finally:
+                os.close(repository_fd)
+
+            self._run_git(repository_path, ["add", "--", "README.md"])
+            self._run_git(
+                repository_path,
+                [
+                    "-c", "user.name=IAlocal CodeHub",
+                    "-c", "user.email=codehub@localhost",
+                    "-c", "commit.gpgsign=false",
+                    "commit", "-m", "Initial commit",
+                ],
+                timeout=WRITE_TIMEOUT_SECONDS,
+            )
+            return self.register_project(str(repository_path))
+        except Exception:
+            if created_identity is not None:
+                try:
+                    current = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                    if (
+                        stat.S_ISDIR(current.st_mode)
+                        and (current.st_dev, current.st_ino) == created_identity
+                    ):
+                        shutil.rmtree(repository_path)
+                except OSError:
+                    pass
+            raise
+        finally:
+            os.close(parent_fd)
+
     def _record_event(self, db: sqlite3.Connection, project_id: str | None, event_type: str, payload: dict[str, Any]) -> None:
         db.execute(
             "INSERT INTO events(project_id,event_type,payload_json,created_at) VALUES(?,?,?,?)",

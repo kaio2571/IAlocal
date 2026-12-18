@@ -74,6 +74,42 @@ class CodehubTests(unittest.TestCase):
         with self.assertRaisesRegex(codehub.CodehubError, "branch_already_exists"):
             self.service.create_worktree(self.project_id, "feature/codehub-test")
 
+    def test_create_repository_from_scratch_bootstraps_and_registers_initial_commit(self):
+        parent = self.root / "new-projects"
+        parent.mkdir()
+        result = self.service.create_repository(str(parent), "fresh-project")
+
+        repository = parent / "fresh-project"
+        self.assertEqual(result["project"]["name"], "fresh-project")
+        self.assertEqual(Path(result["project"]["root_path"]), repository.resolve())
+        self.assertEqual(self._git(repository, "branch", "--show-current"), "main")
+        self.assertEqual(self._git(repository, "log", "-1", "--pretty=%s"), "Initial commit")
+        self.assertEqual(
+            (repository / "README.md").read_text(encoding="utf-8"),
+            "# fresh-project\n\nRepositório criado localmente pelo IALocal CodeHub.\n",
+        )
+        self.assertEqual(self._git(repository, "status", "--short"), "")
+        self.assertEqual(self.service.list_projects()["count"], 2)
+
+    def test_create_repository_rejects_unsafe_names_and_existing_destinations(self):
+        parent = self.root / "new-projects"
+        parent.mkdir()
+        for invalid_name in ("", ".", "..", "../outside", "nested/repository", ".git", " bad"):
+            with self.subTest(name=invalid_name):
+                with self.assertRaisesRegex(codehub.CodehubError, "invalid_repository_name"):
+                    self.service.create_repository(str(parent), invalid_name)
+
+        existing = parent / "already-there"
+        existing.mkdir()
+        with self.assertRaisesRegex(codehub.CodehubError, "repository_path_already_exists"):
+            self.service.create_repository(str(parent), "already-there")
+
+    def test_create_repository_rejects_invalid_parent_and_branch(self):
+        with self.assertRaisesRegex(codehub.CodehubError, "repository_parent_must_be_absolute"):
+            self.service.create_repository("relative/path", "fresh")
+        with self.assertRaisesRegex(codehub.CodehubError, "invalid_initial_branch"):
+            self.service.create_repository(str(self.root), "fresh", "invalid branch")
+
     def test_path_traversal_is_rejected_before_git_add(self):
         with self.assertRaisesRegex(codehub.CodehubError, "invalid_relative_path"):
             self.service.stage_paths(self.project_id, ["../outside.txt"])

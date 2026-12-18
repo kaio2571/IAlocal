@@ -46,6 +46,9 @@ assert.match(css, /max-width:\s*760px/, "Codehub needs a narrow viewport layout"
 assert.doesNotMatch(css, /transition\s*:\s*all\b/i, "Global transition: all is not allowed");
 assert.match(agent, /_CODEHUB_SESSION_TTL_SECONDS\s*=\s*1800/, "Temporary Codehub sessions need a finite TTL");
 assert.match(agent, /codehub_session_required/, "Codehub reads must require a session");
+assert.match(agent, /\/v1\/codehub\/projects\/create/, "Local repository creation route is missing");
+assert.match(agent, /\/v1\/codehub\/broker\/execute/, "Authenticated broker execution route is missing");
+assert.match(adapter, /def create_repository\(/, "Local Git repository creation service is missing");
 assert.match(agent, /\/v1\/codehub\/checkpoints\/restore/, "Checkpoint recovery route is missing");
 assert.match(adapter, /subprocess\.run\(/, "Local Git adapter must use structured process invocation");
 assert.match(adapter, /shell=False/, "Local Git adapter must not invoke a shell");

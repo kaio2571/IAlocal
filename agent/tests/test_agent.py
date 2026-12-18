@@ -1468,6 +1468,100 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(json.loads(body), expected)
         workspace_class.return_value.delete_team_conversation.assert_called_once_with(conversation_id)
 
+    def _codehub_session_headers(self):
+        headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }
+        status, _, body = self.request("POST", "/v1/codehub/session", headers, {})
+        self.assertEqual(status, 200)
+        token = json.loads(body)["token"]
+        return {**headers, "X-IAlocal-Codehub-Session": token}
+
+    def test_codehub_create_project_route_initializes_local_repository(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            parent = root / "projects"
+            parent.mkdir()
+            ai_root = root / "AI"
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": str(ai_root)}):
+                headers = self._codehub_session_headers()
+                status, _, body = self.request(
+                    "POST", "/v1/codehub/projects/create", headers,
+                    {"parent_path": str(parent), "name": "http-created"},
+                )
+
+            self.assertEqual(status, 201)
+            result = json.loads(body)
+            repository = parent / "http-created"
+            self.assertEqual(result["project"]["name"], "http-created")
+            self.assertEqual(result["git"]["branch"], "main")
+            self.assertTrue((repository / ".git").is_dir())
+            self.assertTrue((repository / "README.md").is_file())
+
+    def test_codehub_broker_execute_route_requires_session_and_uses_existing_grant(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            parent = root / "projects"
+            parent.mkdir()
+            ai_root = root / "AI"
+            service = agent.codehub.Codehub(ai_root)
+            project = service.create_repository(str(parent), "broker-http")
+            project_id = project["project"]["project_id"]
+            worktree = service.create_worktree(project_id, "agent/http-broker-test")
+            broker = agent.codehub_broker.CodehubToolBroker(service)
+            task = broker.create_task(
+                project_id, worktree["worktree_id"], "HTTP broker execution test"
+            )
+            grant = broker.issue_grant(
+                task["task_id"], "agent-http-test", "user-http-test",
+                allowed_tools=["codehub.project_status"],
+            )
+
+            body = {
+                "grant_token": grant["grant_token"],
+                "tool_id": "codehub.project_status",
+                "arguments": {},
+            }
+            base_headers = {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": str(ai_root)}):
+                status, _, unauthenticated_body = self.request(
+                    "POST", "/v1/codehub/broker/execute", base_headers, body
+                )
+                self.assertEqual(status, 401)
+                self.assertEqual(
+                    json.loads(unauthenticated_body)["error"], "codehub_session_required"
+                )
+
+                headers = self._codehub_session_headers()
+                status, _, response_body = self.request(
+                    "POST", "/v1/codehub/broker/execute", headers, body
+                )
+
+            self.assertEqual(status, 200)
+            result = json.loads(response_body)
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["tool_id"], "codehub.project_status")
+            self.assertEqual(result["data"]["branch"], "agent/http-broker-test")
+
+    def test_codehub_broker_execute_route_rejects_extra_request_fields(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            ai_root = Path(temporary) / "AI"
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": str(ai_root)}):
+                headers = self._codehub_session_headers()
+                status, _, body = self.request(
+                    "POST", "/v1/codehub/broker/execute", headers,
+                    {"grant_token": "x" * 48, "tool_id": "codehub.project_status",
+                     "arguments": {}, "shell": "not-allowed"},
+                )
+            self.assertEqual(status, 400)
+            self.assertEqual(json.loads(body)["error"], "invalid_codehub_request")
+
     @classmethod
     def setUpClass(cls):
         cls.server = ThreadingHTTPServer((agent.HOST, 0), agent.AgentHandler)
