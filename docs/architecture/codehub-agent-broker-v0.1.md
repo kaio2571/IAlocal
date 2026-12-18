@@ -56,7 +56,21 @@ The broker validates the persisted grant with the canonical Agent Platform v0.2.
 - Commits require an existing non-protected development branch, only staged regular files, and the existing Codehub commit implementation (which disables repository hooks in this foundation release).
 - Invocation logs are append-only. They record grant/task/actor/tool, operation ID, argument digest, result digest, status and duration; raw arguments, grant tokens and file contents are not logged.
 
-Filesystem checks reduce path and symlink risks, but this prototype has not yet passed an independent adversarial TOCTOU audit. In particular, replacement of an existing path must receive additional race-focused validation before the broker is treated as a production security boundary. Local processes running as the same OS user remain outside the protection guarantee.
+Filesystem checks reduce path and symlink risks, but this prototype has not yet passed an independent adversarial TOCTOU audit. Existing-file replacement now serializes Codehub writers with a private per-path interprocess lock, then revalidates inode identity, link count, size, timestamps and SHA-256 immediately before atomic replacement. This prevents concurrent writes that cooperate with the Codehub lock protocol from silently overwriting one another. The lock is advisory: a same-user process that deliberately ignores it can still race the final filesystem operation, so this is not a kernel-enforced compare-and-swap or an independent security certification. Local processes running as the same OS user remain outside the protection guarantee.
+
+## 5.1 Atomic writes and concurrency reservations
+
+- The Agent provisions a private `state/codehub/write-locks/` directory with mode `0700`; lock files are created with `O_NOFOLLOW`, checked as regular single-link files and held with `flock(LOCK_EX)` during the complete compare-and-replace sequence.
+- Existing files are read through no-follow descriptors. The Broker validates the original SHA-256 and repeats identity/metadata/hash validation immediately before `os.replace`. New files use atomic no-overwrite linking.
+- Grant byte budgets are reserved inside the same `BEGIN IMMEDIATE` transaction that reserves a call. `bytes_reserved` prevents concurrent invocations from spending the same remaining budget. Completion releases the reservation and accounts the measured bytes; expired invocation leases release reservations left by a crashed process.
+- Per-tool `resource_limits.max_concurrency` is enforced through active invocation leases in SQLite. The lease timeout is derived from the tool timeout plus a bounded recovery margin.
+- The measured byte budget covers file reads, diffs and file writes. Other catalog operations currently reserve zero payload bytes because their current result models do not report a file/diff payload; they remain bounded by their per-tool output limits.
+
+## 5.2 Authenticated approval boundary
+
+A non-empty `approval_ref` is no longer sufficient to authorize mutation. `CodehubToolBroker` accepts an injected `approval_verifier` callback from trusted host code. The callback must authenticate the issuer, validate the explicit user decision/signature and freshness, and return a decision bound to the exact principal, task, project, worktree, HEAD snapshot and approved tool IDs. The Broker checks those bindings and stores the approval ID in an append-only, unique-use ledger in the same transaction that creates the grant. An approval ID cannot be consumed twice.
+
+When no verifier is configured, every mutating grant fails closed with `authenticated_approval_authority_unavailable`. Read-only grants remain available. The repository does not yet provide a production identity/approval adapter or configure such a verifier in the Agent runtime; integration of that trusted adapter is a separate gate. Therefore this change closes the unsafe acceptance of arbitrary approval strings, but must not be represented as a completed end-user authentication system.
 
 ## 6. Explicitly not implemented
 
@@ -73,6 +87,6 @@ Those are later parts of the same Codehub protection-and-PR phase. The broker is
 
 ## 7. Acceptance evidence
 
-The dedicated tests cover catalog restrictions, real Git worktree binding, read/list scoping, secret-path blocking, grant approval reference for mutation, file creation/replacement hash preconditions, idempotency replay rejection, selected-path staging, commit-only-on-worktree, post-commit grant revocation, traversal, symlink/hardlink rejection, grant revocation, append-only invocation log and stale HEAD rejection.
+The dedicated tests cover catalog restrictions, real Git worktree binding, read/list scoping, secret-path blocking, trusted approval verifier fail-closed behavior, approval scope binding and single-use consumption, file creation/replacement hash preconditions, concurrent compare-and-replace, byte-budget reservation under concurrent reads, per-tool concurrency limits, idempotency replay rejection, selected-path staging, commit-only-on-worktree, post-commit grant revocation, traversal, symlink/hardlink rejection, grant revocation, append-only invocation log and stale HEAD rejection.
 
 A green CI run proves only the tests actually executed on that branch and commit. It is not an independent security certification or proof of sandbox isolation.
