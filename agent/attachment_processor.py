@@ -484,6 +484,7 @@ def _prepare_deep_inspection_context(
                 "index_chunk_count": document["index"]["chunk_count"],
                 "retrieval_method": document["retrieval_method"],
                 "retrieval_fallback": document.get("retrieval_fallback"),
+                "semantic_model": document.get("semantic_model"),
                 "selected_segment_count": len(selected_for_doc),
                 "excluded_segment_count": max(0, int(document["index"]["chunk_count"]) - len(selected_for_doc)),
                 "structural_validation": document.get("structural_validation"),

@@ -61,9 +61,10 @@ class AttachmentSemanticIndexTests(unittest.TestCase):
             ["task: search result | query: How is retrieval configured?"],
         )
         self.assertEqual(
-            client._format_inputs(["def retrieve(): pass"], task="document"),
+            client._format_inputs(
+                ["def retrieve(): pass"], task="document", title="source.py"
+            ),
             ["title: source.py | text: def retrieve(): pass"],
-            title="source.py",
         )
 
     def test_embedding_profile_changes_when_prompt_profile_changes(self):
