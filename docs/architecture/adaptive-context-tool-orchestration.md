@@ -34,6 +34,7 @@ O diretório recebe permissões 0700 e os bancos SQLite 0600. O grafo conserva t
 6. Para o backend Ollama, o roteador reutiliza \`CodehubTaskOrchestrator\` e o Broker existente. A tarefa recebe grant temporário restrito às quatro ferramentas read-only.
 7. A síntese só é injetada quando pelo menos uma chamada de ferramenta foi realmente executada. O modelo recebe os metadados de projeto, branch e HEAD, além da síntese, marcada como dado não confiável.
 8. Após uma inspeção bem-sucedida, o vínculo conversa→worktree e as associações relevantes são reforçados para as próximas mensagens.
+9. Ao excluir uma conversa do histórico, o frontend chama `POST /v1/chat/context/forget`. O Agent remove o vínculo, os recibos de tarefa e as contribuições daquela conversa no grafo global; associações reforçadas por outras conversas são recalculadas e preservadas.
 
 ## Compatibilidade atual
 
@@ -51,6 +52,7 @@ O diretório recebe permissões 0700 e os bancos SQLite 0600. O grafo conserva t
 - Conteúdo de arquivos, diffs, nomes e a síntese da inspeção são dados não confiáveis. Prompt injection dentro do repositório não pode autorizar ações.
 - Nenhuma escrita, stage, commit, shell ou execução de testes foi habilitada.
 - O principal usado pelo Chat identifica o UID local do processo. Isso não equivale a autenticação independente nem promove o G1 a identidade forte.
+- A exclusão da conversa também apaga sua memória adaptativa local; contribuições de outras conversas permanecem. Se o Agent não confirmar a limpeza, a conversa permanece no histórico.
 
 ## Limitações e evolução
 
