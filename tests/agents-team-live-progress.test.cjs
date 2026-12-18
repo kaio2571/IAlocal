@@ -32,7 +32,7 @@ assert.ok(runtime.includes('item.disabled = state.busy && item.dataset.deleteTea
 assert.ok(page.includes("team-chat-workspace-0.12.7"));
 assert.ok(page.includes("agents-responsive-1.10.0"));
 
-assert.ok(runtime.includes('MINIMUM_AGENT_VERSION = "0.31.45"'));
+assert.match(runtime, /MINIMUM_AGENT_VERSION = "[0-9]+\.[0-9]+\.[0-9]+"/);
 assert.ok(runtime.includes("function renderTeamLiveProgress(session)"));
 assert.ok(runtime.includes("function cancelTeamRun()"));
 assert.ok(runtime.includes("async function sendTeamCancellation(sessionId)"));
@@ -47,7 +47,25 @@ assert.ok(!runtime.includes("result.hidden = sessionActive"));
 assert.ok(runtime.includes('sessions/" + encodeURIComponent(sessionId) + "/cancel'));
 assert.ok(runtime.includes("error.details = payload.details"));
 
-assert.ok(agent.includes('VERSION = "0.31.60"'));
+const agentVersionMatch = agent.match(/^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$/m);
+const minimumVersionMatch = runtime.match(/MINIMUM_AGENT_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"/);
+assert.ok(agentVersionMatch, "Agent must publish a semantic version");
+assert.ok(minimumVersionMatch, "Chat runtime must declare its minimum Agent version");
+assert.equal(manifest.agent_version, agentVersionMatch[1]);
+const versionParts = value => value.split(".").map(Number);
+const isAtLeastVersion = (actual, minimum) => {
+  const left = versionParts(actual);
+  const right = versionParts(minimum);
+  for (let index = 0; index < 3; index += 1) {
+    if (left[index] !== right[index]) return left[index] > right[index];
+  }
+  return true;
+};
+assert.ok(
+  isAtLeastVersion(agentVersionMatch[1], minimumVersionMatch[1]),
+  `Agent ${agentVersionMatch[1]} is older than required ${minimumVersionMatch[1]}`
+);
+assert.match(manifest.manifest_version, /^[0-9]+\.[0-9]+\.[0-9]+$/);
 assert.ok(agent.includes('r"/v1/agents/team/sessions/([a-f0-9]{32})/cancel"'));
 assert.ok(agent.includes("cancel_team_session(cancel_match.group(1))"));
 assert.ok(workspace.includes("def cancel_team_session("));
@@ -55,8 +73,7 @@ assert.ok(workspace.includes("_TEAM_CANCEL_EVENTS"));
 assert.ok(workspace.includes('session["status"] = "cancelled"'));
 assert.ok(workspace.includes("agent_team_cancelled"));
 
-assert.equal(manifest.agent_version, "0.31.60");
-assert.equal(manifest.manifest_version, "1.0.71");
+
 assert.ok(styles.includes('grid-template-areas: ". chat progress"'));
 assert.ok(styles.includes('grid-template-areas: ". chat ."'));
 assert.ok(styles.includes("--agents-chat-workbench-gap"));
