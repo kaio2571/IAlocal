@@ -146,10 +146,47 @@ class AdaptiveContextStorageTests(unittest.TestCase):
         self.assertGreater(same_conversation, other_conversation)
         self.assertGreater(same_conversation, old_association)
 
+
+    def test_forgetting_one_conversation_reverses_only_its_global_contribution(self):
+        graph = context_association_graph.ContextAssociationGraph(self.root / "graph.sqlite3")
+        terms = "adaptive memory association"
+        graph.reinforce("conversation-1", "project-1", "worktree-1", terms, now=1000)
+        graph.reinforce("conversation-2", "project-1", "worktree-1", terms, now=1001)
+        before = graph.score(None, "project-1", "worktree-1", terms, now=1002)
+        self.assertGreater(before, 0)
+        deleted_first = graph.forget_conversation("conversation-1")
+        after_first = graph.score(None, "project-1", "worktree-1", terms, now=1002)
+        self.assertGreater(deleted_first, 0)
+        self.assertGreater(after_first, 0)
+        self.assertLess(after_first, before)
+        graph.forget_conversation("conversation-2")
+        after_all = graph.score(None, "project-1", "worktree-1", terms, now=1002)
+        self.assertEqual(after_all, 0.0)
+
     def test_invalid_conversation_identifiers_are_rejected(self):
         manager = task_context_manager.TaskContextManager(self.root / "state")
         with self.assertRaisesRegex(ValueError, "task_context_invalid_conversation_id"):
             manager.get_binding("../outside")
+
+
+    def test_forget_conversation_removes_binding_and_task_receipts(self):
+        manager = task_context_manager.TaskContextManager(self.root / "state")
+        manager.bind_conversation(
+            "conversation-1", "project-1", "worktree-1",
+            confidence=0.9, source="evidence_match",
+        )
+        manager.record_task("conversation-1", {
+            "task_id": "task-1",
+            "project_id": "project-1",
+            "worktree_id": "worktree-1",
+            "branch": "development/context",
+            "base_commit": "a" * 40,
+            "status": "completed",
+        }, tool_calls=1)
+        deleted = manager.forget_conversation("conversation-1")
+        self.assertEqual(deleted, {"bindings_deleted": 1, "task_receipts_deleted": 1})
+        self.assertIsNone(manager.get_binding("conversation-1"))
+        self.assertIsNone(manager.latest_task("conversation-1"))
 
 
 class AdaptiveContextResolverTests(unittest.TestCase):
@@ -368,6 +405,33 @@ class AdaptiveToolRouterTests(unittest.TestCase):
         )
         self.assertFalse(result["applied"])
         self.assertEqual(result["reason"], "read_only_inspection_failed")
+
+
+    def test_forget_helper_removes_all_conversation_context(self):
+        state_root = self.root / "AI" / "Agents" / "ialocal-agent" / "state" / "adaptive-context"
+        manager = task_context_manager.TaskContextManager(state_root)
+        graph = context_association_graph.ContextAssociationGraph(state_root / "associations.sqlite3")
+        manager.bind_conversation(
+            "conversation-1", "project-alpha", "worktree-project-alpha",
+            confidence=0.9, source="evidence_match",
+        )
+        manager.record_task("conversation-1", {
+            "task_id": "task-1",
+            "project_id": "project-alpha",
+            "worktree_id": "worktree-project-alpha",
+            "branch": "development/adaptive-context",
+            "base_commit": "a" * 40,
+            "status": "completed",
+        }, tool_calls=1)
+        graph.reinforce(
+            "conversation-1", "project-alpha", "worktree-project-alpha", "adaptive context"
+        )
+        deleted = adaptive_tool_router.forget_conversation_context(
+            self.root / "AI", "conversation-1"
+        )
+        self.assertEqual(deleted["bindings_deleted"], 1)
+        self.assertEqual(deleted["task_receipts_deleted"], 1)
+        self.assertGreater(deleted["associations_deleted"], 0)
 
     def test_inspection_prompt_carries_recent_user_and_assistant_context(self):
         prompt = adaptive_tool_router.AdaptiveToolRouter._inspection_prompt([
