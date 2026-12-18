@@ -447,3 +447,8 @@ IALOCAL_OLLAMA_EMBEDDING_URL=http://127.0.0.1:11434
 ```
 
 O modelo não é baixado automaticamente. A rota usa `/api/embed` em loopback, aplica os prefixos assimétricos de EmbeddingGemma, grava vetores float32 em um sidecar SQLite por anexo e combina rankings lexical/semântico com RRF. Falhas retornam ao Deep Inspection lexical. Detalhes, limites e protocolo de benchmark: `docs/architecture/attachment-hybrid-retrieval.md`.
+
+
+### Manifesto de instalação
+
+Os módulos `attachment_semantic.py` e `retrieval_fusion.py` fazem parte do pacote implantável do Agent e constam em `environment-manifest.json` (manifest version `1.0.72`). O teste de provisionamento valida a presença dos dois módulos antes da ativação do pacote.
