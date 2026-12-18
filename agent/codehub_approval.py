@@ -160,9 +160,13 @@ class CodehubApprovalAuthority:
         except OSError:
             raise CodehubApprovalError("approval_storage_file_unavailable", 500) from None
         else:
-            os.fchmod(descriptor, 0o600)
-            os.fsync(descriptor)
-            os.close(descriptor)
+            try:
+                os.fchmod(descriptor, 0o600)
+                os.fsync(descriptor)
+            except OSError:
+                raise CodehubApprovalError("approval_storage_permissions_failed", 500) from None
+            finally:
+                os.close(descriptor)
 
     def _load_or_create_key(self) -> bytes:
         if self.key_path.is_symlink():
