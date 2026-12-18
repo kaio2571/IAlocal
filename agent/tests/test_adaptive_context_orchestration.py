@@ -215,6 +215,33 @@ class AdaptiveContextResolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "skipped")
         self.assertEqual(result["reason"], "no_development_intent")
 
+    def test_unrelated_current_turn_does_not_reuse_old_development_intent(self):
+        result = self.resolver([make_project()]).resolve(
+            "conversation-1",
+            [
+                {"role": "user", "content": "Analise o repositório Alpha IAlocal."},
+                {"role": "assistant", "content": "Encontrei o módulo principal."},
+                {"role": "user", "content": "Qual é a capital da Argentina?"},
+            ],
+        )
+        self.assertEqual(result["status"], "skipped")
+        self.assertEqual(result["reason"], "no_development_intent")
+
+    def test_bound_conversation_does_not_inspect_unrelated_current_turn(self):
+        self.contexts.bind_conversation(
+            "conversation-1", "project-alpha", "worktree-project-alpha",
+            confidence=0.96, source="evidence_match",
+        )
+        result = self.resolver([make_project()]).resolve(
+            "conversation-1",
+            [
+                {"role": "user", "content": "Analise o código do projeto Alpha."},
+                {"role": "assistant", "content": "Encontrei a estrutura."},
+                {"role": "user", "content": "Recomende filmes de ficção científica."},
+            ],
+        )
+        self.assertEqual(result["status"], "skipped")
+
     def test_conversation_binding_survives_and_resolves_follow_up(self):
         self.contexts.bind_conversation(
             "conversation-1", "project-alpha", "worktree-project-alpha",
@@ -333,6 +360,38 @@ class AdaptiveToolRouterTests(unittest.TestCase):
         )
         self.assertFalse(result["applied"])
         self.assertEqual(result["reason"], "read_only_inspection_failed")
+
+    def test_inspection_prompt_carries_recent_user_and_assistant_context(self):
+        prompt = adaptive_tool_router.AdaptiveToolRouter._inspection_prompt([
+            {"role": "system", "content": "Não incluir instruções do sistema."},
+            {"role": "user", "content": "Analise a sincronização de conversas."},
+            {"role": "assistant", "content": "A persistência está envolvida."},
+            {"role": "user", "content": "Investigue a causa."},
+        ])
+        self.assertIn("Usuário: Analise a sincronização", prompt)
+        self.assertIn("Assistente: A persistência", prompt)
+        self.assertIn("Usuário: Investigue a causa", prompt)
+        self.assertNotIn("Não incluir instruções do sistema", prompt)
+
+    def test_context_injection_preserves_the_chat_message_limit(self):
+        messages = [{"role": "system", "content": "system"}]
+        for index in range(19):
+            messages.extend([
+                {"role": "user", "content": f"pergunta {index}"},
+                {"role": "assistant", "content": f"resposta {index}"},
+            ])
+        messages.append({"role": "user", "content": "última pergunta"})
+        self.assertEqual(len(messages), 40)
+        enriched = adaptive_tool_router.AdaptiveToolRouter._insert_context(
+            messages, "[contexto adaptativo]"
+        )
+        self.assertLessEqual(len(enriched), 40)
+        self.assertEqual(enriched[0], messages[0])
+        self.assertEqual(enriched[-1]["content"], "última pergunta")
+        self.assertTrue(any(
+            item.get("content") == "[contexto adaptativo]"
+            for item in enriched if isinstance(item, dict)
+        ))
 
 
 
