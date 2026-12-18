@@ -1,0 +1,153 @@
+import base64
+import hashlib
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import attachment_semantic
+import attachment_store
+
+
+class FakeEmbeddingClient:
+    model = "fake-embedding-v1"
+
+    def embed(self, texts, *, task="document", title=None):
+        vectors = []
+        for text in texts:
+            normalized = text.casefold()
+            if "semanticneedle" in normalized or "find_the_unique_concept" in normalized:
+                vectors.append([1.0, 0.0, 0.0])
+            elif "anotherconcept" in normalized:
+                vectors.append([0.0, 1.0, 0.0])
+            else:
+                vectors.append([0.0, 0.0, 1.0])
+        return vectors
+
+
+class AttachmentSemanticIndexTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name) / "attachments"
+        self.store = attachment_store.AttachmentStore(self.root)
+        self.conversation = "semantic-test-conversation"
+        self.client = FakeEmbeddingClient()
+        self.index = attachment_semantic.AttachmentSemanticIndex(
+            self.store, model=self.client.model, client=self.client, batch_size=3,
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def ingest(self, content: bytes):
+        return self.store.ingest_base64(
+            conversation_id=self.conversation,
+            filename="semantic-report.txt",
+            content_base64=base64.b64encode(content).decode("ascii"),
+        )
+
+    def test_loopback_client_rejects_remote_embedding_endpoint(self):
+        with self.assertRaises(attachment_semantic.SemanticRetrievalError) as error:
+            attachment_semantic.OllamaEmbeddingClient(
+                "embeddinggemma", base_url="http://example.com:11434"
+            )
+        self.assertEqual(error.exception.code, "semantic_endpoint_must_be_loopback")
+
+    def test_embeddinggemma_uses_asymmetric_retrieval_prefixes(self):
+        client = attachment_semantic.OllamaEmbeddingClient("embeddinggemma:latest")
+        self.assertEqual(
+            client._format_inputs(["How is retrieval configured?"], task="query"),
+            ["task: search result | query: How is retrieval configured?"],
+        )
+        self.assertEqual(
+            client._format_inputs(
+                ["def retrieve(): pass"], task="document", title="source.py"
+            ),
+            ["title: source.py | text: def retrieve(): pass"],
+        )
+
+    def test_embedding_profile_changes_when_prompt_profile_changes(self):
+        first = attachment_semantic.OllamaEmbeddingClient(
+            "embeddinggemma:latest",
+            query_prefix="task: search result | query: ",
+        )
+        second = attachment_semantic.OllamaEmbeddingClient(
+            "embeddinggemma:latest",
+            query_prefix="task: code retrieval | query: ",
+        )
+        self.assertNotEqual(first.embedding_profile, second.embedding_profile)
+
+    def test_non_embeddinggemma_model_defaults_to_no_task_prefix(self):
+        client = attachment_semantic.OllamaEmbeddingClient("nomic-embed-text:latest")
+        self.assertEqual(
+            client._format_inputs(["query text"], task="query"),
+            ["query text"],
+        )
+        self.assertEqual(
+            client._format_inputs(["document text"], task="document"),
+            ["document text"],
+        )
+
+    def test_indexes_and_reuses_model_specific_vectors(self):
+        content = (
+            ("ordinary text about installation and local resources.\n" * 800)
+            + "The SEMANTICNEEDLE belongs to the last section.\n"
+        ).encode("utf-8")
+        manifest = self.ingest(content)
+        first = self.index.ensure_index(
+            manifest["attachment_id"], conversation_id=self.conversation
+        )
+        semantic_db = self.root / manifest["attachment_id"] / "semantic.sqlite3"
+        first_mtime = semantic_db.stat().st_mtime_ns
+        second = self.index.ensure_index(
+            manifest["attachment_id"], conversation_id=self.conversation
+        )
+        self.assertEqual(first["segment_count"], second["segment_count"])
+        self.assertEqual(semantic_db.stat().st_mtime_ns, first_mtime)
+        self.assertEqual(second["model"], self.client.model)
+
+    def test_semantic_search_returns_hash_verified_byte_locator(self):
+        content = (
+            ("background about deployments and ordinary maintenance.\n" * 300)
+            + "A SEMANTICNEEDLE identifies the final audited control.\n"
+        ).encode("utf-8")
+        manifest = self.ingest(content)
+        result = self.index.search(
+            manifest["attachment_id"],
+            conversation_id=self.conversation,
+            query="find_the_unique_concept",
+            limit=5,
+        )
+        self.assertEqual(result["retrieval_method"], "semantic_cosine")
+        self.assertTrue(result["segments"])
+        best = result["segments"][0]
+        self.assertIn("SEMANTICNEEDLE", best["content"])
+        locator = best["locator"]
+        raw = self.store.read_source(
+            attachment_id=manifest["attachment_id"], conversation_id=self.conversation
+        )
+        self.assertEqual(raw[locator["start_byte"]:locator["end_byte"]].decode("utf-8"), best["content"])
+        self.assertEqual(
+            hashlib.sha256(best["content"].encode("utf-8")).hexdigest(),
+            locator["snippet_sha256"],
+        )
+
+    def test_semantic_index_is_invalidated_when_embedding_model_changes(self):
+        content = ("some unique text about semantic indexing and testing.\n" * 300).encode("utf-8")
+        manifest = self.ingest(content)
+        self.index.ensure_index(manifest["attachment_id"], conversation_id=self.conversation)
+        second_client = FakeEmbeddingClient()
+        second_client.model = "fake-embedding-v2"
+        second = attachment_semantic.AttachmentSemanticIndex(
+            self.store, model=second_client.model, client=second_client
+        )
+        result = second.ensure_index(
+            manifest["attachment_id"], conversation_id=self.conversation
+        )
+        self.assertEqual(result["model"], "fake-embedding-v2")
+        self.assertGreater(result["segment_count"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
