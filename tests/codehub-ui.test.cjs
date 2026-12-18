@@ -61,7 +61,7 @@ assert.match(agent, /\/v1\/codehub\/approvals\/pending/, "Pending approval route
 assert.match(agent, /\/v1\/codehub\/approvals\/decide/, "Approval decision route is missing");
 assert.match(agent, /\/v1\/codehub\/agent\/inspect/, "CodeHub read-only model inspection route is missing");
 assert.match(agent, /\/v1\/codehub\/agent\/models/, "CodeHub Ollama model inventory route is missing");
-assert.match(agent, /run_codehub_model_inspection/, "Server-side CodeHub model orchestration is missing");
+assert.match(agent, /CodehubTaskOrchestrator/, "Server-side CodeHub task orchestrator is missing");
 assert.match(agent, /finish_task\(/, "CodeHub model tasks must be closed and their grants revoked");
 assert.match(script, /\/v1\/codehub\/agent\/inspect/, "CodeHub UI must call the read-only inspection endpoint");
 assert.match(script, /\/v1\/codehub\/agent\/models/, "CodeHub UI must use the local Ollama model inventory");
