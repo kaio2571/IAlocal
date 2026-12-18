@@ -15,6 +15,8 @@ Checkpoints guardam o commit-base, diffs staged/unstaged e arquivos não rastrea
 
 A interface local usa sessão temporária vinculada à origem do navegador. O endpoint `POST /v1/codehub/projects/create` inicializa um repositório Git local com branch inicial e commit README; `POST /v1/codehub/broker/execute` executa uma operação do catálogo somente com grant previamente emitido por código host confiável. O endpoint não emite grants, não amplia permissões e não registra ferramentas no `SAFE_TOOLS`. O token de grant é credencial bearer: não deve ser persistido no navegador, incluído no prompt do modelo ou registrado em logs. Não existe endpoint de shell genérico nem ferramenta Codehub exposta aos agentes. A Bridge Browser–Repository continua limitada a C0/C1 somente leitura conforme ADR-0003. A integração de aprovação de produção permanece pendente; grants mutáveis continuam bloqueados por padrão. Esta fundação não é certificação de segurança nem libera autonomia do modelo.
 
+A próxima etapa está especificada em [`docs/roadmap/codehub-model-orchestration-phase.md`](../docs/roadmap/codehub-model-orchestration-phase.md). Ela descreve a integração futura do orquestrador e do ciclo de tool calling com o Broker; não habilita tools no modelo, grants mutáveis ou execução de testes nesta revisão.
+
 ### Artifact Workspace (0.31.45)
 
 O módulo independente `artifact_workspace.py` implementa a fundação persistente local dos artefatos colaborativos. Ele mantém manifestos por snapshot, blobs content-addressed por SHA-256, commits e snapshots imutáveis, refs de branches, controle compare-and-swap por hash da revisão-base, lock entre threads/processos (`flock`), recuperação verificável e limites de retenção.
