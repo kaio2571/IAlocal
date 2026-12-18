@@ -5040,11 +5040,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                     self._json(400, {"error": "invalid_codehub_request"})
                     return
                 self._json(response_status, result)
-            except codehub.CodehubError as exc:
+            except codehub_broker.CodehubBrokerError as exc:
                 self._json(exc.status, {"error": exc.code, "detail": exc.detail})
             except codehub_approval.CodehubApprovalError as exc:
                 self._json(exc.status, {"error": exc.code})
-            except codehub_broker.CodehubBrokerError as exc:
+            except codehub.CodehubError as exc:
                 self._json(exc.status, {"error": exc.code, "detail": exc.detail})
             except OSError as exc:
                 self._json(507, {"error": "codehub_storage_error", "filesystem_error": type(exc).__name__})
