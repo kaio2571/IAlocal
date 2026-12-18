@@ -371,9 +371,9 @@ class CodehubApprovalAuthority:
         }
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
-            pending = db.execute(
+            pending_rows = db.execute(
                 """
-                SELECT COUNT(*) AS count FROM approval_events AS requested
+                SELECT requested.* FROM approval_events AS requested
                 WHERE requested.event_type='REQUESTED'
                   AND requested.principal_id=?
                   AND NOT EXISTS (
@@ -381,9 +381,15 @@ class CodehubApprovalAuthority:
                     WHERE decision.request_id=requested.request_id
                       AND decision.event_type IN ('APPROVED','DENIED')
                   )
+                ORDER BY requested.event_id DESC
                 """,
                 (principal,),
-            ).fetchone()["count"]
+            ).fetchall()
+            pending = 0
+            for pending_row in pending_rows:
+                pending_payload = self._verified_event(pending_row)
+                if _parse_timestamp(pending_payload["expires_at"]) > now:
+                    pending += 1
             if pending >= MAX_PENDING_APPROVALS:
                 raise CodehubApprovalError("approval_pending_limit_reached", 429)
             self._append_event(db, request_id, "REQUESTED", principal, payload)
