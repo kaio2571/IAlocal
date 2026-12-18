@@ -59,6 +59,15 @@ assert.match(page, /codehubInspectPrompt/, "Inspection prompt field is missing")
 assert.match(script, /selectedWorktreePurpose === "development"/, "Model inspection must require a development worktree");
 assert.match(agent, /\/v1\/codehub\/approvals\/pending/, "Pending approval route is missing");
 assert.match(agent, /\/v1\/codehub\/approvals\/decide/, "Approval decision route is missing");
+assert.match(agent, /\/v1\/codehub\/agent\/inspect/, "CodeHub read-only model inspection route is missing");
+assert.match(agent, /\/v1\/codehub\/agent\/models/, "CodeHub Ollama model inventory route is missing");
+assert.match(agent, /run_codehub_model_inspection/, "Server-side CodeHub model orchestration is missing");
+assert.match(agent, /finish_task\(/, "CodeHub model tasks must be closed and their grants revoked");
+assert.match(script, /\/v1\/codehub\/agent\/inspect/, "CodeHub UI must call the read-only inspection endpoint");
+assert.match(script, /\/v1\/codehub\/agent\/models/, "CodeHub UI must use the local Ollama model inventory");
+assert.match(script, /selectedWorktreePurpose === "development"/, "Only development worktrees can enable inspection");
+assert.match(page, /codehubInspectPanel/, "The read-only model inspection UI is missing");
+assert.match(page, /codehubInspectPrompt/, "The inspection prompt control is missing");
 assert.match(script, /\/v1\/codehub\/approvals\/pending/, "CodeHub UI must load host-created pending approvals");
 assert.match(script, /\/v1\/codehub\/approvals\/decide/, "CodeHub UI must submit explicit approve/deny decisions");
 assert.match(script, /window\.confirm/, "Approval decisions must require explicit user confirmation");
