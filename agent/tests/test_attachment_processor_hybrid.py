@@ -88,12 +88,16 @@ class AttachmentHybridRetrievalTests(unittest.TestCase):
                     "OllamaEmbeddingClient",
                     return_value=fake,
                 ):
-                    _messages, info = self.prepare(manifest)
+                    prepared_messages, info = self.prepare(manifest)
         source = info["sources"][0]
         self.assertEqual(source["retrieval_method"], "hybrid_rrf")
         self.assertEqual(source["semantic_model"], fake.model)
         self.assertTrue(source["segments"])
-        self.assertIn("REF-8206", source["segments"][0]["content"])
+
+        # The Agent deliberately excludes attachment text from provenance metadata.
+        # Verify the selected text in the actual model context, not in the metadata.
+        context_text = "\\n".join(message["content"] for message in prepared_messages)
+        self.assertIn("REF-8206", context_text)
         self.assertIn("lexical", source["segments"][0]["retrieval_routes"])
         self.assertIn("semantic", source["segments"][0]["retrieval_routes"])
 
