@@ -61,6 +61,7 @@ import image_generation
 import image_model_bridge
 import comfyui_runtime
 import codehub
+import codehub_approval
 import codehub_broker
 import stable_diffusion_cpp_runtime
 import environment_provisioner
@@ -213,6 +214,7 @@ _POST_ROUTES = frozenset({
     "/v1/runtime/dependencies/inspect",
     "/v1/runtime/dependencies/install",
     "/v1/codehub/session",
+    "/v1/codehub/approvals/decide",
     "/v1/codehub/projects/register",
     "/v1/codehub/projects/create",
     "/v1/codehub/broker/execute",
@@ -4209,18 +4211,28 @@ class AgentHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Headers", CLIENT_HEADER + ", Content-Type, X-IAlocal-Chunk-SHA256, X-IAlocal-Codehub-Session")
             self.send_header("Access-Control-Max-Age", "600")
 
-    def _codehub_session_valid(self) -> bool:
+    def _codehub_session_principal(self) -> str | None:
         token = self.headers.get("X-IAlocal-Codehub-Session", "")
         origin = self.headers.get("Origin", "")
         if not isinstance(token, str) or len(token) < 32:
-            return False
+            return None
         now = time.monotonic()
         with _CODEHUB_SESSIONS_LOCK:
             expired = [key for key, value in _CODEHUB_SESSIONS.items() if value["expires_at"] <= now]
             for key in expired:
                 _CODEHUB_SESSIONS.pop(key, None)
             session = _CODEHUB_SESSIONS.get(token)
-            return bool(session and secrets.compare_digest(session["origin"], origin) and session["expires_at"] > now)
+            if (
+                not session
+                or not secrets.compare_digest(session["origin"], origin)
+                or session["expires_at"] <= now
+            ):
+                return None
+            principal_id = session.get("principal_id")
+            return principal_id if isinstance(principal_id, str) else None
+
+    def _codehub_session_valid(self) -> bool:
+        return self._codehub_session_principal() is not None
 
     def _binary(self, status: int, body: bytes, content_type: str, cors: bool = True) -> None:
         if not isinstance(body, bytes) or len(body) > image_generation.MAX_RESPONSE_BYTES:
@@ -4371,6 +4383,22 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(exc.status, {"error": exc.code})
             except Exception as exc:
                 self._json(500, {"error": "codehub_status_failed", "message": type(exc).__name__})
+        elif route == "/v1/codehub/approvals/pending":
+            try:
+                principal_id = self._codehub_session_principal()
+                if not principal_id:
+                    self._json(401, {"error": "codehub_session_required"})
+                    return
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                service = codehub.Codehub(ai_root)
+                authority = codehub_approval.CodehubApprovalAuthority(service.state_root)
+                self._json(200, {"approvals": authority.list_pending_requests(principal_id)})
+            except codehub_approval.CodehubApprovalError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except codehub.CodehubError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except Exception as exc:
+                self._json(500, {"error": "codehub_approval_list_failed", "message": type(exc).__name__})
         elif route == "/v1/codehub/projects":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -4856,7 +4884,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 2 * 1024 * 1024 if route == "/v1/images/generate" else 64 * 1024 if upload_json_route else 131072 if route == "/v1/agents/team/run" else 8192 if route in {"/v1/chat/model/switch", "/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/recommend", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test", "/v1/models/gguf/runtime/warmup", "/v1/models/gguf/runtime/residency/enable"} else 32768 if route == "/v1/speech" else 16384 if route == "/v1/settings/preferences" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 73728 if route == "/v1/codehub/broker/execute" else 8192 if route == "/v1/codehub/projects/create" else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 2 * 1024 * 1024 if route == "/v1/images/generate" else 64 * 1024 if upload_json_route else 131072 if route == "/v1/agents/team/run" else 8192 if route in {"/v1/chat/model/switch", "/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/recommend", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test", "/v1/models/gguf/runtime/warmup", "/v1/models/gguf/runtime/residency/enable"} else 32768 if route == "/v1/speech" else 16384 if route == "/v1/settings/preferences" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 4096 if route == "/v1/codehub/approvals/decide" else 73728 if route == "/v1/codehub/broker/execute" else 8192 if route == "/v1/codehub/projects/create" else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -4946,6 +4974,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                     return
                 token = secrets.token_urlsafe(48)
                 now = time.monotonic()
+                origin = self.headers.get("Origin", "")
+                uid = os.getuid() if hasattr(os, "getuid") else 0
+                origin_digest = hashlib.sha256(origin.encode("utf-8")).hexdigest()[:32]
+                principal_id = f"local-user:{uid}:origin:{origin_digest}"
                 with _CODEHUB_SESSIONS_LOCK:
                     expired = [key for key, value in _CODEHUB_SESSIONS.items() if value["expires_at"] <= now]
                     for key in expired:
@@ -4954,7 +4986,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                         oldest = min(_CODEHUB_SESSIONS, key=lambda key: _CODEHUB_SESSIONS[key]["expires_at"])
                         _CODEHUB_SESSIONS.pop(oldest, None)
                     expires_at = now + _CODEHUB_SESSION_TTL_SECONDS
-                    _CODEHUB_SESSIONS[token] = {"origin": self.headers.get("Origin", ""), "expires_at": expires_at}
+                    _CODEHUB_SESSIONS[token] = {
+                        "origin": origin,
+                        "principal_id": principal_id,
+                        "expires_at": expires_at,
+                    }
                 self._json(200, {"token": token, "expires_in_seconds": _CODEHUB_SESSION_TTL_SECONDS})
                 return
             try:
@@ -4981,10 +5017,22 @@ class AgentHandler(BaseHTTPRequestHandler):
                     result = service.create_checkpoint(payload["project_id"], payload["worktree_id"])
                 elif route == "/v1/codehub/checkpoints/restore" and set(payload) == {"project_id", "checkpoint_id"}:
                     result = service.restore_checkpoint(payload["project_id"], payload["checkpoint_id"])
+                elif route == "/v1/codehub/approvals/decide" and set(payload) == {"request_id", "approved"}:
+                    principal_id = self._codehub_session_principal()
+                    if not principal_id:
+                        self._json(401, {"error": "codehub_session_required"})
+                        return
+                    authority = codehub_approval.CodehubApprovalAuthority(service.state_root)
+                    result = authority.decide_request(
+                        payload["request_id"], principal_id, approved=payload["approved"]
+                    )
                 elif route == "/v1/codehub/broker/execute" and set(payload) == {"grant_token", "tool_id", "arguments"}:
                     if not isinstance(payload["arguments"], dict):
                         raise codehub_broker.CodehubBrokerError("invalid_tool_arguments", 400)
-                    broker = codehub_broker.CodehubToolBroker(service)
+                    authority = codehub_approval.CodehubApprovalAuthority(service.state_root)
+                    broker = codehub_broker.CodehubToolBroker(
+                        service, approval_verifier=authority.verify_approval_ref
+                    )
                     result = broker.execute(
                         payload["grant_token"], payload["tool_id"], payload["arguments"]
                     )
@@ -4993,6 +5041,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                     return
                 self._json(response_status, result)
             except codehub.CodehubError as exc:
+                self._json(exc.status, {"error": exc.code, "detail": exc.detail})
+            except codehub_approval.CodehubApprovalError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except codehub_broker.CodehubBrokerError as exc:
                 self._json(exc.status, {"error": exc.code, "detail": exc.detail})
             except OSError as exc:
                 self._json(507, {"error": "codehub_storage_error", "filesystem_error": type(exc).__name__})
