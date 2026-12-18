@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.68",
+  "manifest_version": "1.0.72",
   "agent_version": "0.31.60",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
@@ -16,6 +16,8 @@
     "attachment_document_processors.py",
     "attachment_intelligence.py",
     "attachment_media_processors.py",
+    "attachment_semantic.py",
+    "retrieval_fusion.py",
     "attachment_processor.py",
     "attachment_store.py",
     "attachment_stream_validation.py",
@@ -23,6 +25,8 @@
     "agents_runtime.py",
     "codehub.py",
     "codehub_broker.py",
+    "codehub_approval.py",
+    "codehub_tool_adapter.py",
     "platform_contracts.py",
     "comfyui_runtime.py",
     "dependency_manager.py",
@@ -55,7 +59,8 @@
     "artifact_workspace_objects.py",
     "artifact_workspace_operations.py",
     "artifact_workspace_recovery.py",
-    "gpu_fan.py"
+    "gpu_fan.py",
+    "codehub_orchestrator.py"
   ],
   "agent_support_files": [
     "configure-gpu-power-permissions.sh",
