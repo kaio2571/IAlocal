@@ -1,0 +1,211 @@
+{
+  "schema_version": 1,
+  "extraction_kind": "verbatim_upstream_reference_only",
+  "source": {
+    "repository": "https://github.com/mudler/LocalAI",
+    "commit": "1c855fa68c961ec6245310722d2f6cd3ac160fb6",
+    "snapshot_date": "2026-12-16",
+    "license": "MIT",
+    "license_file": "LICENSE"
+  },
+  "destination_root": "third_party/research/localai-reference",
+  "runtime_linked": false,
+  "files": [
+    {
+      "upstream_path": "LICENSE",
+      "destination": "LICENSE",
+      "upstream_git_blob_sha": "65ebf26018f7d8eefefe1741b81009daed03ff93",
+      "bytes": 1099,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "pkg/model/watchdog.go",
+      "destination": "pkg/model/watchdog.go",
+      "upstream_git_blob_sha": "576031f31e5044cdface02a68923baf0b232e0fc",
+      "bytes": 38391,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "pkg/model/watchdog_options.go",
+      "destination": "pkg/model/watchdog_options.go",
+      "upstream_git_blob_sha": "e7c1eddfe21357636252a51cfca5efcdb8a616b5",
+      "bytes": 5041,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "pkg/model/watchdog_test.go",
+      "destination": "pkg/model/watchdog_test.go",
+      "upstream_git_blob_sha": "60930ebe784a30b78bc2fb8532640f9f88ee0263",
+      "bytes": 44249,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "pkg/model/watchdog_lifecycle_test.go",
+      "destination": "pkg/model/watchdog_lifecycle_test.go",
+      "upstream_git_blob_sha": "06871441c2e9f0e841d700aaba833c753fc7d323",
+      "bytes": 9401,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "pkg/model/watchdog_options_test.go",
+      "destination": "pkg/model/watchdog_options_test.go",
+      "upstream_git_blob_sha": "38734348892d0f87940737e89288000d78404e63",
+      "bytes": 4855,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "core/application/watchdog.go",
+      "destination": "core/application/watchdog.go",
+      "upstream_git_blob_sha": "13473c14e39360f2e0bb1fc0f72bf55d95000117",
+      "bytes": 7020,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "pkg/vrambudget/budget.go",
+      "destination": "pkg/vrambudget/budget.go",
+      "upstream_git_blob_sha": "89241ed1983ae08643167230cecc10724589583c",
+      "bytes": 5423,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "pkg/vrambudget/budget_test.go",
+      "destination": "pkg/vrambudget/budget_test.go",
+      "upstream_git_blob_sha": "198e3d7dfa837cc1ac753b918fed85b507791f53",
+      "bytes": 3788,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "pkg/vram/estimate.go",
+      "destination": "pkg/vram/estimate.go",
+      "upstream_git_blob_sha": "4ca527dd67ba3526e82926b33cab9b0ab747d3b2",
+      "bytes": 10492,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "pkg/vram/estimate_test.go",
+      "destination": "pkg/vram/estimate_test.go",
+      "upstream_git_blob_sha": "15f92caebf9661162f38c7a37cc2344c63119086",
+      "bytes": 11942,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "pkg/vram/gguf_reader.go",
+      "destination": "pkg/vram/gguf_reader.go",
+      "upstream_git_blob_sha": "292cab2707bb43afce65f7a008bd77956a6ee040",
+      "bytes": 2668,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "pkg/vram/runtime.go",
+      "destination": "pkg/vram/runtime.go",
+      "upstream_git_blob_sha": "3c04c146a574577a6a83d2724627a4850f312b53",
+      "bytes": 7082,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "pkg/model/memory_fit.go",
+      "destination": "pkg/model/memory_fit.go",
+      "upstream_git_blob_sha": "a91a5df020d1aa1dc065ffb211f561326eac9fad",
+      "bytes": 1271,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "backend/cpp/llama-cpp/moe_stream_io.h",
+      "destination": "backend/cpp/llama-cpp/moe_stream_io.h",
+      "upstream_git_blob_sha": "b170a5f1581bbd961b2c4193143a9dc104f975d6",
+      "bytes": 11905,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "backend/cpp/llama-cpp/moe_stream_policy.h",
+      "destination": "backend/cpp/llama-cpp/moe_stream_policy.h",
+      "upstream_git_blob_sha": "9861f82d5850bd07ccc67a30a0231ffd8306d40e",
+      "bytes": 12594,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "backend/cpp/llama-cpp/moe_stream_io_test.cpp",
+      "destination": "backend/cpp/llama-cpp/moe_stream_io_test.cpp",
+      "upstream_git_blob_sha": "6a1371bfa63b8d4f8a7b573bd443060af76054cc",
+      "bytes": 9662,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "backend/cpp/llama-cpp/moe_stream_policy_test.cpp",
+      "destination": "backend/cpp/llama-cpp/moe_stream_policy_test.cpp",
+      "upstream_git_blob_sha": "b3e21083dd035124588f3c169a6432b827653c3c",
+      "bytes": 11570,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "backend/cpp/llama-cpp/patches/0002-paged-serving.patch",
+      "destination": "backend/cpp/llama-cpp/patches/0002-paged-serving.patch",
+      "upstream_git_blob_sha": "803d8c146ab63aa407c2de47ecb14429de010cad",
+      "bytes": 36646,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "backend/cpp/llama-cpp/patches/0004-paged-admission-order.patch",
+      "destination": "backend/cpp/llama-cpp/patches/0004-paged-admission-order.patch",
+      "upstream_git_blob_sha": "a399d028e449213ae062b719b5daa7d12b1d0f08",
+      "bytes": 18972,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "core/services/collections/backend/types.go",
+      "destination": "core/services/collections/backend/types.go",
+      "upstream_git_blob_sha": "8cac292e9665264bc54e91ba4df5440dce7fa52e",
+      "bytes": 2871,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "core/services/collections/backend/inprocess.go",
+      "destination": "core/services/collections/backend/inprocess.go",
+      "upstream_git_blob_sha": "1c45859bb7bc54f5f4adca74f2aa12a19ab9156b",
+      "bytes": 14635,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "core/services/collections/service.go",
+      "destination": "core/services/collections/service.go",
+      "upstream_git_blob_sha": "9397d6bde3e7feccbe7af9dfb27b29a1cbbe03c9",
+      "bytes": 11382,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "core/backend/embeddings.go",
+      "destination": "core/backend/embeddings.go",
+      "upstream_git_blob_sha": "eeab5ba2fe093ee4001b88231d4858deda1e4559",
+      "bytes": 8685,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "core/backend/rerank.go",
+      "destination": "core/backend/rerank.go",
+      "upstream_git_blob_sha": "bcbf14cc0c1ea4d9d242191d037a4cba59010fa8",
+      "bytes": 4003,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "core/services/routing/router/rerank.go",
+      "destination": "core/services/routing/router/rerank.go",
+      "upstream_git_blob_sha": "d59ca275689d5deb8ff64a44b4be9491faa29e9d",
+      "bytes": 4278,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "core/services/nodes/router_memory_fit.go",
+      "destination": "core/services/nodes/router_memory_fit.go",
+      "upstream_git_blob_sha": "9e6eb776b6292c11336c7bda1430301f797066d7",
+      "bytes": 16043,
+      "license": "MIT"
+    },
+    {
+      "upstream_path": "core/application/failover_distributed.go",
+      "destination": "core/application/failover_distributed.go",
+      "upstream_git_blob_sha": "128aa566a8dea235e0ec477a91f755b6ce3de68f",
+      "bytes": 3555,
+      "license": "MIT"
+    }
+  ]
+}
