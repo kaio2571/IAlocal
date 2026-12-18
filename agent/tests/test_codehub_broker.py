@@ -48,6 +48,7 @@ class CodehubToolBrokerTests(unittest.TestCase):
             **expected_scope,
             "approved": True,
             "approval_id": hashlib.sha256(approval_ref.encode("utf-8")).hexdigest()[:32],
+            "issued_at": dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z"),
             "expires_at": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)).isoformat().replace("+00:00", "Z"),
         }
 
@@ -216,6 +217,7 @@ class CodehubToolBrokerTests(unittest.TestCase):
                 "approved": True,
                 "approved_by": "another-user",
                 "approval_id": hashlib.sha256(reference.encode("utf-8")).hexdigest()[:32],
+                "issued_at": dt.datetime.now(dt.timezone.utc).isoformat(),
                 "expires_at": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)).isoformat(),
             }
 
