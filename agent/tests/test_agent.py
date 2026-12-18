@@ -1719,6 +1719,130 @@ class HttpSecurityTests(unittest.TestCase):
             self.assertEqual(status, 400)
             self.assertEqual(json.loads(body)["error"], "invalid_codehub_request")
 
+    def test_codehub_agent_models_requires_session_and_lists_local_ollama_models(self):
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:4b"}], True)):
+            base_headers = {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }
+            status, _, body = self.request("GET", "/v1/codehub/agent/models", base_headers)
+            self.assertEqual(status, 401)
+            self.assertEqual(json.loads(body)["error"], "codehub_session_required")
+
+            headers = self._codehub_session_headers()
+            status, _, body = self.request("GET", "/v1/codehub/agent/models", headers)
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(result["provider"], "ollama")
+        self.assertEqual(result["models"], ["qwen3:4b"])
+
+    def test_codehub_agent_inspect_runs_read_only_tool_cycle_and_closes_task(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            ai_root = root / "AI"
+            projects_root = root / "projects"
+            projects_root.mkdir()
+            service = agent.codehub.Codehub(ai_root)
+            created = service.create_repository(str(projects_root), "inspection-project")
+            project_id = created["project"]["project_id"]
+            worktree = service.create_worktree(project_id, "agent/read-only-inspection")
+            worktree_id = worktree["worktree_id"]
+            headers = None
+            model_calls = []
+
+            def fake_ollama_chat(model, messages, **kwargs):
+                model_calls.append((model, messages, kwargs))
+                self.assertEqual(model, "qwen3:4b")
+                self.assertTrue(kwargs["tools"])
+                self.assertEqual(
+                    {item["function"]["name"] for item in kwargs["tools"]},
+                    {
+                        "codehub_project_status",
+                        "codehub_list_files",
+                        "codehub_read_file",
+                        "codehub_get_diff",
+                    },
+                )
+                self.assertFalse(any("grant_token" in json.dumps(item) for item in messages))
+                if len(model_calls) == 1:
+                    return {
+                        "content": "",
+                        "tool_calls": [{
+                            "type": "function",
+                            "function": {
+                                "name": "codehub_read_file",
+                                "arguments": {"path": "README.md"},
+                            },
+                        }],
+                    }
+                self.assertEqual(messages[-1]["role"], "tool")
+                self.assertEqual(messages[-1]["tool_name"], "codehub_read_file")
+                self.assertIn("inspection-project", messages[-1]["content"])
+                return {
+                    "content": "O README identifica o projeto e a branch isolada. Nenhum arquivo foi modificado.",
+                    "tool_calls": [],
+                }
+
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": str(ai_root)}), \
+                 mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:4b"}], True)), \
+                 mock.patch.object(agent, "ollama_chat", side_effect=fake_ollama_chat):
+                headers = self._codehub_session_headers()
+                status, _, body = self.request(
+                    "POST", "/v1/codehub/agent/inspect", headers,
+                    {
+                        "project_id": project_id,
+                        "worktree_id": worktree_id,
+                        "model": "qwen3:4b",
+                        "prompt": "Leia o README e resuma o objetivo do projeto.",
+                    },
+                )
+
+            self.assertEqual(status, 200)
+            result = json.loads(body)
+            self.assertTrue(result["read_only"])
+            self.assertEqual(result["tool_calls"], 1)
+            self.assertEqual(result["task"]["status"], "completed")
+            self.assertEqual(result["task"]["branch"], "agent/read-only-inspection")
+            self.assertIn("Nenhum arquivo foi modificado", result["answer"])
+            self.assertNotIn("grant_token", result)
+            self.assertEqual(len(model_calls), 2)
+
+            with service._db() as db:
+                task = db.execute(
+                    "SELECT status FROM codehub_tasks WHERE task_id=?",
+                    (result["task"]["task_id"],),
+                ).fetchone()
+                grant = db.execute(
+                    "SELECT status FROM codehub_execution_grants WHERE task_id=?",
+                    (result["task"]["task_id"],),
+                ).fetchone()
+            self.assertEqual(task["status"], "completed")
+            self.assertEqual(grant["status"], "revoked")
+            self.assertEqual(service.project(project_id, worktree_id)["git"]["changes"], [])
+
+    def test_codehub_agent_inspect_rejects_extra_fields_and_uninstalled_models(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            ai_root = Path(temporary) / "AI"
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": str(ai_root)}), \
+                 mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:4b"}], True)):
+                headers = self._codehub_session_headers()
+                status, _, body = self.request(
+                    "POST", "/v1/codehub/agent/inspect", headers,
+                    {"project_id": "1" * 32, "worktree_id": "2" * 32, "model": "qwen3:4b",
+                     "prompt": "Inspecione.", "shell": "forbidden"},
+                )
+                self.assertEqual(status, 400)
+                self.assertEqual(json.loads(body)["error"], "invalid_codehub_request")
+
+                status, _, body = self.request(
+                    "POST", "/v1/codehub/agent/inspect", headers,
+                    {"project_id": "1" * 32, "worktree_id": "2" * 32,
+                     "model": "missing:latest", "prompt": "Inspecione."},
+                )
+            self.assertEqual(status, 404)
+            self.assertEqual(json.loads(body)["error"], "ollama_model_not_available")
+
     def test_codehub_approval_requires_session_and_returns_no_broker_reference(self):
         with tempfile.TemporaryDirectory() as temporary:
             ai_root = Path(temporary) / "AI"
