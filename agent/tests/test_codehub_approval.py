@@ -169,7 +169,7 @@ class CodehubApprovalAuthorityTests(unittest.TestCase):
                 self.authority.verify_approval_ref(reference, self._expected())
 
     def test_approval_signature_detects_database_tampering(self):
-        request, _reference = self._request_and_approve()
+        request, reference = self._request_and_approve()
         connection = sqlite3.connect(self.authority.database_path)
         try:
             connection.execute("DROP TRIGGER approval_events_no_update")
@@ -187,7 +187,7 @@ class CodehubApprovalAuthorityTests(unittest.TestCase):
         with self.assertRaisesRegex(
             codehub_approval.CodehubApprovalError, "approval_event_corrupt"
         ):
-            self.authority.list_pending_requests(self.principal)
+            self.authority.verify_approval_ref(reference, self._expected())
 
     def test_event_ledger_is_append_only_under_normal_sql_operations(self):
         self.authority.request_approval(
