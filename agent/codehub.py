@@ -85,12 +85,13 @@ class Codehub:
         self.database_path = self.state_root / "codehub.sqlite3"
         self.worktrees_root = self.state_root / "worktrees"
         self.checkpoints_root = self.state_root / "checkpoints"
+        self.write_locks_root = self.state_root / "write-locks"
         self._prepare_storage()
         self._initialize_database()
 
     def _prepare_storage(self) -> None:
         self.ai_root.mkdir(parents=True, exist_ok=True)
-        for directory in (self.state_root, self.worktrees_root, self.checkpoints_root):
+        for directory in (self.state_root, self.worktrees_root, self.checkpoints_root, self.write_locks_root):
             if directory.is_symlink():
                 raise CodehubError("codehub_storage_symlink_rejected", 500)
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)

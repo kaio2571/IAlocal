@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -33,11 +35,22 @@ class CodehubToolBrokerTests(unittest.TestCase):
         self.project_id = self.service.register_project(str(self.repo))["project"]["project_id"]
         self.worktree = self.service.create_worktree(self.project_id, "agent/broker-test")
         self.workspace = Path(self.worktree["path"])
-        self.broker = codehub_broker.CodehubToolBroker(self.service)
+        self.broker = codehub_broker.CodehubToolBroker(self.service, approval_verifier=self._approval_verifier)
         self.task = self.broker.create_task(self.project_id, self.worktree["worktree_id"], "Broker integration test")
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def _approval_verifier(self, approval_ref, expected_scope):
+        if not isinstance(approval_ref, str) or not approval_ref.startswith("test-approval:"):
+            raise ValueError("untrusted approval reference")
+        return {
+            **expected_scope,
+            "approved": True,
+            "approval_id": hashlib.sha256(approval_ref.encode("utf-8")).hexdigest()[:32],
+            "issued_at": dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z"),
+            "expires_at": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)).isoformat().replace("+00:00", "Z"),
+        }
 
     @staticmethod
     def _git(root: Path, *args: str) -> str:
@@ -86,7 +99,7 @@ class CodehubToolBrokerTests(unittest.TestCase):
         self.assertFalse((self.repo / "src").exists())
 
     def test_write_requires_grant_approval_hash_precondition_and_idempotency(self):
-        grant = self._grant(approval_ref="user-approval:task-1")
+        grant = self._grant(approval_ref="test-approval:task-1")
         args = {
             "path": "created.txt", "content": "first\n", "expected_sha256": None,
             "must_not_exist": True, "operation_id": "write-created-file-0001",
@@ -185,6 +198,169 @@ class CodehubToolBrokerTests(unittest.TestCase):
         self._git(self.workspace, "commit", "-m", "external commit")
         with self.assertRaisesRegex(codehub_broker.CodehubBrokerError, "stale_workspace_head"):
             self.broker.execute(grant["grant_token"], "codehub.project_status", {})
+
+
+    def test_mutating_grant_fails_closed_without_trusted_approval_verifier(self):
+        broker_without_verifier = codehub_broker.CodehubToolBroker(self.service)
+        with self.assertRaisesRegex(
+            codehub_broker.CodehubBrokerError, "authenticated_approval_authority_unavailable"
+        ):
+            broker_without_verifier.issue_grant(
+                self.task["task_id"], "agent-test", "user-test",
+                allowed_tools=["codehub.write_file"], approval_ref="test-approval:forged",
+            )
+
+    def test_approval_receipt_is_scope_bound_and_single_use(self):
+        def wrong_principal(reference, expected_scope):
+            return {
+                **expected_scope,
+                "approved": True,
+                "approved_by": "another-user",
+                "approval_id": hashlib.sha256(reference.encode("utf-8")).hexdigest()[:32],
+                "issued_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "expires_at": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)).isoformat(),
+            }
+
+        broker_with_bad_verifier = codehub_broker.CodehubToolBroker(
+            self.service, approval_verifier=wrong_principal
+        )
+        with self.assertRaisesRegex(codehub_broker.CodehubBrokerError, "approval_scope_mismatch"):
+            broker_with_bad_verifier.issue_grant(
+                self.task["task_id"], "agent-test", "user-test",
+                allowed_tools=["codehub.write_file"], approval_ref="test-approval:wrong-principal",
+            )
+
+        reference = "test-approval:one-time"
+        grant = self._grant(allowed_tools=["codehub.write_file"], approval_ref=reference)
+        self.broker.revoke_grant(grant["grant"]["grant_id"], "user-test", "test-revoke")
+        with self.assertRaisesRegex(codehub_broker.CodehubBrokerError, "approval_already_used"):
+            self.broker.issue_grant(
+                self.task["task_id"], "agent-test", "user-test",
+                allowed_tools=["codehub.write_file"], approval_ref=reference,
+            )
+
+    def test_concurrent_compare_and_replace_accepts_only_one_matching_hash(self):
+        target = self.workspace / "same.txt"
+        target.write_text("original\n", encoding="utf-8")
+        expected = hashlib.sha256(target.read_bytes()).hexdigest()
+        barrier = threading.Barrier(3)
+        outcomes = []
+        failures = []
+
+        def replace(content):
+            barrier.wait(timeout=3)
+            try:
+                outcomes.append(self.broker._write_file(self.workspace, {
+                    "path": "same.txt", "content": content, "expected_sha256": expected,
+                    "must_not_exist": False,
+                }))
+            except Exception as exc:
+                failures.append(exc)
+
+        workers = [
+            threading.Thread(target=replace, args=("first\n",)),
+            threading.Thread(target=replace, args=("second\n",)),
+        ]
+        for worker in workers:
+            worker.start()
+        barrier.wait(timeout=3)
+        for worker in workers:
+            worker.join(timeout=5)
+        self.assertTrue(all(not worker.is_alive() for worker in workers))
+        self.assertEqual(len(outcomes), 1)
+        self.assertEqual(len(failures), 1)
+        self.assertIsInstance(failures[0], codehub_broker.CodehubBrokerError)
+        self.assertIn(failures[0].code, {"stale_file_version", "file_changed_before_replace"})
+        self.assertIn(target.read_text(encoding="utf-8"), {"first\n", "second\n"})
+
+    def test_byte_budget_reservation_blocks_concurrent_overcommit(self):
+        payload = self.workspace / "payload.bin"
+        payload.write_bytes(b"12345678")
+        grant = self._grant(allowed_tools=["codehub.read_file"], max_bytes=10)
+        entered = threading.Event()
+        release = threading.Event()
+        original_dispatch = self.broker._dispatch
+        first_result, first_error = [], []
+
+        def delayed_dispatch(tool_id, args, grant_row, envelope):
+            entered.set()
+            if not release.wait(timeout=5):
+                raise RuntimeError("test dispatch release timed out")
+            return original_dispatch(tool_id, args, grant_row, envelope)
+
+        self.broker._dispatch = delayed_dispatch
+
+        def first_read():
+            try:
+                first_result.append(self.broker.execute(
+                    grant["grant_token"], "codehub.read_file", {"path": "payload.bin", "max_bytes": 8}
+                ))
+            except Exception as exc:
+                first_error.append(exc)
+
+        worker = threading.Thread(target=first_read)
+        worker.start()
+        self.assertTrue(entered.wait(timeout=3))
+        with self.assertRaisesRegex(codehub_broker.CodehubBrokerError, "grant_byte_budget_exceeded"):
+            self.broker.execute(
+                grant["grant_token"], "codehub.read_file", {"path": "payload.bin", "max_bytes": 8}
+            )
+        release.set()
+        worker.join(timeout=5)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(first_error)
+        self.assertEqual(first_result[0]["data"]["size_bytes"], 8)
+        with self.service._db() as db:
+            row = db.execute(
+                "SELECT bytes_used,bytes_reserved FROM codehub_execution_grants WHERE grant_id=?",
+                (grant["grant"]["grant_id"],),
+            ).fetchone()
+        self.assertEqual(row["bytes_used"], 8)
+        self.assertEqual(row["bytes_reserved"], 0)
+
+    def test_manifest_concurrency_limit_is_enforced(self):
+        grant = self._grant(allowed_tools=["codehub.write_file"], max_bytes=16)
+        entered = threading.Event()
+        release = threading.Event()
+        original_dispatch = self.broker._dispatch
+        first_result, first_error = [], []
+
+        def delayed_dispatch(tool_id, args, grant_row, envelope):
+            entered.set()
+            if not release.wait(timeout=5):
+                raise RuntimeError("test dispatch release timed out")
+            return original_dispatch(tool_id, args, grant_row, envelope)
+
+        self.broker._dispatch = delayed_dispatch
+
+        def first_write():
+            try:
+                first_result.append(self.broker.execute(
+                    grant["grant_token"], "codehub.write_file", {
+                        "path": "first.txt", "content": "first", "expected_sha256": None,
+                        "must_not_exist": True, "operation_id": "concurrency-write-0001",
+                    }
+                ))
+            except Exception as exc:
+                first_error.append(exc)
+
+        worker = threading.Thread(target=first_write)
+        worker.start()
+        self.assertTrue(entered.wait(timeout=3))
+        with self.assertRaisesRegex(codehub_broker.CodehubBrokerError, "tool_concurrency_limit"):
+            self.broker.execute(
+                grant["grant_token"], "codehub.write_file", {
+                    "path": "second.txt", "content": "other", "expected_sha256": None,
+                    "must_not_exist": True, "operation_id": "concurrency-write-0002",
+                }
+            )
+        release.set()
+        worker.join(timeout=5)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(first_error)
+        self.assertTrue(first_result[0]["data"]["changed"])
+        self.assertTrue((self.workspace / "first.txt").exists())
+        self.assertFalse((self.workspace / "second.txt").exists())
 
 
 if __name__ == "__main__":

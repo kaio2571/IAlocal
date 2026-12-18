@@ -7,19 +7,22 @@ The trusted orchestrator keeps the opaque token outside model-visible context.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import fcntl
 import hashlib
 import hmac
 import json
 import os
 import re
 import secrets
+import sqlite3
 import stat
 import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import codehub
 import platform_contracts
@@ -27,12 +30,13 @@ import platform_contracts
 CONTRACT_VERSION = "0.2.0"
 MANIFEST_VERSION = "1.0.0"
 POLICY_REVISION = "codehub-agent-policy-v1"
-BROKER_SCHEMA_VERSION = 1
+BROKER_SCHEMA_VERSION = 2
 DEFAULT_TTL_SECONDS = 900
 MAX_TTL_SECONDS = 3600
 DEFAULT_MAX_CALLS = 80
 MAX_CALLS = 200
 MAX_GRANT_BYTES = 20 * 1024 * 1024
+MAX_APPROVAL_TTL_SECONDS = 900
 MAX_READ_BYTES = 256 * 1024
 MAX_WRITE_BYTES = 1024 * 1024
 MAX_DIFF_BYTES = 256 * 1024
@@ -263,9 +267,17 @@ def _manifests() -> list[dict[str, Any]]:
 class CodehubToolBroker:
     """Internal broker. Only a trusted local orchestrator may issue grants."""
 
-    def __init__(self, service: codehub.Codehub, policy_revision: str = POLICY_REVISION) -> None:
+    def __init__(
+        self,
+        service: codehub.Codehub,
+        policy_revision: str = POLICY_REVISION,
+        approval_verifier: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None,
+    ) -> None:
         self.service = service
         self.policy_revision = policy_revision
+        # Mutation grants fail closed unless the trusted host injects an
+        # verifier that authenticates the issuer and validates explicit approval.
+        self.approval_verifier = approval_verifier
         self._initialize_schema()
 
     def _initialize_schema(self) -> None:
@@ -305,6 +317,7 @@ class CodehubToolBroker:
                     calls_used INTEGER NOT NULL DEFAULT 0 CHECK(calls_used >= 0),
                     max_bytes INTEGER NOT NULL CHECK(max_bytes >= 1),
                     bytes_used INTEGER NOT NULL DEFAULT 0 CHECK(bytes_used >= 0),
+                    bytes_reserved INTEGER NOT NULL DEFAULT 0 CHECK(bytes_reserved >= 0),
                     issued_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_codehub_grants_task
@@ -335,7 +348,27 @@ class CodehubToolBroker:
                     created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
                     PRIMARY KEY(grant_id,operation_id)
                 );
+                CREATE TABLE IF NOT EXISTS codehub_tool_active_invocations (
+                    invocation_id TEXT PRIMARY KEY, grant_id TEXT NOT NULL,
+                    tool_id TEXT NOT NULL, reserved_bytes INTEGER NOT NULL DEFAULT 0,
+                    expires_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_codehub_active_tool
+                    ON codehub_tool_active_invocations(grant_id,tool_id,expires_at);
+                CREATE TABLE IF NOT EXISTS codehub_approval_uses (
+                    approval_id TEXT PRIMARY KEY, grant_id TEXT NOT NULL,
+                    approved_by TEXT NOT NULL, used_at TEXT NOT NULL
+                );
+                CREATE TRIGGER IF NOT EXISTS codehub_approval_uses_no_update
+                    BEFORE UPDATE ON codehub_approval_uses
+                    BEGIN SELECT RAISE(ABORT,'approval_uses_are_append_only'); END;
+                CREATE TRIGGER IF NOT EXISTS codehub_approval_uses_no_delete
+                    BEFORE DELETE ON codehub_approval_uses
+                    BEGIN SELECT RAISE(ABORT,'approval_uses_are_append_only'); END;
             """)
+            grant_columns = {row["name"] for row in db.execute("PRAGMA table_info(codehub_execution_grants)")}
+            if "bytes_reserved" not in grant_columns:
+                db.execute("ALTER TABLE codehub_execution_grants ADD COLUMN bytes_reserved INTEGER NOT NULL DEFAULT 0 CHECK(bytes_reserved >= 0)")
             db.execute(
                 "INSERT OR REPLACE INTO codehub_broker_meta(key,value) VALUES('schema_version',?)",
                 (str(BROKER_SCHEMA_VERSION),),
@@ -362,6 +395,57 @@ class CodehubToolBroker:
                 "SELECT manifest_json FROM codehub_tool_manifests WHERE status='active' ORDER BY tool_id"
             ).fetchall()
         return [json.loads(row["manifest_json"]) for row in rows]
+
+    def _verified_approval(
+        self, approval_ref: str, expected: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Validate a host-authenticated, explicit, short-lived approval receipt.
+
+        The callback is a trust boundary: it must authenticate the principal and
+        verify the signature/decision issued by the local approval UI or authority.
+        A free-form reference is never accepted as proof by this broker.
+        """
+        if self.approval_verifier is None:
+            raise CodehubBrokerError("authenticated_approval_authority_unavailable", 503)
+        if not isinstance(approval_ref, str) or not approval_ref.strip() or len(approval_ref) > 512:
+            raise CodehubBrokerError("mutation_approval_reference_required", 403)
+        try:
+            decision = self.approval_verifier(approval_ref, dict(expected))
+        except Exception:
+            raise CodehubBrokerError("approval_verification_failed", 403) from None
+        if not isinstance(decision, dict) or decision.get("approved") is not True:
+            raise CodehubBrokerError("approval_not_granted", 403)
+        approval_id = decision.get("approval_id")
+        if not isinstance(approval_id, str) or not codehub._ID_RE.fullmatch(approval_id):
+            raise CodehubBrokerError("approval_receipt_invalid", 403)
+        required_match = (
+            "approved_by", "task_id", "project_id", "worktree_id", "snapshot_id"
+        )
+        if any(decision.get(key) != expected[key] for key in required_match):
+            raise CodehubBrokerError("approval_scope_mismatch", 403)
+        approved_tools = decision.get("tool_ids")
+        if (
+            not isinstance(approved_tools, list)
+            or any(not isinstance(tool, str) for tool in approved_tools)
+            or len(set(approved_tools)) != len(approved_tools)
+            or not set(expected["tool_ids"]).issubset(set(approved_tools))
+        ):
+            raise CodehubBrokerError("approval_tool_scope_mismatch", 403)
+        try:
+            issued_at = _parse_ts(decision["issued_at"])
+            expires_at = _parse_ts(decision["expires_at"])
+        except (KeyError, TypeError, ValueError):
+            raise CodehubBrokerError("approval_expiry_invalid", 403) from None
+        now = _now()
+        if (
+            issued_at.tzinfo is None
+            or expires_at.tzinfo is None
+            or issued_at > now + dt.timedelta(seconds=5)
+            or expires_at <= now
+            or expires_at > issued_at + dt.timedelta(seconds=MAX_APPROVAL_TTL_SECONDS)
+        ):
+            raise CodehubBrokerError("approval_expired_or_too_long", 403)
+        return {"approval_id": approval_id, "approved_by": decision["approved_by"]}
 
     def create_task(self, project_id: str, worktree_id: str, goal: str) -> dict[str, Any]:
         """Create the minimal Gate A task anchor. This is not a public/model tool."""
@@ -429,8 +513,16 @@ class CodehubToolBroker:
         if not selected or len(set(selected)) != len(selected) or any(item not in manifests for item in selected):
             raise CodehubBrokerError("invalid_tool_selection")
         mutating = any(manifests[item]["mutating"] for item in selected)
-        if mutating and (not isinstance(approval_ref, str) or not approval_ref.strip() or len(approval_ref) > 512):
-            raise CodehubBrokerError("mutation_approval_reference_required", 403)
+        approval = None
+        if mutating:
+            approval = self._verified_approval(approval_ref or "", {
+                "approved_by": issuer_id,
+                "task_id": task_id,
+                "project_id": task["project_id"],
+                "worktree_id": task["worktree_id"],
+                "snapshot_id": head,
+                "tool_ids": sorted(selected),
+            })
 
         issued, expires = _now(), _now() + dt.timedelta(seconds=ttl_seconds)
         grant_id, token = uuid.uuid4().hex, secrets.token_urlsafe(32)
@@ -457,7 +549,7 @@ class CodehubToolBroker:
             "constraints": {"max_calls": max_calls, "max_bytes": max_bytes,
                             "max_duration_ms": ttl_seconds * 1000, "max_cpu_seconds": None,
                             "max_memory_bytes": None, "network_policy": "disabled"},
-            "approval_refs": [approval_ref] if mutating and approval_ref else [],
+            "approval_refs": [approval["approval_id"]] if approval else [],
             "issued_at": _ts(issued), "expires_at": _ts(expires), "revoked_at": None,
             "policy_revision": self.policy_revision, "decision_ref": None,
         }
@@ -486,11 +578,19 @@ class CodehubToolBroker:
             db.execute(
                 """INSERT INTO codehub_execution_grants(
                     grant_id,token_sha256,envelope_json,project_id,task_id,worktree_id,status,
-                    max_calls,calls_used,max_bytes,bytes_used,issued_at,expires_at,revoked_at
-                ) VALUES(?,?,?,?,?,?,'issued',?,0,?,0,?,?,NULL)""",
+                    max_calls,calls_used,max_bytes,bytes_used,bytes_reserved,issued_at,expires_at,revoked_at
+                ) VALUES(?,?,?,?,?,?,'issued',?,0,?,0,0,?,?,NULL)""",
                 (grant_id, _sha(token.encode()), _json(envelope), task["project_id"], task_id,
                  task["worktree_id"], max_calls, max_bytes, now, _ts(expires)),
             )
+            if approval:
+                try:
+                    db.execute(
+                        "INSERT INTO codehub_approval_uses(approval_id,grant_id,approved_by,used_at) VALUES(?,?,?,?)",
+                        (approval["approval_id"], grant_id, approval["approved_by"], now),
+                    )
+                except sqlite3.IntegrityError:
+                    raise CodehubBrokerError("approval_already_used", 409) from None
             self.service._record_event(db, task["project_id"], "EXECUTION_GRANT_ISSUED", {
                 "grant_id": grant_id, "task_id": task_id, "agent_id": agent_id,
                 "capabilities": capabilities, "tool_ids": sorted(selected),
@@ -541,7 +641,9 @@ class CodehubToolBroker:
         ):
             raise CodehubBrokerError("idempotency_key_required")
         invocation_id, arguments_hash = uuid.uuid4().hex, _sha(encoded)
-        grant, envelope = self._reserve(grant_token, manifest, arguments_hash, invocation_id, operation_id)
+        grant, envelope, reserved_bytes = self._reserve(
+            grant_token, manifest, arguments_hash, invocation_id, operation_id, args
+        )
         started, started_at = time.monotonic(), _ts()
         try:
             result = self._dispatch(tool_id, args, grant, envelope)
@@ -550,15 +652,15 @@ class CodehubToolBroker:
                 raise CodehubBrokerError("tool_output_too_large", 413)
             byte_count = self._bytes_for_result(tool_id, result)
             self._finish(grant, invocation_id, operation_id, tool_id, arguments_hash,
-                         "succeeded", None, _sha(result_bytes), int((time.monotonic()-started)*1000), byte_count)
+                         "succeeded", None, _sha(result_bytes), int((time.monotonic()-started)*1000), byte_count, reserved_bytes)
             return {"ok": True, "invocation_id": invocation_id, "tool_id": tool_id, "data": result}
         except codehub.CodehubError as exc:
             self._finish(grant, invocation_id, operation_id, tool_id, arguments_hash,
-                         "failed", exc.code, None, int((time.monotonic()-started)*1000), 0)
+                         "failed", exc.code, None, int((time.monotonic()-started)*1000), 0, reserved_bytes)
             raise CodehubBrokerError(exc.code, exc.status, exc.detail) from None
         except Exception:
             self._finish(grant, invocation_id, operation_id, tool_id, arguments_hash,
-                         "failed", "tool_execution_failed", None, int((time.monotonic()-started)*1000), 0)
+                         "failed", "tool_execution_failed", None, int((time.monotonic()-started)*1000), 0, reserved_bytes)
             raise CodehubBrokerError("tool_execution_failed", 500) from None
 
     def _validate_arguments(self, manifest: dict[str, Any], arguments: Any) -> dict[str, Any]:
@@ -597,11 +699,24 @@ class CodehubToolBroker:
                 raise CodehubBrokerError("invalid_stage_paths")
         return dict(arguments)
 
+    def _reservation_bytes(self, manifest: dict[str, Any], arguments: dict[str, Any]) -> int:
+        tool_id = manifest["tool_id"]
+        if tool_id == "codehub.read_file":
+            return int(arguments.get("max_bytes", MAX_READ_BYTES))
+        if tool_id == "codehub.get_diff":
+            return MAX_DIFF_BYTES
+        if tool_id == "codehub.write_file":
+            return len(arguments["content"].encode("utf-8"))
+        return 0
+
     def _reserve(
         self, token: str, manifest: dict[str, Any], arguments_hash: str,
-        invocation_id: str, operation_id: str | None,
-    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        invocation_id: str, operation_id: str | None, arguments: dict[str, Any],
+    ) -> tuple[dict[str, Any], dict[str, Any], int]:
         token_hash = _sha(token.encode("utf-8"))
+        reservation_bytes = self._reservation_bytes(manifest, arguments)
+        now = _now()
+        expires_at = _ts(now + dt.timedelta(milliseconds=int(manifest["timeout_ms"]) + 5000))
         with self.service._db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
@@ -615,9 +730,9 @@ class CodehubToolBroker:
             platform_contracts.validate_record("execution_grant", envelope, schema_path=_SCHEMA_PATH)
             if envelope["status"] != "issued" or envelope["policy_revision"] != self.policy_revision:
                 raise CodehubBrokerError("grant_policy_mismatch", 403)
-            if _now() >= _parse_ts(row["expires_at"]):
+            if now >= _parse_ts(row["expires_at"]):
                 raise CodehubBrokerError("grant_expired", 403)
-            elapsed = int((_now() - _parse_ts(row["issued_at"])).total_seconds() * 1000)
+            elapsed = int((now - _parse_ts(row["issued_at"])).total_seconds() * 1000)
             if elapsed > envelope["constraints"]["max_duration_ms"]:
                 raise CodehubBrokerError("grant_duration_exceeded", 403)
             allowed = {item["tool_id"] for item in envelope["operations"] if item["operation"] == "execute"}
@@ -625,8 +740,40 @@ class CodehubToolBroker:
                 raise CodehubBrokerError("tool_not_granted", 403)
             if not set(manifest["required_capabilities"]).issubset(set(envelope["capabilities"])):
                 raise CodehubBrokerError("capability_not_granted", 403)
-            if row["calls_used"] >= row["max_calls"] or row["bytes_used"] >= row["max_bytes"]:
-                raise CodehubBrokerError("grant_budget_exceeded", 429)
+
+            # Expired leases recover reservations left by a process crash.
+            expired = db.execute(
+                "SELECT invocation_id,reserved_bytes FROM codehub_tool_active_invocations "
+                "WHERE grant_id=? AND expires_at<=?",
+                (row["grant_id"], _ts(now)),
+            ).fetchall()
+            for lease in expired:
+                db.execute(
+                    "UPDATE codehub_execution_grants SET bytes_reserved=MAX(0,bytes_reserved-?) WHERE grant_id=?",
+                    (lease["reserved_bytes"], row["grant_id"]),
+                )
+                db.execute(
+                    "DELETE FROM codehub_tool_active_invocations WHERE invocation_id=?",
+                    (lease["invocation_id"],),
+                )
+
+            # Refresh counters after expired lease cleanup; the initial row
+            # snapshot predates the transactional reservation recovery above.
+            row = db.execute(
+                "SELECT * FROM codehub_execution_grants WHERE grant_id=?", (row["grant_id"],)
+            ).fetchone()
+            active_count = db.execute(
+                "SELECT COUNT(*) FROM codehub_tool_active_invocations WHERE grant_id=? AND tool_id=?",
+                (row["grant_id"], manifest["tool_id"]),
+            ).fetchone()[0]
+            concurrency_limit = int(manifest["resource_limits"].get("max_concurrency", 1))
+            if active_count >= concurrency_limit:
+                raise CodehubBrokerError("tool_concurrency_limit", 429)
+            if row["bytes_used"] + row["bytes_reserved"] + reservation_bytes > row["max_bytes"]:
+                raise CodehubBrokerError("grant_byte_budget_exceeded", 429)
+            if row["calls_used"] >= row["max_calls"]:
+                raise CodehubBrokerError("grant_call_budget_exceeded", 429)
+
             if operation_id:
                 previous = db.execute(
                     "SELECT * FROM codehub_tool_operations WHERE grant_id=? AND operation_id=?",
@@ -642,12 +789,17 @@ class CodehubToolBroker:
                        VALUES(?,?,?,?, 'started', ?, ?)""",
                     (row["grant_id"], operation_id, manifest["tool_id"], arguments_hash, _ts(), _ts()),
                 )
+
             updated = db.execute(
-                "UPDATE codehub_execution_grants SET calls_used=calls_used+1 WHERE grant_id=? AND status='issued' AND calls_used<max_calls",
-                (row["grant_id"],),
+                """UPDATE codehub_execution_grants
+                   SET calls_used=calls_used+1,bytes_reserved=bytes_reserved+?
+                   WHERE grant_id=? AND status='issued' AND calls_used<max_calls
+                     AND bytes_used+bytes_reserved+?<=max_bytes""",
+                (reservation_bytes, row["grant_id"], reservation_bytes),
             )
             if updated.rowcount != 1:
-                raise CodehubBrokerError("grant_call_budget_exceeded", 429)
+                raise CodehubBrokerError("grant_budget_or_call_limit_exceeded", 429)
+
             db.execute(
                 """INSERT INTO codehub_tool_invocations(
                     invocation_id,phase,grant_id,task_id,project_id,actor_id,tool_id,
@@ -657,7 +809,14 @@ class CodehubToolBroker:
                  envelope["subject"]["principal_id"], manifest["tool_id"], operation_id,
                  arguments_hash, "accepted", _ts(), _ts()),
             )
+            db.execute(
+                """INSERT INTO codehub_tool_active_invocations(
+                    invocation_id,grant_id,tool_id,reserved_bytes,expires_at
+                ) VALUES(?,?,?,?,?)""",
+                (invocation_id, row["grant_id"], manifest["tool_id"], reservation_bytes, expires_at),
+            )
             grant = dict(row)
+
         try:
             self._workspace(grant, envelope)
         except codehub.CodehubError as exc:
@@ -671,13 +830,21 @@ class CodehubToolBroker:
                      envelope["subject"]["principal_id"], manifest["tool_id"], operation_id,
                      arguments_hash, exc.code, _ts(), _ts(), _ts()),
                 )
+                db.execute(
+                    "UPDATE codehub_execution_grants SET bytes_reserved=MAX(0,bytes_reserved-?) WHERE grant_id=?",
+                    (reservation_bytes, grant["grant_id"]),
+                )
+                db.execute(
+                    "DELETE FROM codehub_tool_active_invocations WHERE invocation_id=?",
+                    (invocation_id,),
+                )
                 if operation_id:
                     db.execute(
                         "UPDATE codehub_tool_operations SET status='failed',updated_at=? WHERE grant_id=? AND operation_id=?",
                         (_ts(), grant["grant_id"], operation_id),
                     )
             raise
-        return grant, envelope
+        return grant, envelope, reservation_bytes
 
     def _workspace(self, grant: dict[str, Any], envelope: dict[str, Any]) -> tuple[Path, dict[str, Any]]:
         with self.service._db() as db:
@@ -851,6 +1018,29 @@ class CodehubToolBroker:
                 "size_bytes": len(bounded), "truncated": truncated,
                 "staged_paths": staged_paths, "unstaged_paths": unstaged_paths}
 
+    @contextlib.contextmanager
+    def _write_lock(self, root: Path, parts: tuple[str, ...]):
+        """Serialize Codehub writes to the same repository path across processes."""
+        lock_root = self.service.write_locks_root
+        if lock_root.is_symlink():
+            raise CodehubBrokerError("write_lock_directory_symlink_rejected", 500)
+        lock_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        key = _sha((str(root.resolve(strict=True)) + "\\0" + "/".join(parts)).encode("utf-8"))
+        lock_path = lock_root / (key + ".lock")
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+        descriptor = os.open(lock_path, flags, 0o600)
+        try:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise CodehubBrokerError("write_lock_file_invalid", 500)
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
+
     def _write_file(self, root: Path, args: dict[str, Any]) -> dict[str, Any]:
         parts = _parts(args["path"])
         data = args["content"].encode("utf-8")
@@ -862,56 +1052,87 @@ class CodehubToolBroker:
         parent, name = self._open_parent(root, parts)
         temp = ".codehub-write-" + uuid.uuid4().hex
         temp_fd = None
-        try:
+
+        def read_and_verify(expected_info: os.stat_result) -> bytes:
+            fd = None
             try:
-                info = os.stat(name, dir_fd=parent, follow_symlinks=False)
-            except FileNotFoundError:
-                info = None
-            if create_only and info is not None:
-                raise CodehubBrokerError("file_already_exists", 409)
-            if not create_only:
-                if info is None or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                    raise CodehubBrokerError("replace_regular_file_required", 409)
-                current_fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=parent)
-                try:
-                    old = bytearray()
-                    while True:
-                        chunk = os.read(current_fd, 65536)
-                        if not chunk:
-                            break
-                        old.extend(chunk)
-                        if len(old) > MAX_WRITE_BYTES * 4:
-                            raise CodehubBrokerError("file_replace_limit_exceeded", 413)
-                    after = os.fstat(current_fd)
-                    if (info.st_dev, info.st_ino) != (after.st_dev, after.st_ino):
-                        raise CodehubBrokerError("file_changed_before_write", 409)
-                finally:
-                    os.close(current_fd)
-                if not hmac.compare_digest(_sha(bytes(old)), expected):
-                    raise CodehubBrokerError("stale_file_version", 409)
-                mode = stat.S_IMODE(info.st_mode) & 0o777
-            else:
-                mode = 0o600
-            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-            temp_fd = os.open(temp, flags, mode or 0o600, dir_fd=parent)
-            view = memoryview(data)
-            while view:
-                written = os.write(temp_fd, view)
-                view = view[written:]
-            os.fsync(temp_fd)
-            os.close(temp_fd)
-            temp_fd = None
-            if create_only:
-                # Atomic no-overwrite creation; concurrent creation fails closed.
-                os.link(temp, name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
-                os.unlink(temp, dir_fd=parent)
-            else:
-                latest = os.stat(name, dir_fd=parent, follow_symlinks=False)
-                if info is None or (latest.st_dev, latest.st_ino) != (info.st_dev, info.st_ino):
+                fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0), dir_fd=parent)
+                before = os.fstat(fd)
+                identity = (expected_info.st_dev, expected_info.st_ino, expected_info.st_size,
+                            expected_info.st_mtime_ns, expected_info.st_ctime_ns)
+                observed = (before.st_dev, before.st_ino, before.st_size,
+                            before.st_mtime_ns, before.st_ctime_ns)
+                if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or observed != identity:
                     raise CodehubBrokerError("file_changed_before_replace", 409)
-                os.replace(temp, name, src_dir_fd=parent, dst_dir_fd=parent)
-            os.fsync(parent)
-            return {"path": "/".join(parts), "changed": True, "sha256": _sha(data), "size_bytes": len(data)}
+                chunks = bytearray()
+                while True:
+                    chunk = os.read(fd, 65536)
+                    if not chunk:
+                        break
+                    chunks.extend(chunk)
+                    if len(chunks) > MAX_WRITE_BYTES * 4:
+                        raise CodehubBrokerError("file_replace_limit_exceeded", 413)
+                after = os.fstat(fd)
+                final = (after.st_dev, after.st_ino, after.st_size,
+                         after.st_mtime_ns, after.st_ctime_ns)
+                if final != observed or len(chunks) != after.st_size:
+                    raise CodehubBrokerError("file_changed_before_replace", 409)
+                return bytes(chunks)
+            except OSError:
+                raise CodehubBrokerError("file_changed_before_replace", 409) from None
+            finally:
+                if fd is not None:
+                    os.close(fd)
+
+        try:
+            with self._write_lock(root, parts):
+                try:
+                    info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                except FileNotFoundError:
+                    info = None
+                if create_only and info is not None:
+                    raise CodehubBrokerError("file_already_exists", 409)
+                if not create_only:
+                    if info is None or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                        raise CodehubBrokerError("replace_regular_file_required", 409)
+                    old = read_and_verify(info)
+                    if not hmac.compare_digest(_sha(old), expected):
+                        raise CodehubBrokerError("stale_file_version", 409)
+                    mode = stat.S_IMODE(info.st_mode) & 0o777
+                else:
+                    mode = 0o600
+
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+                temp_fd = os.open(temp, flags, mode or 0o600, dir_fd=parent)
+                view = memoryview(data)
+                while view:
+                    written = os.write(temp_fd, view)
+                    if written <= 0:
+                        raise CodehubBrokerError("file_write_failed", 409)
+                    view = view[written:]
+                os.fsync(temp_fd)
+                os.close(temp_fd)
+                temp_fd = None
+
+                if create_only:
+                    # Atomic no-overwrite creation; concurrent creation fails closed.
+                    os.link(temp, name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+                    os.unlink(temp, dir_fd=parent)
+                else:
+                    latest = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                    latest_identity = (latest.st_dev, latest.st_ino, latest.st_size,
+                                       latest.st_mtime_ns, latest.st_ctime_ns)
+                    original_identity = (info.st_dev, info.st_ino, info.st_size,
+                                         info.st_mtime_ns, info.st_ctime_ns)
+                    if latest_identity != original_identity:
+                        raise CodehubBrokerError("file_changed_before_replace", 409)
+                    latest_bytes = read_and_verify(info)
+                    if not hmac.compare_digest(_sha(latest_bytes), expected):
+                        raise CodehubBrokerError("stale_file_version", 409)
+                    os.replace(temp, name, src_dir_fd=parent, dst_dir_fd=parent)
+
+                os.fsync(parent)
+                return {"path": "/".join(parts), "changed": True, "sha256": _sha(data), "size_bytes": len(data)}
         except FileExistsError:
             raise CodehubBrokerError("file_already_exists", 409) from None
         except OSError:
@@ -1006,9 +1227,17 @@ class CodehubToolBroker:
     def _finish(
         self, grant: dict[str, Any], invocation_id: str, operation_id: str | None,
         tool_id: str, arguments_hash: str, phase: str, error_code: str | None,
-        result_hash: str | None, duration_ms: int, byte_count: int,
+        result_hash: str | None, duration_ms: int, byte_count: int, reserved_bytes: int,
     ) -> None:
         with self.service._db() as db:
+            db.execute(
+                "UPDATE codehub_execution_grants SET bytes_reserved=MAX(0,bytes_reserved-?),bytes_used=bytes_used+? WHERE grant_id=?",
+                (reserved_bytes, byte_count, grant["grant_id"]),
+            )
+            db.execute(
+                "DELETE FROM codehub_tool_active_invocations WHERE invocation_id=?",
+                (invocation_id,),
+            )
             db.execute(
                 """INSERT INTO codehub_tool_invocations(
                     invocation_id,phase,grant_id,task_id,project_id,actor_id,tool_id,
@@ -1020,11 +1249,6 @@ class CodehubToolBroker:
                  operation_id, arguments_hash, error_code or "ok", result_hash,
                  _ts(), _ts(), max(0, duration_ms), _ts()),
             )
-            if byte_count:
-                db.execute(
-                    "UPDATE codehub_execution_grants SET bytes_used=bytes_used+? WHERE grant_id=?",
-                    (byte_count, grant["grant_id"]),
-                )
             if operation_id:
                 db.execute(
                     "UPDATE codehub_tool_operations SET status=?,updated_at=? WHERE grant_id=? AND operation_id=?",
