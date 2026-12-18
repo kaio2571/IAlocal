@@ -135,7 +135,10 @@ class AdaptiveContextResolver:
 
         combined = " ".join(user_texts)
         normalized_text = _normalize(combined)
-        explicit_intent = bool(_DEVELOPMENT_SIGNALS.search(combined))
+        # Only the current user turn can start a new CodeHub inspection.
+        # Earlier turns disambiguate projects but cannot force repository access
+        # for an unrelated question later in the same conversation.
+        explicit_intent = bool(_DEVELOPMENT_SIGNALS.search(latest))
         continuation = bool(_CONTINUATION_SIGNALS.search(latest))
         if not explicit_intent and not (binding and continuation):
             return {"status": "skipped", "reason": "no_development_intent"}
