@@ -80,6 +80,22 @@ class ContextAssociationGraph:
                 "CREATE INDEX IF NOT EXISTS associations_project_idx "
                 "ON associations(project_id, worktree_id)"
             )
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS association_observations (
+                    conversation_id TEXT NOT NULL,
+                    project_id TEXT NOT NULL,
+                    worktree_id TEXT NOT NULL,
+                    term TEXT NOT NULL,
+                    weight REAL NOT NULL,
+                    observations INTEGER NOT NULL,
+                    last_seen REAL NOT NULL,
+                    PRIMARY KEY(conversation_id, project_id, worktree_id, term)
+                )
+            """)
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS association_observations_project_idx "
+                "ON association_observations(project_id, worktree_id, term)"
+            )
         try:
             os.chmod(self.database_path, 0o600)
         except OSError:
@@ -107,6 +123,42 @@ class ContextAssociationGraph:
             raise ValueError("context_graph_invalid_" + name)
         return value
 
+    def _refresh_global(
+        self, db: sqlite3.Connection, project: str, worktree: str, term: str
+    ) -> None:
+        aggregate = db.execute("""
+            SELECT COALESCE(SUM(weight),0) AS total_weight,
+                   COALESCE(SUM(observations),0) AS total_observations,
+                   MAX(last_seen) AS last_seen
+            FROM association_observations
+            WHERE project_id=? AND worktree_id=? AND term=?
+        """, (project, worktree, term)).fetchone()
+        observations = int(aggregate["total_observations"] or 0)
+        if observations <= 0:
+            db.execute("""
+                DELETE FROM associations
+                WHERE scope='global' AND scope_id='*'
+                  AND project_id=? AND worktree_id=? AND term=?
+            """, (project, worktree, term))
+            return
+        # Global adaptation is an aggregate of attributable per-conversation
+        # contributions, so deleting one conversation can reverse its effect.
+        global_weight = min(_MAX_WEIGHT, float(aggregate["total_weight"]) * 0.55)
+        db.execute("""
+            INSERT INTO associations(
+                scope, scope_id, project_id, worktree_id, term,
+                weight, observations, last_seen
+            ) VALUES('global','*',?,?,?,?,?,?)
+            ON CONFLICT(scope, scope_id, project_id, worktree_id, term)
+            DO UPDATE SET
+                weight=excluded.weight,
+                observations=excluded.observations,
+                last_seen=excluded.last_seen
+        """, (
+            project, worktree, term, global_weight,
+            observations, float(aggregate["last_seen"] or time.time()),
+        ))
+
     def reinforce(
         self,
         conversation_id: str,
@@ -117,7 +169,7 @@ class ContextAssociationGraph:
         weight: float = 1.0,
         now: float | None = None,
     ) -> int:
-        """Strengthen observed conversation→workspace and global term→workspace edges."""
+        """Strengthen attributable conversation edges and refresh global learning."""
         conversation = self._validate_id(conversation_id, "conversation_id")
         project = self._validate_id(project_id, "project_id")
         worktree = self._validate_id(worktree_id, "worktree_id")
@@ -127,25 +179,37 @@ class ContextAssociationGraph:
         if not selected:
             return 0
         timestamp = float(time.time() if now is None else now)
-        records = []
-        for scope, scope_id, factor in (
-            ("conversation", conversation, 1.0),
-            ("global", "*", 0.55),
-        ):
-            for term in selected:
-                records.append((scope, scope_id, project, worktree, term, float(weight) * factor, timestamp))
         with self._connect() as db:
-            db.executemany("""
-                INSERT INTO associations(
-                    scope, scope_id, project_id, worktree_id, term,
-                    weight, observations, last_seen
-                ) VALUES(?,?,?,?,?,?,1,?)
-                ON CONFLICT(scope, scope_id, project_id, worktree_id, term)
-                DO UPDATE SET
-                    weight=MIN(?, associations.weight + excluded.weight),
-                    observations=associations.observations + 1,
-                    last_seen=excluded.last_seen
-            """, [(*record, _MAX_WEIGHT) for record in records])
+            for term in selected:
+                db.execute("""
+                    INSERT INTO associations(
+                        scope, scope_id, project_id, worktree_id, term,
+                        weight, observations, last_seen
+                    ) VALUES('conversation',?,?,?,?,?,1,?)
+                    ON CONFLICT(scope, scope_id, project_id, worktree_id, term)
+                    DO UPDATE SET
+                        weight=MIN(?, associations.weight + excluded.weight),
+                        observations=associations.observations + 1,
+                        last_seen=excluded.last_seen
+                """, (
+                    conversation, project, worktree, term, float(weight),
+                    timestamp, _MAX_WEIGHT,
+                ))
+                db.execute("""
+                    INSERT INTO association_observations(
+                        conversation_id, project_id, worktree_id, term,
+                        weight, observations, last_seen
+                    ) VALUES(?,?,?,?,?,1,?)
+                    ON CONFLICT(conversation_id, project_id, worktree_id, term)
+                    DO UPDATE SET
+                        weight=MIN(?, association_observations.weight + excluded.weight),
+                        observations=association_observations.observations + 1,
+                        last_seen=excluded.last_seen
+                """, (
+                    conversation, project, worktree, term, float(weight),
+                    timestamp, _MAX_WEIGHT,
+                ))
+                self._refresh_global(db, project, worktree, term)
         return len(selected)
 
     def score(
@@ -163,7 +227,7 @@ class ContextAssociationGraph:
         selected = set(normalize_terms(terms))
         if not selected:
             return 0.0
-        scopes = [("global", "*", 0.55)]
+        scopes = [("global", "*", 1.0)]
         if conversation_id:
             scopes.insert(0, ("conversation", self._validate_id(conversation_id, "conversation_id"), 1.0))
         timestamp = float(time.time() if now is None else now)
@@ -184,11 +248,24 @@ class ContextAssociationGraph:
         return max(0.0, min(1.0, 1.0 - math.exp(-total / 4.0)))
 
     def forget_conversation(self, conversation_id: str) -> int:
-        """Remove conversation-scoped associations without erasing global learning."""
+        """Remove a conversation's edges and reverse only its global contributions."""
         conversation = self._validate_id(conversation_id, "conversation_id")
         with self._connect() as db:
-            cursor = db.execute(
+            affected = db.execute("""
+                SELECT project_id, worktree_id, term
+                FROM association_observations
+                WHERE conversation_id=?
+            """, (conversation,)).fetchall()
+            db.execute(
                 "DELETE FROM associations WHERE scope='conversation' AND scope_id=?",
                 (conversation,),
             )
-            return int(cursor.rowcount)
+            db.execute(
+                "DELETE FROM association_observations WHERE conversation_id=?",
+                (conversation,),
+            )
+            for row in affected:
+                self._refresh_global(
+                    db, str(row["project_id"]), str(row["worktree_id"]), str(row["term"])
+                )
+            return len(affected)
