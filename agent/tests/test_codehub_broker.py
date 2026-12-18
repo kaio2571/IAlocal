@@ -41,7 +41,6 @@ class CodehubToolBrokerTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    @staticmethod
     def _approval_verifier(self, approval_ref, expected_scope):
         if not isinstance(approval_ref, str) or not approval_ref.startswith("test-approval:"):
             raise ValueError("untrusted approval reference")
