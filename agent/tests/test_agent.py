@@ -1853,7 +1853,7 @@ class HttpSecurityTests(unittest.TestCase):
             agent.codehub_broker.CodehubBrokerError,
             "tool_result_context_budget_exhausted",
         ):
-            agent._bound_codehub_inspection_result(
+            agent.codehub_orchestrator.CodehubTaskOrchestrator._bound_tool_result(
                 {"ok": True, "tool_id": "codehub_project_status", "data": {}},
                 "codehub_project_status",
                 256,
