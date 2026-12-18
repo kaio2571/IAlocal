@@ -176,19 +176,29 @@ class CodehubApprovalAuthorityTests(unittest.TestCase):
         connection = sqlite3.connect(self.authority.database_path)
         try:
             connection.execute("DROP TRIGGER approval_events_no_update")
+            row = connection.execute(
+                """
+                SELECT event_json FROM approval_events
+                WHERE request_id=? AND event_type='APPROVED'
+                """,
+                (request["request_id"],),
+            ).fetchone()
+            envelope = json.loads(row[0])
+            envelope["payload"]["approved"] = False
             connection.execute(
                 """
                 UPDATE approval_events SET event_json=?
                 WHERE request_id=? AND event_type='APPROVED'
                 """,
-                ('{"tampered":true}', request["request_id"]),
+                (json.dumps(envelope, sort_keys=True, separators=(",", ":")),
+                 request["request_id"]),
             )
             connection.commit()
         finally:
             connection.close()
 
         with self.assertRaisesRegex(
-            codehub_approval.CodehubApprovalError, "approval_event_corrupt"
+            codehub_approval.CodehubApprovalError, "approval_event_signature_invalid"
         ):
             self.authority.verify_approval_ref(reference, self._expected())
 
