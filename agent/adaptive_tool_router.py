@@ -13,7 +13,7 @@ import context_association_graph
 import task_context_manager
 
 LOGGER = logging.getLogger("ialocal.adaptive_context")
-MAX_CONTEXT_NOTE_CHARS = 7000
+MAX_CONTEXT_NOTE_CHARS = 3600
 
 
 class AdaptiveToolRouter:
@@ -41,6 +41,31 @@ class AdaptiveToolRouter:
              if isinstance(result[index], dict) and result[index].get("role") == "user"),
             None,
         )
+        if last_user is None:
+            return result
+        # ollama_chat validates at most 40 messages. Preserve the leading
+        # system prompt and recent turns when adding the adaptive context note.
+        if len(result) >= 40:
+            first_user = next(
+                (index for index, item in enumerate(result)
+                 if isinstance(item, dict) and item.get("role") == "user"),
+                None,
+            )
+            if first_user is not None and first_user != last_user:
+                drop_end = first_user + 1
+                if (
+                    drop_end < len(result)
+                    and isinstance(result[drop_end], dict)
+                    and result[drop_end].get("role") == "assistant"
+                    and drop_end != last_user
+                ):
+                    drop_end += 1
+                del result[first_user:drop_end]
+                last_user = next(
+                    (index for index in range(len(result) - 1, -1, -1)
+                     if isinstance(result[index], dict) and result[index].get("role") == "user"),
+                    None,
+                )
         if last_user is None:
             return result
         result.insert(last_user, {"role": "system", "content": context_message})
