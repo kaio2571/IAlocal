@@ -25,6 +25,19 @@
 <main class="content codehub-page">
   <div class="page-head codehub-heading"><div><div id="pageEyebrow" class="eyebrow">DESENVOLVIMENTO / GIT</div><h1 id="pageHeading">Codehub</h1><p id="pageDescription" class="page-description">Projetos, branches, worktrees e recuperação com Git real. Cada tarefa de desenvolvimento pode trabalhar em um espaço isolado.</p></div><div class="codehub-agent-status"><span class="codehub-status-dot" id="codehubStatusDot"></span><span id="codehubConnectionStatus">Conectando ao agente local</span></div></div>
   <div id="codehubNotice" class="codehub-notice" role="status" aria-live="polite">O Codehub consulta o agente local e não envia seu repositório para servidores externos.</div>
+  <section id="codehubApprovalsPanel" class="panel codehub-approvals-panel" aria-labelledby="codehubApprovalsTitle">
+    <div class="codehub-section-heading">
+      <div>
+        <span class="codehub-kicker">AUTORIZAÇÃO LOCAL</span>
+        <h2 id="codehubApprovalsTitle">Pedidos de aprovação</h2>
+        <p>Revise o escopo exato antes de autorizar uma operação mutável. A decisão fica vinculada à tarefa, worktree, HEAD e ferramentas listadas.</p>
+      </div>
+      <button id="codehubRefreshApprovals" type="button" class="secondary-button">Atualizar pedidos</button>
+    </div>
+    <div id="codehubApprovalsList" class="codehub-approval-list" aria-live="polite">
+      <div class="codehub-empty">Carregando pedidos de aprovação…</div>
+    </div>
+  </section>
   <section class="codehub-register panel">
     <div class="codehub-section-heading"><div><span class="codehub-kicker">NOVO PROJETO</span><h2>Adicionar repositório</h2><p>Selecione explicitamente a raiz de um checkout Git local.</p></div></div>
     <form id="codehubRegisterForm" class="codehub-register-form">
