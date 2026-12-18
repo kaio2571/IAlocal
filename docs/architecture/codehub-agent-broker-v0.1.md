@@ -31,7 +31,8 @@ This HTTP endpoint is an execution transport for a trusted local host caller, no
 - agent/ialocal_agent.py: fixed local HTTP route for executing an existing grant; grant issuance remains host-internal.
 - agent/codehub.py: creation and registration of a new local repository, initialized on the requested branch with an initial README commit.
 - agent/codehub_tool_adapter.py: provider-neutral conversion of the four active read-only Broker manifests to function-tool schemas; mutating IDs are rejected. The adapter is not registered in SAFE_TOOLS or connected to generation.
-- agent/ialocal_agent.py: explicit read-only Ollama inspection loop bound to one clean development worktree; the Host creates/finishes a task, issues a four-call read grant, executes tools via the adapter/Broker, feeds tool results back to Ollama and revokes the grant on task closure.
+- agent/codehub_orchestrator.py: dedicated Host-side Task/worktree orchestrator; it issues a four-call read-only grant, bounds model-visible results against the active context budget, feeds tool results back to Ollama and closes/revokes the task.
+- agent/ialocal_agent.py: local HTTP boundary and dependency injection for the CodeHub Task Orchestrator.
 - agent/codehub_approval.py: local HMAC approval ledger and Broker verifier callback; its current UID+Origin principal has the documented same-UID/XSS limitations.
 - agent/tests/test_codehub_broker.py: integration tests using temporary real Git repositories and real worktrees.
 - A separate broker schema revision stored in the existing Codehub SQLite database. The Codehub Git schema remains version 2; the broker migration has its own version table.
