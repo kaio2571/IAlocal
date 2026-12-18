@@ -23,6 +23,8 @@ class EnvironmentManifestTests(unittest.TestCase):
         self.assertIn("launcher_bridge.py", manifest["agent_python_modules"])
         self.assertIn("image_model_compatibility.py", manifest["agent_python_modules"])
         self.assertIn("artifact_editing.py", manifest["agent_python_modules"])
+        self.assertIn("attachment_semantic.py", manifest["agent_python_modules"])
+        self.assertIn("retrieval_fusion.py", manifest["agent_python_modules"])
         self.assertIn("rustingstrata_runtime.py", manifest["agent_python_modules"])
         self.assertIn("agents_runtime.py", manifest["agent_python_modules"])
         vulkaninfo = next(item for item in manifest["checks"] if item["id"] == "vulkaninfo")

@@ -434,3 +434,25 @@ APIs locais:
 O serviço de voz roda sob demanda somente em `127.0.0.1:47655`, com token local protegido e fluxo NDJSON compatível com o botão “Ouvir”. O Agent continua na porta 47653. O runtime não lê, executa nem instala código fornecido pelo repositório de pesos.
 
 **Limitação atual:** preparação automática com benchmark implementada apenas para Piper e Kokoro. Modelos de imagem e modelos de programação seguem seus executores próprios (Diffusers/ComfyUI e Ollama, respectivamente); não são marcados como preparados por este adaptador. Ganhos são específicos ao snapshot/modelo/hardware e não são prometidos antes do benchmark real.
+
+## Recuperação semântica experimental em anexos
+
+O Deep Inspection lexical continua sendo o caminho padrão. A rota semântica/híbrida é experimental e permanece desligada por padrão. Para ativá-la em um ambiente de teste com Ollama e um modelo de embeddings já instalado, defina no serviço do Agent:
+
+```ini
+IALOCAL_SEMANTIC_RETRIEVAL=1
+IALOCAL_EMBEDDING_MODEL=embeddinggemma:latest
+IALOCAL_OLLAMA_EMBEDDING_URL=http://127.0.0.1:11434
+```
+
+O modelo não é baixado automaticamente. A rota usa `/api/embed` em loopback, aplica os prefixos assimétricos de EmbeddingGemma, grava vetores float32 em um sidecar SQLite por anexo e combina rankings lexical/semântico com RRF. Falhas retornam ao Deep Inspection lexical. Detalhes, limites e protocolo de benchmark: `docs/architecture/attachment-hybrid-retrieval.md`.
+
+
+### Manifesto de instalação
+
+Os módulos `attachment_semantic.py` e `retrieval_fusion.py` fazem parte do pacote implantável do Agent e constam em `environment-manifest.json` (manifest version `1.0.72`). O teste de provisionamento valida a presença dos dois módulos antes da ativação do pacote.
+
+
+### Manifesto de instalação
+
+Os módulos `attachment_semantic.py` e `retrieval_fusion.py` fazem parte do pacote implantável do Agent e constam em `environment-manifest.json` (manifest version `1.0.72`). O teste de provisionamento valida a presença dos dois módulos antes da ativação do pacote.
