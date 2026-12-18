@@ -20,6 +20,10 @@ assert.ok(appSource.includes("localStorage.getItem(CHAT_HISTORY_KEY)"));
 assert.ok(appSource.includes("Migrate the previous single-chat sessionStorage state"));
 assert.ok(appSource.includes("function saveChatHistory(history,activeId)"));
 assert.ok(appSource.includes("function renderChatHistory()"));
+assert.ok(appSource.includes('const CHAT_CONTEXT_FORGET_URL="http://127.0.0.1:47653/v1/chat/context/forget"'));
+assert.ok(appSource.includes("async function forgetConversationContext(conversation)"));
+assert.ok(appSource.includes("const contextForgotten=await forgetConversationContext(conversation)"),
+  "deleting a conversation must also confirm removal of its adaptive memory");
 assert.ok(appSource.includes("function openConversation(id)"));
 assert.ok(appSource.includes("function showHistoryView()"));
 assert.ok(appSource.includes("function showConversationView()"));
