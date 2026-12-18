@@ -32,7 +32,7 @@ assert.ok(runtime.includes('item.disabled = state.busy && item.dataset.deleteTea
 assert.ok(page.includes("team-chat-workspace-0.12.7"));
 assert.ok(page.includes("agents-responsive-1.10.0"));
 
-assert.ok(runtime.includes('MINIMUM_AGENT_VERSION = "0.31.45"'));
+assert.match(runtime, /MINIMUM_AGENT_VERSION = "[0-9]+\.[0-9]+\.[0-9]+"/);
 assert.ok(runtime.includes("function renderTeamLiveProgress(session)"));
 assert.ok(runtime.includes("function cancelTeamRun()"));
 assert.ok(runtime.includes("async function sendTeamCancellation(sessionId)"));

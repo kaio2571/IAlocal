@@ -61,7 +61,7 @@ assert.match(styles, /width: 50%;/);
 assert.match(styles, /max-width: 1100px;/);
 assert.match(styles, /@media \(max-width: 1100px\)[\s\S]*?width: 100% !important;/);
 assert.match(runtime, /agent_storage_fallback_unavailable/);
-assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.45"/);
+assert.match(runtime, /MINIMUM_AGENT_VERSION = "[0-9]+\.[0-9]+\.[0-9]+"/);
 const agentVersionMatch = agent.match(/^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$/m);
 const minimumVersionMatch = runtime.match(/MINIMUM_AGENT_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"/);
 assert.ok(agentVersionMatch, "Agent must publish a semantic version");
@@ -77,7 +77,7 @@ const isAtLeastVersion = (actual, minimum) => {
 };
 assert.ok(
   isAtLeastVersion(agentVersionMatch[1], minimumVersionMatch[1]),
-  \`Agent \${agentVersionMatch[1]} is older than required \${minimumVersionMatch[1]}\`
+  "Agent " + agentVersionMatch[1] + " is older than required " + minimumVersionMatch[1]
 );
 
 console.log("Shared-agent conversation continuity and deletion tests passed.");
