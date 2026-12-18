@@ -3,6 +3,7 @@ from __future__ import annotations
 import stat
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 import sys
 
@@ -12,6 +13,7 @@ import adaptive_context_resolver
 import adaptive_tool_router
 import context_association_graph
 import task_context_manager
+import ialocal_agent as agent
 
 
 class FakeCodehub:
@@ -331,6 +333,65 @@ class AdaptiveToolRouterTests(unittest.TestCase):
         )
         self.assertFalse(result["applied"])
         self.assertEqual(result["reason"], "read_only_inspection_failed")
+
+
+
+class ChatRuntimeHookTests(unittest.TestCase):
+    def test_chat_hook_delegates_to_runtime_router_with_conversation_identity(self):
+        messages = [
+            {"role": "system", "content": "system"},
+            {"role": "user", "content": "Analise o código do projeto."},
+        ]
+
+        class FakeRouter:
+            def prepare(self, supplied_messages, **kwargs):
+                self.messages = supplied_messages
+                self.kwargs = kwargs
+                return {"messages": supplied_messages, "applied": False, "status": "skipped"}
+
+        router = FakeRouter()
+        with mock.patch.object(
+            agent.adaptive_tool_router, "build_default_router", return_value=router
+        ) as builder, mock.patch.object(
+            agent.adaptive_tool_router, "local_chat_principal", return_value="local-chat-test"
+        ):
+            result = agent._prepare_adaptive_chat_context(
+                messages, "qwen3:4b", "conversation-123"
+            )
+
+        self.assertFalse(result["applied"])
+        self.assertEqual(router.kwargs["conversation_id"], "conversation-123")
+        self.assertEqual(router.kwargs["principal_id"], "local-chat-test")
+        self.assertEqual(router.kwargs["model"], "qwen3:4b")
+        self.assertIs(builder.call_args.kwargs["chat_completion"], agent.ollama_chat)
+        self.assertIs(
+            builder.call_args.kwargs["model_context_window"],
+            agent.ollama_attachment_context_window,
+        )
+
+    def test_chat_hook_without_conversation_id_does_not_construct_router(self):
+        with mock.patch.object(agent.adaptive_tool_router, "build_default_router") as builder:
+            result = agent._prepare_adaptive_chat_context(
+                [{"role": "user", "content": "Analise o código."}],
+                "qwen3:4b",
+                None,
+            )
+        builder.assert_not_called()
+        self.assertFalse(result["applied"])
+
+    def test_chat_hook_fails_open_when_router_initialization_fails(self):
+        messages = [{"role": "user", "content": "Analise o código do projeto."}]
+        with mock.patch.object(
+            agent.adaptive_tool_router,
+            "build_default_router",
+            side_effect=OSError("state storage unavailable"),
+        ):
+            result = agent._prepare_adaptive_chat_context(
+                messages, "qwen3:4b", "conversation-123"
+            )
+        self.assertFalse(result["applied"])
+        self.assertIs(result["messages"], messages)
+        self.assertEqual(result["status"], "unavailable")
 
 
 if __name__ == "__main__":
