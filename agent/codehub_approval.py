@@ -236,6 +236,7 @@ class CodehubApprovalAuthority:
                 CREATE TABLE IF NOT EXISTS approval_events (
                     event_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     request_id TEXT NOT NULL,
+                    principal_id TEXT NOT NULL,
                     event_type TEXT NOT NULL CHECK(event_type IN ('REQUESTED','APPROVED','DENIED')),
                     approval_id TEXT,
                     event_json TEXT NOT NULL,
@@ -244,6 +245,8 @@ class CodehubApprovalAuthority:
                 );
                 CREATE INDEX IF NOT EXISTS approval_events_request
                     ON approval_events(request_id, event_id);
+                CREATE INDEX IF NOT EXISTS approval_events_principal
+                    ON approval_events(principal_id,event_type,event_id);
                 CREATE UNIQUE INDEX IF NOT EXISTS approval_events_approval_id
                     ON approval_events(approval_id) WHERE approval_id IS NOT NULL;
                 CREATE UNIQUE INDEX IF NOT EXISTS approval_events_single_decision
@@ -266,6 +269,7 @@ class CodehubApprovalAuthority:
         db: sqlite3.Connection,
         request_id: str,
         event_type: str,
+        principal_id: str,
         payload: dict[str, Any],
         approval_id: str | None = None,
     ) -> None:
@@ -278,11 +282,12 @@ class CodehubApprovalAuthority:
         db.execute(
             """
             INSERT INTO approval_events(
-                request_id,event_type,approval_id,event_json,signature,created_at
-            ) VALUES(?,?,?,?,?,?)
+                request_id,principal_id,event_type,approval_id,event_json,signature,created_at
+            ) VALUES(?,?,?,?,?,?,?)
             """,
             (
                 request_id,
+                principal_id,
                 event_type,
                 approval_id,
                 _canonical(envelope).decode("utf-8"),
@@ -303,6 +308,9 @@ class CodehubApprovalAuthority:
             or envelope.get("request_id") != row["request_id"]
             or not isinstance(envelope.get("payload"), dict)
         ):
+            raise CodehubApprovalError("approval_event_corrupt", 500)
+        principal_key = "requested_by" if row["event_type"] == "REQUESTED" else "approved_by"
+        if envelope["payload"].get(principal_key) != row["principal_id"]:
             raise CodehubApprovalError("approval_event_corrupt", 500)
         expected = self._sign(envelope)
         if not hmac.compare_digest(expected, str(row["signature"])):
@@ -350,7 +358,7 @@ class CodehubApprovalAuthority:
                 """
                 SELECT COUNT(*) AS count FROM approval_events AS requested
                 WHERE requested.event_type='REQUESTED'
-                  AND json_extract(requested.event_json,'$.payload.requested_by')=?
+                  AND requested.principal_id=?
                   AND NOT EXISTS (
                     SELECT 1 FROM approval_events AS decision
                     WHERE decision.request_id=requested.request_id
@@ -361,7 +369,7 @@ class CodehubApprovalAuthority:
             ).fetchone()["count"]
             if pending >= MAX_PENDING_APPROVALS:
                 raise CodehubApprovalError("approval_pending_limit_reached", 429)
-            self._append_event(db, request_id, "REQUESTED", payload)
+            self._append_event(db, request_id, "REQUESTED", principal, payload)
         return {
             "request_id": request_id,
             "status": "pending",
@@ -379,7 +387,7 @@ class CodehubApprovalAuthority:
                 """
                 SELECT requested.* FROM approval_events AS requested
                 WHERE requested.event_type='REQUESTED'
-                  AND json_extract(requested.event_json,'$.payload.requested_by')=?
+                  AND requested.principal_id=?
                   AND NOT EXISTS (
                     SELECT 1 FROM approval_events AS decision
                     WHERE decision.request_id=requested.request_id
@@ -448,6 +456,7 @@ class CodehubApprovalAuthority:
                 db,
                 request_id,
                 "APPROVED" if approved else "DENIED",
+                principal,
                 decision_payload,
                 approval_id,
             )
