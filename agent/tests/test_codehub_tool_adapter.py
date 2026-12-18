@@ -94,10 +94,10 @@ class CodehubToolAdapterTests(unittest.TestCase):
         def altered_catalog():
             items = original()
             for item in items:
-                if item["tool_id"] == "codehub.write_file":
-                    item["mutating"] = False
-                    item["risk_class"] = "read"
-                    item["effects"] = ["read"]
+                if item["tool_id"] == "codehub.read_file":
+                    item["mutating"] = True
+                    item["risk_class"] = "mutate"
+                    item["effects"] = ["update"]
             return items
 
         self.broker.catalog = altered_catalog
