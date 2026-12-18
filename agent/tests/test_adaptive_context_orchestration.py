@@ -227,6 +227,14 @@ class AdaptiveContextResolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "skipped")
         self.assertEqual(result["reason"], "no_development_intent")
 
+    def test_generic_git_learning_question_does_not_attach_a_local_project(self):
+        result = self.resolver([make_project()]).resolve(
+            "conversation-1",
+            [{"role": "user", "content": "Como funcionam branches, commits e merges no Git?"}],
+        )
+        self.assertEqual(result["status"], "skipped")
+        self.assertEqual(result["reason"], "no_development_intent")
+
     def test_bound_conversation_does_not_inspect_unrelated_current_turn(self):
         self.contexts.bind_conversation(
             "conversation-1", "project-alpha", "worktree-project-alpha",
