@@ -448,7 +448,7 @@ O serviço de voz roda sob demanda somente em `127.0.0.1:47655`, com token local
 
 O Deep Inspection mantém a recuperação lexical como fallback determinístico. A busca semântica opcional usa Ollama `/api/embed`, índices SQLite isolados por anexo, janelas-filhas com locators/hash e fusão RRF. A rota fica desligada por padrão (`IALOCAL_SEMANTIC_RETRIEVAL=1` é opt-in).
 
-Antes da primeira utilização, o IAlocal exige uma calibração de relevância vinculada ao digest imutável dos pesos do modelo. Sem um registro válido em `$IALOCAL_AI_ROOT/Embeddings/relevance-calibration.json`, a rota semântica falha de forma fechada e o Chat usa a recuperação lexical. Não use limiares de modelos ou digests diferentes.
+Antes da primeira utilização, o IAlocal exige uma calibração de relevância vinculada ao digest imutável dos pesos e ao perfil de prefixos de consulta/documento. Sem um registro válido em `$IALOCAL_AI_ROOT/Embeddings/relevance-calibration.json`, a rota semântica falha de forma fechada e o Chat usa a recuperação lexical. Não use limiares de modelos ou digests diferentes.
 
 Para calibrar com seu Ollama local, prepare um JSON de julgamentos humanos com pelo menos 30 pares consulta/trecho, incluindo no mínimo 10 relevantes e 10 irrelevantes. O schema é documentado em [Recuperação híbrida de anexos](../docs/architecture/attachment-hybrid-retrieval.md). Execute:
 
@@ -459,7 +459,7 @@ python agent/embedding_threshold_calibration.py \\
   --target-precision 0.95
 ```
 
-O calibrador mede embeddings reais, exige que a precisão-alvo seja alcançável e grava a política atomicamente com permissão privada. A calibração deve ser refeita quando o digest dos pesos mudar. O download do modelo não ativa a recuperação semântica.
+O calibrador mede embeddings reais, exige que a precisão-alvo seja alcançável e grava a política atomicamente com permissão privada. A calibração deve ser refeita quando o digest dos pesos ou o perfil de prefixos mudar. O download do modelo não ativa a recuperação semântica.
 
 A indexação e consulta reutilizam o `adaptive_memory_controller` e a barreira de ciclo de vida já existente. A RAM disponível e o cgroup do Agent são respeitados; RAM e VRAM não são somadas e a VRAM ainda não recebe uma estimativa independente. O modelo de embeddings mantém `keep_alive` limitado (padrão 15 segundos). Cada chamada de embedding adquire a barreira exclusiva somente durante a requisição ao Ollama e a libera entre lotes; assim, geração/troca de modelo não se sobrepõe a uma chamada de embedding, mas o Chat pode executar entre lotes. Se a barreira estiver ocupada ou a admissão falhar, a conversa recua para a recuperação lexical.
 

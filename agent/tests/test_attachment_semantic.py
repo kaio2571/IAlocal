@@ -14,6 +14,7 @@ import attachment_store
 
 class FakeEmbeddingClient:
     model = "fake-embedding-v1"
+    embedding_profile = hashlib.sha256(b"fake-embedding-v1-profile").hexdigest()
 
     def model_identity(self):
         return {
@@ -69,6 +70,7 @@ class AttachmentSemanticIndexTests(unittest.TestCase):
             "calibrations": [{
                 "model": client.model,
                 "model_digest": identity["digest"],
+                "embedding_profile": client.embedding_profile,
                 "method": "max_recall_at_target_precision",
                 "threshold": threshold,
                 "target_precision": 0.95,
@@ -230,6 +232,25 @@ class AttachmentSemanticIndexTests(unittest.TestCase):
         )
         self.assertNotEqual(first["model_digest"], rebuilt["model_digest"])
         self.assertEqual(rebuilt["model_digest"], "b" * 64)
+
+    def test_embedding_profile_change_requires_a_new_calibration(self):
+        content = (("some unique text about semantic indexing and testing.\n" * 300)).encode("utf-8")
+        manifest = self.ingest(content)
+        alternate = FakeEmbeddingClient()
+        alternate.embedding_profile = "b" * 64
+        alternate_index = attachment_semantic.AttachmentSemanticIndex(
+            self.store,
+            model=alternate.model,
+            client=alternate,
+            calibration_path=self.calibration_path,
+        )
+        with self.assertRaises(attachment_semantic.SemanticRetrievalError) as error:
+            alternate_index.search(
+                manifest["attachment_id"],
+                conversation_id=self.conversation,
+                query="find_the_unique_concept",
+            )
+        self.assertEqual(error.exception.code, "semantic_threshold_not_calibrated")
 
     def test_invalid_keep_alive_is_rejected(self):
         with self.assertRaises(attachment_semantic.SemanticRetrievalError) as error:

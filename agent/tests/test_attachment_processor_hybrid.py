@@ -16,6 +16,7 @@ import attachment_store
 
 class FakeSemanticClient:
     model = "fake-embedding-v1"
+    embedding_profile = hashlib.sha256(b"fake-embedding-v1-profile").hexdigest()
 
     def model_identity(self):
         return {
@@ -72,6 +73,7 @@ class AttachmentHybridRetrievalTests(unittest.TestCase):
             "calibrations": [{
                 "model": fake.model,
                 "model_digest": identity["digest"],
+                "embedding_profile": fake.embedding_profile,
                 "method": "max_recall_at_target_precision",
                 "threshold": 0.5,
                 "target_precision": 0.95,

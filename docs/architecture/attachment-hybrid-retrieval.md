@@ -9,7 +9,7 @@
 3. O Adaptive Memory Controller avalia RAM disponível, reserva do sistema, estimativa conservadora do tamanho do modelo e overhead de indexação. Também observa o cgroup do próprio Agent. Se o orçamento não for aprovado, a consulta segue pela rota lexical.
 4. A indexação semântica divide chunks verificados em janelas-filhas limitadas, gera embeddings pelo Ollama local e persiste vetores float32 em sidecar SQLite privado por anexo.
 5. A identidade do sidecar inclui SHA-256 da fonte, digest e tag do modelo, perfil de prompts, versão do processador e título do documento. Mudança de digest força reconstrução.
-6. Cada consulta exige uma calibração de relevância vinculada ao mesmo modelo e digest. Sem política válida, a rota semântica falha de forma fechada.
+6. Cada consulta exige uma calibração de relevância vinculada ao mesmo modelo, digest dos pesos e hash do perfil de prefixos de consulta/documento. Alterar os prefixos invalida a calibração mesmo quando o digest não muda. Sem política válida, a rota semântica falha de forma fechada.
 7. A similaridade cosseno é filtrada pelo threshold calibrado. Resultados abaixo do limite não entram no RRF.
 8. O RRF combina apenas candidatos lexicalmente relevantes e candidatos semânticos aceitos. Pré-visualizações lexicais com score zero nunca entram no ranking.
 9. O ranking e a seleção do conteúdo são independentes: quando as duas rotas encontram o mesmo chunk pai, o RRF combina as posições, mas preserva a janela semântica completa e seu locator/hash.

@@ -164,6 +164,7 @@ def calibrate_with_ollama(
         **choose_threshold(scored, target_precision=target_precision),
         "model": model,
         "model_digest": identity["digest"],
+        "embedding_profile": client.embedding_profile,
         "model_size_bytes": int(identity["size_bytes"]),
         "memory_admission": admission,
     }
@@ -186,9 +187,14 @@ def _write_calibration(path: Path, calibration: dict[str, Any]) -> None:
         except (OSError, UnicodeError, json.JSONDecodeError):
             raise CalibrationError("calibration_output_invalid") from None
     digest = calibration["model_digest"]
+    profile = calibration["embedding_profile"]
     payload["calibrations"] = [
         item for item in payload["calibrations"]
-        if not (isinstance(item, dict) and item.get("model_digest") == digest)
+        if not (
+            isinstance(item, dict)
+            and item.get("model_digest") == digest
+            and item.get("embedding_profile") == profile
+        )
     ]
     payload["calibrations"].append({
         key: value for key, value in calibration.items()
@@ -236,6 +242,7 @@ def main() -> int:
     print(json.dumps({
         "model": calibration["model"],
         "model_digest": calibration["model_digest"],
+        "embedding_profile": calibration["embedding_profile"],
         "threshold": calibration["threshold"],
         "precision": calibration["measured_precision"],
         "recall": calibration["measured_recall"],

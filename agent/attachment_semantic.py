@@ -300,10 +300,13 @@ def load_relevance_calibration(
     *,
     model: str,
     model_digest: str,
+    embedding_profile: str,
 ) -> dict[str, Any]:
     """Load a digest-pinned threshold validated against a labeled retrieval set."""
     if not re.fullmatch(r"[0-9a-f]{64}", str(model_digest).lower()):
         raise SemanticRetrievalError("semantic_model_digest_invalid")
+    if not isinstance(embedding_profile, str) or not embedding_profile or len(embedding_profile) > 128:
+        raise SemanticRetrievalError("semantic_embedding_profile_invalid")
     target = Path(path)
     try:
         info = target.lstat()
@@ -338,6 +341,7 @@ def load_relevance_calibration(
         if isinstance(item, dict)
         and item.get("model") == model
         and str(item.get("model_digest") or "").lower() == str(model_digest).lower()
+        and item.get("embedding_profile") == embedding_profile
     ), None)
     if not isinstance(entry, dict):
         raise SemanticRetrievalError("semantic_threshold_not_calibrated")
@@ -758,6 +762,7 @@ class AttachmentSemanticIndex:
             self.calibration_path,
             model=self.model,
             model_digest=str(indexed["model_digest"]),
+            embedding_profile=self.embedding_profile,
         )
         try:
             query_vector = _normalize_vector(
