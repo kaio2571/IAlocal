@@ -1636,6 +1636,56 @@ class HttpSecurityTests(unittest.TestCase):
         token = json.loads(body)["token"]
         return {**headers, "X-IAlocal-Codehub-Session": token}
 
+    def test_chat_context_forget_route_clears_persisted_adaptive_memory(self):
+        headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }
+        conversation_id = "chat-0123456789-abcdef01"
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(
+            agent.os.environ, {"IALOCAL_AI_ROOT": temporary}
+        ):
+            state_root = (
+                Path(temporary) / "Agents" / "ialocal-agent" / "state" / "adaptive-context"
+            )
+            contexts = agent.adaptive_tool_router.task_context_manager.TaskContextManager(state_root)
+            graph = agent.adaptive_tool_router.context_association_graph.ContextAssociationGraph(
+                state_root / "associations.sqlite3"
+            )
+            contexts.bind_conversation(
+                conversation_id, "project-1", "worktree-1",
+                confidence=0.9, source="evidence_match",
+            )
+            contexts.record_task(conversation_id, {
+                "task_id": "task-1",
+                "project_id": "project-1",
+                "worktree_id": "worktree-1",
+                "branch": "development/context",
+                "base_commit": "a" * 40,
+                "status": "completed",
+            }, tool_calls=1)
+            graph.reinforce(
+                conversation_id, "project-1", "worktree-1", "adaptive context"
+            )
+
+            status, _, body = self.request(
+                "POST", "/v1/chat/context/forget", headers,
+                {"conversation_id": conversation_id},
+            )
+
+            self.assertEqual(status, 200, body.decode("utf-8", errors="replace"))
+            result = json.loads(body)
+            self.assertTrue(result["success"])
+            self.assertEqual(result["bindings_deleted"], 1)
+            self.assertEqual(result["task_receipts_deleted"], 1)
+            self.assertGreater(result["associations_deleted"], 0)
+            self.assertIsNone(contexts.get_binding(conversation_id))
+            self.assertIsNone(contexts.latest_task(conversation_id))
+            self.assertEqual(
+                graph.score(None, "project-1", "worktree-1", "adaptive context"), 0.0
+            )
+
     def test_codehub_create_project_route_initializes_local_repository(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
