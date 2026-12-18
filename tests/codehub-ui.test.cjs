@@ -48,6 +48,14 @@ assert.match(agent, /_CODEHUB_SESSION_TTL_SECONDS\s*=\s*1800/, "Temporary Codehu
 assert.match(agent, /codehub_session_required/, "Codehub reads must require a session");
 assert.match(agent, /\/v1\/codehub\/projects\/create/, "Local repository creation route is missing");
 assert.match(agent, /\/v1\/codehub\/broker\/execute/, "Authenticated broker execution route is missing");
+assert.match(agent, /\/v1\/codehub\/approvals\/pending/, "Pending approval route is missing");
+assert.match(agent, /\/v1\/codehub\/approvals\/decide/, "Approval decision route is missing");
+assert.match(script, /\/v1\/codehub\/approvals\/pending/, "CodeHub UI must load host-created pending approvals");
+assert.match(script, /\/v1\/codehub\/approvals\/decide/, "CodeHub UI must submit explicit approve/deny decisions");
+assert.match(script, /window\.confirm/, "Approval decisions must require explicit user confirmation");
+assert.match(script, /data-codehub-approval/, "Approval decisions must be delegated through scoped UI controls");
+assert.doesNotMatch(script, /approval_ref|grant_token/, "Approval references and grant bearer tokens must never enter browser code");
+assert.match(page, /codehubApprovalsPanel/, "Scoped approval review panel is missing");
 assert.match(adapter, /def create_repository\(/, "Local Git repository creation service is missing");
 assert.match(agent, /\/v1\/codehub\/checkpoints\/restore/, "Checkpoint recovery route is missing");
 assert.match(adapter, /subprocess\.run\(/, "Local Git adapter must use structured process invocation");
