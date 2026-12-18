@@ -13,7 +13,17 @@ A primeira fatia oferece consulta de estado, branches, histórico e worktrees; s
 
 Checkpoints guardam o commit-base, diffs staged/unstaged e arquivos não rastreados não ignorados. A recuperação é materializada em uma nova worktree destacada; o checkout original não recebe reset nem sobrescrita. Symlinks e arquivos especiais no conjunto não rastreado bloqueiam o checkpoint. Arquivos ignorados pelo Git não são incluídos; a leitura e restauração usam diretórios abertos sem seguir symlinks.
 
-A interface local usa sessão temporária vinculada à origem do navegador. O endpoint `POST /v1/codehub/projects/create` inicializa um repositório Git local com branch inicial e commit README; `POST /v1/codehub/broker/execute` executa uma operação do catálogo somente com grant previamente emitido por código host confiável. O endpoint não emite grants, não amplia permissões e não registra ferramentas no `SAFE_TOOLS`. O token de grant é credencial bearer: não deve ser persistido no navegador, incluído no prompt do modelo ou registrado em logs. Não existe endpoint de shell genérico nem ferramenta Codehub exposta aos agentes. A Bridge Browser–Repository continua limitada a C0/C1 somente leitura conforme ADR-0003. A integração de aprovação de produção permanece pendente; grants mutáveis continuam bloqueados por padrão. Esta fundação não é certificação de segurança nem libera autonomia do modelo.
+A interface local usa sessão temporária vinculada à origem do navegador. O endpoint `POST /v1/codehub/projects/create` inicializa um repositório Git local com branch inicial e commit README; `POST /v1/codehub/broker/execute` executa uma operação do catálogo somente com grant previamente emitido por código host confiável. O endpoint não emite grants, não amplia permissões e não registra ferramentas no `SAFE_TOOLS`. O token de grant é credencial bearer: não deve ser persistido no navegador, incluído no prompt do modelo ou registrado em logs. Não existe endpoint de shell genérico nem ferramenta Codehub exposta aos agentes.
+
+A linha G0/G1 adiciona uma autoridade de aprovação local com ledger HMAC append-only, pedidos de decisão e painel de aprovação/negar na página CodeHub. O principal atual deriva do UID Unix do Agent e da origem do IAlocal; isso não é autenticação independente de conta nem protege contra XSS na origem confiável ou processos maliciosos sob o mesmo UID. O orquestrador ainda não cria pedidos de aprovação automaticamente, e o modelo continua sem acesso ao Broker. A execução de testes do repositório permanece bloqueada até o Runner isolado passar seus gates.
+
+O G2 adiciona `codehub_tool_adapter.py`, que converte apenas os quatro manifests read-only do Broker para schemas provider-neutral e para o formato de tools do Ollama. O G3 amplia `ollama_chat()` com tool calls não-streaming e histórico `assistant.tool_calls`/`role=tool`, sempre validando a ferramenta contra o subconjunto exposto.
+
+O primeiro fluxo G3/G4 já está disponível na página CodeHub: consulta modelos locais do Ollama, exige projeto e worktree `development` limpa, cria Task vinculada ao HEAD, emite grant de quatro operações read-only, encaminha tool calls ao Broker, devolve resultados ao modelo e fecha a Task revogando o grant. A interface apresenta resposta, modelo, branch, HEAD, Task e chamadas realizadas. Esse caminho é **inspeção explícita read-only**, não é ainda dispatch automático no Chat geral e não expõe ferramentas via `SAFE_TOOLS`.
+
+O protocolo de orçamento agora conta também JSON de tool calls e mensagens `role=tool`. RustingStrata e llama.cpp continuam sem suporte de tool calling confirmado. Não há execução de testes de repositório, escrita, stage ou commit pelo modelo; G5 não foi habilitado. G6 permanece bloqueado até isolamento de Runner e verificação independente.
+
+A fase completa está em [`docs/roadmap/codehub-model-orchestration-phase.md`](../docs/roadmap/codehub-model-orchestration-phase.md); a auditoria G0 está em [`docs/roadmap/codehub-integration-audit-g0.md`](../docs/roadmap/codehub-integration-audit-g0.md). O estado atual é G0 PASS, G1 IN_PROGRESS, G2 IN_PROGRESS, G3 IN_PROGRESS (Ollama não-streaming, read-only), G4 IN_PROGRESS (Task/worktree explícitas) e G7 IN_PROGRESS (UI parcial); G5 não iniciado, G6 bloqueado e G8 não iniciado. A Bridge Browser–Repository continua limitada a C0/C1 somente leitura conforme ADR-0003.
 
 ### Artifact Workspace (0.31.45)
 
@@ -424,3 +434,16 @@ APIs locais:
 O serviço de voz roda sob demanda somente em `127.0.0.1:47655`, com token local protegido e fluxo NDJSON compatível com o botão “Ouvir”. O Agent continua na porta 47653. O runtime não lê, executa nem instala código fornecido pelo repositório de pesos.
 
 **Limitação atual:** preparação automática com benchmark implementada apenas para Piper e Kokoro. Modelos de imagem e modelos de programação seguem seus executores próprios (Diffusers/ComfyUI e Ollama, respectivamente); não são marcados como preparados por este adaptador. Ganhos são específicos ao snapshot/modelo/hardware e não são prometidos antes do benchmark real.
+
+
+## Recuperação semântica experimental em anexos
+
+O Deep Inspection lexical continua sendo o caminho padrão. A rota semântica/híbrida é experimental e permanece desligada por padrão. Para ativá-la em um ambiente de teste com Ollama e um modelo de embeddings já instalado, defina no serviço do Agent:
+
+```ini
+IALOCAL_SEMANTIC_RETRIEVAL=1
+IALOCAL_EMBEDDING_MODEL=embeddinggemma:latest
+IALOCAL_OLLAMA_EMBEDDING_URL=http://127.0.0.1:11434
+```
+
+O modelo não é baixado automaticamente. A rota usa `/api/embed` em loopback, aplica os prefixos assimétricos de EmbeddingGemma, grava vetores float32 em um sidecar SQLite por anexo e combina rankings lexical/semântico com RRF. Falhas retornam ao Deep Inspection lexical. Detalhes, limites e protocolo de benchmark: `docs/architecture/attachment-hybrid-retrieval.md`.

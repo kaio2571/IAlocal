@@ -174,4 +174,38 @@ A próxima execução prática exige checkouts upstream isolados, datasets, ambi
 
 ## Licença e isolamento
 
-O LICENSE raiz do IAlocal declara GNU GPL versão 2 sem cláusula visível “or later”. Haystack, Qdrant, RAGFlow e txtai usam Apache-2.0; seus snapshots permanecem agregados e isolados. LlamaIndex e GraphRAG têm MIT. Revisar copyright, NOTICE, arquivos individuais e dependências antes de qualquer reutilização. Nenhuma mudança no runtime ou dependências é feita por esta PR.
+O LICENSE raiz do IAlocal declara GNU GPL versão 2 sem cláusula visível “or later”. Haystack, Qdrant, RAGFlow e txtai usam Apache-2.0; seus snapshots permanecem agregados e isolados. LlamaIndex e GraphRAG têm MIT. Revisar copyright, NOTICE, arquivos individuais e dependências antes de qualquer reutilização. Os snapshots upstream permanecem isolados e não são importados. O protótipo first-party desta PR adiciona somente módulos próprios ao runtime, sem novas dependências.
+
+
+## 8. Protótipo integrado ao IAlocal — 18/12/2026
+
+A investigação já avançou para uma primeira implementação própria, isolada no mesmo PR #364:
+
+- `agent/retrieval_fusion.py`: RRF puro em Python, sem dependência externa, rank de base 1 e `k=60`; valida pesos, IDs, duplicatas, limites e empates.
+- `agent/attachment_semantic.py`: índice vetorial sidecar em SQLite, com janelas-filhas de 1.200 caracteres, sobreposição de 120 caracteres, vetores float32 e validação de hash nos trechos recuperados.
+- `agent/attachment_processor.py`: a rota semântica é combinada com Deep Inspection lexical por RRF, usando o chunk pai como identidade de candidato. A evidência vencedora preserva byte range, linhas e SHA.
+- O AMCS e o seletor de contexto já existentes continuam controlando o orçamento do prompt; não foi criado outro controlador de memória.
+
+### Ativação e fallback
+
+A busca semântica fica **desativada por padrão**. A ativação explícita usa `IALOCAL_SEMANTIC_RETRIEVAL=1`; o modelo padrão é `embeddinggemma:latest`, sem download automático. A URL padrão é loopback `http://127.0.0.1:11434`, e o cliente rejeita endpoints não locais.
+
+Se o Ollama, o modelo ou o sidecar falharem, o chat continua pelo Deep Inspection lexical e registra `semantic_unavailable:<código>` em `retrieval_fallback`. O sidecar é vinculado ao SHA do anexo, versão do índice, modelo, prefixos de embedding e título do arquivo; vetores não substituem a fonte original. Para EmbeddingGemma, consultas recebem `task: search result | query: ...` e documentos recebem `title: <nome do arquivo> | text: ...`. O cliente desabilita proxies do ambiente e não segue redirects para impedir que o conteúdo local seja encaminhado a outro host.
+
+### Limites explícitos
+
+- O índice semântico limita o trabalho a 8.192 segmentos-filhos por anexo; além desse limite, a rota lexical continua disponível.
+- A busca semântica é executada somente para anexos grandes que já passam pelo caminho Deep Inspection.
+- O RRF combina ranks e não soma scores incompatíveis. A identidade fusionada é o chunk pai; o conteúdo entregue continua sendo a janela-filho com locator verificado.
+- Esta é uma primeira fatia híbrida em Python; o RRF ainda não foi portado para Rust. Não é uma implementação completa de GraphRAG nem de expansão automática de pais do Haystack.
+- Os testes adicionados usam um embedder determinístico falso para testar persistência, hashes, RRF, ativação e fallback. Eles não medem a qualidade do embedding real.
+
+### Próximos gates de implementação/validação
+
+1. Executar CI Python 3.10/3.12 e corrigir eventuais regressões.
+2. Ativar opt-in no Zyphon com o modelo local já instalado; medir tempo de indexação, RSS/VRAM, latência e tamanho do sidecar.
+3. Comparar lexical, semântico e híbrido usando consultas rotuladas do IAlocal.
+4. Somente após os resultados, calibrar janela, overlap, pesos e constante RRF.
+5. Implementar expansão de contexto pai sob demanda e grafo determinístico como fatias seguintes, cada uma com testes próprios.
+
+**Estado desta sessão:** código e testes adicionados à branch; CI ainda precisa executar. Não declarar ganho de qualidade antes do benchmark no corpus real.
