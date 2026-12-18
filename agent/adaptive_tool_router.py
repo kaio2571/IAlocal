@@ -72,7 +72,9 @@ class AdaptiveToolRouter:
             )
         if last_user is None:
             return result
-        result.insert(last_user, {"role": "system", "content": context_message})
+        # Repository-derived evidence must never be promoted to a system
+        # instruction. Keep it as a bounded user-context message instead.
+        result.insert(last_user, {"role": "user", "content": context_message})
         return result
 
     @staticmethod
