@@ -63,7 +63,7 @@ A fase conecta o modelo ao CodeHub. Ela não transforma o modelo em autoridade d
 |---|---|---|
 | **G0 — contratos e baseline** | **PASS — auditoria estática** | Mapa de Chat, Agent Runtime, `SAFE_TOOLS`, handlers, CodeHub, Broker, sessão HTTP, persistência, testes e CI em [codehub-integration-audit-g0.md](codehub-integration-audit-g0.md). Não é pentest nem validação física. |
 | **G1 — autoridade confiável** | **IN_PROGRESS** | Implementado módulo de autoridade local com chave HMAC privada, ledger append-only, decisão única, expiração limitada, escopo exato e verificação conectada ao Broker HTTP. Sessão/Origin deriva principal de UID Unix + origem; não é provedor independente de identidade e não protege contra processo malicioso sob o mesmo UID nem XSS na origem confiável. O orquestrador ainda não cria requests de aprovação em produção. |
-| **G2 — Tool Adapter e manifests** | **NOT_STARTED** | O Broker ainda não está registrado em `SAFE_TOOLS`; nenhuma ferramenta CodeHub é enviada ao modelo. |
+| **G2 — Tool Adapter e manifests** | **IN_PROGRESS — read-only adapter** | `agent/codehub_tool_adapter.py` converte os quatro manifests read-only ativos em schemas provider-neutral/Ollama e recusa IDs mutáveis. Não está registrado em `SAFE_TOOLS` nem conectado a uma geração. |
 | **G3 — ciclo de tool calling** | **NOT_STARTED** | O Chat comum ainda não faz dispatch/feedback para ferramentas CodeHub. |
 | **G4 — Task/Workspace Orchestration** | **NOT_STARTED** | Falta conectar solicitação, Task, projeto, worktree, snapshot e ContextBundle. |
 | **G5 — mutação e recuperação** | **NOT_STARTED** | O Broker mantém as proteções atuais, mas o modelo ainda não opera mutações. |
@@ -497,4 +497,4 @@ A implementação deve produzir ADR/contratos e testes antes do patch funcional.
 - Baseline desta especificação: `a991b02a17423c31123d19f8af89ec270e14de30`.
 - G0 auditado em `docs/roadmap/codehub-integration-audit-g0.md`; G1 iniciado com `agent/codehub_approval.py`, testes próprios, endpoints locais de aprovação e painel de decisão da página CodeHub.
 - Limites atuais do G1: principal é UID Unix + origem, não identidade independente; o orquestrador ainda não emite pedidos de aprovação; UI só aprova pedidos já criados por código host confiável.
-- Tool Adapter no `SAFE_TOOLS`, ciclo do Chat, Task Orchestrator, Runner isolado e benchmark: **ainda não concluídos**.
+- Tool Adapter para leitura: implementação inicial e testes adicionados, ainda sem registro no `SAFE_TOOLS` ou conexão ao modelo. Ciclo do Chat, Task Orchestrator, mutações iniciadas pelo modelo, Runner isolado e benchmark: **ainda não concluídos**.
