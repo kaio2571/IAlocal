@@ -4,7 +4,7 @@ This directory is a **curated, read-only research collection** of selected sourc
 
 ## Scope
 
-- 32 implementation files plus the six upstream root license files.
+- 32 implementation files, six upstream root license files, and 15 upstream validation/test/benchmark artifacts.
 - Every source is pinned to the upstream commit recorded in `MANIFEST.json`.
 - The copied source files are unchanged. Their upstream Git blob identifiers match the identifiers recorded in the manifest.
 - The original repository layout is retained below each project folder.
@@ -37,3 +37,12 @@ Before integrating any code:
 ## Integrity
 
 See `MANIFEST.json` for source URLs, upstream commit IDs, original blob SHAs, local paths and the recorded equality of upstream/copied Git blob IDs.
+
+
+## Validation artifacts
+
+The 15 validation artifacts preserve selected upstream tests and measurement harnesses without modification. They cover Qdrant BM25 measurement, txtai BEIR notebook/helper and hybrid unit tests, Haystack BM25/joiner/auto-merging tests, RAGFlow retrieval/reranking/context-budget tests, GraphRAG extraction/community tests, and LlamaIndex fusion/semantic-splitter tests.
+
+The txtai notebook includes historical output tables for five BEIR datasets. They are upstream recorded outputs, not a new replay by IAlocal. Exact values, limitations, reproduction procedure and acceptance gates are documented in `docs/research/rag-investigation-workplan.md`.
+
+Validation artifacts are a read-only reference archive. They are not imported into IAlocal test targets and are not run by IAlocal CI.

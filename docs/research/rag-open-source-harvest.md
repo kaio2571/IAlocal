@@ -128,3 +128,12 @@ A próxima etapa não é importar os seis frameworks. É transformar as ideias e
 - limite e término do ciclo agentic.
 
 Só entram no runtime os componentes que superarem o Deep Inspection atual em um conjunto de consultas reais, sem violar os limites do Zyphon.
+
+
+## Evidências upstream — atualização de 18/12/2026
+
+O acervo passou a preservar 15 artefatos de validação upstream adicionais: harness BM25 do Qdrant; notebook e helper BEIR e unit test híbrido do txtai; três suites de BM25/fusão/hierarquia do Haystack; dois testes selecionados do LlamaIndex; quatro testes de retrieval/reranking/orçamento de contexto do RAGFlow; dois testes de extração/comunidades do GraphRAG.
+
+Consulte `docs/research/rag-investigation-workplan.md` para o que cada artefato realmente cobre, os resultados upstream registrados no notebook BEIR, limitações, protocolo de reprodução e gates de aceitação.
+
+**Status:** artefatos preservados sem alteração e hash original conferido. Os testes e benchmarks não foram executados nesta sessão; não houve alterações no runtime nem adição de dependências.
