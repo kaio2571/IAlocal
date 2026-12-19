@@ -148,6 +148,23 @@ def choose_threshold(
     }
 
 
+def _wilson_interval(successes: int, total: int, *, z: float = 1.96) -> tuple[float, float]:
+    """Return a two-sided Wilson score interval for a binomial proportion."""
+    if total <= 0:
+        return 0.0, 0.0
+    proportion = successes / total
+    z_squared = z * z
+    denominator = 1.0 + z_squared / total
+    center = (proportion + z_squared / (2.0 * total)) / denominator
+    margin = (
+        z * math.sqrt(
+            (proportion * (1.0 - proportion) / total)
+            + (z_squared / (4.0 * total * total))
+        ) / denominator
+    )
+    return max(0.0, center - margin), min(1.0, center + margin)
+
+
 def evaluate_threshold(samples: list[dict[str, Any]], *, threshold: float) -> dict[str, Any]:
     """Evaluate a fixed threshold without changing it."""
     if (isinstance(threshold, bool) or not isinstance(threshold, (int, float))
@@ -176,8 +193,11 @@ def evaluate_threshold(samples: list[dict[str, Any]], *, threshold: float) -> di
         else:
             true_negative += 1
     selected = true_positive + false_positive
+    precision_lower, precision_upper = _wilson_interval(true_positive, selected)
     return {
         "validation_precision": true_positive / selected if selected else 0.0,
+        "validation_precision_ci95_lower": precision_lower,
+        "validation_precision_ci95_upper": precision_upper,
         "validation_recall": true_positive / positives,
         "validation_sample_count": len(samples),
         "validation_positive_count": positives,
