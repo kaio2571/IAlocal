@@ -244,6 +244,7 @@ class AdaptiveToolRouter:
             return {
                 **unchanged,
                 **common,
+                "status": "unavailable",
                 "applied": False,
                 "reason": "invalid_inspection_response",
                 "tool_calls": 0,
@@ -259,6 +260,7 @@ class AdaptiveToolRouter:
             return {
                 **unchanged,
                 **common,
+                "status": "unavailable",
                 "applied": False,
                 "reason": "codehub_turn_did_not_return_an_answer",
                 "tool_calls": 0,
