@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import os
+import tempfile
 from typing import Any, Callable
 
 import attachment_store
@@ -173,6 +175,75 @@ def _extract_text(filename: str, raw: bytes) -> tuple[str, str]:
     return text, processor
 
 
+_DERIVED_TEXT_SCHEMA_VERSION = "attachment-extracted-text-v1"
+
+
+def _store_extracted_text(
+    store: attachment_store.AttachmentStore,
+    *,
+    attachment_id: str,
+    conversation_id: str,
+    source_sha256: str,
+    extracted_text: str,
+) -> tuple[attachment_store.AttachmentStore, str, dict[str, Any]]:
+    """Persist extracted text privately so the existing RAG index can rank it."""
+    if not isinstance(extracted_text, str) or not extracted_text.strip():
+        raise AttachmentProcessingError("attachment_extracted_text_empty")
+    try:
+        raw = extracted_text.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        raise AttachmentProcessingError("attachment_extracted_text_invalid_encoding") from None
+
+    derived_id = hashlib.sha256(
+        (attachment_id + "\\0" + source_sha256 + "\\0" + _DERIVED_TEXT_SCHEMA_VERSION).encode("utf-8")
+    ).hexdigest()[:32]
+    derived_store = attachment_store.AttachmentStore(
+        store._directory(attachment_id) / "derived-text"
+    )
+    try:
+        derived_store._ensure_root()
+        try:
+            existing = derived_store.get_manifest(
+                attachment_id=derived_id, conversation_id=conversation_id
+            )
+            if existing.get("sha256") != hashlib.sha256(raw).hexdigest():
+                raise AttachmentProcessingError("attachment_extracted_text_integrity_mismatch")
+            return derived_store, derived_id, existing
+        except attachment_store.AttachmentStoreError as exc:
+            if exc.code != "attachment_not_found":
+                raise
+
+        fd, temporary_path = tempfile.mkstemp(
+            prefix=".extracted-", suffix=".txt", dir=str(derived_store.root)
+        )
+        try:
+            with os.fdopen(fd, "wb") as output:
+                output.write(raw)
+                output.flush()
+                os.fsync(output.fileno())
+            manifest = derived_store.ingest_uploaded_file(
+                conversation_id=conversation_id,
+                filename="extracted-" + derived_id + ".txt",
+                source_path=temporary_path,
+                attachment_id=derived_id,
+                expected_sha256=hashlib.sha256(raw).hexdigest(),
+            )
+            return derived_store, derived_id, manifest
+        finally:
+            try:
+                os.unlink(temporary_path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                raise AttachmentProcessingError("attachment_extracted_text_cleanup_failed") from None
+    except AttachmentProcessingError:
+        raise
+    except attachment_store.AttachmentStoreError as exc:
+        raise AttachmentProcessingError(exc.code) from None
+    except OSError:
+        raise AttachmentProcessingError("attachment_extracted_text_storage_failed") from None
+
+
 def _prepare_deep_inspection_context(
     store: attachment_store.AttachmentStore,
     *,
@@ -187,7 +258,6 @@ def _prepare_deep_inspection_context(
 ) -> tuple[list[dict[str, str]], dict[str, Any]]:
     """Index large text sources and retrieve bounded, provenance-linked excerpts."""
     query = messages[last_user_index]["content"]
-    indexer = attachment_intelligence.AttachmentIntelligenceIndex(store)
     documents: list[dict[str, Any]] = []
     source_bytes_total = 0
     indexed_bytes_total = 0
@@ -200,7 +270,12 @@ def _prepare_deep_inspection_context(
         source_bytes_total += size_bytes
         extension = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
 
-        if size_bytes <= PRE_READ_CONTEXT_REJECTION_BYTES:
+        is_binary_document = extension in attachment_store.BINARY_ATTACHMENT_EXTENSIONS
+        index_store = store
+        index_attachment_id = attachment_id
+        derived_text_info: dict[str, Any] | None = None
+
+        if size_bytes <= PRE_READ_CONTEXT_REJECTION_BYTES and not is_binary_document:
             try:
                 raw = store.read_source(attachment_id=attachment_id, conversation_id=conversation_id)
             except attachment_store.AttachmentStoreError as exc:
@@ -223,38 +298,35 @@ def _prepare_deep_inspection_context(
             })
             continue
 
-        if extension in {".docx", ".xlsx", ".pptx"}:
-            # OOXML parsing is bounded independently from the general intake ceiling.
+        if is_binary_document:
+            # Keep the binary original authoritative; index its extracted UTF-8 text
+            # with the same lexical and optional semantic retrievers as text attachments.
             if size_bytes > 16 * 1024 * 1024:
                 raise AttachmentProcessingError("attachment_document_too_large_for_safe_extraction")
             try:
                 raw = store.read_source(attachment_id=attachment_id, conversation_id=conversation_id)
-                text, processor = _extract_text(filename, raw)
+                extracted_text, extraction_processor = _extract_text(filename, raw)
             except attachment_store.AttachmentStoreError as exc:
                 raise AttachmentProcessingError(exc.code) from None
-            documents.append({
-                "attachment_id": attachment_id, "filename": filename,
-                "sha256": manifest["sha256"], "processor": processor,
-                "source_bytes": len(raw), "coverage": "full",
-                "content": text, "segments": [],
-            })
-            continue
-
-        if extension in {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}:
-            if size_bytes > 16 * 1024 * 1024:
-                raise AttachmentProcessingError("attachment_document_too_large_for_safe_extraction")
-            try:
-                raw = store.read_source(attachment_id=attachment_id, conversation_id=conversation_id)
-                text, processor = _extract_text(filename, raw)
-            except attachment_store.AttachmentStoreError as exc:
-                raise AttachmentProcessingError(exc.code) from None
-            documents.append({
-                "attachment_id": attachment_id, "filename": filename,
-                "sha256": manifest["sha256"], "processor": processor,
-                "source_bytes": len(raw), "coverage": "full",
-                "content": text, "segments": [],
-            })
-            continue
+            except AttachmentProcessingError:
+                raise
+            except Exception:
+                raise AttachmentProcessingError("attachment_processing_failed") from None
+            index_store, index_attachment_id, derived_manifest = _store_extracted_text(
+                store,
+                attachment_id=attachment_id,
+                conversation_id=conversation_id,
+                source_sha256=str(manifest["sha256"]),
+                extracted_text=extracted_text,
+            )
+            derived_text_info = {
+                "sha256": str(derived_manifest["sha256"]),
+                "size_bytes": int(derived_manifest["size_bytes"]),
+                "processor": extraction_processor,
+                "source_attachment_id": attachment_id,
+                "source_sha256": str(manifest["sha256"]),
+                "locator_basis": "extracted_text_byte_range",
+            }
 
         structural_validation = None
         if extension in {".json", ".csv"}:
@@ -290,8 +362,9 @@ def _prepare_deep_inspection_context(
                 })
 
         try:
+            indexer = attachment_intelligence.AttachmentIntelligenceIndex(index_store)
             result = indexer.search(
-                attachment_id,
+                index_attachment_id,
                 conversation_id=conversation_id,
                 query=query,
                 limit=8,
@@ -328,7 +401,7 @@ def _prepare_deep_inspection_context(
                     ),
                 )
                 semantic_index = attachment_semantic.AttachmentSemanticIndex(
-                    store, model=semantic_model, client=embedding_client,
+                    index_store, model=semantic_model, client=embedding_client,
                 )
 
                 def report_semantic_progress(event: dict[str, Any]) -> None:
@@ -341,7 +414,7 @@ def _prepare_deep_inspection_context(
                         })
 
                 semantic_result = semantic_index.search(
-                    attachment_id,
+                    index_attachment_id,
                     conversation_id=conversation_id,
                     query=query,
                     limit=8,
@@ -405,8 +478,11 @@ def _prepare_deep_inspection_context(
             "processor": (
                 structural_validation["processor"]
                 if structural_validation is not None
+                else derived_text_info["processor"]
+                if derived_text_info is not None
                 else "utf8-deep-inspection-lexical"
             ),
+            "derived_text": derived_text_info,
             "source_bytes": size_bytes,
             "coverage": "selected_segments",
             "index": index_info,
@@ -503,7 +579,12 @@ def _prepare_deep_inspection_context(
             selected_for_doc = selected_by_doc.get(index - 1, [])
             metadata.update({
                 "index_status": document["index"]["status"],
-                "index_coverage": "full_source_indexed",
+                "index_coverage": (
+                    "full_extracted_text_indexed"
+                    if isinstance(document.get("derived_text"), dict)
+                    else "full_source_indexed"
+                ),
+                "derived_text": document.get("derived_text"),
                 "indexed_bytes": document["index"]["indexed_bytes"],
                 "index_chunk_count": document["index"]["chunk_count"],
                 "retrieval_method": document["retrieval_method"],
@@ -560,10 +641,16 @@ def _prepare_deep_inspection_context(
                     "filename": document["filename"],
                     "sha256": document["sha256"],
                     "coverage": "selected_segments",
-                    "index_coverage": "full_source_indexed",
+                    "index_coverage": metadata["index_coverage"],
+                    "derived_text": metadata.get("derived_text"),
                 }
+                coverage_label = (
+                    "TEXTO EXTRAÍDO DO ORIGINAL"
+                    if isinstance(metadata.get("derived_text"), dict)
+                    else "ÍNDICE COBRE O ORIGINAL"
+                )
                 sections.append(
-                    f"[ANEXO {index} — SEGMENTOS RECUPERADOS; ÍNDICE COBRE O ORIGINAL]\n"
+                    f"[ANEXO {index} — SEGMENTOS RECUPERADOS; {coverage_label}]\n"
                     + json.dumps(prompt_metadata, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
                     + "\n" + "\n".join(segment_blocks)
                 )
@@ -698,7 +785,12 @@ def prepare_full_context(
         int(manifest_by_id[attachment_id].get("size_bytes") or 0) > PRE_READ_CONTEXT_REJECTION_BYTES
         for attachment_id in attachment_ids
     )
-    if has_large_attachment and preflight_total > context_window_tokens:
+    has_binary_document = any(
+        str(manifest_by_id[attachment_id].get("extension") or "").lower()
+        in attachment_store.BINARY_ATTACHMENT_EXTENSIONS
+        for attachment_id in attachment_ids
+    )
+    if has_binary_document or (has_large_attachment and preflight_total > context_window_tokens):
         return _prepare_deep_inspection_context(
             store,
             conversation_id=conversation_id,
