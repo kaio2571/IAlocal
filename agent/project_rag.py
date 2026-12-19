@@ -280,7 +280,11 @@ class ProjectRagIndex:
         if not parts or any(part in {"", ".", ".."} for part in parts):
             return None
         directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
-        file_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        file_flags = (
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
         directory_fd = -1
         file_fd = -1
         try:
@@ -302,7 +306,15 @@ class ProjectRagIndex:
                 chunks.append(block)
                 remaining -= len(block)
             raw = b"".join(chunks)
-            if len(raw) != info.st_size or len(raw) > MAX_FILE_BYTES:
+            after = os.fstat(file_fd)
+            stable_identity = (
+                info.st_dev, info.st_ino, info.st_size,
+                info.st_mtime_ns, info.st_ctime_ns,
+            ) == (
+                after.st_dev, after.st_ino, after.st_size,
+                after.st_mtime_ns, after.st_ctime_ns,
+            )
+            if not stable_identity or len(raw) != info.st_size or len(raw) > MAX_FILE_BYTES:
                 return None
             return raw
         except (OSError, ValueError):
