@@ -171,6 +171,39 @@ class ProjectSemanticIndexTests(unittest.TestCase):
         )
         self.assertEqual(rebuilt["status"], "ready")
 
+    def test_bounded_exact_fallback_is_used_when_optional_hnsw_is_unavailable(self):
+        db = sqlite3.connect(self.lexical_path)
+        for identifier in range(4, 70):
+            content = (
+                f"RAM memory usage telemetry and generation budget module {identifier}."
+                if identifier % 2 == 0
+                else f"Interface theme and visual spacing module {identifier}."
+            )
+            db.execute(
+                "INSERT INTO chunks VALUES(?,?,?,?,?,?,?,?,?)",
+                (
+                    identifier, f"agent/module_{identifier}.py", f"{identifier:040x}",
+                    hashlib.sha256(content.encode()).hexdigest(), 1, 1,
+                    content, "{}", 12,
+                ),
+            )
+        db.commit()
+        db.close()
+        with mock.patch.object(
+            project_semantic.vector_ann,
+            "build_index",
+            side_effect=vector_ann.VectorAnnError("ann_backend_unavailable"),
+        ):
+            result = self.index.search(
+                lexical_index_path=self.lexical_path,
+                snapshot=self.snapshot,
+                query="Why does RAM memory usage increase during generation?",
+                limit=5,
+            )
+        self.assertEqual(result["metadata"]["ann_backend"], "sqlite_exact_fallback")
+        self.assertTrue(result["results"])
+        self.assertTrue(any("RAM" in item["content"] for item in result["results"]))
+
     def test_refuses_semantic_search_without_independent_calibration(self):
         self.calibration_path.write_text(json.dumps({
             "schema_version": 1, "calibrations": []
