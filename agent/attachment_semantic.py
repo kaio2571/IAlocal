@@ -517,8 +517,10 @@ class AttachmentSemanticIndex:
                     ann_path, entries(), dimensions=dimensions, count=count
                 )
             except vector_ann.VectorAnnError:
-                # Keep the exact vectors intact; the caller will fall back to
-                # lexical retrieval until the optional ANN package is available.
+                # Preserve exact retrieval for bounded collections; large
+                # collections fall back to lexical rather than a linear scan.
+                if count <= vector_ann.ANN_MAX_EXACT_FALLBACK_ELEMENTS:
+                    return "sqlite_exact_fallback"
                 return "ann_unavailable"
         return "hnswlib"
 
@@ -852,17 +854,15 @@ class AttachmentSemanticIndex:
                 if dimensions != len(query_vector):
                     raise SemanticRetrievalError("semantic_dimension_mismatch")
                 count = int(db.execute("SELECT COUNT(*) FROM semantic_segments").fetchone()[0])
-                if count >= vector_ann.ANN_MIN_ELEMENTS:
+                ann_backend = indexed.get("ann_backend", "sqlite_exact")
+                if count >= vector_ann.ANN_MIN_ELEMENTS and ann_backend == "hnswlib":
                     ann_path = semantic_path.with_suffix(".hnsw")
                     try:
                         candidates = vector_ann.query_index(
                             ann_path, query_vector, count=count, limit=limit
                         )
-                    except vector_ann.VectorAnnError as exc:
-                        raise SemanticRetrievalError(
-                            "semantic_ann_backend_unavailable"
-                            if "unavailable" in str(exc) else "semantic_ann_query_failed"
-                        ) from None
+                    except vector_ann.VectorAnnError:
+                        raise SemanticRetrievalError("semantic_ann_query_failed") from None
                     candidate_ids = [identifier for identifier, _score in candidates]
                     if not candidate_ids:
                         cursor = []
@@ -877,7 +877,7 @@ class AttachmentSemanticIndex:
                             """,
                             candidate_ids,
                         )
-                else:
+                elif count <= vector_ann.ANN_MAX_EXACT_FALLBACK_ELEMENTS:
                     cursor = db.execute(
                         """
                         SELECT segment_id,parent_chunk_id,parent_start_byte,parent_end_byte,
@@ -886,6 +886,8 @@ class AttachmentSemanticIndex:
                         FROM semantic_segments ORDER BY segment_id
                         """
                     )
+                else:
+                    raise SemanticRetrievalError("semantic_ann_backend_unavailable")
                 for row in cursor:
                     if int(row[10]) != dimensions:
                         raise SemanticRetrievalError("semantic_index_corrupt")
