@@ -80,6 +80,8 @@ class AttachmentSemanticIndexTests(unittest.TestCase):
                 "positive_count": 20,
                 "negative_count": 20,
                 "validation_precision": 0.96,
+                "validation_precision_ci95_lower": 0.85,
+                "validation_precision_ci95_upper": 0.99,
                 "validation_recall": 0.88,
                 "validation_sample_count": 40,
                 "validation_positive_count": 20,
