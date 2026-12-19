@@ -242,23 +242,38 @@ class ProjectSemanticRetriever:
                     "memory_admission": admission,
                 }
 
-            documents = [
-                f"path: {str(item['path'])}\n{str(item['content'])}"
-                for item in chunks
-            ]
-            titles = [str(item["path"]) for item in chunks]
-            vectors: list[list[float]] = []
-            if documents:
-                vectors = self._embed(documents, task="document", titles=titles)
-            if len(vectors) != len(chunks):
-                raise ProjectSemanticError("project_semantic_vector_count_mismatch")
-            dimensions = len(vectors[0]) if vectors else 0
-            if any(len(vector) != dimensions for vector in vectors):
-                raise ProjectSemanticError("project_semantic_dimension_mismatch")
-
+            # Invalidate the old semantic manifest before writing a replacement.
+            # Each bounded batch is committed separately, so peak Python vector
+            # memory is proportional to batch_size rather than the whole corpus.
             with db:
                 db.execute("DELETE FROM project_semantic_chunks")
-                for item, vector in zip(chunks, vectors):
+                db.execute(
+                    "DELETE FROM metadata WHERE key LIKE 'project_semantic_%'"
+                )
+
+            dimensions = 0
+            inserted = 0
+            for offset in range(0, len(chunks), self.batch_size):
+                batch_chunks = chunks[offset:offset + self.batch_size]
+                documents = [
+                    f"path: {str(item['path'])}\n{str(item['content'])}"
+                    for item in batch_chunks
+                ]
+                titles = [str(item["path"]) for item in batch_chunks]
+                vectors = self._embed(documents, task="document", titles=titles)
+                if len(vectors) != len(batch_chunks):
+                    raise ProjectSemanticError("project_semantic_vector_count_mismatch")
+                batch_dimensions = len(vectors[0]) if vectors else 0
+                if not batch_dimensions or any(
+                    len(vector) != batch_dimensions for vector in vectors
+                ):
+                    raise ProjectSemanticError("project_semantic_dimension_mismatch")
+                if dimensions and dimensions != batch_dimensions:
+                    raise ProjectSemanticError("project_semantic_dimension_mismatch")
+                dimensions = batch_dimensions
+
+                records = []
+                for item, vector in zip(batch_chunks, vectors):
                     candidate = {
                         "path": str(item["path"]),
                         "line_start": int(item["line_start"]),
@@ -266,31 +281,35 @@ class ProjectSemanticRetriever:
                         "blob_oid": str(item["blob_oid"]),
                         "content_sha256": str(item["content_sha256"]),
                     }
-                    packed = _pack_vector(vector)
-                    db.execute(
+                    records.append((
+                        candidate_id(candidate), candidate["path"], candidate["blob_oid"],
+                        candidate["content_sha256"], candidate["line_start"],
+                        candidate["line_end"], str(item["content"]),
+                        dimensions, _pack_vector(vector),
+                    ))
+                with db:
+                    db.executemany(
                         """
                         INSERT INTO project_semantic_chunks(
                             candidate_id,path,blob_oid,content_sha256,line_start,
                             line_end,content,dimensions,vector
                         ) VALUES(?,?,?,?,?,?,?,?,?)
                         """,
-                        (
-                            candidate_id(candidate), candidate["path"], candidate["blob_oid"],
-                            candidate["content_sha256"], candidate["line_start"],
-                            candidate["line_end"], str(item["content"]),
-                            dimensions, packed,
-                        ),
+                        records,
                     )
-                values = {
-                    "project_semantic_processor": SEMANTIC_PROCESSOR_VERSION,
-                    "project_semantic_head": source_head,
-                    "project_semantic_source": source_fingerprint,
-                    "project_semantic_model": self.model,
-                    "project_semantic_digest": digest,
-                    "project_semantic_profile": profile,
-                    "project_semantic_dimensions": dimensions,
-                    "project_semantic_count": len(chunks),
-                }
+                inserted += len(records)
+
+            values = {
+                "project_semantic_processor": SEMANTIC_PROCESSOR_VERSION,
+                "project_semantic_head": source_head,
+                "project_semantic_source": source_fingerprint,
+                "project_semantic_model": self.model,
+                "project_semantic_digest": digest,
+                "project_semantic_profile": profile,
+                "project_semantic_dimensions": dimensions,
+                "project_semantic_count": inserted,
+            }
+            with db:
                 db.executemany(
                     "INSERT INTO metadata(key,value) VALUES(?,?) "
                     "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -302,7 +321,7 @@ class ProjectSemanticRetriever:
                 "model_digest": digest,
                 "embedding_profile": profile,
                 "dimensions": dimensions,
-                "segment_count": len(chunks),
+                "segment_count": inserted,
                 "memory_admission": admission,
             }
         except sqlite3.Error:
