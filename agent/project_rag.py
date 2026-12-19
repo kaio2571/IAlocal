@@ -1,8 +1,8 @@
-"""Persistent, commit-addressed lexical RAG for registered CodeHub repositories.
+"""Persistent hybrid RAG over a pinned Git commit and bounded local worktree edits.
 
-The index is derived from tracked Git blobs at HEAD (never uncommitted files),
-is rebuilt when HEAD changes, and stores bounded chunks with path/line/hash
-provenance. Retrieval uses a dependency-free BM25 ranker and path/symbol boosts.
+BM25 remains the deterministic baseline. When enabled, local embeddings are
+fused with lexical ranking; uncommitted and untracked source files are overlaid
+without changing the captured Git commit or trusting symlinked paths.
 """
 from __future__ import annotations
 
@@ -368,6 +368,8 @@ class ProjectRagIndex:
                     continue
                 raw = self._read_regular_worktree_file(root, relative_path)
                 if raw is None:
+                    if os.path.lexists(root.joinpath(*relative_path.split("/"))):
+                        worktree_truncated = True
                     continue
                 if worktree_bytes + len(raw) > MAX_SNAPSHOT_BYTES:
                     worktree_truncated = True
@@ -395,6 +397,7 @@ class ProjectRagIndex:
                 "worktree_overrides": overrides,
                 "worktree_fingerprint": worktree_fingerprint,
                 "working_tree_files": sum(raw is not None for raw in overrides.values()),
+                "working_tree_changes": len(overrides),
                 "working_tree_truncated": worktree_truncated,
             }
         except ProjectRagError:
@@ -527,10 +530,11 @@ class ProjectRagIndex:
             "truncated": truncated or len(selected) < len(candidates),
             "source_fingerprint": str(source.get("worktree_fingerprint") or ""),
             "working_tree_files": int(source.get("working_tree_files") or 0),
+            "working_tree_changes": int(source.get("working_tree_changes") or 0),
             "working_tree_truncated": bool(source.get("working_tree_truncated")),
             "source_state": (
                 "worktree"
-                if source.get("working_tree_files") or source.get("working_tree_truncated")
+                if source.get("working_tree_changes") or source.get("working_tree_truncated")
                 else "commit"
             ),
         }
@@ -567,6 +571,7 @@ class ProjectRagIndex:
                             "truncated": stored.get("truncated") == "1",
                             "source_fingerprint": stored.get("source_fingerprint", ""),
                             "working_tree_files": int(stored.get("working_tree_files") or 0),
+                            "working_tree_changes": int(stored.get("working_tree_changes") or 0),
                             "working_tree_truncated": stored.get("working_tree_truncated") == "1",
                             "source_state": stored.get("source_state", "commit"),
                             "chunks": count,
@@ -600,6 +605,7 @@ class ProjectRagIndex:
                         "truncated": "1" if snapshot["truncated"] else "0",
                         "source_fingerprint": snapshot["source_fingerprint"],
                         "working_tree_files": str(snapshot["working_tree_files"]),
+                        "working_tree_changes": str(snapshot["working_tree_changes"]),
                         "working_tree_truncated": "1" if snapshot["working_tree_truncated"] else "0",
                         "source_state": snapshot["source_state"],
                     }
@@ -782,7 +788,7 @@ def format_project_context(result: dict[str, Any]) -> str:
         f"HEAD: {str(result.get('head') or '')} | fonte: {source_label}\n"
         f"Índice: {int(result.get('indexed_files') or 0)} arquivos, "
         f"{int(result.get('chunks') or 0)} trechos | busca: {retrieval_label}.\n"
-        f"Arquivos locais incluídos: {int(result.get('working_tree_files') or 0)}"
+        f"Arquivos locais alterados detectados: {int(result.get('working_tree_changes') or 0)}"
         + (" | cobertura limitada: há arquivos locais fora do limite seguro de indexação.\n"
            if result.get("working_tree_truncated") else "\n")
     )
