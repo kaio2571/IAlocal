@@ -207,13 +207,13 @@ class ProjectRagIntegrationTests(unittest.TestCase):
 
     def test_uncommitted_tracked_and_untracked_files_are_retrievable(self):
         (self.repo / "agent.py").write_text(
-            "class LiveMemoryPressureCoordinator:\\n"
-            "    marker = 'transient_memory_signal'\\n",
+            "class LiveMemoryPressureCoordinator:\n"
+            "    marker = 'transient_memory_signal'\n",
             encoding="utf-8",
         )
         (self.repo / "new_runtime.py").write_text(
-            "class UntrackedRuntimeBridge:\\n"
-            "    marker = 'transient_memory_signal'\\n",
+            "class UntrackedRuntimeBridge:\n"
+            "    marker = 'transient_memory_signal'\n",
             encoding="utf-8",
         )
         result = self.index.retrieve(
@@ -234,7 +234,7 @@ class ProjectRagIntegrationTests(unittest.TestCase):
     def test_worktree_content_hash_invalidates_cache_without_a_commit(self):
         source_file = self.repo / "agent.py"
         source_file.write_text(
-            "class FirstLocalRevision:\\n    marker = 'local_revision_alpha'\\n",
+            "class FirstLocalRevision:\n    marker = 'local_revision_alpha'\n",
             encoding="utf-8",
         )
         first = self.index.retrieve(
@@ -246,7 +246,7 @@ class ProjectRagIntegrationTests(unittest.TestCase):
         self.assertIn("agent.py", {item["path"] for item in first["results"]})
 
         source_file.write_text(
-            "class SecondLocalRevision:\\n    marker = 'local_revision_bravo'\\n",
+            "class SecondLocalRevision:\n    marker = 'local_revision_bravo'\n",
             encoding="utf-8",
         )
         second = self.index.retrieve(
@@ -272,7 +272,7 @@ class ProjectRagIntegrationTests(unittest.TestCase):
         source = self.index._source_snapshot(self.project_id, None)
         captured_head = source["head"]
         (self.repo / "after_capture.py").write_text(
-            "class AddedAfterSnapshot: pass\\n", encoding="utf-8"
+            "class AddedAfterSnapshot: pass\n", encoding="utf-8"
         )
         git(self.repo, "add", "after_capture.py")
         git(self.repo, "commit", "-m", "advance HEAD during snapshot test")
@@ -306,8 +306,8 @@ class ProjectRagIntegrationTests(unittest.TestCase):
                 return vectors
 
         (self.repo / "kv_lifecycle.py").write_text(
-            "class KVCacheLifecycle:\\n"
-            "    description = 'KV cache pages are evicted by the model lifecycle coordinator.'\\n",
+            "class KVCacheLifecycle:\n"
+            "    description = 'KV cache pages are evicted by the model lifecycle coordinator.'\n",
             encoding="utf-8",
         )
         git(self.repo, "add", "kv_lifecycle.py")
