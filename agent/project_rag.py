@@ -196,13 +196,16 @@ class ProjectRagIndex:
         *,
         semantic_client: Any | None = None,
         semantic_model: str | None = None,
+        semantic_batch_size: int = project_rag_semantic.DEFAULT_BATCH_SIZE,
     ):
         self.ai_root = Path(ai_root).expanduser()
         self.service = service
-        self.semantic_retriever = project_rag_semantic.ProjectSemanticRetriever(
-            model=semantic_model or getattr(semantic_client, "model", None),
-            client=semantic_client,
-        )
+        # Do not initialize the optional embedding client until semantic retrieval
+        # is requested. A bad model config must never break lexical Chat/CodeHub.
+        self.semantic_client = semantic_client
+        self.semantic_model = semantic_model or getattr(semantic_client, "model", None)
+        self.semantic_batch_size = semantic_batch_size
+        self.semantic_retriever: project_rag_semantic.ProjectSemanticRetriever | None = None
         self.state_root = (
             self.ai_root / "Agents" / "ialocal-agent" / "state" / "project-rag"
         )
@@ -718,6 +721,12 @@ class ProjectRagIndex:
             for item in lexical_results:
                 item["candidate_id"] = project_rag_semantic.candidate_id(item)
             try:
+                if self.semantic_retriever is None:
+                    self.semantic_retriever = project_rag_semantic.ProjectSemanticRetriever(
+                        model=self.semantic_model,
+                        client=self.semantic_client,
+                        batch_size=self.semantic_batch_size,
+                    )
                 semantic = self.semantic_retriever.search(
                     path,
                     source_head=str(metadata["head"]),
