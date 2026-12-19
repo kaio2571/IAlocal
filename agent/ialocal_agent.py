@@ -6293,8 +6293,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                 if (
                     not is_files
                     and isinstance(payload.get("conversation_id"), str)
-                    and not is_llama_cpp
-                    and not is_rustingstrata
                 ):
                     def adaptive_status(message: str) -> None:
                         emit({
@@ -6311,6 +6309,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                     )
                     if adaptive.get("applied") and isinstance(adaptive.get("answer"), str):
                         adaptive_chat_result = adaptive
+                    elif adaptive.get("context_applied") and isinstance(adaptive.get("messages"), list):
+                        # Project RAG augments the same prompt; the selected
+                        # backend performs the only user-facing Chat generation.
+                        messages = adaptive["messages"]
                 if is_rustingstrata:
                     emit({"type": "status", "phase": "model_ready",
                           "message": "Servidor RustingStrata conectado. Estou organizando o pedido."})
@@ -6785,12 +6787,20 @@ class AgentHandler(BaseHTTPRequestHandler):
                         "metrics": adaptive.get("metrics") or {},
                     }
                 else:
-                    result = ollama_chat(model, messages, think=think)
+                    effective_messages = (
+                        adaptive.get("messages")
+                        if adaptive.get("context_applied")
+                        and isinstance(adaptive.get("messages"), list)
+                        else messages
+                    )
+                    result = ollama_chat(model, effective_messages, think=think)
+                    if adaptive.get("context_applied"):
+                        result["project_rag"] = adaptive.get("retrieval") or {}
                 response_payload = {"success": True, **result}
-                if adaptive.get("applied"):
+                if adaptive.get("applied") or adaptive.get("context_applied"):
                     response_payload["adaptive_context"] = {
                         key: adaptive.get(key)
-                        for key in ("project", "branch", "head", "task_id", "tool_calls", "confidence")
+                        for key in ("project", "branch", "head", "task_id", "tool_calls", "confidence", "retrieval")
                     }
                 self._json(200, response_payload)
             except chat_context_budget.ChatContextBudgetError as exc:
