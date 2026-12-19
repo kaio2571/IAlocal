@@ -263,6 +263,8 @@ class AdaptiveContextResolver:
             latest_normalized,
             re.IGNORECASE,
         ))
+        if component_followup and historical_project_matches:
+            explicit_intent = True
         continuation = bool(
             _CONTINUATION_SIGNALS.search(latest) or component_followup
         )
