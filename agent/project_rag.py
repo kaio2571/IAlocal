@@ -12,14 +12,13 @@ import math
 import os
 import re
 import sqlite3
-import stat
+from contextlib import contextmanager
 import threading
 import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
-import codehub
 
 SCHEMA_VERSION = 1
 MAX_TREE_OUTPUT_BYTES = 8 * 1024 * 1024
@@ -205,6 +204,18 @@ class ProjectRagIndex:
             raise ProjectRagError("project_rag_database_symlink_rejected")
         return path
 
+    @contextmanager
+    def _database(self, path: Path):
+        db = self._connect(path)
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
     @staticmethod
     def _connect(path: Path) -> sqlite3.Connection:
         db = sqlite3.connect(path, timeout=10.0)
@@ -343,7 +354,7 @@ class ProjectRagIndex:
         snapshot, chunks = self._read_snapshot(project_id, worktree_id)
         with _INDEX_LOCK:
             try:
-                with self._connect(path) as db:
+                with self._database(path) as db:
                     row = db.execute(
                         "SELECT value FROM metadata WHERE key='head'"
                     ).fetchone()
