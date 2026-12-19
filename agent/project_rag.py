@@ -238,6 +238,18 @@ class ProjectRagIndex:
         db.execute("CREATE INDEX IF NOT EXISTS chunks_path_idx ON chunks(path)")
         return db
 
+    @contextmanager
+    def _database(self, path: Path):
+        db = self._connect(path)
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
     def _source_snapshot(
         self, project_id: str, worktree_id: str | None
     ) -> dict[str, Any]:
