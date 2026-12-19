@@ -35,6 +35,13 @@ _CONTINUATION_SIGNALS = re.compile(
 )
 
 
+_PROJECT_OVERVIEW_SIGNALS = re.compile(
+    r"\b(voce sabe|sabe o que|o que e|oque e|me fale|fale sobre|"
+    r"explique|descreva|apresente|conceito|capacidades|estrutura|"
+    r"arquitetura|componentes|responsabilidades|objetivo|finalidade)\b",
+    re.IGNORECASE,
+)
+
 _LOCAL_REFERENCE_SIGNALS = re.compile(
     r"\b(?:meu|minha|nosso|nossa|este|esta|esse|essa|neste|nessa|nesse|"
     r"deste|dessa|do|da|no|na|o|a)\s+(?:projeto|repositorio|c[oó]digo|"
@@ -202,17 +209,12 @@ class AdaptiveContextResolver:
 
         combined = " ".join(user_texts)
         normalized_text = _normalize(combined)
-        # Only the current user turn can start a new CodeHub inspection.
-        # Earlier turns disambiguate projects but cannot force repository access
-        # for an unrelated question later in the same conversation.
-        explicit_intent = bool(
-            _DEVELOPMENT_SIGNALS.search(latest)
-            and _LOCAL_REFERENCE_SIGNALS.search(latest)
-        )
-        continuation = bool(_CONTINUATION_SIGNALS.search(latest))
-        if not explicit_intent and not (binding and continuation):
-            return {"status": "skipped", "reason": "no_development_intent"}
+        latest_compact = re.sub(r"[^a-z0-9]", "", latest_normalized)
+        combined_compact = re.sub(r"[^a-z0-9]", "", normalized_text)
 
+        # Resolve registered project names before deciding whether this turn
+        # belongs to the local codebase. This supports natural aliases such as
+        # "IA Local" for a registered project named "IAlocal".
         try:
             listed = self.codehub.list_projects()
             projects = listed.get("projects") if isinstance(listed, dict) else None
@@ -221,20 +223,53 @@ class AdaptiveContextResolver:
         except Exception:
             return {"status": "unavailable", "reason": "project_inventory_unavailable"}
 
-        def project_matches(project: dict[str, Any], text: str) -> bool:
+        def project_matches(project: dict[str, Any], text: str, compact: str) -> bool:
             name = str(project.get("name") or "")
             root_name = str(project.get("root_path") or "").rstrip("/").split("/")[-1]
             normalized_name = _normalize(name)
             normalized_root = _normalize(root_name)
+            compact_name = re.sub(r"[^a-z0-9]", "", normalized_name)
+            compact_root = re.sub(r"[^a-z0-9]", "", normalized_root)
             return bool(
                 (len(normalized_name) >= 3 and normalized_name in text)
                 or (len(normalized_root) >= 3 and normalized_root in text)
+                or (len(compact_name) >= 4 and compact_name in compact)
+                or (len(compact_root) >= 4 and compact_root in compact)
             )
 
         latest_project_matches = [
             item for item in projects
-            if isinstance(item, dict) and project_matches(item, latest_normalized)
+            if isinstance(item, dict)
+            and project_matches(item, latest_normalized, latest_compact)
         ]
+        historical_project_matches = [
+            item for item in projects
+            if isinstance(item, dict)
+            and project_matches(item, normalized_text, combined_compact)
+        ]
+        project_knowledge_intent = bool(
+            _PROJECT_OVERVIEW_SIGNALS.search(latest_normalized) and latest_project_matches
+        )
+        explicit_intent = bool(
+            (
+                _DEVELOPMENT_SIGNALS.search(latest)
+                and _LOCAL_REFERENCE_SIGNALS.search(latest)
+            )
+            or project_knowledge_intent
+        )
+        component_followup = bool(re.search(
+            r"\b(codehub|rag|launcher|runtime|chat|mem[oó]ria|memoria|"
+            r"roteador|orquestrador|retrieval|tool calling)\b",
+            latest_normalized,
+            re.IGNORECASE,
+        ))
+        if component_followup and historical_project_matches:
+            explicit_intent = True
+        continuation = bool(
+            _CONTINUATION_SIGNALS.search(latest) or component_followup
+        )
+        if not explicit_intent and not (binding and continuation):
+            return {"status": "skipped", "reason": "no_development_intent"}
 
         # Preserve an established conversation binding, unless the current
         # user turn explicitly names a different registered project.
@@ -287,10 +322,7 @@ class AdaptiveContextResolver:
         # names a project/repository, only inspect matching projects.
         # A project explicitly named in the current turn overrides historical
         # mentions; otherwise prior turns can disambiguate a generic follow-up.
-        named_projects = latest_project_matches or [
-            item for item in projects
-            if isinstance(item, dict) and project_matches(item, normalized_text)
-        ]
+        named_projects = latest_project_matches or historical_project_matches
         if named_projects:
             projects_to_scan = named_projects
             inventory_truncated = False
@@ -322,6 +354,51 @@ class AdaptiveContextResolver:
                 continue
 
         if not candidates:
+            # Project RAG is read-only over committed HEAD and may work even
+            # without a clean, managed development worktree. No CodeHub tools
+            # are enabled for this snapshot-only candidate.
+            if len(projects_to_scan) == 1 and (
+                explicit_intent or project_knowledge_intent or binding
+            ):
+                project = projects_to_scan[0]
+                try:
+                    snapshot = self.codehub.project(str(project.get("project_id") or ""))
+                    project_info = snapshot.get("project") if isinstance(snapshot, dict) else None
+                    workspace_info = snapshot.get("workspace") if isinstance(snapshot, dict) else None
+                    git_info = snapshot.get("git") if isinstance(snapshot, dict) else None
+                    if not all(isinstance(value, dict) for value in (
+                        project_info, workspace_info, git_info
+                    )):
+                        raise ValueError("project_snapshot_invalid")
+                    head = str(git_info.get("head") or "")
+                    root_path = str(project_info.get("root_path") or "")
+                    if not re.fullmatch(r"[a-f0-9]{40,64}", head) or not root_path:
+                        raise ValueError("project_snapshot_identity_invalid")
+                    return {
+                        "status": "resolved",
+                        "candidate": {
+                            "project_id": str(
+                                project_info.get("project_id")
+                                or project.get("project_id") or ""
+                            ),
+                            "name": str(
+                                project_info.get("name") or project.get("name") or ""
+                            ),
+                            "root_path": root_path,
+                            "worktree_id": None,
+                            "branch": str(
+                                workspace_info.get("branch_name")
+                                or git_info.get("branch") or ""
+                            ),
+                            "head": head,
+                            "project_snapshot_only": True,
+                        },
+                        "confidence": 0.90,
+                        "source": "registered_project_head_snapshot",
+                        "evidence": ["registered_project", "committed_git_head_only"],
+                    }
+                except Exception:
+                    pass
             return {"status": "unavailable", "reason": "no_clean_development_worktree"}
 
         # A truncated inventory cannot support a reliable automatic choice.
