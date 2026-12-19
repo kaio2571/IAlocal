@@ -66,7 +66,7 @@ class AttachmentSemanticIndexTests(unittest.TestCase):
     def write_calibration(self, client, *, threshold=0.5):
         identity = client.model_identity()
         payload = {
-            "schema_version": 1,
+            "schema_version": 2,
             "calibrations": [{
                 "model": client.model,
                 "model_digest": identity["digest"],
@@ -79,6 +79,11 @@ class AttachmentSemanticIndexTests(unittest.TestCase):
                 "sample_count": 40,
                 "positive_count": 20,
                 "negative_count": 20,
+                "validation_precision": 0.96,
+                "validation_recall": 0.88,
+                "validation_sample_count": 40,
+                "validation_positive_count": 20,
+                "validation_negative_count": 20,
             }],
         }
         self.calibration_path.write_text(
