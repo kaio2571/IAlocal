@@ -195,11 +195,13 @@ class ProjectRagIndex:
         service: Any,
         *,
         semantic_client: Any | None = None,
+        semantic_model: str | None = None,
     ):
         self.ai_root = Path(ai_root).expanduser()
         self.service = service
         self.semantic_retriever = project_rag_semantic.ProjectSemanticRetriever(
-            client=semantic_client
+            model=semantic_model or getattr(semantic_client, "model", None),
+            client=semantic_client,
         )
         self.state_root = (
             self.ai_root / "Agents" / "ialocal-agent" / "state" / "project-rag"
