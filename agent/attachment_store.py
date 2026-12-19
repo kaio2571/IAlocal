@@ -41,6 +41,9 @@ ALLOWED_EXTENSIONS = {
     ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".tif": "image/tiff", ".tiff": "image/tiff", ".bmp": "image/bmp",
 }
+BINARY_ATTACHMENT_EXTENSIONS = frozenset({
+    ".docx", ".xlsx", ".pptx", ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp",
+})
 _STORE_LOCK = threading.RLock()
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _FORBIDDEN_BIDI = set("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
@@ -327,7 +330,7 @@ class AttachmentStore:
                 raise AttachmentStoreError("file_too_large")
 
             digest = hashlib.sha256()
-            is_binary = extension in {".docx", ".xlsx", ".pptx", ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
+            is_binary = extension in BINARY_ATTACHMENT_EXTENSIONS
             decoder = None if is_binary else codecs.getincrementaldecoder("utf-8-sig")("strict")
             prefix = bytearray()
             fd = os.open(source, os.O_RDONLY | _NOFOLLOW)

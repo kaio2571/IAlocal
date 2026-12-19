@@ -3740,6 +3740,36 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(json.loads(response_body)["content"], "Olá!")
         chat.assert_called_once_with("qwen3.5:9b", body["messages"], think=False)
 
+    def test_chat_post_uses_codehub_final_answer_without_second_generation(self):
+        body = {
+            "model": "qwen3.5:9b",
+            "conversation_id": "conversation-codehub-123",
+            "messages": [{"role": "user", "content": "O que é o CodeHub deste projeto?"}],
+        }
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        adaptive = {
+            "messages": body["messages"],
+            "applied": True,
+            "status": "resolved",
+            "answer": "O CodeHub gerencia os repositórios locais.",
+            "tool_calls": 2,
+            "project": "IAlocal",
+            "branch": "development/read-only",
+            "head": "a" * 40,
+            "task_id": "task-123",
+            "confidence": 0.98,
+            "metrics": {"eval_count": 12},
+        }
+        with mock.patch.object(agent, "_run_codehub_chat_turn", return_value=adaptive), mock.patch.object(
+            agent, "ollama_chat"
+        ) as chat:
+            status, _, response_body = self.request("POST", "/v1/chat", headers, body)
+        self.assertEqual(status, 200)
+        result = json.loads(response_body)
+        self.assertEqual(result["content"], adaptive["answer"])
+        self.assertEqual(result["adaptive_context"]["tool_calls"], 2)
+        chat.assert_not_called()
+
     def test_chat_files_post_returns_structured_files(self):
         body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "crie uma calculadora"}]}
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}

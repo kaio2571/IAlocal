@@ -270,6 +270,34 @@ class BinaryAttachmentUploadTests(unittest.TestCase):
             self.manager.complete(created["upload_id"], conversation_id=self.conversation_id)
         self.assertEqual(error.exception.code, "binary_content_not_supported")
 
+    def test_pdf_binary_upload_preserves_original_bytes_and_hash(self):
+        original = b"%PDF-1.7\\n1 0 obj\\n<< /Length 2 >>\\nstream\\n\\x00\\xff\\nendstream"
+        created = self.init(original, filename="manual.pdf")
+        self.send_all(created["upload_id"], original)
+        result = self.manager.complete(
+            created["upload_id"], conversation_id=self.conversation_id
+        )
+        attachment = result["attachment"]
+        self.assertEqual(attachment["extension"], ".pdf")
+        self.assertEqual(attachment["sha256"], self.checksum(original))
+        self.assertEqual(
+            self.store.read_source(
+                attachment_id=attachment["attachment_id"],
+                conversation_id=self.conversation_id,
+            ),
+            original,
+        )
+
+    def test_pdf_binary_upload_still_checks_media_signature(self):
+        original = b"not-a-pdf\\x00payload"
+        created = self.init(original, filename="manual.pdf")
+        self.send_all(created["upload_id"], original)
+        with self.assertRaises(attachment_uploads.UploadError) as error:
+            self.manager.complete(
+                created["upload_id"], conversation_id=self.conversation_id
+            )
+        self.assertEqual(error.exception.code, "invalid_media_signature")
+
     def test_cancel_removes_only_incomplete_upload_session(self):
         created = self.init(b"abcdefgh")
         upload_id = created["upload_id"]

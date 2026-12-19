@@ -149,7 +149,7 @@ class AttachmentDocumentProcessorTests(unittest.TestCase):
                 payload,
             )
 
-    def test_docx_integrates_with_chat_full_context_and_preserves_table_provenance(self):
+    def test_docx_integrates_with_chat_rag_and_preserves_table_provenance(self):
         with tempfile.TemporaryDirectory() as directory:
             conversation = "conversation-docx-context"
             store = attachment_store.AttachmentStore(Path(directory) / "attachments")
@@ -166,10 +166,16 @@ class AttachmentDocumentProcessorTests(unittest.TestCase):
                     {"role": "user", "content": "Qual a receita?"},
                 ],
             )
+            source = info["sources"][0]
+            self.assertEqual(info["mode"], "deep_inspection")
+            self.assertEqual(info["coverage"], "partial")
             self.assertIn("[DOCX TABLE #1 ROW 1]", messages[-1]["content"])
             self.assertIn("cell[2]=125", messages[-1]["content"])
-            self.assertEqual(info["coverage"], "full")
-            self.assertEqual(info["sources"][0]["processor"], "stdlib-ooxml-docx-v1")
+            self.assertEqual(source["coverage"], "selected_segments")
+            self.assertEqual(source["index_coverage"], "full_extracted_text_indexed")
+            self.assertEqual(source["sha256"], manifest["sha256"])
+            self.assertEqual(source["derived_text"]["source_sha256"], manifest["sha256"])
+            self.assertEqual(source["derived_text"]["processor"], "stdlib-ooxml-docx-v1")
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ _DEVELOPMENT_SIGNALS = re.compile(
     r"m[oó]dulo(?:s)?|implementa[cç][aã]o|classe|fun[cç][aã]o|bug|"
     r"depura[cç][aã]o|refatora[cç][aã]o|pull request|merge|branch|commit|"
     r"diff|git|ci|testes? do projeto|test suite|stack trace|traceback|"
+    r"rag|recupera[cç][aã]o|documenta[cç][aã]o|arquitetura|context engine|knowledge base|"
     r"integra[cç][aã]o|sincroniza[cç][aã]o|endpoint|api|runtime|frontend|backend|"
     r"pipeline|workflow|compila[cç][aã]o|build|deploy|"
     r"\.py|\.rs|\.js|\.ts|\.toml|\.yaml|\.yml)\b",
@@ -37,7 +38,7 @@ _CONTINUATION_SIGNALS = re.compile(
 _LOCAL_REFERENCE_SIGNALS = re.compile(
     r"\b(?:meu|minha|nosso|nossa|este|esta|esse|essa|neste|nessa|nesse|"
     r"deste|dessa|do|da|no|na|o|a)\s+(?:projeto|repositorio|c[oó]digo|"
-    r"arquivo|m[oó]dulo|branch|commit|diff)\b"
+    r"arquivo|m[oó]dulo|branch|commit|diff|rag|documenta[cç][aã]o|arquitetura)\b"
     r"|\b(?:repo|reposit[oó]rio|project)\s+[\w.-]+\b"
     r"|\b[\w./-]+\.(?:py|rs|js|ts|toml|json|ya?ml|html|css)\b"
     r"|\b(?:codehub|ialocal)\b",
