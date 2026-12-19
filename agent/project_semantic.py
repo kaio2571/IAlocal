@@ -206,9 +206,7 @@ class ProjectSemanticIndex:
     ) -> str:
         if count < vector_ann.ANN_MIN_ELEMENTS:
             return "sqlite_exact"
-        _stored_path, ann_path = self._paths(semantic_path.with_name(
-            semantic_path.name.replace(".semantic.sqlite3", ".sqlite3")
-        ))
+        ann_path = semantic_path.with_suffix(".hnsw")
         if ann_path.is_symlink():
             raise ProjectSemanticError("project_semantic_ann_path_unsafe")
         if not ann_path.is_file():
