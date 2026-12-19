@@ -44,6 +44,8 @@ class EmbeddingThresholdCalibrationTests(unittest.TestCase):
         )
         result = calibration.evaluate_threshold(samples, threshold=0.82)
         self.assertEqual(result["validation_precision"], 1.0)
+        self.assertLess(result["validation_precision_ci95_lower"], 1.0)
+        self.assertGreater(result["validation_precision_ci95_upper"], 0.99)
         self.assertEqual(result["validation_recall"], 1.0)
         self.assertEqual(result["validation_sample_count"], 40)
 
