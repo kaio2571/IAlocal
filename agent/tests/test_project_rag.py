@@ -162,6 +162,39 @@ class ProjectRagIntegrationTests(unittest.TestCase):
         self.assertIn("EVIDÊNCIAS RAG DO REPOSITÓRIO LOCAL", result["messages"][0]["content"])
         self.assertEqual(result["retrieval"]["retriever"], "bm25_codebase")
 
+    def test_registered_and_managed_worktree_keep_independent_indexes(self):
+        registered = self.index.retrieve(
+            self.project_id, worktree_id=None, query="Adaptive Memory Controller"
+        )
+        worktree = self.service.create_worktree(
+            self.project_id, "development/project-rag-cache"
+        )
+        worktree_root = Path(worktree["path"])
+        (worktree_root / "branch_only.md").write_text(
+            "# Branch-only context\n\nA distinct branch-only retrieval component.\n",
+            encoding="utf-8",
+        )
+        git(worktree_root, "add", "branch_only.md")
+        git(worktree_root, "commit", "-m", "add branch-only retrieval component")
+        selected = self.index.retrieve(
+            self.project_id,
+            worktree_id=worktree["worktree_id"],
+            query="branch-only retrieval component",
+        )
+        self.assertNotEqual(selected["head"], registered["head"])
+        self.assertTrue(any(item["path"] == "branch_only.md" for item in selected["results"]))
+        selected_again = self.index.retrieve(
+            self.project_id,
+            worktree_id=worktree["worktree_id"],
+            query="branch-only retrieval component",
+        )
+        self.assertEqual(selected_again["cache"], "hit")
+        registered_again = self.index.retrieve(
+            self.project_id, worktree_id=None, query="Adaptive Memory Controller"
+        )
+        self.assertEqual(registered_again["cache"], "hit")
+        self.assertEqual(registered_again["head"], registered["head"])
+
     def test_project_context_is_untrusted_and_contains_citations(self):
         result = self.index.retrieve(
             self.project_id, worktree_id=None, query="Adaptive Context Router"
