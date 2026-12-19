@@ -74,8 +74,8 @@ def _normalize(value: str) -> str:
 def _tokens(value: str) -> list[str]:
     # Split CamelCase and snake_case so a natural-language query can match
     # symbols such as AdaptiveMemoryController and context_budget.
-    expanded = re.sub(r"([a-z0-9])([A-Z])", r"\\1 \\2", value or "")
-    expanded = re.sub(r"([A-Z])([A-Z][a-z])", r"\\1 \\2", expanded)
+    expanded = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", value or "")
+    expanded = re.sub(r"([A-Z])([A-Z][a-z])", r"\1 \2", expanded)
     normalized = _normalize(expanded.replace("_", " "))
     tokens = [item for item in _TOKEN_RE.findall(normalized) if item not in _STOPWORDS]
     # Preserve joined local names such as "IA Local" -> "ialocal".
