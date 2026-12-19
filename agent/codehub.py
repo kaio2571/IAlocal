@@ -256,9 +256,12 @@ class Codehub:
         input_bytes: bytes | None = None,
         timeout: int = GIT_TIMEOUT_SECONDS,
         accepted: tuple[int, ...] = (0,),
+        output_limit: int = MAX_GIT_OUTPUT_BYTES,
     ) -> subprocess.CompletedProcess[bytes]:
         if not isinstance(args, list) or not args or any(not isinstance(arg, str) or "\x00" in arg for arg in args):
             raise CodehubError("invalid_git_operation")
+        if type(output_limit) is not int or not MAX_GIT_OUTPUT_BYTES <= output_limit <= 32 * 1024 * 1024:
+            raise CodehubError("invalid_git_output_limit")
         env = os.environ.copy()
         # Inherited repository/index/object overrides could redirect a fixed
         # Git command away from the explicitly registered checkout.
@@ -294,7 +297,7 @@ class Codehub:
             raise CodehubError("git_operation_timeout", 504) from None
         except OSError:
             raise CodehubError("git_execution_failed", 503) from None
-        if len(result.stdout) > MAX_GIT_OUTPUT_BYTES or len(result.stderr) > MAX_GIT_OUTPUT_BYTES:
+        if len(result.stdout) > output_limit or len(result.stderr) > output_limit:
             raise CodehubError("git_output_limit_exceeded", 413)
         if result.returncode not in accepted:
             detail = result.stderr.decode("utf-8", "replace").strip()
