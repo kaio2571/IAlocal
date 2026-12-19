@@ -129,6 +129,23 @@ def _is_indexable_path(path: str) -> bool:
     return Path(name).suffix in _ALLOWED_EXTENSIONS
 
 
+def _index_exclusion_reason(path: str) -> str | None:
+    """Return an auditable reason when a tracked path is intentionally excluded."""
+    parts = path.split("/")
+    name = parts[-1].casefold()
+    if any(part.casefold() in _IGNORED_PARTS for part in parts[:-1]):
+        return "ignored_directory"
+    if (
+        name in _IGNORED_NAMES
+        or name.endswith((".pem", ".key", ".p12", ".pfx", ".secret", ".token"))
+        or name.startswith((".env.", "secret", "credential"))
+    ):
+        return "sensitive_or_secret_file"
+    if Path(name).suffix not in _ALLOWED_EXTENSIONS:
+        return "unsupported_extension"
+    return None
+
+
 def _chunks(path: str, blob_oid: str, raw: bytes) -> list[dict[str, Any]]:
     if not raw or b"\x00" in raw:
         return []
