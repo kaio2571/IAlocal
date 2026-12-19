@@ -286,6 +286,9 @@ class ProjectRagIntegrationTests(unittest.TestCase):
             model = "fake-project-embedding-v1"
             embedding_profile = "fake-project-profile-v1"
 
+            def __init__(self):
+                self.batch_sizes = []
+
             def model_identity(self):
                 return {
                     "model": self.model,
@@ -294,6 +297,7 @@ class ProjectRagIntegrationTests(unittest.TestCase):
                 }
 
             def embed(self, texts, *, task="document", title=None):
+                self.batch_sizes.append(len(texts))
                 vectors = []
                 for value in texts:
                     normalized = value.casefold()
@@ -313,9 +317,11 @@ class ProjectRagIntegrationTests(unittest.TestCase):
         git(self.repo, "add", "kv_lifecycle.py")
         git(self.repo, "commit", "-m", "add KV cache lifecycle reference")
 
+        embedding_client = FakeProjectEmbeddingClient()
         semantic_index = project_rag.ProjectRagIndex(
-            self.ai_root, self.service, semantic_client=FakeProjectEmbeddingClient()
+            self.ai_root, self.service, semantic_client=embedding_client
         )
+        semantic_index.semantic_retriever.batch_size = 1
         with (
             mock.patch.dict(os.environ, {"IALOCAL_SEMANTIC_RETRIEVAL": "1"}),
             mock.patch.object(
@@ -338,6 +344,8 @@ class ProjectRagIntegrationTests(unittest.TestCase):
         self.assertEqual(result["retriever"], "hybrid_bm25_semantic")
         self.assertEqual(result["semantic_status"], "active")
         self.assertIn("kv_lifecycle.py", {item["path"] for item in result["results"]})
+        self.assertTrue(embedding_client.batch_sizes)
+        self.assertEqual(max(embedding_client.batch_sizes), 1)
 
     def test_project_context_is_untrusted_and_contains_citations(self):
         result = self.index.retrieve(
