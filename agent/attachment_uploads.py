@@ -530,7 +530,14 @@ class BinaryAttachmentUploadManager:
             assembled = directory / ("assembled-" + uuid.uuid4().hex + ".tmp")
             overall_digest = hashlib.sha256()
             total_bytes = 0
-            decoder = codecs.getincrementaldecoder("utf-8-sig")("strict")
+            try:
+                _safe_name, extension, _media_type = attachment_store.validate_filename(
+                    manifest.get("filename")
+                )
+            except attachment_store.AttachmentStoreError as exc:
+                raise UploadError(exc.code, status=415) from None
+            is_binary = extension in attachment_store.BINARY_ATTACHMENT_EXTENSIONS
+            decoder = None if is_binary else codecs.getincrementaldecoder("utf-8-sig")("strict")
             try:
                 fd = os.open(
                     assembled,
@@ -554,12 +561,13 @@ class BinaryAttachmentUploadManager:
                                 block = part.read(1024 * 1024)
                                 if not block:
                                     break
-                                if b"\x00" in block:
-                                    raise UploadError("binary_content_not_supported", status=415)
-                                try:
-                                    decoder.decode(block, final=False)
-                                except UnicodeDecodeError:
-                                    raise UploadError("invalid_text_encoding", status=415) from None
+                                if decoder is not None:
+                                    if b"\x00" in block:
+                                        raise UploadError("binary_content_not_supported", status=415)
+                                    try:
+                                        decoder.decode(block, final=False)
+                                    except UnicodeDecodeError:
+                                        raise UploadError("invalid_text_encoding", status=415) from None
                                 part_digest.update(block)
                                 overall_digest.update(block)
                                 part_bytes += len(block)
@@ -567,10 +575,11 @@ class BinaryAttachmentUploadManager:
                                 output.write(block)
                         if part_bytes != expected_part or part_digest.hexdigest() != part_meta.get("sha256"):
                             raise UploadError("upload_chunk_integrity_mismatch", status=422)
-                    try:
-                        decoder.decode(b"", final=True)
-                    except UnicodeDecodeError:
-                        raise UploadError("invalid_text_encoding", status=415) from None
+                    if decoder is not None:
+                        try:
+                            decoder.decode(b"", final=True)
+                        except UnicodeDecodeError:
+                            raise UploadError("invalid_text_encoding", status=415) from None
                     output.flush()
                     os.fsync(output.fileno())
 
