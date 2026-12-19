@@ -353,6 +353,8 @@ def load_relevance_calibration(
     positive_count = entry.get("positive_count")
     negative_count = entry.get("negative_count")
     validation_precision = entry.get("validation_precision")
+    validation_precision_ci95_lower = entry.get("validation_precision_ci95_lower")
+    validation_precision_ci95_upper = entry.get("validation_precision_ci95_upper")
     validation_sample_count = entry.get("validation_sample_count")
     validation_positive_count = entry.get("validation_positive_count")
     validation_negative_count = entry.get("validation_negative_count")
@@ -373,6 +375,14 @@ def load_relevance_calibration(
         or isinstance(validation_precision, bool) or not isinstance(validation_precision, (int, float))
         or not math.isfinite(float(validation_precision))
         or not float(target_precision) <= float(validation_precision) <= 1.0
+        or isinstance(validation_precision_ci95_lower, bool)
+        or not isinstance(validation_precision_ci95_lower, (int, float))
+        or not math.isfinite(float(validation_precision_ci95_lower))
+        or not 0.0 <= float(validation_precision_ci95_lower) <= float(validation_precision)
+        or isinstance(validation_precision_ci95_upper, bool)
+        or not isinstance(validation_precision_ci95_upper, (int, float))
+        or not math.isfinite(float(validation_precision_ci95_upper))
+        or not float(validation_precision) <= float(validation_precision_ci95_upper) <= 1.0
         or isinstance(validation_sample_count, bool) or not isinstance(validation_sample_count, int)
         or validation_sample_count < MIN_CALIBRATION_SAMPLES
         or isinstance(validation_positive_count, bool) or not isinstance(validation_positive_count, int)
