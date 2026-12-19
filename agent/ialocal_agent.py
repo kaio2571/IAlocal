@@ -6765,13 +6765,27 @@ class AgentHandler(BaseHTTPRequestHandler):
                 think = payload.get("think", False)
                 if not isinstance(think, bool):
                     raise ValueError("invalid_think_mode")
-                adaptive = _prepare_adaptive_chat_context(
-                    payload.get("messages"),
-                    payload.get("model"),
+                model = payload.get("model")
+                messages = payload.get("messages")
+                adaptive = _run_codehub_chat_turn(
+                    messages,
+                    model,
                     payload.get("conversation_id"),
+                    think=think,
                 )
-                messages = adaptive.get("messages", payload.get("messages"))
-                result = ollama_chat(payload.get("model"), messages, think=think)
+                if adaptive.get("applied") and isinstance(adaptive.get("answer"), str):
+                    result = {
+                        "model": model,
+                        "content": adaptive["answer"],
+                        "tool_calls": int(adaptive.get("tool_calls") or 0),
+                        "context_source": "codehub_read_only_tools",
+                        "project": adaptive.get("project"),
+                        "branch": adaptive.get("branch"),
+                        "head": adaptive.get("head"),
+                        "metrics": adaptive.get("metrics") or {},
+                    }
+                else:
+                    result = ollama_chat(model, messages, think=think)
                 response_payload = {"success": True, **result}
                 if adaptive.get("applied"):
                     response_payload["adaptive_context"] = {
