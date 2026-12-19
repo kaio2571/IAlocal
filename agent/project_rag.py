@@ -191,30 +191,25 @@ class ProjectRagIndex:
             raise ProjectRagError("project_rag_storage_invalid")
         os.chmod(self.state_root, 0o700)
 
-    def _database_path(self, project_id: str) -> Path:
+    def _database_path(
+        self, project_id: str, worktree_id: str | None = None
+    ) -> Path:
         if not isinstance(project_id, str) or not _PROJECT_ID_RE.fullmatch(project_id):
             raise ProjectRagError("project_rag_invalid_project_id")
+        if worktree_id is not None and (
+            not isinstance(worktree_id, str) or not _PROJECT_ID_RE.fullmatch(worktree_id)
+        ):
+            raise ProjectRagError("project_rag_invalid_worktree_id")
         directory = self.state_root / project_id
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         if directory.is_symlink() or not directory.is_dir():
             raise ProjectRagError("project_rag_project_storage_invalid")
         os.chmod(directory, 0o700)
-        path = directory / "index.sqlite3"
+        workspace_key = "registered" if worktree_id is None else worktree_id
+        path = directory / ("index-" + workspace_key + ".sqlite3")
         if path.is_symlink():
             raise ProjectRagError("project_rag_database_symlink_rejected")
         return path
-
-    @contextmanager
-    def _database(self, path: Path):
-        db = self._connect(path)
-        try:
-            yield db
-            db.commit()
-        except Exception:
-            db.rollback()
-            raise
-        finally:
-            db.close()
 
     @staticmethod
     def _connect(path: Path) -> sqlite3.Connection:
@@ -243,27 +238,49 @@ class ProjectRagIndex:
         db.execute("CREATE INDEX IF NOT EXISTS chunks_path_idx ON chunks(path)")
         return db
 
-    def _read_snapshot(
+    def _source_snapshot(
         self, project_id: str, worktree_id: str | None
-    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    ) -> dict[str, Any]:
+        """Read only the registered Git identity; do not load repository blobs yet."""
         try:
             snapshot = self.service.project(project_id, worktree_id)
             workspace = snapshot.get("workspace")
             git = snapshot.get("git")
-            if not isinstance(workspace, dict) or not isinstance(git, dict):
+            project_info = snapshot.get("project")
+            if (
+                not isinstance(workspace, dict)
+                or not isinstance(git, dict)
+                or not isinstance(project_info, dict)
+            ):
                 raise ProjectRagError("project_rag_snapshot_invalid")
             root = Path(str(workspace.get("path") or "")).expanduser()
             head = str(git.get("head") or "")
             if not root.is_absolute() or not re.fullmatch(r"[a-f0-9]{40,64}", head):
                 raise ProjectRagError("project_rag_snapshot_identity_invalid")
-            listing = self.service._run_git(
-                root, ["ls-tree", "-r", "-z", "--long", "HEAD"],
-                output_limit=MAX_TREE_OUTPUT_BYTES,
-            ).stdout
+            return {
+                "root": root,
+                "head": head,
+                "branch": str(workspace.get("branch_name") or git.get("branch") or ""),
+                "project_name": str(project_info.get("name") or ""),
+            }
         except ProjectRagError:
             raise
         except Exception as exc:
             raise ProjectRagError("project_rag_repository_snapshot_unavailable") from exc
+
+    def _read_snapshot(
+        self, source: dict[str, Any]
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """Materialize bounded text blobs only when the commit cache is stale."""
+        root = source["root"]
+        head = str(source["head"])
+        try:
+            listing = self.service._run_git(
+                root, ["ls-tree", "-r", "-z", "--long", "HEAD"],
+                output_limit=MAX_TREE_OUTPUT_BYTES,
+            ).stdout
+        except Exception as exc:
+            raise ProjectRagError("project_rag_tree_listing_failed") from exc
 
         candidates: list[tuple[tuple[int, int, str], str, str, int]] = []
         for entry in listing.split(b"\x00"):
@@ -339,8 +356,8 @@ class ProjectRagIndex:
 
         metadata = {
             "head": head,
-            "branch": str(workspace.get("branch_name") or git.get("branch") or ""),
-            "project_name": str(snapshot.get("project", {}).get("name") or ""),
+            "branch": str(source.get("branch") or ""),
+            "project_name": str(source.get("project_name") or ""),
             "indexed_files": len(selected),
             "indexed_bytes": total,
             "truncated": len(selected) < len(candidates),
@@ -350,28 +367,41 @@ class ProjectRagIndex:
     def _ensure_index(
         self, project_id: str, worktree_id: str | None
     ) -> tuple[Path, dict[str, Any]]:
-        path = self._database_path(project_id)
-        snapshot, chunks = self._read_snapshot(project_id, worktree_id)
+        source = self._source_snapshot(project_id, worktree_id)
+        path = self._database_path(project_id, worktree_id)
         with _INDEX_LOCK:
+            # A cache hit needs only the repository identity and SQLite metadata.
+            # Do not stream/re-tokenize repository blobs on every user question.
             try:
                 with self._database(path) as db:
-                    row = db.execute(
-                        "SELECT value FROM metadata WHERE key='head'"
-                    ).fetchone()
-                    schema = db.execute(
-                        "SELECT value FROM metadata WHERE key='schema_version'"
-                    ).fetchone()
+                    stored = {
+                        str(row["key"]): str(row["value"])
+                        for row in db.execute("SELECT key,value FROM metadata").fetchall()
+                    }
                     if (
-                        row is not None and row["value"] == snapshot["head"]
-                        and schema is not None and schema["value"] == str(SCHEMA_VERSION)
+                        stored.get("head") == source["head"]
+                        and stored.get("schema_version") == str(SCHEMA_VERSION)
                     ):
-                        count = int(db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0])
-                        cached = {
-                            **snapshot,
+                        count = int(db.execute(
+                            "SELECT COUNT(*) FROM chunks"
+                        ).fetchone()[0])
+                        return path, {
+                            "head": source["head"],
+                            "branch": source["branch"],
+                            "project_name": source["project_name"],
+                            "indexed_files": int(stored.get("indexed_files") or 0),
+                            "indexed_bytes": int(stored.get("indexed_bytes") or 0),
+                            "truncated": stored.get("truncated") == "1",
                             "chunks": count,
                             "cache": "hit",
+                            "worktree_id": worktree_id,
                         }
-                        return path, cached
+            except sqlite3.DatabaseError as exc:
+                raise ProjectRagError("project_rag_index_database_failed") from exc
+
+            snapshot, chunks = self._read_snapshot(source)
+            try:
+                with self._database(path) as db:
                     db.execute("DELETE FROM chunks")
                     db.executemany("""
                         INSERT INTO chunks(
@@ -396,14 +426,18 @@ class ProjectRagIndex:
                         "INSERT OR REPLACE INTO metadata(key,value) VALUES(?,?)",
                         list(values.items()),
                     )
-                    snapshot = {**snapshot, "chunks": len(chunks), "cache": "rebuilt"}
             except sqlite3.DatabaseError as exc:
                 raise ProjectRagError("project_rag_index_database_failed") from exc
         try:
             os.chmod(path, 0o600)
         except OSError:
             pass
-        return path, snapshot
+        return path, {
+            **snapshot,
+            "chunks": len(chunks),
+            "cache": "rebuilt",
+            "worktree_id": worktree_id,
+        }
 
     @staticmethod
     def _rank(
