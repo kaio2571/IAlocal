@@ -326,11 +326,11 @@ class ProjectRagIndex:
         def exclude(reason: str) -> None:
             excluded[reason] += 1
 
-        for entry in listing.split(b"\\x00"):
+        for entry in listing.split(b"\x00"):
             if not entry:
                 continue
             total_tracked += 1
-            header, separator, raw_path = entry.partition(b"\\t")
+            header, separator, raw_path = entry.partition(b"\t")
             if not separator:
                 exclude("invalid_tree_entry")
                 continue
@@ -384,7 +384,7 @@ class ProjectRagIndex:
         indexed_paths: set[str] = set()
         indexed_sizes: dict[str, int] = {}
         if selected:
-            request = "".join(item[1] + "\\n" for item in selected).encode("ascii")
+            request = "".join(item[1] + "\n" for item in selected).encode("ascii")
             try:
                 batch = self.service._run_git(
                     root, ["cat-file", "--batch"], input_bytes=request,
@@ -394,7 +394,7 @@ class ProjectRagIndex:
                 raise ProjectRagError("project_rag_blob_read_failed") from exc
             cursor = 0
             for path, expected_oid, expected_size in selected:
-                header_end = batch.find(b"\\n", cursor)
+                header_end = batch.find(b"\n", cursor)
                 if header_end < 0:
                     raise ProjectRagError("project_rag_blob_batch_truncated")
                 header = batch[cursor:header_end].split()
@@ -412,7 +412,7 @@ class ProjectRagIndex:
                     or object_type != b"blob"
                     or actual_size != expected_size
                     or payload_end >= len(batch)
-                    or batch[payload_end:payload_end + 1] != b"\\n"
+                    or batch[payload_end:payload_end + 1] != b"\n"
                 ):
                     raise ProjectRagError("project_rag_blob_batch_integrity_mismatch")
                 raw = batch[cursor:payload_end]
