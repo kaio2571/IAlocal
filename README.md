@@ -235,6 +235,7 @@ Os workflows do GitHub Actions também verificam sintaxe de Python, JavaScript e
 
 ## Documentação
 
+- [Auditoria de RAM dinâmica, KV cache e contexto adaptativo — política de 40%](docs/architecture/live-ram-kv-context-budget-40-percent-audit-2026-12-16.md)
 - [Runtime de agentes](docs/agents-runtime-v1.md)
 - [Fase de orquestração de desenvolvimento com CodeHub pelo modelo](docs/roadmap/codehub-model-orchestration-phase.md) — especificação e estado atual dos gates G0–G8.
 - [Auditoria G0 da integração CodeHub](docs/roadmap/codehub-integration-audit-g0.md) — mapa de Chat, Agent Runtime, Broker, sessões, contratos e dependências.

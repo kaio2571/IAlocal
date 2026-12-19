@@ -2,6 +2,8 @@
 
 Status: o AMCS agora fornece um planejador compartilhado de RAM/KV/contexto para Ollama, llama.cpp e RustingStrata. A aplicação continua específica de cada executor; a admissão de prompt, reserva de saída e margem permanecem no planejador compartilhado. As estimativas ainda não substituem medição física nem tokenizer do modelo. Calibração física no Zyphon permanece NOT_RUN.\n\nArquitetura e limites: [Adaptive Memory & Context System](architecture/adaptive-memory-context-system.md).
 
+**Escopo da política de 40%:** o planejador compartilhado de prompt não equivale a uma política universal de RAM. Na revisão auditada, 40% é um orçamento de KV do llama.cpp; RustingStrata ainda usa 4K fixos e Ollama estima capacidade com 20% de `MemAvailable`. A auditoria completa, os achados por backend e o desenho para seleção do maior contexto seguro estão em [Auditoria de RAM dinâmica, KV cache e contexto adaptativo](architecture/live-ram-kv-context-budget-40-percent-audit-2026-12-16.md). A integração universal permanece pendente.
+
 ## Behavior
 
 - Normal chat explicitly sends `num_ctx` and `num_predict` rather than inheriting implicit Ollama defaults.
