@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import hashlib
+import os
 import subprocess
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
+from unittest import mock
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -13,6 +17,7 @@ import adaptive_tool_router
 import codehub
 import context_association_graph
 import project_rag
+import project_rag_semantic
 import task_context_manager
 
 
@@ -29,6 +34,11 @@ def git(root: Path, *args: str) -> str:
 
 class ProjectRagIntegrationTests(unittest.TestCase):
     def setUp(self):
+        self.semantic_env = mock.patch.dict(
+            os.environ, {"IALOCAL_SEMANTIC_RETRIEVAL": "0"}
+        )
+        self.semantic_env.start()
+        self.addCleanup(self.semantic_env.stop)
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
         self.ai_root = self.root / "AI"
@@ -194,6 +204,140 @@ class ProjectRagIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(registered_again["cache"], "hit")
         self.assertEqual(registered_again["head"], registered["head"])
+
+    def test_uncommitted_tracked_and_untracked_files_are_retrievable(self):
+        (self.repo / "agent.py").write_text(
+            "class LiveMemoryPressureCoordinator:\\n"
+            "    marker = 'transient_memory_signal'\\n",
+            encoding="utf-8",
+        )
+        (self.repo / "new_runtime.py").write_text(
+            "class UntrackedRuntimeBridge:\\n"
+            "    marker = 'transient_memory_signal'\\n",
+            encoding="utf-8",
+        )
+        result = self.index.retrieve(
+            self.project_id,
+            worktree_id=None,
+            query="transient_memory_signal",
+            limit=8,
+        )
+        paths = {item["path"] for item in result["results"]}
+        self.assertIn("agent.py", paths)
+        self.assertIn("new_runtime.py", paths)
+        self.assertEqual(result["source_state"], "worktree")
+        self.assertGreaterEqual(result["working_tree_files"], 2)
+        rendered = project_rag.format_project_context(result)
+        self.assertIn("HEAD + alterações locais", rendered)
+        self.assertIn("WORKTREE:", rendered)
+
+    def test_worktree_content_hash_invalidates_cache_without_a_commit(self):
+        source_file = self.repo / "agent.py"
+        source_file.write_text(
+            "class FirstLocalRevision:\\n    marker = 'local_revision_alpha'\\n",
+            encoding="utf-8",
+        )
+        first = self.index.retrieve(
+            self.project_id,
+            worktree_id=None,
+            query="local_revision_alpha",
+        )
+        self.assertEqual(first["cache"], "rebuilt")
+        self.assertIn("agent.py", {item["path"] for item in first["results"]})
+
+        source_file.write_text(
+            "class SecondLocalRevision:\\n    marker = 'local_revision_bravo'\\n",
+            encoding="utf-8",
+        )
+        second = self.index.retrieve(
+            self.project_id,
+            worktree_id=None,
+            query="local_revision_bravo",
+        )
+        self.assertEqual(second["cache"], "rebuilt")
+        self.assertIn("agent.py", {item["path"] for item in second["results"]})
+        self.assertNotEqual(first["source_fingerprint"], second["source_fingerprint"])
+
+    def test_deleted_tracked_file_does_not_reappear_from_head(self):
+        (self.repo / "agent.py").unlink()
+        result = self.index.retrieve(
+            self.project_id,
+            worktree_id=None,
+            query="AdaptiveMemoryController calculate_context_budget",
+        )
+        self.assertNotIn("agent.py", {item["path"] for item in result["results"]})
+        self.assertEqual(result["source_state"], "worktree")
+
+    def test_snapshot_tree_is_pinned_to_captured_commit_when_head_moves(self):
+        source = self.index._source_snapshot(self.project_id, None)
+        captured_head = source["head"]
+        (self.repo / "after_capture.py").write_text(
+            "class AddedAfterSnapshot: pass\\n", encoding="utf-8"
+        )
+        git(self.repo, "add", "after_capture.py")
+        git(self.repo, "commit", "-m", "advance HEAD during snapshot test")
+
+        metadata, documents = self.index._read_snapshot(source)
+        self.assertEqual(metadata["head"], captured_head)
+        self.assertNotIn("after_capture.py", {item["path"] for item in documents})
+
+    def test_hybrid_semantic_search_finds_related_code_without_shared_keywords(self):
+        class FakeProjectEmbeddingClient:
+            model = "fake-project-embedding-v1"
+            embedding_profile = "fake-project-profile-v1"
+
+            def model_identity(self):
+                return {
+                    "model": self.model,
+                    "digest": hashlib.sha256(self.model.encode("utf-8")).hexdigest(),
+                    "size_bytes": 64 * 1024 * 1024,
+                }
+
+            def embed(self, texts, *, task="document", title=None):
+                vectors = []
+                for value in texts:
+                    normalized = value.casefold()
+                    if task == "query" and "transient inference state" in normalized:
+                        vectors.append([1.0, 0.0, 0.0])
+                    elif task == "document" and "kv cache pages" in normalized:
+                        vectors.append([1.0, 0.0, 0.0])
+                    else:
+                        vectors.append([0.0, 1.0, 0.0])
+                return vectors
+
+        (self.repo / "kv_lifecycle.py").write_text(
+            "class KVCacheLifecycle:\\n"
+            "    description = 'KV cache pages are evicted by the model lifecycle coordinator.'\\n",
+            encoding="utf-8",
+        )
+        git(self.repo, "add", "kv_lifecycle.py")
+        git(self.repo, "commit", "-m", "add KV cache lifecycle reference")
+
+        semantic_index = project_rag.ProjectRagIndex(
+            self.ai_root, self.service, semantic_client=FakeProjectEmbeddingClient()
+        )
+        with (
+            mock.patch.dict(os.environ, {"IALOCAL_SEMANTIC_RETRIEVAL": "1"}),
+            mock.patch.object(
+                project_rag_semantic.adaptive_memory_controller,
+                "plan_embedding_admission",
+                return_value={"admitted": True, "reason": "test"},
+            ),
+            mock.patch.object(
+                project_rag_semantic.model_runtime_lifecycle,
+                "exclusive_runtime_lease",
+                return_value=nullcontext(),
+            ),
+        ):
+            result = semantic_index.retrieve(
+                self.project_id,
+                worktree_id=None,
+                query="Where is transient inference state retained after each output token?",
+                limit=5,
+            )
+        self.assertEqual(result["retriever"], "hybrid_bm25_semantic")
+        self.assertEqual(result["semantic_status"], "active")
+        self.assertIn("kv_lifecycle.py", {item["path"] for item in result["results"]})
 
     def test_project_context_is_untrusted_and_contains_citations(self):
         result = self.index.retrieve(
