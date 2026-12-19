@@ -1,16 +1,10 @@
 #!/usr/bin/env python3
-"""Calibrate digest-pinned semantic retrieval thresholds from labeled local examples.
+# SPDX-License-Identifier: GPL-2.0-only
+"""Calibrate semantic retrieval on one labeled set and gate it on a disjoint set.
 
-Input JSON:
-{
-  "judgments": [
-    {"query": "question", "text": "candidate passage", "relevant": true}
-  ]
-}
-
-The tool measures real Ollama embedding similarities and writes a threshold only
-when the labeled set meets minimum positive/negative sample counts and the
-requested precision target. It never invents a threshold from synthetic data.
+The calibration set chooses the threshold. The independent validation set is
+never used to choose that threshold and must independently meet the precision
+target before a policy is written.
 """
 from __future__ import annotations
 
@@ -75,6 +69,31 @@ def _read_judgments(path: Path) -> list[dict[str, Any]]:
     return normalized
 
 
+def _query_key(value: str) -> str:
+    return " ".join(value.casefold().split())
+
+
+def validate_independent_sets(
+    calibration_judgments: list[dict[str, Any]],
+    validation_judgments: list[dict[str, Any]],
+) -> None:
+    """Reject query leakage: a query may belong to exactly one split."""
+    if not isinstance(calibration_judgments, list) or not isinstance(validation_judgments, list):
+        raise CalibrationError("calibration_split_invalid")
+    if len(calibration_judgments) < MIN_SAMPLES or len(validation_judgments) < MIN_SAMPLES:
+        raise CalibrationError("calibration_validation_sample_count_invalid")
+    calibration_queries = {
+        _query_key(str(item.get("query") or "")) for item in calibration_judgments
+        if isinstance(item, dict)
+    }
+    validation_queries = {
+        _query_key(str(item.get("query") or "")) for item in validation_judgments
+        if isinstance(item, dict)
+    }
+    if not calibration_queries or not validation_queries or calibration_queries & validation_queries:
+        raise CalibrationError("calibration_validation_query_overlap")
+
+
 def choose_threshold(
     samples: list[dict[str, Any]],
     *,
@@ -104,7 +123,6 @@ def choose_threshold(
         selected = [(score, relevant) for score, relevant in scores if score >= threshold]
         true_positive = sum(1 for _, relevant in selected if relevant)
         false_positive = len(selected) - true_positive
-        false_negative = positives - true_positive
         if not selected or not true_positive:
             continue
         precision = true_positive / len(selected)
@@ -113,7 +131,6 @@ def choose_threshold(
             eligible.append((recall, precision, threshold, true_positive, false_positive))
     if not eligible:
         raise CalibrationError("calibration_target_precision_unreachable")
-    # Highest recall wins; equal recall prefers higher precision, then the stricter threshold.
     recall, precision, threshold, tp, fp = max(
         eligible, key=lambda row: (row[0], row[1], row[2])
     )
@@ -131,37 +148,94 @@ def choose_threshold(
     }
 
 
+def evaluate_threshold(samples: list[dict[str, Any]], *, threshold: float) -> dict[str, Any]:
+    """Evaluate a fixed threshold without changing it."""
+    if (isinstance(threshold, bool) or not isinstance(threshold, (int, float))
+            or not math.isfinite(float(threshold)) or not -1.0 <= float(threshold) <= 1.0):
+        raise CalibrationError("calibration_threshold_invalid")
+    if not isinstance(samples, list) or len(samples) < MIN_SAMPLES:
+        raise CalibrationError("calibration_validation_sample_count_invalid")
+    positives = sum(1 for item in samples if item.get("relevant") is True)
+    negatives = sum(1 for item in samples if item.get("relevant") is False)
+    if positives < MIN_POSITIVES or negatives < MIN_NEGATIVES:
+        raise CalibrationError("calibration_validation_balance_insufficient")
+    true_positive = false_positive = false_negative = true_negative = 0
+    for item in samples:
+        score, relevant = item.get("score"), item.get("relevant")
+        if (isinstance(score, bool) or not isinstance(score, (int, float))
+                or not math.isfinite(float(score)) or not -1.0 <= float(score) <= 1.0
+                or not isinstance(relevant, bool)):
+            raise CalibrationError("calibration_score_invalid")
+        predicted = float(score) >= float(threshold)
+        if predicted and relevant:
+            true_positive += 1
+        elif predicted:
+            false_positive += 1
+        elif relevant:
+            false_negative += 1
+        else:
+            true_negative += 1
+    selected = true_positive + false_positive
+    return {
+        "validation_precision": true_positive / selected if selected else 0.0,
+        "validation_recall": true_positive / positives,
+        "validation_sample_count": len(samples),
+        "validation_positive_count": positives,
+        "validation_negative_count": negatives,
+        "validation_true_positive_count": true_positive,
+        "validation_false_positive_count": false_positive,
+        "validation_false_negative_count": false_negative,
+        "validation_true_negative_count": true_negative,
+    }
+
+
+def _score_judgments(
+    client: attachment_semantic.OllamaEmbeddingClient,
+    judgments: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    scored: list[dict[str, Any]] = []
+    for start in range(0, len(judgments), attachment_semantic.DEFAULT_BATCH_SIZE):
+        batch = judgments[start:start + attachment_semantic.DEFAULT_BATCH_SIZE]
+        with model_runtime_lifecycle.exclusive_runtime_lease(timeout=5.0):
+            query_vectors = client.embed([item["query"] for item in batch], task="query")
+            document_vectors = client.embed([item["text"] for item in batch], task="document")
+        for item, query_vector, document_vector in zip(batch, query_vectors, document_vectors):
+            if len(query_vector) != len(document_vector):
+                raise CalibrationError("calibration_embedding_dimension_mismatch")
+            score = sum(left * right for left, right in zip(query_vector, document_vector))
+            scored.append({"score": score, "relevant": item["relevant"]})
+    return scored
+
+
 def calibrate_with_ollama(
     judgments: list[dict[str, Any]],
     *,
+    validation_judgments: list[dict[str, Any]],
     model: str,
     target_precision: float,
     base_url: str,
 ) -> dict[str, Any]:
+    validate_independent_sets(judgments, validation_judgments)
     client = attachment_semantic.OllamaEmbeddingClient(model, base_url=base_url)
     identity = client.model_identity()
-    total_source_bytes = sum(len(item["text"].encode("utf-8")) for item in judgments)
+    total_source_bytes = sum(
+        len(item["text"].encode("utf-8")) for item in judgments + validation_judgments
+    )
     admission = adaptive_memory_controller.plan_embedding_admission(
         model_size_bytes=int(identity["size_bytes"]),
         source_size_bytes=total_source_bytes,
     )
     if not admission.get("admitted"):
         raise CalibrationError("calibration_memory_admission_blocked")
-    scored: list[dict[str, Any]] = []
-    for start in range(0, len(judgments), attachment_semantic.DEFAULT_BATCH_SIZE):
-        batch = judgments[start:start + attachment_semantic.DEFAULT_BATCH_SIZE]
-        with model_runtime_lifecycle.exclusive_runtime_lease(timeout=5.0):
-            query_vectors = client.embed(
-                [item["query"] for item in batch], task="query"
-            )
-            document_vectors = client.embed(
-                [item["text"] for item in batch], task="document"
-            )
-        for item, query_vector, document_vector in zip(batch, query_vectors, document_vectors):
-            score = sum(left * right for left, right in zip(query_vector, document_vector))
-            scored.append({"score": score, "relevant": item["relevant"]})
+    calibration_scores = _score_judgments(client, judgments)
+    validation_scores = _score_judgments(client, validation_judgments)
+    selected = choose_threshold(calibration_scores, target_precision=target_precision)
+    validation = evaluate_threshold(validation_scores, threshold=selected["threshold"])
+    if validation["validation_precision"] < float(target_precision):
+        raise CalibrationError("calibration_validation_precision_below_target")
     return {
-        **choose_threshold(scored, target_precision=target_precision),
+        **selected,
+        **validation,
         "model": model,
         "model_digest": identity["digest"],
         "embedding_profile": client.embedding_profile,
@@ -171,17 +245,19 @@ def calibrate_with_ollama(
 
 
 def _write_calibration(path: Path, calibration: dict[str, Any]) -> None:
-    payload: dict[str, Any] = {"schema_version": 1, "calibrations": []}
+    payload: dict[str, Any] = {"schema_version": 2, "calibrations": []}
     if path.exists():
         try:
             info = path.lstat()
             if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode) or info.st_size > 1024 * 1024:
                 raise CalibrationError("calibration_output_unsafe")
             existing = json.loads(path.read_text(encoding="utf-8"))
-            if (not isinstance(existing, dict) or existing.get("schema_version") != 1
+            if (not isinstance(existing, dict) or existing.get("schema_version") not in {1, 2}
                     or not isinstance(existing.get("calibrations"), list)):
                 raise CalibrationError("calibration_output_invalid")
-            payload = existing
+            # Legacy v1 entries are retained for audit, but the runtime rejects
+            # them because they contain no independent validation result.
+            payload["calibrations"] = existing["calibrations"][:128]
         except CalibrationError:
             raise
         except (OSError, UnicodeError, json.JSONDecodeError):
@@ -201,11 +277,13 @@ def _write_calibration(path: Path, calibration: dict[str, Any]) -> None:
         if key != "memory_admission"
     })
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=".relevance-calibration-", suffix=".tmp", dir=str(path.parent))
+    fd, temporary = tempfile.mkstemp(
+        prefix=".relevance-calibration-", suffix=".tmp", dir=str(path.parent)
+    )
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             json.dump(payload, stream, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False)
-            stream.write("\n")
+            stream.write("\\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.chmod(temporary, 0o600)
@@ -221,7 +299,8 @@ def _write_calibration(path: Path, calibration: dict[str, Any]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--judgments", required=True, type=Path, help="JSON file with manually labeled query/text pairs")
+    parser.add_argument("--judgments", required=True, type=Path, help="JSON com julgamentos usados para selecionar threshold")
+    parser.add_argument("--validation-judgments", required=True, type=Path, help="JSON independente, usado apenas para validar threshold")
     parser.add_argument("--model", required=True, help="Exact Ollama embedding model tag")
     parser.add_argument("--base-url", default=attachment_semantic.DEFAULT_OLLAMA_BASE_URL)
     parser.add_argument("--target-precision", type=float, default=0.95)
@@ -229,8 +308,10 @@ def main() -> int:
     args = parser.parse_args()
     try:
         judgments = _read_judgments(args.judgments)
+        validation_judgments = _read_judgments(args.validation_judgments)
         calibration = calibrate_with_ollama(
             judgments,
+            validation_judgments=validation_judgments,
             model=args.model,
             target_precision=args.target_precision,
             base_url=args.base_url,
@@ -244,9 +325,11 @@ def main() -> int:
         "model_digest": calibration["model_digest"],
         "embedding_profile": calibration["embedding_profile"],
         "threshold": calibration["threshold"],
-        "precision": calibration["measured_precision"],
-        "recall": calibration["measured_recall"],
-        "samples": calibration["sample_count"],
+        "calibration_precision": calibration["measured_precision"],
+        "validation_precision": calibration["validation_precision"],
+        "validation_recall": calibration["validation_recall"],
+        "calibration_samples": calibration["sample_count"],
+        "validation_samples": calibration["validation_sample_count"],
         "output": str(args.output),
     }, ensure_ascii=False))
     return 0
