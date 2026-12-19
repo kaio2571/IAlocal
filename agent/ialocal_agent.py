@@ -78,7 +78,7 @@ import model_runtime_lifecycle
 import launcher_bridge
 import openani_runtime
 
-VERSION = "0.31.62"
+VERSION = "0.31.63"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -1777,7 +1777,7 @@ def _run_codehub_chat_turn(
             chat_completion=ollama_chat,
             model_context_window=ollama_attachment_context_window,
         )
-        return router.prepare(
+        return router.run_chat_turn(
             messages,
             conversation_id=conversation_id,
             model=model,
