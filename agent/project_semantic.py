@@ -308,7 +308,7 @@ class ProjectSemanticIndex:
                 for start in range(0, indexed_count, self.batch_size):
                     batch = rows[start:start + self.batch_size]
                     texts = [
-                        f"Repository path: {row['path']}\\n{row['content']}"
+                        f"Repository path: {row['path']}\n{row['content']}"
                         for row in batch
                     ]
                     vectors = self._embed(texts, task="document")
