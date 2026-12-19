@@ -38,7 +38,7 @@ _CONTINUATION_SIGNALS = re.compile(
 _LOCAL_REFERENCE_SIGNALS = re.compile(
     r"\b(?:meu|minha|nosso|nossa|este|esta|esse|essa|neste|nessa|nesse|"
     r"deste|dessa|do|da|no|na|o|a)\s+(?:projeto|repositorio|c[oó]digo|"
-    r"arquivo|m[oó]dulo|branch|commit|diff|rag|documenta[cç][aã]o|arquitetura|\b"
+    r"arquivo|m[oó]dulo|branch|commit|diff|rag|documenta[cç][aã]o|arquitetura)\b"
     r"|\b(?:repo|reposit[oó]rio|project)\s+[\w.-]+\b"
     r"|\b[\w./-]+\.(?:py|rs|js|ts|toml|json|ya?ml|html|css)\b"
     r"|\b(?:codehub|ialocal)\b",
