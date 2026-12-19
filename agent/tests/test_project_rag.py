@@ -195,6 +195,43 @@ class ProjectRagIntegrationTests(unittest.TestCase):
         self.assertEqual(registered_again["cache"], "hit")
         self.assertEqual(registered_again["head"], registered["head"])
 
+    def test_coverage_counts_sensitive_files_and_warns_even_without_matches(self):
+        result = self.index.retrieve(
+            self.project_id,
+            worktree_id=None,
+            query="query-with-no-matching-symbols-zzzxxyy",
+        )
+        self.assertTrue(result["truncated"])
+        coverage = result["coverage"]
+        self.assertEqual(coverage["total_tracked_files"], 3)
+        self.assertEqual(coverage["indexed_files"], 2)
+        self.assertEqual(coverage["excluded"]["sensitive_or_secret_file"], 1)
+        self.assertFalse(coverage["coverage_complete"])
+        rendered = project_rag.format_project_context(result)
+        self.assertIn("AVISO OBRIGATÓRIO DE COBERTURA PARCIAL", rendered)
+        self.assertIn("não demonstra que a funcionalidade inexiste", rendered)
+        self.assertIn("NENHUMA EVIDÊNCIA FOI RECUPERADA", rendered)
+
+    def test_coverage_classifies_directory_extension_and_size_exclusions(self):
+        (self.repo / "vendor").mkdir()
+        (self.repo / "vendor" / "bundled.py").write_text(
+            "class BundledDependency: pass\\n", encoding="utf-8"
+        )
+        (self.repo / "diagram.bin").write_bytes(b"binary")
+        (self.repo / "oversized.py").write_bytes(b"x" * (256 * 1024 + 1))
+        (self.repo / "empty.py").write_bytes(b"")
+        git(self.repo, "add", "vendor/bundled.py", "diagram.bin", "oversized.py", "empty.py")
+        git(self.repo, "commit", "-m", "add files excluded by project RAG policy")
+        result = self.index.retrieve(
+            self.project_id, worktree_id=None, query="Adaptive Memory Controller"
+        )
+        excluded = result["coverage"]["excluded"]
+        self.assertGreaterEqual(excluded.get("ignored_directory", 0), 1)
+        self.assertGreaterEqual(excluded.get("unsupported_extension", 0), 1)
+        self.assertGreaterEqual(excluded.get("file_size_limit", 0), 1)
+        self.assertGreaterEqual(excluded.get("empty_file", 0), 1)
+        self.assertTrue(result["truncated"])
+
     def test_project_context_is_untrusted_and_contains_citations(self):
         result = self.index.retrieve(
             self.project_id, worktree_id=None, query="Adaptive Context Router"
