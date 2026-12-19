@@ -228,6 +228,14 @@ class AdaptiveContextResolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "resolved")
         self.assertEqual(result["candidate"]["project_id"], "project-alpha")
 
+    def test_our_rag_question_resolves_the_local_project(self):
+        result = self.resolver([make_project()]).resolve(
+            "conversation-rag",
+            [{"role": "user", "content": "O que é o nosso RAG e onde está integrado?"}],
+        )
+        self.assertEqual(result["status"], "resolved")
+        self.assertEqual(result["candidate"]["project_id"], "project-alpha")
+
     def test_project_name_evidence_selects_between_multiple_projects(self):
         result = self.resolver([
             make_project("project-alpha", "Alpha IAlocal"),
