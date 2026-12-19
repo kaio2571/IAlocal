@@ -483,7 +483,8 @@ class AdaptiveToolRouterTests(unittest.TestCase):
 
     def router(self, inspection=None, error=None):
         class FakeOrchestrator:
-            def inspect(inner, principal, project_id, worktree_id, model, prompt):
+            def inspect(inner, principal, project_id, worktree_id, model, prompt, **kwargs):
+                self.last_inspection_kwargs = kwargs
                 if error:
                     raise error
                 return inspection if inspection is not None else {}
@@ -495,7 +496,7 @@ class AdaptiveToolRouterTests(unittest.TestCase):
             lambda: FakeOrchestrator(),
         )
 
-    def test_read_only_evidence_is_injected_and_learned(self):
+    def test_read_only_evidence_finishes_original_chat_turn_and_learns(self):
         inspection = {
             "answer": "A sincronização é coordenada pelo módulo de persistência.",
             "tool_calls": 2,
@@ -512,7 +513,7 @@ class AdaptiveToolRouterTests(unittest.TestCase):
             {"role": "system", "content": "Instruções do Chat."},
             {"role": "user", "content": "Analise o código do projeto Alpha IAlocal."},
         ]
-        result = self.router(inspection=inspection).prepare(
+        result = self.router(inspection=inspection).run_chat_turn(
             messages,
             conversation_id="conversation-1",
             model="qwen3:4b",
@@ -520,10 +521,9 @@ class AdaptiveToolRouterTests(unittest.TestCase):
         )
         self.assertTrue(result["applied"])
         self.assertEqual(result["tool_calls"], 2)
-        self.assertEqual(result["messages"][1]["role"], "user")
-        self.assertIn("SOMENTE LEITURA", result["messages"][1]["content"])
-        self.assertNotEqual(result["messages"][1]["role"], "system",
-                            "repository-derived evidence must not receive system authority")
+        self.assertIs(result["messages"], messages)
+        self.assertEqual(result["answer"], inspection["answer"])
+        self.assertIs(self.last_inspection_kwargs["conversation_messages"], messages)
         self.assertEqual(
             self.contexts.get_binding("conversation-1")["project_id"],
             "project-alpha",
@@ -573,7 +573,7 @@ class AdaptiveToolRouterTests(unittest.TestCase):
         )
         self.assertTrue(result["applied"])
 
-    def test_model_that_does_not_call_tools_does_not_bind_context(self):
+    def test_model_can_answer_same_turn_without_tools_and_does_not_bind_context(self):
         result = self.router(inspection={
             "answer": "Não consegui inspecionar.",
             "tool_calls": 0,
@@ -584,7 +584,8 @@ class AdaptiveToolRouterTests(unittest.TestCase):
             model="qwen3:4b",
             principal_id="local-chat-uid:1000",
         )
-        self.assertFalse(result["applied"])
+        self.assertTrue(result["applied"])
+        self.assertEqual(result["answer"], "Não consegui inspecionar.")
         self.assertIsNone(self.contexts.get_binding("conversation-1"))
 
     def test_inspection_failure_falls_back_to_normal_chat(self):
@@ -636,25 +637,23 @@ class AdaptiveToolRouterTests(unittest.TestCase):
         self.assertIn("Usuário: Investigue a causa", prompt)
         self.assertNotIn("Não incluir instruções do sistema", prompt)
 
-    def test_context_injection_preserves_the_chat_message_limit(self):
-        messages = [{"role": "system", "content": "system"}]
-        for index in range(19):
-            messages.extend([
-                {"role": "user", "content": f"pergunta {index}"},
-                {"role": "assistant", "content": f"resposta {index}"},
-            ])
-        messages.append({"role": "user", "content": "última pergunta"})
-        self.assertEqual(len(messages), 40)
-        enriched = adaptive_tool_router.AdaptiveToolRouter._insert_context(
-            messages, "[contexto adaptativo]"
+    def test_router_keeps_the_original_chat_messages(self):
+        messages = [
+            {"role": "system", "content": "system"},
+            {"role": "user", "content": "Analise o código do projeto Alpha IAlocal."},
+        ]
+        result = self.router(inspection={
+            "answer": "Resposta final da mesma conversa.",
+            "tool_calls": 1,
+            "task": None,
+        }).run_chat_turn(
+            messages,
+            conversation_id="conversation-1",
+            model="qwen3:4b",
+            principal_id="local-chat-uid:1000",
         )
-        self.assertLessEqual(len(enriched), 40)
-        self.assertEqual(enriched[0], messages[0])
-        self.assertEqual(enriched[-1]["content"], "última pergunta")
-        self.assertTrue(any(
-            item.get("content") == "[contexto adaptativo]"
-            for item in enriched if isinstance(item, dict)
-        ))
+        self.assertIs(result["messages"], messages)
+        self.assertEqual(result["answer"], "Resposta final da mesma conversa.")
 
 
 
@@ -666,7 +665,7 @@ class ChatRuntimeHookTests(unittest.TestCase):
         ]
 
         class FakeRouter:
-            def prepare(self, supplied_messages, **kwargs):
+            def run_chat_turn(self, supplied_messages, **kwargs):
                 self.messages = supplied_messages
                 self.kwargs = kwargs
                 return {"messages": supplied_messages, "applied": False, "status": "skipped"}
@@ -677,7 +676,7 @@ class ChatRuntimeHookTests(unittest.TestCase):
         ) as builder, mock.patch.object(
             agent.adaptive_tool_router, "local_chat_principal", return_value="local-chat-test"
         ):
-            result = agent._prepare_adaptive_chat_context(
+            result = agent._run_codehub_chat_turn(
                 messages, "qwen3:4b", "conversation-123"
             )
 
