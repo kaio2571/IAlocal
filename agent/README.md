@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.63 corrige o upload binário de anexos e conecta a inspeção read-only do CodeHub ao mesmo turno do Chat. A versão 0.31.48 adiciona a fundação Codehub para registro de repositórios Git, branches/worktrees isoladas, histórico, commits de arquivos staged e checkpoints recuperáveis. A versão 0.31.46 adiciona telemetria nativa de recursos para o monitor flutuante compartilhado; a versão 0.31.45 corrige o despacho HTTP DELETE do histórico de conversas: o handler dedicado não pode ser sobrescrito pelo alias de POST. A versão 0.31.45 adiciona geração progressiva de artefatos HTML com checkpoints duráveis no Artifact Workspace, revisão/hash por snapshot e prévia estática isolada. Mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas, limpeza dos workspaces de artefatos pertencentes ao histórico, recuperação de sessões órfãs após reinício e cancelamento cooperativo das equipes.
+Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.65 corrige o upload binário de anexos e conecta a inspeção read-only do CodeHub ao mesmo turno do Chat. A versão 0.31.48 adiciona a fundação Codehub para registro de repositórios Git, branches/worktrees isoladas, histórico, commits de arquivos staged e checkpoints recuperáveis. A versão 0.31.46 adiciona telemetria nativa de recursos para o monitor flutuante compartilhado; a versão 0.31.45 corrige o despacho HTTP DELETE do histórico de conversas: o handler dedicado não pode ser sobrescrito pelo alias de POST. A versão 0.31.45 adiciona geração progressiva de artefatos HTML com checkpoints duráveis no Artifact Workspace, revisão/hash por snapshot e prévia estática isolada. Mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas, limpeza dos workspaces de artefatos pertencentes ao histórico, recuperação de sessões órfãs após reinício e cancelamento cooperativo das equipes.
 
 
 ### Codehub — fundação Git (0.31.48)
@@ -72,7 +72,7 @@ Quando um anexo textual excede o orçamento de Full Context, o Agent pode indexa
 - O processamento confirma cobertura do arquivo original, valida UTF-8 e hash, persiste checkpoints em lotes e retoma a partir do último intervalo verificado após uma interrupção.
 - A busca lexical usa filtros Bloom para candidatos e reranking exato por frequência/IDF. Somente segmentos selecionados são relidos da fonte original e enviados ao modelo.
 - Cada segmento incluído mantém locator de bytes/linhas, SHA-256 do chunk e SHA-256 do trecho; em PDF/Office/imagens, os offsets são do texto extraído. A resposta informa `coverage=partial` e distingue índice integral de contexto parcial; isso não equivale a afirmar compreensão integral do modelo.
-- O mecanismo ainda não usa embeddings. A busca semântica poderá ser conectada como adaptador opcional, mantendo busca lexical como fallback determinístico.
+- A recuperação semântica local de anexos usa embeddings Ollama com calibração obrigatória e fallback lexical. Sidecars vetoriais pequenos mantêm busca exata; coleções maiores usam HNSW opcional; sem ANN, a busca exata fica limitada a 1.024 vetores e acima disso o sistema recua para lexical.
 - Arquivos JSON/CSV acima de 1 MiB continuam bloqueados nesta etapa, pois seus validadores estruturais ainda não operam em streaming. PDF, DOCX, XLSX, PPTX e imagens agora passam por extração local de texto e entram no mesmo índice lexical/semântico; seus locators indicam offsets no texto extraído. Áudio e vídeo continuam fora dos processadores de anexos implementados.
 
 O progresso de indexação é emitido no stream do chat como etapa operacional observada. O índice é dado derivado e pode ser reconstruído a partir do original; nunca substitui o arquivo-fonte nem funciona como autorização ou instrução.
@@ -483,3 +483,14 @@ python agent/benchmarks/attachment_hybrid_retrieval_benchmark.py \\
 ```
 
 O relatório compara as rotas lexical, semântica e híbrida em Precision@K, Recall@K, MRR e nDCG; mede latência P50/P95, tempo de indexação, pico RSS e counters AMD VRAM quando exportados pelo kernel. Os marcadores avaliam somente o corpus fornecido e precisam de revisão humana. Os counters de VRAM ausentes são reportados como indisponíveis. A CI não substitui essa medição no hardware-alvo.
+
+
+### Project RAG — cobertura, semântica e ANN
+
+O Project RAG cria snapshots somente dos blobs Git rastreados no HEAD registrado. A cobertura agora contabiliza todos os arquivos rastreados e classifica exclusões por diretório, extensão, sensibilidade, tamanho, limites do snapshot, tipo e conteúdo não indexável. O contexto do Chat informa explicitamente quando a cobertura é parcial, inclusive quando a consulta não encontra resultados; uma busca negativa não prova que uma implementação inexiste.
+
+A recuperação lexical BM25 permanece sempre disponível. A recuperação semântica de código e documentação é opcional via `IALOCAL_PROJECT_SEMANTIC_RETRIEVAL=1`, usa o cliente de embeddings local já existente, respeita a admissão de memória e a barreira de ciclo de vida, e combina resultados por RRF. Os vetores são vinculados ao HEAD, ao digest do modelo e ao perfil de embeddings.
+
+Para coleções com pelo menos 64 vetores, o backend `hnswlib` opcional fornece HNSW; coleções menores usam busca exata em SQLite. Sem HNSW, a busca exata permanece limitada a 1.024 vetores e coleções maiores recuam para BM25, evitando varredura vetorial sequencial. HNSW é derivado e reconstruível; SQLite permanece como fonte durável dos vetores.
+
+Calibração semântica exige conjuntos humanos separados para seleção do threshold e validação independente, sem consultas sobrepostas. O threshold só é gravado se atingir a precisão-alvo no conjunto de validação; relatórios incluem intervalo de Wilson de 95%. Políticas antigas sem validação independente são rejeitadas e precisam ser recalibradas.

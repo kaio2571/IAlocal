@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.75",
-  "agent_version": "0.31.64",
+  "manifest_version": "1.0.76",
+  "agent_version": "0.31.65",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -66,7 +66,9 @@
     "artifact_workspace_recovery.py",
     "gpu_fan.py",
     "codehub_orchestrator.py",
-    "project_rag.py"
+    "project_rag.py",
+    "project_semantic.py",
+    "vector_ann.py"
   ],
   "agent_support_files": [
     "configure-gpu-power-permissions.sh",

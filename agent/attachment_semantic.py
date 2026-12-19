@@ -27,6 +27,7 @@ import adaptive_memory_controller
 import attachment_intelligence
 import attachment_store
 import model_runtime_lifecycle
+import vector_ann
 
 SEMANTIC_PROCESSOR_VERSION = "deep-inspection-ollama-semantic-v1"
 DEFAULT_EMBEDDING_MODEL = "embeddinggemma:latest"
@@ -331,7 +332,7 @@ def load_relevance_calibration(
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
         raise SemanticRetrievalError("semantic_calibration_file_invalid") from None
 
-    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
+    if not isinstance(payload, dict) or payload.get("schema_version") != 2:
         raise SemanticRetrievalError("semantic_calibration_file_invalid")
     entries = payload.get("calibrations")
     if not isinstance(entries, list) or len(entries) > 128:
@@ -351,6 +352,12 @@ def load_relevance_calibration(
     sample_count = entry.get("sample_count")
     positive_count = entry.get("positive_count")
     negative_count = entry.get("negative_count")
+    validation_precision = entry.get("validation_precision")
+    validation_precision_ci95_lower = entry.get("validation_precision_ci95_lower")
+    validation_precision_ci95_upper = entry.get("validation_precision_ci95_upper")
+    validation_sample_count = entry.get("validation_sample_count")
+    validation_positive_count = entry.get("validation_positive_count")
+    validation_negative_count = entry.get("validation_negative_count")
     if (
         entry.get("method") != "max_recall_at_target_precision"
         or isinstance(threshold, bool) or not isinstance(threshold, (int, float))
@@ -365,6 +372,23 @@ def load_relevance_calibration(
         or positive_count < MIN_CALIBRATION_POSITIVES
         or isinstance(negative_count, bool) or not isinstance(negative_count, int)
         or negative_count < MIN_CALIBRATION_NEGATIVES
+        or isinstance(validation_precision, bool) or not isinstance(validation_precision, (int, float))
+        or not math.isfinite(float(validation_precision))
+        or not float(target_precision) <= float(validation_precision) <= 1.0
+        or isinstance(validation_precision_ci95_lower, bool)
+        or not isinstance(validation_precision_ci95_lower, (int, float))
+        or not math.isfinite(float(validation_precision_ci95_lower))
+        or not 0.0 <= float(validation_precision_ci95_lower) <= float(validation_precision)
+        or isinstance(validation_precision_ci95_upper, bool)
+        or not isinstance(validation_precision_ci95_upper, (int, float))
+        or not math.isfinite(float(validation_precision_ci95_upper))
+        or not float(validation_precision) <= float(validation_precision_ci95_upper) <= 1.0
+        or isinstance(validation_sample_count, bool) or not isinstance(validation_sample_count, int)
+        or validation_sample_count < MIN_CALIBRATION_SAMPLES
+        or isinstance(validation_positive_count, bool) or not isinstance(validation_positive_count, int)
+        or validation_positive_count < MIN_CALIBRATION_POSITIVES
+        or isinstance(validation_negative_count, bool) or not isinstance(validation_negative_count, int)
+        or validation_negative_count < MIN_CALIBRATION_NEGATIVES
     ):
         raise SemanticRetrievalError("semantic_calibration_entry_invalid")
     return dict(entry)
@@ -470,6 +494,36 @@ class AttachmentSemanticIndex:
             [(str(key), str(value)) for key, value in values.items()],
         )
 
+    def _ensure_ann_index(
+        self, semantic_path: Path, db: sqlite3.Connection, count: int, dimensions: int
+    ) -> str:
+        """Build HNSW only for collections large enough to justify an ANN index."""
+        if count < vector_ann.ANN_MIN_ELEMENTS:
+            return "sqlite_exact"
+        ann_path = semantic_path.with_suffix(".hnsw")
+        if ann_path.is_symlink():
+            raise SemanticRetrievalError("semantic_ann_index_unsafe")
+        if not ann_path.is_file():
+            rows = db.execute(
+                "SELECT segment_id,dimensions,vector FROM semantic_segments ORDER BY segment_id"
+            )
+            def entries():
+                for identifier, row_dimensions, packed in rows:
+                    if int(row_dimensions) != dimensions:
+                        raise SemanticRetrievalError("semantic_index_corrupt")
+                    yield int(identifier), _unpack_vector(bytes(packed), dimensions)
+            try:
+                vector_ann.build_index(
+                    ann_path, entries(), dimensions=dimensions, count=count
+                )
+            except vector_ann.VectorAnnError:
+                # Preserve exact retrieval for bounded collections; large
+                # collections fall back to lexical rather than a linear scan.
+                if count <= vector_ann.ANN_MAX_EXACT_FALLBACK_ELEMENTS:
+                    return "sqlite_exact_fallback"
+                return "ann_unavailable"
+        return "hnswlib"
+
     def _embed_with_runtime_lease(
         self,
         texts: Sequence[str],
@@ -556,8 +610,12 @@ class AttachmentSemanticIndex:
                     if expected:
                         count = int(db.execute("SELECT COUNT(*) FROM semantic_segments").fetchone()[0])
                         if count > 0:
+                            ann_backend = self._ensure_ann_index(
+                                semantic_path, db, count, int(meta.get("dimensions", "0"))
+                            )
                             return {
                                 "status": "ready",
+                                "ann_backend": ann_backend,
                                 "model": self.model,
                                 "model_digest": model_identity["digest"],
                                 "model_size_bytes": int(model_identity["size_bytes"]),
@@ -571,6 +629,11 @@ class AttachmentSemanticIndex:
 
                     db.execute("DELETE FROM semantic_segments")
                     db.execute("DELETE FROM metadata")
+                    ann_path = semantic_path.with_suffix(".hnsw")
+                    if ann_path.exists():
+                        if ann_path.is_symlink() or not ann_path.is_file():
+                            raise SemanticRetrievalError("semantic_ann_index_unsafe")
+                        ann_path.unlink()
                     self._set_metadata(db, {
                         "schema_version": 1,
                         "processor_version": SEMANTIC_PROCESSOR_VERSION,
@@ -685,6 +748,9 @@ class AttachmentSemanticIndex:
                     flush_batch()
                     if segment_count < 1 or dimensions is None:
                         raise SemanticRetrievalError("semantic_index_empty")
+                    ann_backend = self._ensure_ann_index(
+                        semantic_path, db, segment_count, dimensions
+                    )
                     self._set_metadata(db, {
                         "status": "ready",
                         "dimensions": dimensions,
@@ -693,6 +759,7 @@ class AttachmentSemanticIndex:
                     db.commit()
                     return {
                         "status": "ready",
+                        "ann_backend": ann_backend,
                         "model": self.model,
                         "model_digest": model_identity["digest"],
                         "model_size_bytes": int(model_identity["size_bytes"]),
@@ -786,14 +853,41 @@ class AttachmentSemanticIndex:
                 dimensions = int(metadata.get("dimensions", "0"))
                 if dimensions != len(query_vector):
                     raise SemanticRetrievalError("semantic_dimension_mismatch")
-                cursor = db.execute(
-                    """
-                    SELECT segment_id,parent_chunk_id,parent_start_byte,parent_end_byte,
-                           parent_sha256,start_byte,end_byte,start_line,end_line,
-                           segment_sha256,dimensions,vector
-                    FROM semantic_segments ORDER BY segment_id
-                    """
-                )
+                count = int(db.execute("SELECT COUNT(*) FROM semantic_segments").fetchone()[0])
+                ann_backend = indexed.get("ann_backend", "sqlite_exact")
+                if count >= vector_ann.ANN_MIN_ELEMENTS and ann_backend == "hnswlib":
+                    ann_path = semantic_path.with_suffix(".hnsw")
+                    try:
+                        candidates = vector_ann.query_index(
+                            ann_path, query_vector, count=count, limit=limit
+                        )
+                    except vector_ann.VectorAnnError:
+                        raise SemanticRetrievalError("semantic_ann_query_failed") from None
+                    candidate_ids = [identifier for identifier, _score in candidates]
+                    if not candidate_ids:
+                        cursor = []
+                    else:
+                        placeholders = ",".join("?" for _ in candidate_ids)
+                        cursor = db.execute(
+                            f"""
+                            SELECT segment_id,parent_chunk_id,parent_start_byte,parent_end_byte,
+                                   parent_sha256,start_byte,end_byte,start_line,end_line,
+                                   segment_sha256,dimensions,vector
+                            FROM semantic_segments WHERE segment_id IN ({placeholders})
+                            """,
+                            candidate_ids,
+                        )
+                elif count <= vector_ann.ANN_MAX_EXACT_FALLBACK_ELEMENTS:
+                    cursor = db.execute(
+                        """
+                        SELECT segment_id,parent_chunk_id,parent_start_byte,parent_end_byte,
+                               parent_sha256,start_byte,end_byte,start_line,end_line,
+                               segment_sha256,dimensions,vector
+                        FROM semantic_segments ORDER BY segment_id
+                        """
+                    )
+                else:
+                    raise SemanticRetrievalError("semantic_ann_backend_unavailable")
                 for row in cursor:
                     if int(row[10]) != dimensions:
                         raise SemanticRetrievalError("semantic_index_corrupt")
@@ -863,6 +957,7 @@ class AttachmentSemanticIndex:
         return {
             "status": "ready",
             "retrieval_method": "semantic_cosine",
+            "ann_backend": indexed.get("ann_backend", "sqlite_exact"),
             "retrieval_fallback": None,
             "model": self.model,
             "model_digest": indexed["model_digest"],
