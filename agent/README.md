@@ -487,7 +487,7 @@ O relatório compara as rotas lexical, semântica e híbrida em Precision@K, Rec
 
 ### Project RAG — cobertura, semântica e ANN
 
-O Project RAG cria snapshots somente dos blobs Git rastreados no HEAD registrado. A cobertura agora contabiliza todos os arquivos rastreados e classifica exclusões por diretório, extensão, sensibilidade, tamanho, limites do snapshot, tipo e conteúdo não indexável. O contexto do Chat informa explicitamente quando a cobertura é parcial, inclusive quando a consulta não encontra resultados; uma busca negativa não prova que uma implementação inexiste.
+O Project RAG captura um SHA Git e indexa os blobs rastreados nesse commit, aplicando também um overlay limitado das alterações staged, não commitadas e dos arquivos novos do worktree. A cobertura agora contabiliza todos os arquivos rastreados e classifica exclusões por diretório, extensão, sensibilidade, tamanho, limites do snapshot, tipo e conteúdo não indexável. O contexto do Chat informa explicitamente quando a cobertura é parcial, inclusive quando a consulta não encontra resultados; uma busca negativa não prova que uma implementação inexiste.
 
 A recuperação lexical BM25 permanece sempre disponível. A recuperação semântica de código e documentação é opcional via `IALOCAL_PROJECT_SEMANTIC_RETRIEVAL=1`, usa o cliente de embeddings local já existente, respeita a admissão de memória e a barreira de ciclo de vida, e combina resultados por RRF. Os vetores são vinculados ao HEAD, ao digest do modelo e ao perfil de embeddings.
 

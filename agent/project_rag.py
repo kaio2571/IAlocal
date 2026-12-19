@@ -1,8 +1,7 @@
-"""Persistent, commit-addressed lexical RAG for registered CodeHub repositories.
+"""Persistent hybrid RAG over a pinned Git commit and bounded local worktree edits.
 
-The index is derived from tracked Git blobs at HEAD (never uncommitted files),
-is rebuilt when HEAD changes, and stores bounded chunks with path/line/hash
-provenance. Retrieval uses a dependency-free BM25 ranker and path/symbol boosts.
+BM25 remains the deterministic baseline. Optional calibrated local embeddings are
+fused with lexical retrieval; safe worktree edits overlay the captured Git snapshot.
 """
 from __future__ import annotations
 
@@ -201,7 +200,7 @@ def _chunks(path: str, blob_oid: str, raw: bytes) -> list[dict[str, Any]]:
 
 
 class ProjectRagIndex:
-    """Persistent lexical RAG over the tracked Git snapshot of one CodeHub project."""
+    """Persistent hybrid RAG over a pinned Git snapshot and safe local edits."""
 
     def __init__(
         self, ai_root: str | Path, service: Any, *, semantic_index: Any | None = None
