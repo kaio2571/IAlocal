@@ -4,16 +4,17 @@
 
 ## Fluxo de recuperação
 
-1. O Deep Inspection existente indexa o anexo em SQLite, com chunks, offsets, linhas, checksums e filtros Bloom.
-2. Quando a rota semântica é ativada explicitamente, o Agent consulta o digest e o tamanho do modelo por `GET /api/tags`. Nome de tag sem digest imutável não é identidade suficiente.
-3. O Adaptive Memory Controller avalia RAM disponível, reserva do sistema, estimativa conservadora do tamanho do modelo e overhead de indexação. Também observa o cgroup do próprio Agent. Se o orçamento não for aprovado, a consulta segue pela rota lexical.
-4. A indexação semântica divide chunks verificados em janelas-filhas limitadas, gera embeddings pelo Ollama local e persiste vetores float32 em sidecar SQLite privado por anexo.
-5. A identidade do sidecar inclui SHA-256 da fonte, digest e tag do modelo, perfil de prompts, versão do processador e título do documento. Mudança de digest força reconstrução.
-6. Cada consulta exige uma calibração de relevância vinculada ao mesmo modelo, digest dos pesos e hash do perfil de prefixos de consulta/documento. Alterar os prefixos invalida a calibração mesmo quando o digest não muda. Sem política válida, a rota semântica falha de forma fechada.
-7. A similaridade cosseno é filtrada pelo threshold calibrado. Resultados abaixo do limite não entram no RRF.
-8. O RRF combina apenas candidatos lexicalmente relevantes e candidatos semânticos aceitos. Pré-visualizações lexicais com score zero nunca entram no ranking.
-9. O ranking e a seleção do conteúdo são independentes: quando as duas rotas encontram o mesmo chunk pai, o RRF combina as posições, mas preserva a janela semântica completa e seu locator/hash.
-10. A seleção final continua subordinada ao orçamento de contexto existente. Cada trecho reaberto da fonte tem seus hashes validados antes de ser exposto.
+1. Anexos textuais são indexados diretamente pelo Deep Inspection em SQLite, com chunks, offsets, linhas, checksums e filtros Bloom.
+2. PDF, DOCX, XLSX, PPTX e imagens passam pelo extrator existente. O texto UTF-8 extraído é guardado num sidecar privado derivado do anexo e indexado pelo mesmo mecanismo lexical/semântico. O original binário continua sendo a fonte autoritativa; os locators desses formatos apontam para bytes/linhas do texto extraído, não para páginas ou offsets binários.
+3. Quando a rota semântica é ativada explicitamente, o Agent consulta o digest e o tamanho do modelo por `GET /api/tags`. Nome de tag sem digest imutável não é identidade suficiente.
+4. O Adaptive Memory Controller avalia RAM disponível, reserva do sistema, estimativa conservadora do tamanho do modelo e overhead de indexação. Também observa o cgroup do próprio Agent. Se o orçamento não for aprovado, a consulta segue pela rota lexical.
+5. A indexação semântica divide chunks verificados em janelas-filhas limitadas, gera embeddings pelo Ollama local e persiste vetores float32 em sidecar SQLite privado por anexo.
+6. A identidade do sidecar inclui SHA-256 da fonte, digest e tag do modelo, perfil de prompts, versão do processador e título do documento. Mudança de digest força reconstrução.
+7. Cada consulta exige uma calibração de relevância vinculada ao mesmo modelo, digest dos pesos e hash do perfil de prefixos de consulta/documento. Alterar os prefixos invalida a calibração mesmo quando o digest não muda. Sem política válida, a rota semântica falha de forma fechada.
+8. A similaridade cosseno é filtrada pelo threshold calibrado. Resultados abaixo do limite não entram no RRF.
+9. O RRF combina apenas candidatos lexicalmente relevantes e candidatos semânticos aceitos. Pré-visualizações lexicais com score zero nunca entram no ranking.
+10. O ranking e a seleção do conteúdo são independentes: quando as duas rotas encontram o mesmo chunk pai, o RRF combina as posições, mas preserva a janela semântica completa e seu locator/hash.
+11. A seleção final continua subordinada ao orçamento de contexto existente. Cada trecho reaberto da fonte tem seus hashes validados antes de ser exposto.
 
 ## Ativação
 
