@@ -489,9 +489,12 @@ class ProjectRagIndex:
         selected: list[tuple[str, str, int, bytes | None]] = []
         total = 0
         truncated = bool(source.get("working_tree_truncated"))
+        worktree_truncated = bool(source.get("working_tree_truncated"))
         for _, relative_path, blob_oid, size, raw_override in candidates:
             if len(selected) >= MAX_SNAPSHOT_FILES or total + size > MAX_SNAPSHOT_BYTES:
                 truncated = True
+                if raw_override is not None:
+                    worktree_truncated = True
                 continue
             selected.append((relative_path, blob_oid, size, raw_override))
             total += size
@@ -548,7 +551,7 @@ class ProjectRagIndex:
             "source_fingerprint": str(source.get("worktree_fingerprint") or ""),
             "working_tree_files": int(source.get("working_tree_files") or 0),
             "working_tree_changes": int(source.get("working_tree_changes") or 0),
-            "working_tree_truncated": bool(source.get("working_tree_truncated")),
+            "working_tree_truncated": worktree_truncated,
             "source_state": (
                 "worktree"
                 if source.get("working_tree_changes") or source.get("working_tree_truncated")
@@ -812,8 +815,8 @@ def format_project_context(result: dict[str, Any]) -> str:
         f"Índice: {int(result.get('indexed_files') or 0)} arquivos, "
         f"{int(result.get('chunks') or 0)} trechos | busca: {retrieval_label}.\n"
         f"Arquivos locais alterados detectados: {int(result.get('working_tree_changes') or 0)}"
-        + (" | cobertura limitada: há arquivos locais fora do limite seguro de indexação.\n"
-           if result.get("working_tree_truncated") else "\n")
+        + (" | cobertura limitada: parte do snapshot ou dos arquivos locais ficou fora dos limites seguros.\n"
+           if result.get("truncated") or result.get("working_tree_truncated") else "\n")
     )
     sections: list[str] = []
     remaining = MAX_CONTEXT_CHARS - len(header)
