@@ -689,7 +689,8 @@ def format_project_context(result: dict[str, Any]) -> str:
             "AVISO OBRIGATÓRIO DE COBERTURA PARCIAL: o índice NÃO representa todo o repositório. "
             "Não conclua que uma função, arquivo ou implementação inexiste apenas porque a busca "
             "não encontrou evidências. Arquivos não indexados podem conter a resposta. "
-            f"Cobertura aproximada por arquivo: {coverage.get('coverage_percent', 'desconhecida')}%. "
+            f"Cobertura por arquivos: {coverage.get('coverage_percent', 'desconhecida')}%; "
+            f"por bytes: {coverage.get('coverage_bytes_percent', 'desconhecida')}%. "
             f"Exclusões: {exclusion_summary}.\n"
         )
     if result.get("semantic_fallback"):
