@@ -36,9 +36,9 @@ _CONTINUATION_SIGNALS = re.compile(
 
 
 _PROJECT_OVERVIEW_SIGNALS = re.compile(
-    r"\\b(voce sabe|sabe o que|o que e|oque e|me fale|fale sobre|"
+    r"\b(voce sabe|sabe o que|o que e|oque e|me fale|fale sobre|"
     r"explique|descreva|apresente|conceito|capacidades|estrutura|"
-    r"arquitetura|componentes|responsabilidades|objetivo|finalidade)\\b",
+    r"arquitetura|componentes|responsabilidades|objetivo|finalidade)\b",
     re.IGNORECASE,
 )
 
@@ -211,12 +211,6 @@ class AdaptiveContextResolver:
         normalized_text = _normalize(combined)
         latest_compact = re.sub(r"[^a-z0-9]", "", latest_normalized)
         combined_compact = re.sub(r"[^a-z0-9]", "", normalized_text)
-        binding = None
-        if isinstance(conversation_id, str) and conversation_id:
-            try:
-                binding = self.task_contexts.get_binding(conversation_id)
-            except ValueError:
-                return {"status": "skipped", "reason": "invalid_conversation_id"}
 
         # Resolve registered project names before deciding whether this turn
         # belongs to the local codebase. This supports natural aliases such as
@@ -264,8 +258,8 @@ class AdaptiveContextResolver:
             or project_knowledge_intent
         )
         component_followup = bool(re.search(
-            r"\\b(codehub|rag|launcher|runtime|chat|mem[oó]ria|memoria|"
-            r"roteador|orquestrador|retrieval|tool calling)\\b",
+            r"\b(codehub|rag|launcher|runtime|chat|mem[oó]ria|memoria|"
+            r"roteador|orquestrador|retrieval|tool calling)\b",
             latest_normalized,
             re.IGNORECASE,
         ))
