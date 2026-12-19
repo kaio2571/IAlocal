@@ -262,6 +262,39 @@ class AttachmentProcessorTests(unittest.TestCase):
         self.assertEqual(info["source_bytes"], len(b"Small attachment remains fully available.") + len(large_content))
         self.assertFalse(info["truncated"])
 
+    def test_pdf_extracted_text_uses_existing_deep_inspection_index(self):
+        pdf = b"%PDF-1.7\\nminimal binary payload\\x00"
+        manifest = self.ingest("manual.pdf", pdf)
+        extracted = (
+            "Notas gerais sobre implantação e arquitetura.\\n" * 900
+            + "A referência exclusiva PDF-RAG-8842 aparece na seção final.\\n"
+        )
+        messages = self.messages()
+        messages[-1]["content"] = "Encontre a referência PDF-RAG-8842 no PDF."
+        with mock.patch.object(
+            attachment_processor, "_extract_text",
+            return_value=(extracted, "test-pdf-extractor-v1"),
+        ):
+            prepared, info = attachment_processor.prepare_full_context(
+                self.store,
+                conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]],
+                messages=messages,
+                context_window_tokens=4096,
+            )
+        source = info["sources"][0]
+        self.assertEqual(info["mode"], "deep_inspection")
+        self.assertEqual(source["attachment_id"], manifest["attachment_id"])
+        self.assertEqual(source["sha256"], manifest["sha256"])
+        self.assertEqual(source["index_coverage"], "full_extracted_text_indexed")
+        self.assertEqual(source["derived_text"]["processor"], "test-pdf-extractor-v1")
+        self.assertEqual(source["derived_text"]["source_sha256"], manifest["sha256"])
+        self.assertEqual(source["derived_text"]["locator_basis"], "extracted_text_byte_range")
+        self.assertIn("PDF-RAG-8842", prepared[-1]["content"])
+        self.assertTrue(
+            (self.store._directory(manifest["attachment_id"]) / "derived-text").is_dir()
+        )
+
     def test_large_invalid_json_and_csv_are_rejected_by_streaming_validators(self):
         expected_errors = {
             "large.json": "attachment_invalid_json",
