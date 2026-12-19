@@ -55,9 +55,10 @@ Prepare um arquivo JSON com julgamentos humanos:
 Prepare dois arquivos independentes, cada um com pelo menos 30 pares e no mínimo 10 relevantes e 10 irrelevantes. As consultas normalizadas não podem se repetir entre os conjuntos. O primeiro conjunto seleciona o threshold; o segundo apenas o valida e nunca participa da seleção. Use consultas representativas do corpus real. Execute:
 
 ```bash
-python agent/embedding_threshold_calibration.py \\
-  --judgments ./judgments.json \\
-  --model embeddinggemma:latest \\
+python agent/embedding_threshold_calibration.py \
+  --judgments ./calibration-judgments.json \
+  --validation-judgments ./validation-judgments.json \
+  --model embeddinggemma:latest \
   --target-precision 0.95
 ```
 
@@ -108,9 +109,10 @@ Os testes usam embeddings determinísticos falsos para provar os contratos; eles
 O threshold deve ser calibrado com julgamentos humanos e embeddings reais antes da primeira consulta semântica. Prepare um conjunto de calibração e outro conjunto independente de validação; cada um deve conter pelo menos 30 pares query/trecho, com no mínimo 10 relevantes e 10 irrelevantes. Não reutilize consultas entre os conjuntos. Execute:
 
 ```bash
-python agent/embedding_threshold_calibration.py \\
-  --judgments ./judgments.json \\
-  --model embeddinggemma:latest \\
+python agent/embedding_threshold_calibration.py \
+  --judgments ./calibration-judgments.json \
+  --validation-judgments ./validation-judgments.json \
+  --model embeddinggemma:latest \
   --target-precision 0.95
 ```
 
