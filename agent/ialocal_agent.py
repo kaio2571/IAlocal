@@ -1755,14 +1755,15 @@ def llama_cpp_chat_models() -> list[dict[str, Any]]:
     }]
 
 
-def _prepare_adaptive_chat_context(
+def _run_codehub_chat_turn(
     messages: list[dict[str, Any]],
     model: str,
     conversation_id: str | None,
     *,
+    think: bool = False,
     on_status: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
-    """Resolve and retrieve safe CodeHub context without blocking ordinary Chat."""
+    """Run CodeHub read-only tools in the original Ollama Chat turn."""
     unchanged = {"messages": messages, "applied": False, "status": "skipped"}
     if not isinstance(conversation_id, str) or not conversation_id:
         return {**unchanged, "reason": "conversation_identity_unavailable"}
@@ -1782,6 +1783,7 @@ def _prepare_adaptive_chat_context(
             model=model,
             principal_id=adaptive_tool_router.local_chat_principal(),
             on_status=on_status,
+            think=think,
         )
     except Exception as exc:
         logging.getLogger("ialocal.adaptive_context").warning(
@@ -6287,9 +6289,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                         "num_predict": attachment_processor.OUTPUT_RESERVE_TOKENS,
                     }
                     emit({"type": "attachment_context", "context": attachment_context})
+                adaptive_chat_result = None
                 if (
                     not is_files
-                    and not attachment_ids
                     and isinstance(payload.get("conversation_id"), str)
                     and not is_llama_cpp
                     and not is_rustingstrata
@@ -6300,14 +6302,15 @@ class AgentHandler(BaseHTTPRequestHandler):
                             "phase": "adaptive_context",
                             "message": str(message)[:240],
                         })
-                    adaptive = _prepare_adaptive_chat_context(
+                    adaptive = _run_codehub_chat_turn(
                         messages,
                         model,
                         payload.get("conversation_id"),
+                        think=think,
                         on_status=adaptive_status,
                     )
-                    if adaptive.get("applied"):
-                        messages = adaptive.get("messages", messages)
+                    if adaptive.get("applied") and isinstance(adaptive.get("answer"), str):
+                        adaptive_chat_result = adaptive
                 if is_rustingstrata:
                     emit({"type": "status", "phase": "model_ready",
                           "message": "Servidor RustingStrata conectado. Estou organizando o pedido."})
@@ -6394,7 +6397,25 @@ class AgentHandler(BaseHTTPRequestHandler):
                             guard.finish()
                         if metadata is not None:
                             emit_metrics(metadata, backend_label)
-                    if is_llama_cpp:
+                    if adaptive_chat_result is not None:
+                        adaptive_answer = str(adaptive_chat_result["answer"])
+                        if adaptive_answer:
+                            chunk(adaptive_answer, {"phase": "first_fragment"})
+                            chunk("", None)
+                        adaptive_metrics = adaptive_chat_result.get("metrics")
+                        if isinstance(adaptive_metrics, dict):
+                            emit_metrics(adaptive_metrics, backend_label)
+                        result = {
+                            "model": model,
+                            "content": adaptive_answer,
+                            "tool_calls": int(adaptive_chat_result.get("tool_calls") or 0),
+                            "context_source": "codehub_read_only_tools",
+                            "project": adaptive_chat_result.get("project"),
+                            "branch": adaptive_chat_result.get("branch"),
+                            "head": adaptive_chat_result.get("head"),
+                            "metrics": adaptive_metrics or {},
+                        }
+                    elif is_llama_cpp:
                         ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                         def queued() -> None:
                             emit({"type": "status", "phase": "queued",
