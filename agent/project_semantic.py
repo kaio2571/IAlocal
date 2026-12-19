@@ -225,6 +225,8 @@ class ProjectSemanticIndex:
                     ann_path, entries(), dimensions=dimensions, count=count
                 )
             except vector_ann.VectorAnnError:
+                if count <= vector_ann.ANN_MAX_EXACT_FALLBACK_ELEMENTS:
+                    return "sqlite_exact_fallback"
                 return "ann_unavailable"
         return "hnswlib"
 
@@ -403,9 +405,8 @@ class ProjectSemanticIndex:
             dimensions = int(meta.get("dimensions") or 0)
             if meta.get("status") != "ready" or dimensions != len(query_vector):
                 raise ProjectSemanticError("project_semantic_index_corrupt")
-            if count >= vector_ann.ANN_MIN_ELEMENTS:
-                if indexed.get("ann_backend") != "hnswlib":
-                    raise ProjectSemanticError("project_semantic_ann_backend_unavailable")
+            ann_backend = indexed.get("ann_backend", "sqlite_exact")
+            if count >= vector_ann.ANN_MIN_ELEMENTS and ann_backend == "hnswlib":
                 try:
                     candidates = vector_ann.query_index(
                         ann_path, query_vector, count=count, limit=limit
@@ -421,10 +422,12 @@ class ProjectSemanticIndex:
                     ).fetchall()
                 else:
                     rows = []
-            else:
+            elif count <= vector_ann.ANN_MAX_EXACT_FALLBACK_ELEMENTS:
                 rows = db.execute(
                     "SELECT * FROM semantic_chunks ORDER BY chunk_id"
                 ).fetchall()
+            else:
+                raise ProjectSemanticError("project_semantic_ann_backend_unavailable")
 
             for row in rows:
                 if int(row["dimensions"]) != dimensions:
