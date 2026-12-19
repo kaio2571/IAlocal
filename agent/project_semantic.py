@@ -236,15 +236,15 @@ class ProjectSemanticIndex:
         identity: dict[str, Any],
     ) -> dict[str, Any]:
         lexical_path = Path(lexical_index_path)
-        rows, total_chunks = self._lexical_snapshot(lexical_path)
-        if not rows:
-            raise ProjectSemanticError("project_semantic_index_empty")
         admission = adaptive_memory_controller.plan_embedding_admission(
             model_size_bytes=int(identity["size_bytes"]),
             source_size_bytes=int(snapshot.get("indexed_bytes") or 0),
         )
         if not admission.get("admitted"):
             raise ProjectSemanticError("project_semantic_memory_admission_blocked")
+        rows, total_chunks = self._lexical_snapshot(lexical_path)
+        if not rows:
+            raise ProjectSemanticError("project_semantic_index_empty")
         semantic_path, ann_path = self._paths(lexical_path)
         head = str(snapshot.get("head") or "")
         indexed_count = len(rows)
