@@ -321,6 +321,7 @@ class ProjectRagIndex:
         excluded: Counter[str] = Counter()
         total_tracked = 0
         regular_blobs = 0
+        tracked_blob_bytes = 0
         candidates: list[tuple[tuple[int, int, str], str, str, int]] = []
 
         def exclude(reason: str) -> None:
@@ -350,14 +351,15 @@ class ProjectRagIndex:
             if not re.fullmatch(rb"[a-f0-9]{40,64}", blob_oid):
                 exclude("invalid_blob_id")
                 continue
-            reason = _index_exclusion_reason(path)
-            if reason is not None:
-                exclude(reason)
-                continue
             try:
                 size = int(raw_size)
             except ValueError:
                 exclude("invalid_size")
+                continue
+            tracked_blob_bytes += size
+            reason = _index_exclusion_reason(path)
+            if reason is not None:
+                exclude(reason)
                 continue
             if size <= 0:
                 exclude("empty_file")
@@ -432,7 +434,13 @@ class ProjectRagIndex:
             "selected_files": len(selected),
             "indexed_files": len(indexed_paths),
             "indexed_chunks": len(documents),
+            "tracked_blob_bytes": tracked_blob_bytes,
+            "eligible_bytes": sum(item[3] for item in candidates),
             "indexed_bytes": sum(indexed_sizes.values()),
+            "coverage_bytes_percent": round(
+                (100.0 * sum(indexed_sizes.values()) / tracked_blob_bytes)
+                if tracked_blob_bytes else 100.0, 2
+            ),
             "excluded_files": sum(excluded.values()),
             "excluded": dict(sorted(excluded.items())),
             "coverage_percent": round(
