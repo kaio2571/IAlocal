@@ -534,7 +534,7 @@ class AdaptiveToolRouterTests(unittest.TestCase):
         )
 
     def test_incompatible_backend_skips_tools(self):
-        result = self.router(inspection={"tool_calls": 1, "answer": "ok"}).prepare(
+        result = self.router(inspection={"tool_calls": 1, "answer": "ok"}).run_chat_turn(
             [{"role": "user", "content": "Analise o projeto Alpha."}],
             conversation_id="conversation-1",
             model="llama.cpp:/models/model.gguf",
@@ -544,7 +544,7 @@ class AdaptiveToolRouterTests(unittest.TestCase):
         self.assertEqual(result["reason"], "backend_tool_calling_not_validated")
 
     def test_invalid_inspection_payload_falls_back_to_normal_chat(self):
-        result = self.router(inspection=[]).prepare(
+        result = self.router(inspection=[]).run_chat_turn(
             [{"role": "user", "content": "Analise o código do projeto Alpha."}],
             conversation_id="conversation-1",
             model="qwen3:4b",
@@ -564,7 +564,7 @@ class AdaptiveToolRouterTests(unittest.TestCase):
         def failing_status(_message):
             raise RuntimeError("status channel unavailable")
 
-        result = self.router(inspection=inspection).prepare(
+        result = self.router(inspection=inspection).run_chat_turn(
             [{"role": "user", "content": "Analise o código do projeto Alpha."}],
             conversation_id="conversation-status",
             model="qwen3:4b",
@@ -578,7 +578,7 @@ class AdaptiveToolRouterTests(unittest.TestCase):
             "answer": "Não consegui inspecionar.",
             "tool_calls": 0,
             "task": None,
-        }).prepare(
+        }).run_chat_turn(
             [{"role": "user", "content": "Analise o código do projeto Alpha."}],
             conversation_id="conversation-1",
             model="qwen3:4b",
@@ -589,7 +589,7 @@ class AdaptiveToolRouterTests(unittest.TestCase):
         self.assertIsNone(self.contexts.get_binding("conversation-1"))
 
     def test_inspection_failure_falls_back_to_normal_chat(self):
-        result = self.router(error=RuntimeError("broker unavailable")).prepare(
+        result = self.router(error=RuntimeError("broker unavailable")).run_chat_turn(
             [{"role": "user", "content": "Analise o código do projeto Alpha."}],
             conversation_id="conversation-1",
             model="qwen3:4b",
