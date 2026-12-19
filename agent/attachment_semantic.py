@@ -506,11 +506,10 @@ class AttachmentSemanticIndex:
                 vector_ann.build_index(
                     ann_path, entries(), dimensions=dimensions, count=count
                 )
-            except vector_ann.VectorAnnError as exc:
-                raise SemanticRetrievalError(
-                    "semantic_ann_backend_unavailable"
-                    if "unavailable" in str(exc) else "semantic_ann_index_build_failed"
-                ) from None
+            except vector_ann.VectorAnnError:
+                # Keep the exact vectors intact; the caller will fall back to
+                # lexical retrieval until the optional ANN package is available.
+                return "ann_unavailable"
         return "hnswlib"
 
     def _embed_with_runtime_lease(
