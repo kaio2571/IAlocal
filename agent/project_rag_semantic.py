@@ -8,6 +8,7 @@ fusion; when disabled or unavailable, Project RAG safely falls back to BM25.
 from __future__ import annotations
 
 import hashlib
+import heapq
 import json
 import math
 import os
@@ -360,33 +361,44 @@ class ProjectSemanticRetriever:
             )
             query_vector = self._embed([query[:8000]], task="query")[0]
             db = self._connect(database_path)
+            ranked: list[tuple[float, str, int, str, sqlite3.Row]] = []
             try:
-                rows = db.execute(
+                cursor = db.execute(
                     """
                     SELECT candidate_id,path,blob_oid,content_sha256,line_start,
                            line_end,content,dimensions,vector
                     FROM project_semantic_chunks
                     """
-                ).fetchall()
+                )
+                # Keep only the requested top-k rows in memory. This avoids
+                # materializing every float32 vector BLOB on RAM-constrained hosts.
+                for row in cursor:
+                    dimensions = int(row["dimensions"])
+                    if dimensions != len(query_vector):
+                        raise ProjectSemanticError("project_semantic_dimension_mismatch")
+                    vector = _unpack_vector(bytes(row["vector"]), dimensions)
+                    score = sum(left * right for left, right in zip(query_vector, vector))
+                    if not math.isfinite(score):
+                        continue
+                    entry = (
+                        score,
+                        str(row["path"]),
+                        int(row["line_start"]),
+                        str(row["candidate_id"]),
+                        row,
+                    )
+                    if len(ranked) < limit:
+                        heapq.heappush(ranked, entry)
+                    elif entry[:4] > ranked[0][:4]:
+                        heapq.heapreplace(ranked, entry)
             finally:
                 db.close()
 
-            ranked: list[tuple[float, sqlite3.Row]] = []
-            for row in rows:
-                dimensions = int(row["dimensions"])
-                if dimensions != len(query_vector):
-                    raise ProjectSemanticError("project_semantic_dimension_mismatch")
-                vector = _unpack_vector(bytes(row["vector"]), dimensions)
-                score = sum(left * right for left, right in zip(query_vector, vector))
-                if math.isfinite(score):
-                    ranked.append((score, row))
             ranked.sort(
-                key=lambda item: (
-                    -item[0], str(item[1]["path"]), int(item[1]["line_start"])
-                )
+                key=lambda item: (-item[0], item[1], item[2], item[3])
             )
             results: list[dict[str, Any]] = []
-            for score, row in ranked[:limit]:
+            for score, _path, _line_start, _candidate, row in ranked:
                 results.append({
                     "candidate_id": str(row["candidate_id"]),
                     "path": str(row["path"]),
