@@ -254,7 +254,7 @@ class AdaptiveContextResolver:
             and project_matches(item, normalized_text, combined_compact)
         ]
         project_knowledge_intent = bool(
-            _PROJECT_OVERVIEW_SIGNALS.search(latest) and latest_project_matches
+            _PROJECT_OVERVIEW_SIGNALS.search(latest_normalized) and latest_project_matches
         )
         explicit_intent = bool(
             (
@@ -266,7 +266,7 @@ class AdaptiveContextResolver:
         component_followup = bool(re.search(
             r"\\b(codehub|rag|launcher|runtime|chat|mem[oó]ria|memoria|"
             r"roteador|orquestrador|retrieval|tool calling)\\b",
-            latest,
+            latest_normalized,
             re.IGNORECASE,
         ))
         continuation = bool(
