@@ -10,7 +10,7 @@ A rota semântica é ativada pela mesma configuração já usada para a recupera
 IALOCAL_SEMANTIC_RETRIEVAL=1
 ```
 
-O modelo padrão é `embeddinggemma:latest`. Para selecionar outro modelo de embeddings instalado no Ollama:
+O modelo padrão é `embeddinggemma:latest`. A indexação trabalha em lotes limitados (padrão: 8 trechos) e a busca mantém somente os vetores top-k em memória. Para selecionar outro modelo de embeddings instalado no Ollama:
 
 ```bash
 IALOCAL_PROJECT_RAG_EMBEDDING_MODEL=nomic-embed-text:latest
