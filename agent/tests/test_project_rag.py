@@ -319,9 +319,11 @@ class ProjectRagIntegrationTests(unittest.TestCase):
 
         embedding_client = FakeProjectEmbeddingClient()
         semantic_index = project_rag.ProjectRagIndex(
-            self.ai_root, self.service, semantic_client=embedding_client
+            self.ai_root,
+            self.service,
+            semantic_client=embedding_client,
+            semantic_batch_size=1,
         )
-        semantic_index.semantic_retriever.batch_size = 1
         with (
             mock.patch.dict(os.environ, {"IALOCAL_SEMANTIC_RETRIEVAL": "1"}),
             mock.patch.object(
