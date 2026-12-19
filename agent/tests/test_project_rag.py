@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -13,6 +15,7 @@ import adaptive_tool_router
 import codehub
 import context_association_graph
 import project_rag
+from unittest import mock
 import task_context_manager
 
 
@@ -161,6 +164,46 @@ class ProjectRagIntegrationTests(unittest.TestCase):
         self.assertEqual(result["messages"][-1], messages[-1])
         self.assertIn("EVIDÊNCIAS RAG DO REPOSITÓRIO LOCAL", result["messages"][0]["content"])
         self.assertEqual(result["retrieval"]["retriever"], "bm25_codebase")
+
+    def test_optional_semantic_route_fuses_with_bm25(self):
+        lexical = self.index.retrieve(
+            self.project_id, worktree_id=None, query="Adaptive Memory Controller"
+        )
+        selected = next(item for item in lexical["results"] if item["path"] == "agent.py")
+
+        class FakeSemanticIndex:
+            def search(self, *, lexical_index_path, snapshot, query, limit):
+                return {
+                    "metadata": {
+                        "ann_backend": "sqlite_exact",
+                        "indexed_chunks": 3,
+                        "truncated": False,
+                    },
+                    "results": [{
+                        "candidate_id": selected["candidate_id"],
+                        "path": selected["path"],
+                        "line_start": selected["line_start"],
+                        "line_end": selected["line_end"],
+                        "blob_oid": selected["blob_oid"],
+                        "content_sha256": selected["content_sha256"],
+                        "score": 0.99,
+                        "content": selected["content"],
+                    }],
+                }
+
+        index = project_rag.ProjectRagIndex(
+            self.ai_root, self.service, semantic_index=FakeSemanticIndex()
+        )
+        with mock.patch.dict(os.environ, {"IALOCAL_PROJECT_SEMANTIC_RETRIEVAL": "1"}):
+            result = index.retrieve(
+                self.project_id,
+                worktree_id=None,
+                query="Why does the memory controller calculate context?",
+            )
+        self.assertEqual(result["retriever"], "hybrid_project")
+        self.assertTrue(result["results"])
+        self.assertEqual(result["results"][0]["candidate_id"], selected["candidate_id"])
+        self.assertIn("fusion_score", result["results"][0])
 
     def test_registered_and_managed_worktree_keep_independent_indexes(self):
         registered = self.index.retrieve(
