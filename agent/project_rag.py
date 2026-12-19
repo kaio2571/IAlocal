@@ -201,9 +201,12 @@ def _chunks(path: str, blob_oid: str, raw: bytes) -> list[dict[str, Any]]:
 class ProjectRagIndex:
     """Persistent lexical RAG over the tracked Git snapshot of one CodeHub project."""
 
-    def __init__(self, ai_root: str | Path, service: Any):
+    def __init__(
+        self, ai_root: str | Path, service: Any, *, semantic_index: Any | None = None
+    ):
         self.ai_root = Path(ai_root).expanduser()
         self.service = service
+        self.semantic_index = semantic_index
         self.state_root = (
             self.ai_root / "Agents" / "ialocal-agent" / "state" / "project-rag"
         )
@@ -612,7 +615,7 @@ class ProjectRagIndex:
                 import project_semantic
                 import retrieval_fusion
 
-                semantic_index = project_semantic.ProjectSemanticIndex(self.ai_root)
+                semantic_index = self.semantic_index or project_semantic.ProjectSemanticIndex(self.ai_root)
                 semantic = semantic_index.search(
                     lexical_index_path=path,
                     snapshot=metadata,
