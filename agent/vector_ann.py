@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 ANN_MIN_ELEMENTS = 64
+ANN_MAX_EXACT_FALLBACK_ELEMENTS = 1024
 ANN_DEFAULT_M = 16
 ANN_EF_CONSTRUCTION = 160
 
