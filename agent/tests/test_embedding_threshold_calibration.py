@@ -36,6 +36,42 @@ class EmbeddingThresholdCalibrationTests(unittest.TestCase):
         with self.assertRaises(calibration.CalibrationError):
             calibration.choose_threshold(samples, target_precision=0.95)
 
+    def test_validation_uses_fixed_threshold_without_reselecting_it(self):
+        samples = (
+            [{"score": 0.90, "relevant": True} for _ in range(12)]
+            + [{"score": 0.82, "relevant": True} for _ in range(8)]
+            + [{"score": 0.25, "relevant": False} for _ in range(20)]
+        )
+        result = calibration.evaluate_threshold(samples, threshold=0.82)
+        self.assertEqual(result["validation_precision"], 1.0)
+        self.assertEqual(result["validation_recall"], 1.0)
+        self.assertEqual(result["validation_sample_count"], 40)
+
+    def test_rejects_query_overlap_between_calibration_and_validation(self):
+        calibration_set = [
+            {"query": f"calibration query {i}", "text": f"passage {i}", "relevant": i < 15}
+            for i in range(30)
+        ]
+        validation_set = [
+            {"query": f"validation query {i}", "text": f"other passage {i}", "relevant": i < 15}
+            for i in range(30)
+        ]
+        validation_set[0]["query"] = calibration_set[0]["query"]
+        with self.assertRaises(calibration.CalibrationError) as error:
+            calibration.validate_independent_sets(calibration_set, validation_set)
+        self.assertEqual(error.exception.code, "calibration_validation_query_overlap")
+
+    def test_accepts_disjoint_query_sets(self):
+        calibration_set = [
+            {"query": f"calibration query {i}", "text": f"passage {i}", "relevant": i < 15}
+            for i in range(30)
+        ]
+        validation_set = [
+            {"query": f"validation query {i}", "text": f"other passage {i}", "relevant": i < 15}
+            for i in range(30)
+        ]
+        calibration.validate_independent_sets(calibration_set, validation_set)
+
     def test_rejects_non_finite_similarity_scores(self):
         samples = (
             [{"score": 0.9, "relevant": True} for _ in range(15)]
