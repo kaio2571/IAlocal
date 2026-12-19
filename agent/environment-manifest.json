@@ -66,7 +66,9 @@
     "artifact_workspace_recovery.py",
     "gpu_fan.py",
     "codehub_orchestrator.py",
-    "project_rag.py"
+    "project_rag.py",
+    "project_semantic.py",
+    "vector_ann.py"
   ],
   "agent_support_files": [
     "configure-gpu-power-permissions.sh",
