@@ -258,6 +258,31 @@ class ProjectRagIntegrationTests(unittest.TestCase):
         self.assertIn("agent.py", {item["path"] for item in second["results"]})
         self.assertNotEqual(first["source_fingerprint"], second["source_fingerprint"])
 
+    def test_worktree_rejects_symlinks_and_non_regular_files(self):
+        outside = self.root / "outside-secret.py"
+        outside.write_text(
+            "outside_secret_marker = 'must_not_be_indexed'\\n",
+            encoding="utf-8",
+        )
+        (self.repo / "external_link.py").symlink_to(outside)
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("FIFO creation is unavailable on this platform")
+        os.mkfifo(self.repo / "blocked_special.py")
+
+        result = self.index.retrieve(
+            self.project_id,
+            worktree_id=None,
+            query="must_not_be_indexed outside_secret_marker",
+        )
+        paths = {item["path"] for item in result["results"]}
+        self.assertNotIn("external_link.py", paths)
+        self.assertNotIn("blocked_special.py", paths)
+        self.assertTrue(result["working_tree_truncated"])
+        self.assertNotIn(
+            "must_not_be_indexed",
+            " ".join(item["content"] for item in result["results"]),
+        )
+
     def test_deleted_tracked_file_does_not_reappear_from_head(self):
         (self.repo / "agent.py").unlink()
         result = self.index.retrieve(
