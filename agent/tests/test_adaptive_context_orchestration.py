@@ -692,7 +692,7 @@ class ChatRuntimeHookTests(unittest.TestCase):
 
     def test_chat_hook_without_conversation_id_does_not_construct_router(self):
         with mock.patch.object(agent.adaptive_tool_router, "build_default_router") as builder:
-            result = agent._prepare_adaptive_chat_context(
+            result = agent._run_codehub_chat_turn(
                 [{"role": "user", "content": "Analise o código."}],
                 "qwen3:4b",
                 None,
@@ -707,7 +707,7 @@ class ChatRuntimeHookTests(unittest.TestCase):
             "build_default_router",
             side_effect=OSError("state storage unavailable"),
         ):
-            result = agent._prepare_adaptive_chat_context(
+            result = agent._run_codehub_chat_turn(
                 messages, "qwen3:4b", "conversation-123"
             )
         self.assertFalse(result["applied"])
