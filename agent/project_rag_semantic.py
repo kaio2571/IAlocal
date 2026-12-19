@@ -43,7 +43,7 @@ def semantic_retrieval_enabled() -> bool:
     return value in {"1", "true", "yes", "on"}
 
 
-def _candidate_id(item: dict[str, Any]) -> str:
+def candidate_id(item: dict[str, Any]) -> str:
     identity = {
         "path": str(item.get("path") or ""),
         "line_start": int(item.get("line_start") or 0),
@@ -275,7 +275,7 @@ class ProjectSemanticRetriever:
                         ) VALUES(?,?,?,?,?,?,?,?,?)
                         """,
                         (
-                            _candidate_id(candidate), candidate["path"], candidate["blob_oid"],
+                            candidate_id(candidate), candidate["path"], candidate["blob_oid"],
                             candidate["content_sha256"], candidate["line_start"],
                             candidate["line_end"], str(item["content"]),
                             dimensions, packed,
