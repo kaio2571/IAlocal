@@ -331,7 +331,7 @@ def load_relevance_calibration(
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
         raise SemanticRetrievalError("semantic_calibration_file_invalid") from None
 
-    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
+    if not isinstance(payload, dict) or payload.get("schema_version") != 2:
         raise SemanticRetrievalError("semantic_calibration_file_invalid")
     entries = payload.get("calibrations")
     if not isinstance(entries, list) or len(entries) > 128:
@@ -351,6 +351,10 @@ def load_relevance_calibration(
     sample_count = entry.get("sample_count")
     positive_count = entry.get("positive_count")
     negative_count = entry.get("negative_count")
+    validation_precision = entry.get("validation_precision")
+    validation_sample_count = entry.get("validation_sample_count")
+    validation_positive_count = entry.get("validation_positive_count")
+    validation_negative_count = entry.get("validation_negative_count")
     if (
         entry.get("method") != "max_recall_at_target_precision"
         or isinstance(threshold, bool) or not isinstance(threshold, (int, float))
@@ -365,6 +369,15 @@ def load_relevance_calibration(
         or positive_count < MIN_CALIBRATION_POSITIVES
         or isinstance(negative_count, bool) or not isinstance(negative_count, int)
         or negative_count < MIN_CALIBRATION_NEGATIVES
+        or isinstance(validation_precision, bool) or not isinstance(validation_precision, (int, float))
+        or not math.isfinite(float(validation_precision))
+        or not float(target_precision) <= float(validation_precision) <= 1.0
+        or isinstance(validation_sample_count, bool) or not isinstance(validation_sample_count, int)
+        or validation_sample_count < MIN_CALIBRATION_SAMPLES
+        or isinstance(validation_positive_count, bool) or not isinstance(validation_positive_count, int)
+        or validation_positive_count < MIN_CALIBRATION_POSITIVES
+        or isinstance(validation_negative_count, bool) or not isinstance(validation_negative_count, int)
+        or validation_negative_count < MIN_CALIBRATION_NEGATIVES
     ):
         raise SemanticRetrievalError("semantic_calibration_entry_invalid")
     return dict(entry)
