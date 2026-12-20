@@ -110,7 +110,7 @@ assert.match(settingsCss, /\.settings-card-grid \.settings-card:hover/,
   "hover may lift the active card without obscuring unrelated settings");
 assert.match(settingsCss, /@media\(hover:hover\) and \(pointer:fine\)/,
   "card lift effects must be limited to devices with hover support");
-assert.match(html, /assets\/settings\.css\?v=settings-visual-hierarchy-0\.2\.1&gpuFan=adaptive-0\.1\.0/);
+assert.match(html, /assets\/settings\.css\?v=settings-think-profiles-0\.3\.0&gpuFan=adaptive-0\.1\.0/);
 assert.match(html, /settings-jump-index">01[\s\S]*?settings-jump-index">05/,
   "the five settings destinations must have sequential section numbers");
 assert.equal((html.match(/class="avatar-control-group(?: |")/g)||[]).length, 3,

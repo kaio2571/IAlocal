@@ -2571,11 +2571,16 @@ def ollama_chat_files(
             },
         }
 
-    generation_guard_instance = guard or generation_guard.GenerationGuard()
+    think_profile = _active_think_profile(think is True)
+    generation_guard_instance = guard or generation_guard.GenerationGuard(
+        max_seconds=float(think_profile["max_seconds"]) if think is True else 600.0,
+        idle_seconds=float(think_profile["idle_seconds"]) if think is True else 90.0,
+    )
     def observe_generation(chunk: str, metadata: dict[str, Any] | None) -> None:
         if metadata is not None and metadata.get("phase") and on_metrics is not None:
             on_metrics(metadata)
         if metadata and metadata.get("channel") == "thinking":
+            generation_guard_instance.touch()
             if chunk and on_thinking:
                 on_thinking(chunk)
             return
@@ -2590,10 +2595,10 @@ def ollama_chat_files(
         format_schema=output_schema,
         options=adaptive_token_manager.build_generation_options(
             context_tokens=ollama_attachment_context_window(model),
-            output_tokens=4096,
+            output_tokens=max(4096, int(think_profile["output_tokens"])) if think is True else 4096,
             overrides={"temperature": 0.1},
         ),
-        timeout=90,
+        timeout=max(90.0, float(think_profile["idle_seconds"]) + 30.0) if think is True else 90.0,
         think=think,
         on_chunk=observe_generation if on_progress is not None else None,
     )
@@ -2772,12 +2777,17 @@ def ollama_chat_file_edits(
     if estimated_tokens + 1024 + 256 > context_window:
         raise RuntimeError("artifact_edit_context_budget_exceeded")
 
-    generation_guard_instance = guard or generation_guard.GenerationGuard()
+    think_profile = _active_think_profile(think is True)
+    generation_guard_instance = guard or generation_guard.GenerationGuard(
+        max_seconds=float(think_profile["max_seconds"]) if think is True else 600.0,
+        idle_seconds=float(think_profile["idle_seconds"]) if think is True else 90.0,
+    )
 
     def observe_generation(chunk: str, metadata: dict[str, Any] | None) -> None:
         if metadata is not None and metadata.get("phase") and on_metrics is not None:
             on_metrics(metadata)
         if metadata and metadata.get("channel") == "thinking":
+            generation_guard_instance.touch()
             if chunk and on_thinking:
                 on_thinking(chunk)
             return
@@ -2793,10 +2803,10 @@ def ollama_chat_file_edits(
         format_schema=schema,
         options=adaptive_token_manager.build_generation_options(
             context_tokens=context_window,
-            output_tokens=1024,
+            output_tokens=max(1024, int(think_profile["output_tokens"])) if think is True else 1024,
             overrides={"temperature": 0},
         ),
-        timeout=90,
+        timeout=max(90.0, float(think_profile["idle_seconds"]) + 30.0) if think is True else 90.0,
         think=think,
         on_chunk=observe_generation if on_progress is not None else None,
     )
