@@ -10102,6 +10102,15 @@ function setupFloatingResourceMonitor(){
     root.dataset.placement=sidePlacement?"side":"center";
     root.dataset.agentsMode=String(page==="agents");
     root.dataset.agentsProgress=String(hasTeamProgress);
+    if(page==="agents"&&hasTeamProgress){
+      const expanded=root.classList.contains("is-expanded");
+      const viewportLimit=Math.max(58,Math.min(620,window.innerHeight-36));
+      const expandedHeight=Math.min(viewportLimit,Math.max(58,Math.ceil(content.scrollHeight+2)));
+      const reservedDockHeight=(expanded?expandedHeight:58)+36;
+      document.body.style.setProperty("--agents-resource-monitor-clearance",reservedDockHeight+"px");
+    }else if(page==="agents"){
+      document.body.style.removeProperty("--agents-resource-monitor-clearance");
+    }
     const rect=composer&&composer.getBoundingClientRect();
     const dockWidth=root.getBoundingClientRect().width||400;
     const sideDockLeft=window.innerWidth-dockWidth-24;

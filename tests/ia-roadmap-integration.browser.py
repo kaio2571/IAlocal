@@ -696,6 +696,9 @@ def main() -> int:
                 assert not expanded_progress_layout["overlapsRail"], (
                     f"Expanded resource monitor must not cover the Agent progress rail: {expanded_progress_layout}"
                 )
+                assert expanded_progress_layout["railMaxHeight"].endswith("px"), (
+                    f"Agent rail must use a measured pixel clearance while the resource monitor is expanded: {expanded_progress_layout}"
+                )
                 page.locator("#resourceMonitorToggle").click()
                 page.wait_for_function(
                     "document.querySelector('#ialocalResourceMonitor')?.classList.contains('is-expanded') === false",
