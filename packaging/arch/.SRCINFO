@@ -12,7 +12,7 @@ pkgbase = ialocal-launcher
 	depends = gtk4
 	depends = glib2
 	depends = hicolor-icon-theme
-	source = IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=3d97fbc02bd3c6a96b8df7439e8dda61e3016f3e
+	source = IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=2f4ac563051b43e2b7a50b498e9d2a3908c132ca
 	sha256sums = SKIP
 
 pkgname = ialocal-launcher
