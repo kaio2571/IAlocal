@@ -71,8 +71,12 @@ impl SplashScreen {
 
         let glow_title = Label::new(Some("IAlocal"));
         glow_title.add_css_class("splash-glow");
+        glow_title.set_halign(Align::Center);
+        glow_title.set_valign(Align::Center);
         let sharp_title = Label::new(Some("IAlocal"));
         sharp_title.add_css_class("splash-title");
+        sharp_title.set_halign(Align::Center);
+        sharp_title.set_valign(Align::Center);
         sharp_title.set_opacity(0.0);
 
         let title_layers = Overlay::new();
@@ -134,9 +138,14 @@ impl SplashScreen {
         });
 
         let dots = self.dots.clone();
+        let dots_started = Instant::now();
         glib::timeout_add_local(Duration::from_millis(16), move || {
             dots.queue_draw();
-            glib::ControlFlow::Continue
+            if dots_started.elapsed() >= Duration::from_millis(3_450) {
+                glib::ControlFlow::Break
+            } else {
+                glib::ControlFlow::Continue
+            }
         });
 
         // Keep the logo alive with its owning widget for the full intro.
@@ -238,7 +247,7 @@ static STARTUP_ANIMATION_EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLo
 /// Plays a short, original synthesized startup cue using an available Linux
 /// audio utility. Missing audio utilities or devices never block the launcher.
 pub fn play_startup_sound() {
-    if std::env::var("IALOCAL_LAUNCHER_MUTE").as_deref() == Ok("1") {
+    if matches!(std::env::var("IALOCAL_LAUNCHER_MUTE").as_deref(), Ok("1")) {
         return;
     }
 
@@ -253,12 +262,9 @@ pub fn play_startup_sound() {
             return;
         }
 
-        let played = play_with_available_player(&audio_path);
+        // Audio is best-effort: unavailable players/devices never affect the UI.
+        let _ = play_with_available_player(&audio_path);
         let _ = std::fs::remove_file(audio_path);
-
-        if !played {
-            // Audio is intentionally best-effort: the UI remains fully usable.
-        }
     });
 }
 
@@ -382,6 +388,7 @@ mod tests {
         assert_eq!(&wav[36..40], b"data");
         assert_eq!(u16::from_le_bytes([wav[22], wav[23]]), 2);
         assert_eq!(u16::from_le_bytes([wav[34], wav[35]]), 16);
-        assert_eq!(wav.len(), 44 + 44_100 * 2 * 2 * 2);
+        let frames = (44_100.0_f64 * 2.18) as usize;
+        assert_eq!(wav.len(), 44 + frames * 2 * 2);
     }
 }
