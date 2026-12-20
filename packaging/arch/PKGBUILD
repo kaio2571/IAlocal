@@ -11,7 +11,7 @@ license=('GPL-3.0-only')
 depends=('gtk4' 'glib2' 'hicolor-icon-theme')
 makedepends=('cargo' 'git' 'pkgconf')
 checkdepends=('desktop-file-utils')
-source=("IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=3d97fbc02bd3c6a96b8df7439e8dda61e3016f3e")
+source=("IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=2f4ac563051b43e2b7a50b498e9d2a3908c132ca")
 sha256sums=('SKIP')
 
 build() {
