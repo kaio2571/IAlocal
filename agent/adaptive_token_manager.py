@@ -14,7 +14,18 @@ except ModuleNotFoundError:
 DEFAULT_CONTEXT_TOKENS = 8192
 MAX_CONTEXT_TOKENS = adaptive_memory_controller.APPLICATION_MAX_CONTEXT_TOKENS
 DEFAULT_OUTPUT_TOKENS = 2048
-MAX_OUTPUT_TOKENS = 4096
+MAX_OUTPUT_TOKENS = 6144
+THINK_PROFILES: dict[str, dict[str, int | str]] = {
+    "normal": {"label": "Normal", "output_tokens": 2048, "max_seconds": 600, "idle_seconds": 90},
+    "deep": {"label": "Deep", "output_tokens": 4096, "max_seconds": 900, "idle_seconds": 120},
+    "extended": {"label": "Extended", "output_tokens": 6144, "max_seconds": 1200, "idle_seconds": 180},
+}
+
+
+def resolve_think_profile(mode: str | None) -> dict[str, int | str]:
+    """Return a validated global Think profile; unknown values fall back safely."""
+    selected = mode if isinstance(mode, str) and mode in THINK_PROFILES else "normal"
+    return dict(THINK_PROFILES[selected])
 MIN_CONTEXT_TOKENS = 2048
 MIN_OUTPUT_TOKENS = 512
 
@@ -121,7 +132,12 @@ def select_context_window(
     if output_tokens < MIN_OUTPUT_TOKENS or output_tokens > MAX_OUTPUT_TOKENS:
         raise ValueError("invalid_output_tokens")
 
-    required = estimated_prompt_tokens + output_tokens + margin_tokens
+    # Keep output at no more than half the context. Extended needs 12K context
+    # for its full 6,144-token budget plus the prompt and instruction margin.
+    required = max(
+        estimated_prompt_tokens + output_tokens + margin_tokens,
+        output_tokens * 2,
+    )
     tiers = (2048, 4096, 8192, 16384)
     for tier in tiers:
         if tier <= max_context_tokens and tier >= required:

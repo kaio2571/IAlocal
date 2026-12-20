@@ -4026,6 +4026,13 @@ class GenerationGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(agent.generation_guard.GenerationGuardError, "generation_timeout"):
             guard.feed("first token")
 
+    def test_thinking_activity_refreshes_idle_watchdog_without_counting_output(self):
+        guard = agent.generation_guard.GenerationGuard(max_chars=1)
+        guard.touch()
+        self.assertEqual(guard.total_chars, 0)
+        guard.feed("x")
+        self.assertEqual(guard.total_chars, 1)
+
 
 class ArtifactValidatorTests(unittest.TestCase):
     def test_validates_python_syntax_without_executing_program(self):

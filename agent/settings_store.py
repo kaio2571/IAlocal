@@ -12,7 +12,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 DEFAULT_IMAGE_GENERATION_SETTINGS: dict[str, Any] = {
     "chat_model": "auto", "chat_edit_strength": "0.30",
     "chat_width": 512, "chat_height": 512, "chat_steps": 20, "chat_cfg": 7.0, "chat_seed": 0,
@@ -22,7 +22,7 @@ DEFAULT_IMAGE_GENERATION_SETTINGS: dict[str, Any] = {
 }
 DEFAULT_GPU_FAN_SETTINGS: dict[str, Any] = {"enabled": False, "profile": "balanced", "max_rpm": None}
 DEFAULT_SETTINGS: dict[str, Any] = {
-    "chat_font_size": 13, "chat_think_enabled": False, "chat_auto_speak": False,
+    "chat_font_size": 13, "chat_think_enabled": False, "think_mode": "normal", "chat_auto_speak": False,
     "sidebar_pinned_open": False, "gpu_power_percent": None,
     "gpu_fan": dict(DEFAULT_GPU_FAN_SETTINGS),
     "image_generation": dict(DEFAULT_IMAGE_GENERATION_SETTINGS),
@@ -124,6 +124,9 @@ class IAlocalSettingsStore:
             if key == "chat_font_size":
                 if type(value) is not int or not 12 <= value <= 20:
                     raise ValueError("invalid_chat_font_size")
+            elif key == "think_mode":
+                if not isinstance(value, str) or value not in {"normal", "deep", "extended"}:
+                    raise ValueError("invalid_think_mode")
             elif key == "gpu_power_percent":
                 if value is not None and (type(value) is not int or not 30 <= value <= 100):
                     raise ValueError("invalid_gpu_power_percent")
@@ -167,7 +170,7 @@ class IAlocalSettingsStore:
         except (OSError, UnicodeError, json.JSONDecodeError):
             return _default_settings(), True, True
         version = document.get("schema_version") if isinstance(document, dict) else None
-        if not isinstance(document, dict) or version not in {1, 2, SCHEMA_VERSION}:
+        if not isinstance(document, dict) or version not in {1, 2, 3, SCHEMA_VERSION}:
             return _default_settings(), True, True
         raw_settings = document.get("settings")
         if not isinstance(raw_settings, dict):
