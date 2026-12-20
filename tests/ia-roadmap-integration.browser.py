@@ -512,8 +512,16 @@ def main() -> int:
                 "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'side'",
                 timeout=5000,
             )
+            collapsed_width = page.locator("#ialocalResourceMonitor").evaluate("dock => dock.getBoundingClientRect().width")
+            assert abs(collapsed_width - 400) <= 1, (
+                f"Agents collapsed monitor must use the same 400px width as Chat: {collapsed_width}"
+            )
             page.locator("#resourceMonitorToggle").click()
             assert page.locator("#resourceMonitorToggle").get_attribute("aria-expanded") == "true"
+            expanded_width = page.locator("#ialocalResourceMonitor").evaluate("dock => dock.getBoundingClientRect().width")
+            assert abs(expanded_width - 440) <= 1, (
+                f"Agents expanded monitor must use the same 440px width as Chat: {expanded_width}"
+            )
             expected_resources = [
                 ("cpu", "CPU", "38%"),
                 ("gpu", "GPU", "57%"),
@@ -673,8 +681,8 @@ def main() -> int:
                   };
                 }""")
                 assert progress_dock_layout["agentsProgress"] == "true", progress_dock_layout
-                assert progress_dock_layout["width"] <= 281, (
-                    f"Progress mode should fit its reserved right-side lane: {progress_dock_layout}"
+                assert abs(progress_dock_layout["width"] - 400) <= 1, (
+                    f"Progress mode must retain the shared 400px collapsed dock width: {progress_dock_layout}"
                 )
                 assert not progress_dock_layout["overlapsRail"], (
                     f"Collapsed resource dock must not cover the Agent progress rail: {progress_dock_layout}"
@@ -688,11 +696,15 @@ def main() -> int:
                   const dockBox=dock.getBoundingClientRect();
                   const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
                   return {
+                    width:dockBox.width,
                     overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
                       &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
                     railMaxHeight:getComputedStyle(document.querySelector(".agents-team-progress-rail")).maxHeight,
                   };
                 }""")
+                assert abs(expanded_progress_layout["width"] - 440) <= 1, (
+                    f"Expanded progress mode must retain the shared 440px width: {expanded_progress_layout}"
+                )
                 assert not expanded_progress_layout["overlapsRail"], (
                     f"Expanded resource monitor must not cover the Agent progress rail: {expanded_progress_layout}"
                 )
