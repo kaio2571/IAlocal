@@ -101,7 +101,8 @@ class RustingStrataRuntimeTests(unittest.TestCase):
                 captured["timeout"] = timeout
                 return FakeResponse(lines=lines)
 
-        with mock.patch.object(runtime, "_opener", return_value=FakeOpener()):
+        with mock.patch.object(runtime, "_effective_context_tokens", return_value=16384), \
+             mock.patch.object(runtime, "_opener", return_value=FakeOpener()):
             chunks = []
             result = runtime.chat_completion(
                 MODEL,

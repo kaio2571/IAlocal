@@ -4079,6 +4079,30 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         self.assertEqual(result["thinking"], "passo de raciocínio")
         self.assertEqual(result["content"], "ok")
 
+    def test_ollama_chat_uses_persisted_think_profile_for_output_budget(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({"message": {
+                    "role": "assistant", "thinking": "análise profunda", "content": "ok"
+                }}).encode()
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        preferences = {"settings": {"think_mode": "deep"}}
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=16384), \
+             mock.patch.object(agent.settings_store.IAlocalSettingsStore, "read", return_value=preferences), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat(
+                "qwen3.5:9b", [{"role": "user", "content": "Analise com profundidade."}], think=True
+            )
+        sent = json.loads(opener.open.call_args.args[0].data.decode("utf-8"))
+        self.assertIs(sent["think"], True)
+        self.assertEqual(sent["options"]["num_predict"], 4096)
+        self.assertEqual(sent["options"]["num_ctx"], 8192)
+        self.assertEqual(result["thinking"], "análise profunda")
+
     def test_ollama_chat_stream_keeps_thinking_separate_from_content(self):
         events = [
             {"message": {"thinking": "analisando "}},

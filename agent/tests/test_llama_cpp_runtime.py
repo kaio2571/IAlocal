@@ -1138,7 +1138,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
                 "model_id": model_id,
             },
         }
-        for value in (True, 0, -1, 4097, "2048"):
+        for value in (True, 0, -1, 6145, "2048"):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, "llama_invalid_output_budget"):
                     manager.chat_completion(
