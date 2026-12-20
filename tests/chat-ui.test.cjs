@@ -51,8 +51,8 @@ assert.match(resourceMonitorCss, /\.resource-monitor-dock\[data-placement="side"
 assert.doesNotMatch(resourceMonitorCss, /\.resource-monitor-dock\[data-agents-(?:mode|progress)="true"\]\[data-placement="side"\][^{]*\{[^}]*\bwidth\s*:/s,
   "Agent mode must not override the shared Chat monitor width");
 assert.ok(css.includes('.resource-monitor-dock[data-placement="center"]{'), "the dock must reset side styles when a viewport becomes narrow");
-assert.ok(css.includes('.resource-monitor-dock[data-agents-progress="true"][data-placement="side"]'), "Agent progress mode must use the smaller side dock");
-assert.ok(css.includes('.resource-monitor-dock[data-agents-mode="true"][data-placement="side"]{'), "Agent dock must fit the reserved right-side column");
+assert.doesNotMatch(resourceMonitorCss, /\.resource-monitor-dock\[data-agents-(?:mode|progress)="true"\]\[data-placement="side"\][^{]*\{[^}]*\bwidth\s*:/s,
+  "Agent mode and progress state must not override the shared Chat dock width");
 assert.ok(css.includes('.resource-monitor-dock[data-agents-mode="true"] .resource-monitor-fan-compact{'), "Agent fan preview must not float over conversation content");
 assert.ok(css.includes('body[data-page="agents"]:has(#ialocalResourceMonitor[data-agents-progress="true"]) .agents-team-progress-rail'), "the progress rail must reserve measured space while the Agent monitor is expanded");
 assert.ok(resourceMonitorCss.includes('@media(max-width:1239px)') && resourceMonitorCss.includes('visibility:hidden;opacity:0;'), "the compact fan preview must leave the conversation area on narrower screens");
