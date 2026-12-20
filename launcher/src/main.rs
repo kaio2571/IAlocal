@@ -4,6 +4,7 @@ mod bridge;
 mod core;
 mod systemd;
 mod ui;
+mod splash;
 
 use gtk4::gio::prelude::*;
 use gtk4::prelude::*;
