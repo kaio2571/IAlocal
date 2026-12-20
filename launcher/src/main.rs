@@ -2,6 +2,7 @@
 mod agent;
 mod bridge;
 mod core;
+mod splash;
 mod systemd;
 mod ui;
 
