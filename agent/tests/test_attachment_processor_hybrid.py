@@ -69,7 +69,7 @@ class AttachmentHybridRetrievalTests(unittest.TestCase):
     def write_calibration(self, fake):
         identity = fake.model_identity()
         self.calibration_path.write_text(json.dumps({
-            "schema_version": 1,
+            "schema_version": 2,
             "calibrations": [{
                 "model": fake.model,
                 "model_digest": identity["digest"],
@@ -78,6 +78,13 @@ class AttachmentHybridRetrievalTests(unittest.TestCase):
                 "threshold": 0.5,
                 "target_precision": 0.95,
                 "measured_precision": 0.96,
+                "validation_precision": 0.96,
+                "validation_precision_ci95_lower": 0.85,
+                "validation_precision_ci95_upper": 0.99,
+                "validation_recall": 0.88,
+                "validation_sample_count": 40,
+                "validation_positive_count": 20,
+                "validation_negative_count": 20,
                 "measured_recall": 0.9,
                 "sample_count": 40,
                 "positive_count": 20,

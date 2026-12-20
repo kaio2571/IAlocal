@@ -52,21 +52,25 @@ Prepare um arquivo JSON com julgamentos humanos:
 }
 ```
 
-Requisitos: pelo menos 30 pares, incluindo no mínimo 10 positivos e 10 negativos. Use consultas representativas do corpus real. Execute:
+Prepare dois arquivos independentes, cada um com pelo menos 30 pares e no mínimo 10 relevantes e 10 irrelevantes. As consultas normalizadas não podem se repetir entre os conjuntos. O primeiro conjunto seleciona o threshold; o segundo apenas o valida e nunca participa da seleção. Use consultas representativas do corpus real. Execute:
 
 ```bash
-python agent/embedding_threshold_calibration.py \\
-  --judgments ./judgments.json \\
-  --model embeddinggemma:latest \\
+python agent/embedding_threshold_calibration.py \
+  --judgments ./calibration-judgments.json \
+  --validation-judgments ./validation-judgments.json \
+  --model embeddinggemma:latest \
   --target-precision 0.95
 ```
 
 O calibrador:
 - mede embeddings reais usando a API local do Ollama;
 - exige precisão-alvo mínima de 0,90;
-- seleciona o threshold de maior recall que ainda atende à precisão-alvo;
-- recusa a calibração se o alvo não for alcançável;
-- grava uma política vinculada ao digest dos pesos, com escrita atômica e permissões privadas.
+- seleciona o threshold de maior recall que ainda atende à precisão-alvo no conjunto de calibração;
+- aplica o threshold fixo ao conjunto de validação independente, sem recalibrá-lo;
+- recusa a gravação se a precisão independente ficar abaixo do alvo;
+- registra precisão, recall, contagens e intervalo de Wilson de 95% da precisão medida na validação;
+- rejeita consultas compartilhadas entre calibração e validação;
+- grava uma política schema v2 vinculada ao digest dos pesos e perfil de embeddings, com escrita atômica e permissões privadas.
 
 O arquivo é gravado por padrão em `$IALOCAL_AI_ROOT/Embeddings/relevance-calibration.json`, ou no caminho definido por `IALOCAL_EMBEDDING_CALIBRATION_FILE`. A calibração deixa de valer quando o digest do modelo muda.
 
@@ -102,12 +106,13 @@ Os testes usam embeddings determinísticos falsos para provar os contratos; eles
 
 ## Calibração e benchmark no Zyphon
 
-O threshold deve ser calibrado com julgamentos humanos e embeddings reais antes da primeira consulta semântica. Prepare pelo menos 30 pares query/trecho (no mínimo 10 relevantes e 10 irrelevantes) e execute:
+O threshold deve ser calibrado com julgamentos humanos e embeddings reais antes da primeira consulta semântica. Prepare um conjunto de calibração e outro conjunto independente de validação; cada um deve conter pelo menos 30 pares query/trecho, com no mínimo 10 relevantes e 10 irrelevantes. Não reutilize consultas entre os conjuntos. Execute:
 
 ```bash
-python agent/embedding_threshold_calibration.py \\
-  --judgments ./judgments.json \\
-  --model embeddinggemma:latest \\
+python agent/embedding_threshold_calibration.py \
+  --judgments ./calibration-judgments.json \
+  --validation-judgments ./validation-judgments.json \
+  --model embeddinggemma:latest \
   --target-precision 0.95
 ```
 
@@ -141,3 +146,24 @@ python agent/benchmarks/attachment_hybrid_retrieval_benchmark.py \\
 ```
 
 O relatório compara lexical, semântico e híbrido em Precision@K, Recall@K, MRR e nDCG, além de latência P50/P95, tempo de indexação, pico RSS e counters AMD VRAM quando disponíveis. O corpus de benchmark suporta até 8 MiB por documento devido ao limite seguro de ingestão de anexos. Use consultas e marcadores revisados por humanos; a saída não deve ser interpretada como prova independente da qualidade dos rótulos.
+
+
+## ANN e escalabilidade vetorial
+
+Os sidecars semânticos continuam persistidos em SQLite como fonte durável dos vetores float32. Para coleções pequenas (menos de 64 vetores), a busca exata permanece disponível. A partir de 64 vetores, o runtime tenta usar HNSW por meio do backend opcional `hnswlib`, com reranking cosseno exato dos candidatos recuperados. O índice HNSW é derivado e reconstruível; SQLite continua sendo a fonte de verdade.
+
+A dependência `hnswlib` não é obrigatória e não é instalada automaticamente. Sem HNSW, ou diante de falha do índice, coleções de até 1.024 vetores mantêm busca exata limitada; acima desse teto, a rota semântica recua para a recuperação lexical, evitando uma varredura vetorial sem limite. Para habilitar ANN, instale `hnswlib` e `numpy` somente no ambiente virtual do Agent, após validar toolchain e CI. Não instale dependências globalmente no sistema.
+
+## Recuperação semântica do Project RAG
+
+O Project RAG continua indexando snapshots Git commit-addressed e mantendo BM25 como recuperação lexical. A rota vetorial para código e documentação é opt-in:
+
+```ini
+IALOCAL_PROJECT_SEMANTIC_RETRIEVAL=1
+IALOCAL_EMBEDDING_MODEL=embeddinggemma:latest
+IALOCAL_OLLAMA_EMBEDDING_URL=http://127.0.0.1:11434
+```
+
+Os chunks de código são vetorizados em sidecar por projeto, vinculados ao HEAD do Git, ao digest exato do modelo e ao perfil de embeddings. BM25 e HNSW são combinados por Reciprocal Rank Fusion. O limite de chunks semânticos é independente do snapshot lexical; qualquer diferença é retornada como cobertura semântica parcial. A rota permanece desativada por padrão, respeita o Adaptive Memory Controller e a barreira de ciclo de vida do modelo, e recua para BM25 quando não há política calibrada, RAM disponível ou um backend vetorial seguro para a escala da coleção.
+
+A cobertura lexical contabiliza arquivos rastreados, elegíveis, indexados e excluídos por motivo. Arquivos sensíveis continuam excluídos intencionalmente. Quando o snapshot é parcial, o contexto do modelo contém um aviso explícito para não inferir que uma implementação inexiste apenas porque não apareceu nos resultados.

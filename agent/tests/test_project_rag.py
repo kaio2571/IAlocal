@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -13,6 +15,7 @@ import adaptive_tool_router
 import codehub
 import context_association_graph
 import project_rag
+from unittest import mock
 import task_context_manager
 
 
@@ -162,6 +165,46 @@ class ProjectRagIntegrationTests(unittest.TestCase):
         self.assertIn("EVIDÊNCIAS RAG DO REPOSITÓRIO LOCAL", result["messages"][0]["content"])
         self.assertEqual(result["retrieval"]["retriever"], "bm25_codebase")
 
+    def test_optional_semantic_route_fuses_with_bm25(self):
+        lexical = self.index.retrieve(
+            self.project_id, worktree_id=None, query="Adaptive Memory Controller"
+        )
+        selected = next(item for item in lexical["results"] if item["path"] == "agent.py")
+
+        class FakeSemanticIndex:
+            def search(self, *, lexical_index_path, snapshot, query, limit):
+                return {
+                    "metadata": {
+                        "ann_backend": "sqlite_exact",
+                        "indexed_chunks": 3,
+                        "truncated": False,
+                    },
+                    "results": [{
+                        "candidate_id": selected["candidate_id"],
+                        "path": selected["path"],
+                        "line_start": selected["line_start"],
+                        "line_end": selected["line_end"],
+                        "blob_oid": selected["blob_oid"],
+                        "content_sha256": selected["content_sha256"],
+                        "score": 0.99,
+                        "content": selected["content"],
+                    }],
+                }
+
+        index = project_rag.ProjectRagIndex(
+            self.ai_root, self.service, semantic_index=FakeSemanticIndex()
+        )
+        with mock.patch.dict(os.environ, {"IALOCAL_PROJECT_SEMANTIC_RETRIEVAL": "1"}):
+            result = index.retrieve(
+                self.project_id,
+                worktree_id=None,
+                query="Why does the memory controller calculate context?",
+            )
+        self.assertEqual(result["retriever"], "hybrid_project")
+        self.assertTrue(result["results"])
+        self.assertEqual(result["results"][0]["candidate_id"], selected["candidate_id"])
+        self.assertIn("fusion_score", result["results"][0])
+
     def test_registered_and_managed_worktree_keep_independent_indexes(self):
         registered = self.index.retrieve(
             self.project_id, worktree_id=None, query="Adaptive Memory Controller"
@@ -194,6 +237,144 @@ class ProjectRagIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(registered_again["cache"], "hit")
         self.assertEqual(registered_again["head"], registered["head"])
+
+    def test_uncommitted_tracked_and_untracked_files_are_retrievable(self):
+        (self.repo / "agent.py").write_text(
+            "class LiveMemoryPressureCoordinator:\n"
+            "    marker = 'transient_memory_signal'\n",
+            encoding="utf-8",
+        )
+        (self.repo / "new_runtime.py").write_text(
+            "class UntrackedRuntimeBridge:\n"
+            "    marker = 'transient_memory_signal'\n",
+            encoding="utf-8",
+        )
+        result = self.index.retrieve(
+            self.project_id,
+            worktree_id=None,
+            query="transient_memory_signal",
+            limit=8,
+        )
+        paths = {item["path"] for item in result["results"]}
+        self.assertIn("agent.py", paths)
+        self.assertIn("new_runtime.py", paths)
+        self.assertEqual(result["source_state"], "worktree")
+        self.assertGreaterEqual(result["working_tree_files"], 2)
+        rendered = project_rag.format_project_context(result)
+        self.assertIn("HEAD + alterações locais", rendered)
+        self.assertIn("WORKTREE:", rendered)
+
+    def test_worktree_content_hash_invalidates_cache_without_a_commit(self):
+        source_file = self.repo / "agent.py"
+        source_file.write_text(
+            "class FirstLocalRevision:\n    marker = 'local_revision_alpha'\n",
+            encoding="utf-8",
+        )
+        first = self.index.retrieve(
+            self.project_id,
+            worktree_id=None,
+            query="local_revision_alpha",
+        )
+        self.assertEqual(first["cache"], "rebuilt")
+        self.assertIn("agent.py", {item["path"] for item in first["results"]})
+
+        source_file.write_text(
+            "class SecondLocalRevision:\n    marker = 'local_revision_bravo'\n",
+            encoding="utf-8",
+        )
+        second = self.index.retrieve(
+            self.project_id,
+            worktree_id=None,
+            query="local_revision_bravo",
+        )
+        self.assertEqual(second["cache"], "rebuilt")
+        self.assertIn("agent.py", {item["path"] for item in second["results"]})
+        self.assertNotEqual(first["source_fingerprint"], second["source_fingerprint"])
+
+    def test_worktree_rejects_symlinks_and_non_regular_files(self):
+        outside = self.root / "outside-secret.py"
+        outside.write_text(
+            "outside_secret_marker = 'must_not_be_indexed'\\n",
+            encoding="utf-8",
+        )
+        (self.repo / "external_link.py").symlink_to(outside)
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("FIFO creation is unavailable on this platform")
+        os.mkfifo(self.repo / "blocked_special.py")
+
+        result = self.index.retrieve(
+            self.project_id,
+            worktree_id=None,
+            query="must_not_be_indexed outside_secret_marker",
+        )
+        paths = {item["path"] for item in result["results"]}
+        self.assertNotIn("external_link.py", paths)
+        self.assertNotIn("blocked_special.py", paths)
+        self.assertTrue(result["working_tree_truncated"])
+        self.assertNotIn(
+            "must_not_be_indexed",
+            " ".join(item["content"] for item in result["results"]),
+        )
+
+    def test_deleted_tracked_file_does_not_reappear_from_head(self):
+        (self.repo / "agent.py").unlink()
+        result = self.index.retrieve(
+            self.project_id,
+            worktree_id=None,
+            query="AdaptiveMemoryController calculate_context_budget",
+        )
+        self.assertNotIn("agent.py", {item["path"] for item in result["results"]})
+        self.assertEqual(result["source_state"], "worktree")
+
+    def test_snapshot_tree_is_pinned_to_captured_commit_when_head_moves(self):
+        source = self.index._source_snapshot(self.project_id, None)
+        captured_head = source["head"]
+        (self.repo / "after_capture.py").write_text(
+            "class AddedAfterSnapshot: pass\n", encoding="utf-8"
+        )
+        git(self.repo, "add", "after_capture.py")
+        git(self.repo, "commit", "-m", "advance HEAD during snapshot test")
+
+        metadata, documents = self.index._read_snapshot(source)
+        self.assertEqual(metadata["head"], captured_head)
+        self.assertNotIn("after_capture.py", {item["path"] for item in documents})
+
+    def test_coverage_counts_sensitive_files_and_warns_even_without_matches(self):
+        result = self.index.retrieve(
+            self.project_id,
+            worktree_id=None,
+            query="query-with-no-matching-symbols-zzzxxyy",
+        )
+        self.assertTrue(result["truncated"])
+        coverage = result["coverage"]
+        self.assertEqual(coverage["total_tracked_files"], 3)
+        self.assertEqual(coverage["indexed_files"], 2)
+        self.assertEqual(coverage["excluded"]["sensitive_or_secret_file"], 1)
+        self.assertFalse(coverage["coverage_complete"])
+        rendered = project_rag.format_project_context(result)
+        self.assertIn("AVISO OBRIGATÓRIO DE COBERTURA PARCIAL", rendered)
+        self.assertIn("não demonstra que a funcionalidade inexiste", rendered)
+        self.assertIn("NENHUMA EVIDÊNCIA FOI RECUPERADA", rendered)
+
+    def test_coverage_classifies_directory_extension_and_size_exclusions(self):
+        (self.repo / "vendor").mkdir()
+        (self.repo / "vendor" / "bundled.py").write_text(
+            "class BundledDependency: pass\\n", encoding="utf-8"
+        )
+        (self.repo / "diagram.bin").write_bytes(b"binary")
+        (self.repo / "oversized.py").write_bytes(b"x" * (256 * 1024 + 1))
+        (self.repo / "empty.py").write_bytes(b"")
+        git(self.repo, "add", "vendor/bundled.py", "diagram.bin", "oversized.py", "empty.py")
+        git(self.repo, "commit", "-m", "add files excluded by project RAG policy")
+        result = self.index.retrieve(
+            self.project_id, worktree_id=None, query="Adaptive Memory Controller"
+        )
+        excluded = result["coverage"]["excluded"]
+        self.assertGreaterEqual(excluded.get("ignored_directory", 0), 1)
+        self.assertGreaterEqual(excluded.get("unsupported_extension", 0), 1)
+        self.assertGreaterEqual(excluded.get("file_size_limit", 0), 1)
+        self.assertGreaterEqual(excluded.get("empty_file", 0), 1)
+        self.assertTrue(result["truncated"])
 
     def test_project_context_is_untrusted_and_contains_citations(self):
         result = self.index.retrieve(
