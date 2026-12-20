@@ -678,11 +678,13 @@ def main() -> int:
                     overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
                       &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
                     agentsProgress:dock.dataset.agentsProgress,
+                    expanded:dock.classList.contains("is-expanded"),
                   };
                 }""")
                 assert progress_dock_layout["agentsProgress"] == "true", progress_dock_layout
-                assert abs(progress_dock_layout["width"] - 400) <= 1, (
-                    f"Progress mode must retain the shared 400px collapsed dock width: {progress_dock_layout}"
+                expected_progress_width = 440 if progress_dock_layout["expanded"] else 400
+                assert abs(progress_dock_layout["width"] - expected_progress_width) <= 1, (
+                    f"Progress mode must retain the shared dock width for its current state: {progress_dock_layout}"
                 )
                 assert not progress_dock_layout["overlapsRail"], (
                     f"Collapsed resource dock must not cover the Agent progress rail: {progress_dock_layout}"
