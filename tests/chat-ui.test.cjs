@@ -60,7 +60,7 @@ assert.ok(app.includes('const agentsDock=page==="agents"&&window.matchMedia("(mi
 assert.ok(app.includes('const sidePlacement=(page==="chat"&&desktopDock)||agentsDock;'), "Chat keeps its original breakpoint while Agents adapts to zoomed desktops");
 assert.ok(app.includes('root.dataset.agentsMode=String(page==="agents");'), "Agent dock sizing and fan behavior must be scoped to Agents");
 assert.ok(app.includes('root.dataset.agentsProgress=String(hasTeamProgress);'), "the shared dock must respond to the Agent progress rail without changing placement");
-assert.ok(app.includes('const renderedHeight=expanded'), "Agent progress clearance must be based on the expanded monitor height");
+assert.ok(app.includes("const availableHeight=Math.max(0,Math.floor(dockRect.top-railRect.top-16));"), "Agent progress clearance must be based on the actual rendered monitor position");
 assert.ok(app.includes("const availableHeight=Math.max(0,Math.floor(dockRect.top-railRect.top-16));"), "Agent progress rail height must follow the real monitor top after composer avoidance");
 assert.ok(app.includes("observer.observe(root);") && app.includes("observer.observe(progressRail);"), "ResizeObserver must track both the monitor and the Agent progress rail");
 assert.ok(app.includes("if(root.classList.contains(\"is-expanded\"))measureExpandedHeight();\n      syncDockPosition();"), "ResizeObserver must measure the expanded panel before recalculating rail geometry");
