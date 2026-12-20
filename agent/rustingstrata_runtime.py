@@ -177,14 +177,19 @@ def chat_completion(
     think: bool = False,
     on_chunk: Callable[[str, dict[str, Any] | None], None] | None = None,
     timeout: float = 180.0,
+    max_tokens: int | None = None,
 ) -> dict[str, Any]:
     """Generate a bounded local chat response using Strata's OpenAI-compatible API."""
     if not isinstance(think, bool):
         raise ValueError("invalid_think_mode")
     model_id = _resolve_model(model)
     normalized = _validate_messages(messages)
-    output_tokens = DEFAULT_OUTPUT_TOKENS
+    requested_output_tokens = DEFAULT_OUTPUT_TOKENS if max_tokens is None else max_tokens
+    if (isinstance(requested_output_tokens, bool) or not isinstance(requested_output_tokens, int)
+            or not 1 <= requested_output_tokens <= chat_context_budget.MAX_OUTPUT_TOKENS):
+        raise ValueError("rustingstrata_invalid_output_budget")
     effective_context_tokens = _effective_context_tokens()
+    output_tokens = min(requested_output_tokens, chat_context_budget.MAX_OUTPUT_TOKENS, effective_context_tokens // 2)
     context_plan = chat_context_budget.plan_chat_context(
         normalized,
         context_tokens=effective_context_tokens,

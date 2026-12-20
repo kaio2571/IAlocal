@@ -2408,8 +2408,6 @@ class LlamaCppRuntimeManager:
             raise ConnectionError("llama_runtime_unavailable")
         if not self._server_health():
             raise ConnectionError("llama_runtime_unavailable")
-        if think:
-            raise ValueError("llama_think_unsupported")
         if not isinstance(messages, list) or not 1 <= len(messages) <= 40:
             raise ValueError("invalid_messages")
         normalized: list[dict[str, str]] = []
@@ -2432,7 +2430,7 @@ class LlamaCppRuntimeManager:
         requested_max_tokens = 1024 if max_tokens is None else max_tokens
         if (isinstance(requested_max_tokens, bool)
                 or not isinstance(requested_max_tokens, int)
-                or not 1 <= requested_max_tokens <= 4096):
+                or not 1 <= requested_max_tokens <= 6144):
             raise ValueError("llama_invalid_output_budget")
         raw_context_size = state.get("context_size", 2048)
         if isinstance(raw_context_size, bool) or not isinstance(raw_context_size, int):
@@ -2441,7 +2439,7 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_context_configuration_invalid")
         # The active systemd runtime owns the context size. Bound generation by
         # both that configured window and the shared adapter's hard output ceiling.
-        effective_max_tokens = min(requested_max_tokens, 4096, raw_context_size // 2)
+        effective_max_tokens = min(requested_max_tokens, 6144, raw_context_size // 2)
         context_plan = chat_context_budget.plan_chat_context(
             normalized,
             context_tokens=raw_context_size,
@@ -2454,6 +2452,8 @@ class LlamaCppRuntimeManager:
             "max_tokens": effective_max_tokens,
             "stream": on_chunk is not None,
         }
+        if think:
+            payload["chat_template_kwargs"] = {"enable_thinking": True}
         if on_chunk is not None:
             payload["stream_options"] = {"include_usage": True}
         request_started_ns = time.perf_counter_ns()
@@ -2462,8 +2462,10 @@ class LlamaCppRuntimeManager:
         slot_acquired = False
         slot_acquired_ns = 0
         first_fragment_ns: int | None = None
+        first_activity_ns: int | None = None
         completed_ns = 0
         chunks: list[str] = []
+        thinking_chunks: list[str] = []
         usage: dict[str, Any] = {}
         result: dict[str, Any] = {}
         try:
@@ -2494,6 +2496,9 @@ class LlamaCppRuntimeManager:
                         content = "".join(
                             str(part.get("text") or "") for part in content if isinstance(part, dict)
                         )
+                    reasoning = message.get("reasoning_content", message.get("reasoning", "")) if isinstance(message, dict) else ""
+                    if isinstance(reasoning, str) and reasoning:
+                        thinking_chunks.append(reasoning)
                     if not isinstance(content, str) or not content.strip():
                         raise RuntimeError("llama_chat_empty_response")
                     chunks.append(content)
@@ -2525,6 +2530,20 @@ class LlamaCppRuntimeManager:
                         if not isinstance(choices, list) or not choices:
                             continue
                         delta = choices[0].get("delta") or {}
+                        reasoning_piece = (
+                            delta.get("reasoning_content", delta.get("reasoning", ""))
+                            if isinstance(delta, dict) else ""
+                        )
+                        if isinstance(reasoning_piece, str) and reasoning_piece:
+                            now_ns = time.perf_counter_ns()
+                            thinking_chunks.append(reasoning_piece)
+                            phase = "first_activity" if first_activity_ns is None else None
+                            if first_activity_ns is None:
+                                first_activity_ns = now_ns
+                            on_chunk(reasoning_piece, {
+                                "channel": "thinking",
+                                **({"phase": phase, "first_activity_ms": round((now_ns - slot_acquired_ns) / 1_000_000, 1)} if phase else {}),
+                            })
                         piece = delta.get("content", "") if isinstance(delta, dict) else ""
                         if isinstance(piece, list):
                             piece = "".join(str(part.get("text") or "") for part in piece if isinstance(part, dict))
@@ -2596,7 +2615,7 @@ class LlamaCppRuntimeManager:
         return {
             "model": model_id,
             "content": "".join(chunks),
-            "thinking": "",
+            "thinking": "".join(thinking_chunks),
             "context_plan": context_plan,
             "prompt_eval_count": prompt_eval_count,
             "eval_count": eval_count,
