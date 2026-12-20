@@ -208,7 +208,10 @@ fn draw_wave_dots(context: &gtk4::cairo::Context, width: i32, height: i32) {
 
     let width = f64::from(width.max(1));
     let height = f64::from(height.max(1));
-    let elapsed = STARTUP_ANIMATION_EPOCH.get_or_init(Instant::now).elapsed().as_secs_f64();
+    let elapsed = STARTUP_ANIMATION_EPOCH
+        .get_or_init(Instant::now)
+        .elapsed()
+        .as_secs_f64();
     let count = 13usize;
     let margin = 13.0;
     let travel = height * 0.56;
@@ -218,10 +221,16 @@ fn draw_wave_dots(context: &gtk4::cairo::Context, width: i32, height: i32) {
         let phase = (elapsed * 0.62 + index as f64 * 0.105).fract();
         let (y, opacity) = if phase < 0.5 {
             let progress = phase / 0.5;
-            (middle + travel * 0.5 - travel * progress, (1.0 - progress).powf(1.35))
+            (
+                middle + travel * 0.5 - travel * progress,
+                (1.0 - progress).powf(1.35),
+            )
         } else {
             let progress = (phase - 0.5) / 0.5;
-            (middle - travel * 0.5 + travel * progress, progress.powf(1.35))
+            (
+                middle - travel * 0.5 + travel * progress,
+                progress.powf(1.35),
+            )
         };
 
         let x = margin + (width - margin * 2.0) * index as f64 / (count - 1) as f64;
