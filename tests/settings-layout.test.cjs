@@ -22,7 +22,7 @@ const requiredIds = [
   "environmentProvisionerRecommendations", "environmentProvisionerLimitations",
   "setupRuntimeStatus", "setupRuntimeInfo", "setupStartButton",
   "setupRestartButton", "setupStopButton", "chatFontSizeRange",
-  "chatFontSizeValue", "gpuPowerStatus", "gpuPowerValue",
+  "chatFontSizeValue", "thinkModeSelect", "thinkModeDescription", "gpuPowerStatus", "gpuPowerValue",
   "gpuPowerWatts", "gpuPowerRange", "gpuPowerApply",
   "gpuPowerRefresh", "gpuPowerDetail", "gpuPowerPermissionCommand",
   "gpuPowerCopyPermission", "gpuFanStatus", "gpuFanEnabled", "gpuFanProfile", "gpuFanRpm", "gpuFanPwm", "gpuFanControlTemp", "gpuFanEdge", "gpuFanJunction", "gpuFanMemory", "gpuFanApply", "gpuFanRefresh", "gpuFanDetail", "gpuFanPermissionCommand", "gpuFanCopyPermission", "selfUpdateBadge", "selfUpdateInfo",
@@ -64,6 +64,9 @@ assert.match(html, /id="personalizationSettings"/);
 assert.match(html, /id="maintenanceSettings"/);
 assert.match(html, /id="setupRuntimePanel"/);
 assert.match(html, /id="chatAppearancePanel"/);
+assert.match(html, /id="thinkModeSettingsPanel"/);
+assert.match(html, /value="normal"[\s\S]*?value="deep"[\s\S]*?value="extended"/,
+  "global Think settings must expose Normal, Deep and Extended profiles");
 assert.match(html, /id="gpuPowerPanel"/);
 assert.match(html, /id="gpuFanPanel"/);
 assert.match(html, /Ventoinha inteligente/);

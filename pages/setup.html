@@ -79,6 +79,25 @@
       </div>
       <p class="setup-note">Salvo neste navegador. Não altera as demais páginas.</p>
     </section>
+    <section class="panel settings-card" id="thinkModeSettingsPanel">
+      <div class="settings-card-heading">
+        <div class="settings-card-heading-main">
+          <span class="settings-card-symbol" data-lucide="brain-circuit" aria-hidden="true"></span>
+          <div><span class="settings-card-index">RACIOCÍNIO LOCAL</span><h3>Modo Think global</h3></div>
+        </div>
+      </div>
+      <p class="panel-description">Escolha a profundidade usada quando o botão Think estiver ativado no Chat. A preferência vale para Ollama, llama.cpp e RustingStrata e fica salva no Agent local.</p>
+      <div class="settings-voice-control">
+        <label for="thinkModeSelect">Perfil de raciocínio</label>
+        <select id="thinkModeSelect" class="settings-think-select" aria-describedby="thinkModeDescription">
+          <option value="normal">Normal · 2.048 tokens · 10 min</option>
+          <option value="deep">Deep · 4.096 tokens · 15 min</option>
+          <option value="extended">Extended · 6.144 tokens · 20 min</option>
+        </select>
+      </div>
+      <p id="thinkModeDescription" class="settings-footnote" role="status" aria-live="polite">Raciocínio padrão: até 2.048 tokens de saída e limite total de 10 minutos.</p>
+      <p class="settings-footnote">Os valores são tetos solicitados. O contexto do modelo, a memória disponível e o suporte do backend determinam o orçamento efetivamente liberado.</p>
+    </section>
     <section class="panel settings-card" id="voiceSettingsPanel">
   <div class="settings-card-heading">
     <div class="settings-card-heading-main">
@@ -382,6 +401,6 @@
 </section>
 <footer><span>Gerenciamento executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=specialized-coding-catalog-0.1.0&rev=environment-provisioner-compact-ui-0.1.0&gpuFan=adaptive-0.3.0&modelCatalog=ollama-code-text-0.1.0" defer></script>
+<script src="../assets/app.js?v=specialized-coding-catalog-0.1.0&rev=environment-provisioner-compact-ui-0.1.0&gpuFan=adaptive-0.3.0&modelCatalog=ollama-code-text-0.1.0&thinkProfiles=global-0.1.0" defer></script>
 <script type="module" src="../assets/avatar/avatar-settings.mjs?v=0.7.5"></script>
 </body></html>
