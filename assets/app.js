@@ -10102,19 +10102,6 @@ function setupFloatingResourceMonitor(){
     root.dataset.placement=sidePlacement?"side":"center";
     root.dataset.agentsMode=String(page==="agents");
     root.dataset.agentsProgress=String(hasTeamProgress);
-    if(page==="agents"&&hasTeamProgress){
-      const expanded=root.classList.contains("is-expanded");
-      const viewportLimit=Math.max(58,Math.min(620,window.innerHeight-36));
-      const configuredHeight=Number.parseFloat(root.style.getPropertyValue("--resource-monitor-expanded-height"));
-      const renderedHeight=expanded
-        ?Math.min(viewportLimit,Math.max(58,configuredHeight||root.getBoundingClientRect().height))
-        :58;
-      // Keep the rail above the real fixed dock height, with a 48px visual gap.
-      const reservedDockHeight=Math.ceil(renderedHeight+48);
-      document.body.style.setProperty("--agents-resource-monitor-clearance",reservedDockHeight+"px");
-    }else if(page==="agents"){
-      document.body.style.removeProperty("--agents-resource-monitor-clearance");
-    }
     const rect=composer&&composer.getBoundingClientRect();
     const dockWidth=root.getBoundingClientRect().width||400;
     const sideDockLeft=window.innerWidth-dockWidth-24;
@@ -10126,6 +10113,25 @@ function setupFloatingResourceMonitor(){
     const shouldAvoid=composerInView&&(!sidePlacement||sideDockOverlapsComposer);
     const bottom=shouldAvoid?Math.max(18,window.innerHeight-rect.top+12):18;
     root.style.insetBlockEnd="calc("+bottom+"px + env(safe-area-inset-bottom,0px))";
+
+    // The Agent progress rail can share the monitor's horizontal lane. Limit
+    // its rendered height against the dock's actual top after composer avoidance
+    // has repositioned the fixed monitor, not against an estimated panel height.
+    const progressRail=page==="agents"&&hasTeamProgress&&workbench
+      ?workbench.querySelector(".agents-team-progress-rail"):null;
+    if(progressRail){
+      const dockRect=root.getBoundingClientRect();
+      const railRect=progressRail.getBoundingClientRect();
+      const overlapsHorizontally=dockRect.left<railRect.right&&dockRect.right>railRect.left;
+      if(overlapsHorizontally){
+        const availableHeight=Math.max(0,Math.floor(dockRect.top-railRect.top-16));
+        document.body.style.setProperty("--agents-resource-monitor-rail-max-height",availableHeight+"px");
+      }else{
+        document.body.style.removeProperty("--agents-resource-monitor-rail-max-height");
+      }
+    }else if(page==="agents"){
+      document.body.style.removeProperty("--agents-resource-monitor-rail-max-height");
+    }
   }
   function measureExpandedHeight(){
     const borderHeight=Math.max(0,root.offsetHeight-root.clientHeight)||2;
@@ -10180,8 +10186,11 @@ function setupFloatingResourceMonitor(){
       if(root.classList.contains("is-expanded"))measureExpandedHeight();
       syncDockPosition();
     });
+    observer.observe(root);
     observer.observe(content);
     if(composer)observer.observe(composer);
+    const progressRail=workbench&&workbench.querySelector(".agents-team-progress-rail");
+    if(progressRail)observer.observe(progressRail);
   }
   window.addEventListener("resize",syncDockPosition,{passive:true});
   window.addEventListener("scroll",syncDockPosition,{passive:true,capture:true});

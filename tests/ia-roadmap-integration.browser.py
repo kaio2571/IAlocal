@@ -692,6 +692,14 @@ def main() -> int:
                     "document.querySelector('#ialocalResourceMonitor')?.classList.contains('is-expanded')",
                     timeout=5000,
                 )
+                page.wait_for_function("""() => {
+                  const dock=document.querySelector("#ialocalResourceMonitor");
+                  const rail=document.querySelector(".agents-team-progress-rail");
+                  if(!dock||!rail)return false;
+                  const dockBox=dock.getBoundingClientRect();
+                  const railBox=rail.getBoundingClientRect();
+                  return dockBox.height>100 && railBox.bottom<=dockBox.top-12;
+                }""", timeout=5000)
                 expanded_progress_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
                   const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();

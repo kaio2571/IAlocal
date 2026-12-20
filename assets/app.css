@@ -3213,8 +3213,8 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
   pointer-events:none;
 }
 body[data-page="agents"]:has(#ialocalResourceMonitor[data-agents-progress="true"]) .agents-team-progress-rail{
-  max-height:calc(100vh - 76px - var(--agents-resource-monitor-clearance, 180px));
-  max-height:calc(100dvh - 76px - var(--agents-resource-monitor-clearance, 180px));
+  max-height:var(--agents-resource-monitor-rail-max-height,calc(100dvh - 76px - 180px));
+  overflow-y:auto;
 }
 
 /* 960-1239 CSS px: keep the Agent conversation centered and reserve

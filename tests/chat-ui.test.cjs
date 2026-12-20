@@ -61,8 +61,9 @@ assert.ok(app.includes('const sidePlacement=(page==="chat"&&desktopDock)||agents
 assert.ok(app.includes('root.dataset.agentsMode=String(page==="agents");'), "Agent dock sizing and fan behavior must be scoped to Agents");
 assert.ok(app.includes('root.dataset.agentsProgress=String(hasTeamProgress);'), "the shared dock must respond to the Agent progress rail without changing placement");
 assert.ok(app.includes('const renderedHeight=expanded'), "Agent progress clearance must be based on the expanded monitor height");
-assert.ok(app.includes("const reservedDockHeight=Math.ceil(renderedHeight+48);"), "Agent progress clearance must retain a visible gap below the shared monitor");
-assert.ok(app.includes("if(root.classList.contains(\"is-expanded\"))measureExpandedHeight();\n      syncDockPosition();"), "ResizeObserver must measure the expanded panel before recalculating rail clearance");
+assert.ok(app.includes("const availableHeight=Math.max(0,Math.floor(dockRect.top-railRect.top-16));"), "Agent progress rail height must follow the real monitor top after composer avoidance");
+assert.ok(app.includes("observer.observe(root);") && app.includes("observer.observe(progressRail);"), "ResizeObserver must track both the monitor and the Agent progress rail");
+assert.ok(app.includes("if(root.classList.contains(\"is-expanded\"))measureExpandedHeight();\n      syncDockPosition();"), "ResizeObserver must measure the expanded panel before recalculating rail geometry");
 assert.ok(app.includes('root.dataset.placement=sidePlacement?"side":"center";'), "side placement must track the page layout");
 assert.ok(css.includes('.resource-monitor-dock.is-expanded .resource-monitor-close-mark{inset:0;width:100%;height:100%;'), "the expanded close glyph must stay inside its own toggle");
 assert.ok(app.includes("const RESOURCE_MONITOR_REFRESH_INTERVAL_MS = 1250;"), "resource telemetry must use a 1.25-second refresh interval");
