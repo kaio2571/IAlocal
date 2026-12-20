@@ -301,8 +301,8 @@ body[data-page="agents"] .agents-team-details-plan-card > p {
   body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail {
     position: sticky;
     top: 76px;
-    max-height: calc(100vh - 92px);
-    max-height: calc(100dvh - 92px);
+    max-height: calc(100vh - 180px);
+    max-height: calc(100dvh - 180px);
     overflow: auto;
     overscroll-behavior: contain;
   }

@@ -10096,11 +10096,20 @@ function setupFloatingResourceMonitor(){
 
   function syncDockPosition(){
     const desktopDock=window.matchMedia("(min-width: 1240px)").matches;
-    const sidePlacement=desktopDock&&(page==="chat"||(page==="agents"&&workbench&&workbench.classList.contains("has-team-progress")));
+    const sidePlacement=desktopDock&&(page==="chat"||page==="agents");
+    const hasTeamProgress=Boolean(page==="agents"&&workbench&&workbench.classList.contains("has-team-progress"));
     root.dataset.placement=sidePlacement?"side":"center";
+    root.dataset.agentsProgress=String(hasTeamProgress);
     const rect=composer&&composer.getBoundingClientRect();
-    const shouldAvoid=!sidePlacement&&rect&&rect.top>120&&rect.top<window.innerHeight-60;
-    const bottom=sidePlacement?18:(shouldAvoid?Math.max(18,window.innerHeight-rect.top+12):18);
+    const dockWidth=root.getBoundingClientRect().width||400;
+    const sideDockLeft=window.innerWidth-dockWidth-24;
+    const sideDockRight=window.innerWidth-24;
+    const sideDockOverlapsComposer=Boolean(
+      page==="agents"&&rect&&sideDockLeft<rect.right&&sideDockRight>rect.left
+    );
+    const composerInView=Boolean(rect&&rect.top>120&&rect.top<window.innerHeight-60);
+    const shouldAvoid=composerInView&&(!sidePlacement||sideDockOverlapsComposer);
+    const bottom=shouldAvoid?Math.max(18,window.innerHeight-rect.top+12):18;
     root.style.insetBlockEnd="calc("+bottom+"px + env(safe-area-inset-bottom,0px))";
   }
   function measureExpandedHeight(){
@@ -10121,6 +10130,7 @@ function setupFloatingResourceMonitor(){
     }
     toggle.setAttribute("aria-expanded",String(expanded));
     toggle.setAttribute("aria-label",expanded?"Recolher monitor de recursos":"Expandir monitor de recursos");
+    if(expanded!==wasExpanded)syncDockPosition();
   }
   function closePanel(){
     pinned=false;hovered=false;focused=false;hoverSuppressed=true;
