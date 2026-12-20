@@ -10096,10 +10096,21 @@ function setupFloatingResourceMonitor(){
 
   function syncDockPosition(){
     const desktopDock=window.matchMedia("(min-width: 1240px)").matches;
-    const sidePlacement=desktopDock&&(page==="chat"||page==="agents");
+    const agentsDock=page==="agents"&&window.matchMedia("(min-width: 960px)").matches;
+    const sidePlacement=(page==="chat"&&desktopDock)||agentsDock;
     const hasTeamProgress=Boolean(page==="agents"&&workbench&&workbench.classList.contains("has-team-progress"));
     root.dataset.placement=sidePlacement?"side":"center";
+    root.dataset.agentsMode=String(page==="agents");
     root.dataset.agentsProgress=String(hasTeamProgress);
+    if(page==="agents"&&hasTeamProgress){
+      const expanded=root.classList.contains("is-expanded");
+      const viewportLimit=Math.max(58,Math.min(620,window.innerHeight-36));
+      const expandedHeight=Math.min(viewportLimit,Math.max(58,Math.ceil(content.scrollHeight+2)));
+      const reservedDockHeight=(expanded?expandedHeight:58)+36;
+      document.body.style.setProperty("--agents-resource-monitor-clearance",reservedDockHeight+"px");
+    }else if(page==="agents"){
+      document.body.style.removeProperty("--agents-resource-monitor-clearance");
+    }
     const rect=composer&&composer.getBoundingClientRect();
     const dockWidth=root.getBoundingClientRect().width||400;
     const sideDockLeft=window.innerWidth-dockWidth-24;
