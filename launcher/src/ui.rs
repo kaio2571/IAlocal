@@ -24,6 +24,12 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         .default_height(720)
         .build();
 
+    let splash_screen = crate::splash::SplashScreen::new();
+    let stack = gtk4::Stack::new();
+    stack.set_transition_type(gtk4::StackTransitionType::Crossfade);
+    stack.set_transition_duration(720);
+    stack.add_named(&splash_screen.widget, Some("splash"));
+
     let root = GtkBox::new(Orientation::Vertical, 18);
     root.set_margin_top(28);
     root.set_margin_bottom(24);
@@ -134,7 +140,9 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     root.append(&action_row);
     root.append(&policy_note);
 
-    window.set_child(Some(&root));
+    stack.add_named(&root, Some("dashboard"));
+    stack.set_visible_child_name("splash");
+    window.set_child(Some(&stack));
 
     let (snapshot_tx, snapshot_rx) = mpsc::channel::<LauncherSnapshot>();
     let (environment_tx, environment_rx) = mpsc::channel::<Result<Value, String>>();
@@ -236,6 +244,19 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     });
 
     window.present();
+
+    let skip_intro = std::env::var_os("IALOCAL_LAUNCHER_SKIP_INTRO").is_some();
+    if skip_intro {
+        stack.set_visible_child_name("dashboard");
+    } else {
+        splash_screen.start();
+        crate::splash::play_startup_sound();
+
+        let stack_for_intro = stack.clone();
+        glib::timeout_add_local_once(Duration::from_millis(2_850), move || {
+            stack_for_intro.set_visible_child_name("dashboard");
+        });
+    }
 
     refresh_button.set_sensitive(false);
     spawn_refresh(core, snapshot_tx);
