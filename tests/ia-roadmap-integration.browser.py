@@ -512,8 +512,20 @@ def main() -> int:
                 "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'side'",
                 timeout=5000,
             )
+            collapsed_width = page.locator("#ialocalResourceMonitor").evaluate("dock => dock.getBoundingClientRect().width")
+            assert abs(collapsed_width - 400) <= 1, (
+                f"Agents collapsed monitor must use the same 400px width as Chat: {collapsed_width}"
+            )
             page.locator("#resourceMonitorToggle").click()
             assert page.locator("#resourceMonitorToggle").get_attribute("aria-expanded") == "true"
+            page.wait_for_function(
+                "Math.abs(document.querySelector('#ialocalResourceMonitor').getBoundingClientRect().width-440)<=1",
+                timeout=3000,
+            )
+            expanded_width = page.locator("#ialocalResourceMonitor").evaluate("dock => dock.getBoundingClientRect().width")
+            assert abs(expanded_width - 440) <= 1, (
+                f"Agents expanded monitor must use the same 440px width as Chat: {expanded_width}"
+            )
             expected_resources = [
                 ("cpu", "CPU", "38%"),
                 ("gpu", "GPU", "57%"),
@@ -662,6 +674,12 @@ def main() -> int:
                     "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'side'",
                     timeout=5000,
                 )
+                page.wait_for_function("""() => {
+                  const dock=document.querySelector("#ialocalResourceMonitor");
+                  if(!dock)return false;
+                  const expected=dock.classList.contains("is-expanded")?440:400;
+                  return Math.abs(dock.getBoundingClientRect().width-expected)<=1;
+                }""", timeout=3000)
                 progress_dock_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
                   const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
@@ -670,11 +688,13 @@ def main() -> int:
                     overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
                       &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
                     agentsProgress:dock.dataset.agentsProgress,
+                    expanded:dock.classList.contains("is-expanded"),
                   };
                 }""")
                 assert progress_dock_layout["agentsProgress"] == "true", progress_dock_layout
-                assert progress_dock_layout["width"] <= 281, (
-                    f"Progress mode should fit its reserved right-side lane: {progress_dock_layout}"
+                expected_progress_width = 440 if progress_dock_layout["expanded"] else 400
+                assert abs(progress_dock_layout["width"] - expected_progress_width) <= 1, (
+                    f"Progress mode must retain the shared dock width for its current state: {progress_dock_layout}"
                 )
                 assert not progress_dock_layout["overlapsRail"], (
                     f"Collapsed resource dock must not cover the Agent progress rail: {progress_dock_layout}"
@@ -684,17 +704,37 @@ def main() -> int:
                     "document.querySelector('#ialocalResourceMonitor')?.classList.contains('is-expanded')",
                     timeout=5000,
                 )
+                page.wait_for_function("""() => {
+                  const dock=document.querySelector("#ialocalResourceMonitor");
+                  const rail=document.querySelector(".agents-team-progress-rail");
+                  if(!dock||!rail)return false;
+                  const dockBox=dock.getBoundingClientRect();
+                  const railBox=rail.getBoundingClientRect();
+                  return dockBox.width>=439 && dockBox.height>100 && railBox.bottom<=dockBox.top-12;
+                }""", timeout=5000)
                 expanded_progress_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
                   const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
                   return {
+                    width:dockBox.width,
+                    dockTop:dockBox.top,
+                    dockBottom:dockBox.bottom,
+                    railTop:railBox.top,
+                    railBottom:railBox.bottom,
+                    verticalGap:dockBox.top-railBox.bottom,
                     overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
                       &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
                     railMaxHeight:getComputedStyle(document.querySelector(".agents-team-progress-rail")).maxHeight,
                   };
                 }""")
+                assert abs(expanded_progress_layout["width"] - 440) <= 1, (
+                    f"Expanded progress mode must retain the shared 440px width: {expanded_progress_layout}"
+                )
                 assert not expanded_progress_layout["overlapsRail"], (
                     f"Expanded resource monitor must not cover the Agent progress rail: {expanded_progress_layout}"
+                )
+                assert expanded_progress_layout["verticalGap"] >= 12, (
+                    f"Expanded resource monitor must keep at least 12px clearance below the Agent progress rail: {expanded_progress_layout}"
                 )
                 assert expanded_progress_layout["railMaxHeight"].endswith("px"), (
                     f"Agent rail must use a measured pixel clearance while the resource monitor is expanded: {expanded_progress_layout}"

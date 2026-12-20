@@ -3204,26 +3204,17 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
 .resource-monitor-dock[data-placement="center"].is-expanded{
   width:min(640px,calc(100vw - 28px));
 }
-.resource-monitor-dock[data-agents-progress="true"][data-placement="side"]{
-  width:min(260px,calc(100vw - 36px));
-}
-.resource-monitor-dock[data-agents-progress="true"][data-placement="side"].is-expanded{
-  width:min(360px,calc(100vw - 36px));
-}
-.resource-monitor-dock[data-agents-mode="true"][data-placement="side"]{
-  width:min(280px,calc(25vw - 24px));
-}
-.resource-monitor-dock[data-agents-mode="true"][data-placement="side"].is-expanded{
-  width:min(280px,calc(25vw - 24px));
-}
+/* Chat and Agents intentionally share the same side-dock dimensions:
+   400px collapsed and 440px expanded. Agent-specific rules only affect
+   telemetry presentation and progress clearance, never the monitor width. */
 .resource-monitor-dock[data-agents-mode="true"] .resource-monitor-fan-compact{
   visibility:hidden!important;opacity:0!important;
   transform:translateX(-50%) translateY(5px);
   pointer-events:none;
 }
 body[data-page="agents"]:has(#ialocalResourceMonitor[data-agents-progress="true"]) .agents-team-progress-rail{
-  max-height:calc(100vh - 76px - var(--agents-resource-monitor-clearance, 180px));
-  max-height:calc(100dvh - 76px - var(--agents-resource-monitor-clearance, 180px));
+  max-height:var(--agents-resource-monitor-rail-max-height,calc(100dvh - 76px - 180px));
+  overflow-y:auto;
 }
 
 /* 960-1239 CSS px: keep the Agent conversation centered and reserve

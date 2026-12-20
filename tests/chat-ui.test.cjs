@@ -44,9 +44,15 @@ assert.ok(resourceMonitorSource.includes('data-resource-fan-rpm') && resourceMon
 assert.ok(resourceMonitorCss.includes(".resource-monitor-fan-gauge{") && resourceMonitorCss.includes("width:50%;min-width:0;"), "the fan gauge must occupy exactly half of the available popup width");
 
 assert.ok(css.includes('.resource-monitor-dock[data-placement="side"]'), "Chat and Agents must support the bottom-right resource-monitor placement");
+assert.match(resourceMonitorCss, /\.resource-monitor-dock\[data-placement="side"\]\{[\s\S]*?width:min\(400px,calc\(100vw - 36px\)\)/,
+  "Chat and Agents must share the 400px collapsed side-dock width");
+assert.match(resourceMonitorCss, /\.resource-monitor-dock\[data-placement="side"\]\.is-expanded\{[\s\S]*?width:min\(440px,calc\(100vw - 36px\)\)/,
+  "Chat and Agents must share the 440px expanded side-dock width");
+assert.doesNotMatch(resourceMonitorCss, /\.resource-monitor-dock\[data-agents-(?:mode|progress)="true"\]\[data-placement="side"\][^{]*\{[^}]*\bwidth\s*:/s,
+  "Agent mode must not override the shared Chat monitor width");
 assert.ok(css.includes('.resource-monitor-dock[data-placement="center"]{'), "the dock must reset side styles when a viewport becomes narrow");
-assert.ok(css.includes('.resource-monitor-dock[data-agents-progress="true"][data-placement="side"]'), "Agent progress mode must use the smaller side dock");
-assert.ok(css.includes('.resource-monitor-dock[data-agents-mode="true"][data-placement="side"]{'), "Agent dock must fit the reserved right-side column");
+assert.doesNotMatch(resourceMonitorCss, /\.resource-monitor-dock\[data-agents-(?:mode|progress)="true"\]\[data-placement="side"\][^{]*\{[^}]*\bwidth\s*:/s,
+  "Agent mode and progress state must not override the shared Chat dock width");
 assert.ok(css.includes('.resource-monitor-dock[data-agents-mode="true"] .resource-monitor-fan-compact{'), "Agent fan preview must not float over conversation content");
 assert.ok(css.includes('body[data-page="agents"]:has(#ialocalResourceMonitor[data-agents-progress="true"]) .agents-team-progress-rail'), "the progress rail must reserve measured space while the Agent monitor is expanded");
 assert.ok(resourceMonitorCss.includes('@media(max-width:1239px)') && resourceMonitorCss.includes('visibility:hidden;opacity:0;'), "the compact fan preview must leave the conversation area on narrower screens");
@@ -54,11 +60,15 @@ assert.ok(app.includes('const agentsDock=page==="agents"&&window.matchMedia("(mi
 assert.ok(app.includes('const sidePlacement=(page==="chat"&&desktopDock)||agentsDock;'), "Chat keeps its original breakpoint while Agents adapts to zoomed desktops");
 assert.ok(app.includes('root.dataset.agentsMode=String(page==="agents");'), "Agent dock sizing and fan behavior must be scoped to Agents");
 assert.ok(app.includes('root.dataset.agentsProgress=String(hasTeamProgress);'), "the shared dock must respond to the Agent progress rail without changing placement");
+assert.ok(app.includes("const availableHeight=Math.max(0,Math.floor(dockRect.top-railRect.top-16));"), "Agent progress clearance must be based on the actual rendered monitor position");
+assert.ok(app.includes("const availableHeight=Math.max(0,Math.floor(dockRect.top-railRect.top-16));"), "Agent progress rail height must follow the real monitor top after composer avoidance");
+assert.ok(app.includes("observer.observe(root);") && app.includes("observer.observe(progressRail);"), "ResizeObserver must track both the monitor and the Agent progress rail");
+assert.ok(app.includes("if(root.classList.contains(\"is-expanded\"))measureExpandedHeight();\n      syncDockPosition();"), "ResizeObserver must measure the expanded panel before recalculating rail geometry");
 assert.ok(app.includes('root.dataset.placement=sidePlacement?"side":"center";'), "side placement must track the page layout");
 assert.ok(css.includes('.resource-monitor-dock.is-expanded .resource-monitor-close-mark{inset:0;width:100%;height:100%;'), "the expanded close glyph must stay inside its own toggle");
 assert.ok(app.includes("const RESOURCE_MONITOR_REFRESH_INTERVAL_MS = 1250;"), "resource telemetry must use a 1.25-second refresh interval");
 assert.ok(app.includes("window.setInterval(()=>void refresh(),RESOURCE_MONITOR_REFRESH_INTERVAL_MS)"), "resource telemetry polling must use the configured refresh interval");
-assert.ok(html.includes("resourceMonitor=0.9.0") && agentsHtml.includes("resourceMonitor=0.9.0"), "both pages must cache-bust the updated shared monitor assets");
+assert.ok(html.includes("resourceMonitor=1.0.0") && agentsHtml.includes("resourceMonitor=1.0.0"), "both pages must cache-bust the shared-width monitor assets");
 assert.match(html, /data-lucide="mic"/, "the automatic speech control must show a microphone icon");
 assert.match(html, /data-auto-speak-label>Voz desligada/);
 assert.match(html, /class="chat-composer-primary-tools" role="group" aria-label="Modelo e anexos"/,
