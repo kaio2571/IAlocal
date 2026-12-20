@@ -518,6 +518,10 @@ def main() -> int:
             )
             page.locator("#resourceMonitorToggle").click()
             assert page.locator("#resourceMonitorToggle").get_attribute("aria-expanded") == "true"
+            page.wait_for_function(
+                "Math.abs(document.querySelector('#ialocalResourceMonitor').getBoundingClientRect().width-440)<=1",
+                timeout=3000,
+            )
             expanded_width = page.locator("#ialocalResourceMonitor").evaluate("dock => dock.getBoundingClientRect().width")
             assert abs(expanded_width - 440) <= 1, (
                 f"Agents expanded monitor must use the same 440px width as Chat: {expanded_width}"
@@ -670,6 +674,12 @@ def main() -> int:
                     "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'side'",
                     timeout=5000,
                 )
+                page.wait_for_function("""() => {
+                  const dock=document.querySelector("#ialocalResourceMonitor");
+                  if(!dock)return false;
+                  const expected=dock.classList.contains("is-expanded")?440:400;
+                  return Math.abs(dock.getBoundingClientRect().width-expected)<=1;
+                }""", timeout=3000)
                 progress_dock_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
                   const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
@@ -700,7 +710,7 @@ def main() -> int:
                   if(!dock||!rail)return false;
                   const dockBox=dock.getBoundingClientRect();
                   const railBox=rail.getBoundingClientRect();
-                  return dockBox.height>100 && railBox.bottom<=dockBox.top-12;
+                  return dockBox.width>=439 && dockBox.height>100 && railBox.bottom<=dockBox.top-12;
                 }""", timeout=5000)
                 expanded_progress_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
