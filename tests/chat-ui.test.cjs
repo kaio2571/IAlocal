@@ -48,7 +48,7 @@ assert.ok(css.includes('.resource-monitor-dock[data-placement="center"]{'), "the
 assert.ok(css.includes('.resource-monitor-dock[data-agents-progress="true"][data-placement="side"]'), "Agent progress mode must use the smaller side dock");
 assert.ok(css.includes('.resource-monitor-dock[data-agents-mode="true"][data-placement="side"]{'), "Agent dock must fit the reserved right-side column");
 assert.ok(css.includes('.resource-monitor-dock[data-agents-mode="true"] .resource-monitor-fan-compact{'), "Agent fan preview must not float over conversation content");
-assert.ok(css.includes('body[data-page="agents"]:has(#ialocalResourceMonitor.is-expanded) .agents-team-progress-rail'), "the progress rail must reserve space while the Agent monitor is expanded");
+assert.ok(css.includes('body[data-page="agents"]:has(#ialocalResourceMonitor[data-agents-progress="true"]) .agents-team-progress-rail'), "the progress rail must reserve measured space while the Agent monitor is expanded");
 assert.ok(resourceMonitorCss.includes('@media(max-width:1239px)') && resourceMonitorCss.includes('visibility:hidden;opacity:0;'), "the compact fan preview must leave the conversation area on narrower screens");
 assert.ok(app.includes('const agentsDock=page==="agents"&&window.matchMedia("(min-width: 960px)").matches;'), "Agents must use the right-side dock from the medium-desktop breakpoint");
 assert.ok(app.includes('const sidePlacement=(page==="chat"&&desktopDock)||agentsDock;'), "Chat keeps its original breakpoint while Agents adapts to zoomed desktops");
