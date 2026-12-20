@@ -10105,8 +10105,12 @@ function setupFloatingResourceMonitor(){
     if(page==="agents"&&hasTeamProgress){
       const expanded=root.classList.contains("is-expanded");
       const viewportLimit=Math.max(58,Math.min(620,window.innerHeight-36));
-      const expandedHeight=Math.min(viewportLimit,Math.max(58,Math.ceil(content.scrollHeight+2)));
-      const reservedDockHeight=(expanded?expandedHeight:58)+36;
+      const configuredHeight=Number.parseFloat(root.style.getPropertyValue("--resource-monitor-expanded-height"));
+      const renderedHeight=expanded
+        ?Math.min(viewportLimit,Math.max(58,configuredHeight||root.getBoundingClientRect().height))
+        :58;
+      // Keep the rail above the real fixed dock height, with a 48px visual gap.
+      const reservedDockHeight=Math.ceil(renderedHeight+48);
       document.body.style.setProperty("--agents-resource-monitor-clearance",reservedDockHeight+"px");
     }else if(page==="agents"){
       document.body.style.removeProperty("--agents-resource-monitor-clearance");
@@ -10173,8 +10177,8 @@ function setupFloatingResourceMonitor(){
   });
   if(typeof ResizeObserver==="function"){
     const observer=new ResizeObserver(()=>{
-      syncDockPosition();
       if(root.classList.contains("is-expanded"))measureExpandedHeight();
+      syncDockPosition();
     });
     observer.observe(content);
     if(composer)observer.observe(composer);

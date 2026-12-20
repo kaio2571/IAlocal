@@ -697,6 +697,11 @@ def main() -> int:
                   const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
                   return {
                     width:dockBox.width,
+                    dockTop:dockBox.top,
+                    dockBottom:dockBox.bottom,
+                    railTop:railBox.top,
+                    railBottom:railBox.bottom,
+                    verticalGap:dockBox.top-railBox.bottom,
                     overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
                       &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
                     railMaxHeight:getComputedStyle(document.querySelector(".agents-team-progress-rail")).maxHeight,
@@ -707,6 +712,9 @@ def main() -> int:
                 )
                 assert not expanded_progress_layout["overlapsRail"], (
                     f"Expanded resource monitor must not cover the Agent progress rail: {expanded_progress_layout}"
+                )
+                assert expanded_progress_layout["verticalGap"] >= 12, (
+                    f"Expanded resource monitor must keep at least 12px clearance below the Agent progress rail: {expanded_progress_layout}"
                 )
                 assert expanded_progress_layout["railMaxHeight"].endswith("px"), (
                     f"Agent rail must use a measured pixel clearance while the resource monitor is expanded: {expanded_progress_layout}"
