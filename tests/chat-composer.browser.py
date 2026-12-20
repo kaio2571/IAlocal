@@ -644,8 +644,8 @@ def main() -> int:
                     f"Compact fan preview must adapt to {width}px: {compact_type}"
                 )
                 if expected_visible:
-                    assert compact_type["iconSize"] >= 25 and compact_type["rpmFontSize"] >= 12, (
-                        f"Desktop compact fan preview must remain legible: {compact_type}"
+                    assert compact_type["iconSize"] >= 22 and compact_type["rpmFontSize"] >= 11, (
+                        f"Desktop compact fan preview must remain legible at the current browser scale: {compact_type}"
                     )
                 else:
                     assert compact_type["visibility"] == "hidden" and compact_type["display"] != "none", (

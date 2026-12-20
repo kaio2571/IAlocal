@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-VIEWPORTS = (1440, 768, 390, 320)
+VIEWPORTS = (1440, 1280, 1100, 1024, 960, 959, 768, 390, 320)
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j8S8AAAAASUVORK5CYII="
 )
@@ -600,7 +600,7 @@ def main() -> int:
                 page.set_viewport_size({"width": width, "height": 900})
                 page.wait_for_function("""() => {
                   const dock=document.querySelector("#ialocalResourceMonitor");
-                  return dock && dock.dataset.placement === (innerWidth >= 1240 ? "side" : "center");
+                  return dock && dock.dataset.placement === (innerWidth >= 960 ? "side" : "center");
                 }""", timeout=5000)
                 resource_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
@@ -612,11 +612,15 @@ def main() -> int:
                     composerTop:composerBox.top,
                     fanVisibility:fan.visibility,
                     fanDisplay:fan.display,
+                    rightGap:window.innerWidth-dockBox.right,
                     overlapsComposer:dockBox.left<composerBox.right&&dockBox.right>composerBox.left
                       &&dockBox.top<composerBox.bottom&&dockBox.bottom>composerBox.top,
                   };
                 }""")
-                if width < 1240:
+                assert resource_layout["fanVisibility"] == "hidden" and resource_layout["fanDisplay"] != "none", (
+                    f"Agent compact RPM gauge must never float over conversation content: {resource_layout}"
+                )
+                if width < 960:
                     assert resource_layout["placement"] == "center", f"Compact Agents mode must center the monitor: {resource_layout}"
                     assert resource_layout["fanVisibility"] == "hidden" and resource_layout["fanDisplay"] != "none", (
                         f"Compact fan preview must not cover Agents content at {width}px: {resource_layout}"
@@ -626,6 +630,9 @@ def main() -> int:
                     )
                 else:
                     assert resource_layout["placement"] == "side", f"Desktop Agents mode must match Chat: {resource_layout}"
+                    assert 0 <= resource_layout["rightGap"] <= 30, (
+                        f"Agents resource monitor must remain aligned to the right edge: {resource_layout}"
+                    )
                     assert not resource_layout["overlapsComposer"], (
                         f"Desktop side dock must not cover the Agents composer at {width}px: {resource_layout}"
                     )
@@ -649,23 +656,52 @@ def main() -> int:
             assert "VRAM" not in final_text
             assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
             assert_agents_chat_layout(expected_progress=True)
-            progress_dock_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
-              const dockBox=dock.getBoundingClientRect();
-              const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
-              return {
-                width:dockBox.width,
-                overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
-                  &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
-                agentsProgress:dock.dataset.agentsProgress,
-              };
-            }""")
-            assert progress_dock_layout["agentsProgress"] == "true", progress_dock_layout
-            assert progress_dock_layout["width"] <= 261, (
-                f"Progress mode should use the reserved compact dock width: {progress_dock_layout}"
-            )
-            assert not progress_dock_layout["overlapsRail"], (
-                f"Resource dock must not cover the Agent progress rail: {progress_dock_layout}"
-            )
+            for progress_width in (1440, 1024, 960):
+                page.set_viewport_size({"width": progress_width, "height": 900})
+                page.wait_for_function(
+                    "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'side'",
+                    timeout=5000,
+                )
+                progress_dock_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
+                  const dockBox=dock.getBoundingClientRect();
+                  const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
+                  return {
+                    width:dockBox.width,
+                    overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
+                      &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
+                    agentsProgress:dock.dataset.agentsProgress,
+                  };
+                }""")
+                assert progress_dock_layout["agentsProgress"] == "true", progress_dock_layout
+                assert progress_dock_layout["width"] <= 281, (
+                    f"Progress mode should fit its reserved right-side lane: {progress_dock_layout}"
+                )
+                assert not progress_dock_layout["overlapsRail"], (
+                    f"Collapsed resource dock must not cover the Agent progress rail: {progress_dock_layout}"
+                )
+                page.locator("#resourceMonitorToggle").click()
+                page.wait_for_function(
+                    "document.querySelector('#ialocalResourceMonitor')?.classList.contains('is-expanded')",
+                    timeout=5000,
+                )
+                expanded_progress_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
+                  const dockBox=dock.getBoundingClientRect();
+                  const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
+                  return {
+                    overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
+                      &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
+                    railMaxHeight:getComputedStyle(document.querySelector(".agents-team-progress-rail")).maxHeight,
+                  };
+                }""")
+                assert not expanded_progress_layout["overlapsRail"], (
+                    f"Expanded resource monitor must not cover the Agent progress rail: {expanded_progress_layout}"
+                )
+                page.locator("#resourceMonitorToggle").click()
+                page.wait_for_function(
+                    "document.querySelector('#ialocalResourceMonitor')?.classList.contains('is-expanded') === false",
+                    timeout=5000,
+                )
+            page.set_viewport_size({"width": 1440, "height": 900})
             page.wait_for_function(
                 """() => {
                     const status = document.querySelector("#agentTeamStatus")?.textContent || "";

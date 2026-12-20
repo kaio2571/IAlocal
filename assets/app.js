@@ -10096,9 +10096,11 @@ function setupFloatingResourceMonitor(){
 
   function syncDockPosition(){
     const desktopDock=window.matchMedia("(min-width: 1240px)").matches;
-    const sidePlacement=desktopDock&&(page==="chat"||page==="agents");
+    const agentsDock=page==="agents"&&window.matchMedia("(min-width: 960px)").matches;
+    const sidePlacement=(page==="chat"&&desktopDock)||agentsDock;
     const hasTeamProgress=Boolean(page==="agents"&&workbench&&workbench.classList.contains("has-team-progress"));
     root.dataset.placement=sidePlacement?"side":"center";
+    root.dataset.agentsMode=String(page==="agents");
     root.dataset.agentsProgress=String(hasTeamProgress);
     const rect=composer&&composer.getBoundingClientRect();
     const dockWidth=root.getBoundingClientRect().width||400;
