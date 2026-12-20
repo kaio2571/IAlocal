@@ -63,6 +63,24 @@ cargo test --manifest-path launcher/Cargo.toml
 cargo run --manifest-path launcher/Cargo.toml
 ```
 
+## Tela de abertura e áudio
+
+Na inicialização, o Launcher apresenta uma tela curta com revelação luminosa do logotipo, pontos animados em ondas e uma transição suave para o painel. O estado do Agent e da Bridge é consultado em paralelo; a abertura não bloqueia a coleta nem controla serviços.
+
+O som é sintetizado localmente pelo próprio Launcher e reproduzido, quando disponível, pelo primeiro utilitário encontrado nesta ordem: `pw-play`, `paplay`, `aplay` ou `ffplay`. Se nenhum estiver instalado ou o dispositivo de áudio não estiver acessível, a interface continua normalmente e permanece silenciosa.
+
+Para iniciar sem som:
+
+```bash
+IALOCAL_LAUNCHER_MUTE=1 ialocal-launcher
+```
+
+Para ignorar toda a abertura:
+
+```bash
+IALOCAL_LAUNCHER_SKIP_INTRO=1 ialocal-launcher
+```
+
 ## Instalação manual para teste
 
 Depois de compilar:
