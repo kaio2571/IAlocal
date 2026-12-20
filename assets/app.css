@@ -3196,6 +3196,20 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
 .resource-monitor-dock[data-placement="side"].is-expanded{
   width:min(440px,calc(100vw - 36px));
 }
+.resource-monitor-dock[data-placement="center"]{
+  inset-inline-start:50%;inset-inline-end:auto;
+  width:min(500px,calc(100vw - 28px));
+  transform:translateX(-50%);
+}
+.resource-monitor-dock[data-placement="center"].is-expanded{
+  width:min(640px,calc(100vw - 28px));
+}
+.resource-monitor-dock[data-agents-progress="true"][data-placement="side"]{
+  width:min(260px,calc(100vw - 36px));
+}
+.resource-monitor-dock[data-agents-progress="true"][data-placement="side"].is-expanded{
+  width:min(360px,calc(100vw - 36px));
+}
 .resource-monitor-toggle{
   position:relative;z-index:2;display:flex;align-items:center;justify-content:center;gap:0;width:100%;height:56px;
   padding:0 15px;border:0;border-radius:inherit;background:transparent;color:#eee;cursor:pointer;transition:background .18s ease,color .18s ease;
@@ -3256,6 +3270,8 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
   .resource-monitor-pill-metric small{font-size:.48rem}
   .resource-monitor-pill-metric strong{font-size:.69rem}
   .resource-monitor-dock.is-expanded{width:calc(100vw - 20px)}
+  .resource-monitor-dock[data-placement="center"]{width:calc(100vw - 20px)}
+  .resource-monitor-dock[data-placement="center"].is-expanded{width:calc(100vw - 20px)}
   .resource-monitor-dock.is-expanded .resource-monitor-content{padding:20px 13px 14px;gap:12px}
   .resource-monitor-grid{gap:7px}
   .resource-monitor-card{padding:10px 9px}
@@ -3399,6 +3415,14 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
   .resource-monitor-fan-compact .resource-monitor-fan-icon{width:23px;height:23px}
   .resource-monitor-fan-compact .resource-monitor-fan-center strong{font-size:.70rem}
   .resource-monitor-fan-compact .resource-monitor-fan-center small{font-size:.55rem}
+}
+@media(max-width:1239px){
+  /* Keep the compact RPM gauge inside the expanded monitor on narrow screens. */
+  .resource-monitor-fan-compact{
+    visibility:hidden;opacity:0;
+    transform:translateX(-50%) translateY(5px);
+    pointer-events:none;
+  }
 }
 @media(prefers-reduced-motion:reduce){
   .resource-monitor-fan-compact{transition:none}

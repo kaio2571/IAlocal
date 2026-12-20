@@ -30,7 +30,7 @@ assert.ok(workspace.includes('"conversation_id": item.get("conversation_id")'));
 assert.ok(runtime.includes("state.activeConversationId = String(session.conversation_id)"));
 assert.ok(runtime.includes('item.disabled = state.busy && item.dataset.deleteTeamConversationId === state.activeConversationId'));
 assert.ok(page.includes("team-chat-workspace-0.12.7"));
-assert.ok(page.includes("agents-responsive-1.10.0"));
+assert.ok(page.includes("agents-responsive-1.10.1"));
 
 assert.match(runtime, /MINIMUM_AGENT_VERSION = "[0-9]+\.[0-9]+\.[0-9]+"/);
 assert.ok(runtime.includes("function renderTeamLiveProgress(session)"));
@@ -75,6 +75,7 @@ assert.ok(workspace.includes("agent_team_cancelled"));
 
 
 assert.ok(styles.includes('grid-template-areas: ". chat progress"'));
+assert.ok(styles.includes("max-height: calc(100dvh - 180px);"), "desktop progress rail must reserve clearance for the shared resource dock");
 assert.ok(styles.includes('grid-template-areas: ". chat ."'));
 assert.ok(styles.includes("--agents-chat-workbench-gap"));
 assert.ok(styles.includes("justify-self: end;"));

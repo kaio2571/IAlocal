@@ -615,21 +615,45 @@ def main() -> int:
                     animations="disabled",
                 )
 
-            for width in (390, 320):
+            for width in VIEWPORTS:
                 page.set_viewport_size({"width": width, "height": 900})
+                page.wait_for_function("""() => {
+                  const dock=document.querySelector("#ialocalResourceMonitor");
+                  return dock && dock.dataset.placement === (innerWidth >= 1240 ? "side" : "center");
+                }""", timeout=5000)
                 compact_type = page.locator("[data-resource-fan-compact]").evaluate("""host => {
                   const gauge=host.querySelector("[data-resource-fan-gauge]");
+                  const dock=host.closest("#ialocalResourceMonitor");
+                  const dockRect=dock.getBoundingClientRect();
+                  const composerRect=document.querySelector("#chatForm").getBoundingClientRect();
+                  const style=getComputedStyle(host);
                   return {
-                    visible:getComputedStyle(host).visibility === "visible",
+                    visible:style.visibility === "visible" && Number(style.opacity) > 0.9,
+                    visibility:style.visibility,
+                    display:style.display,
+                    placement:dock.dataset.placement,
+                    dockBottom:dockRect.bottom,
+                    composerTop:composerRect.top,
                     iconSize:parseFloat(getComputedStyle(gauge.querySelector(".resource-monitor-fan-icon")).width),
                     rpmFontSize:parseFloat(getComputedStyle(gauge.querySelector("[data-resource-fan-rpm]")).fontSize),
                     percentageFontSize:parseFloat(getComputedStyle(gauge.querySelector("[data-resource-fan-percent]")).fontSize),
                   };
                 }""")
-                assert compact_type["visible"], f"Compact fan gauge must stay visible at {width}px: {compact_type}"
-                assert compact_type["iconSize"] >= 22, f"Compact fan icon must remain enlarged at {width}px: {compact_type}"
-                assert compact_type["rpmFontSize"] >= 11, f"Compact fan RPM must remain legible at {width}px: {compact_type}"
-                assert compact_type["percentageFontSize"] >= 8.5, f"Compact fan percentage must remain legible at {width}px: {compact_type}"
+                expected_visible = width >= 1240
+                assert compact_type["visible"] is expected_visible, (
+                    f"Compact fan preview must adapt to {width}px: {compact_type}"
+                )
+                if expected_visible:
+                    assert compact_type["iconSize"] >= 25 and compact_type["rpmFontSize"] >= 12, (
+                        f"Desktop compact fan preview must remain legible: {compact_type}"
+                    )
+                else:
+                    assert compact_type["visibility"] == "hidden" and compact_type["display"] != "none", (
+                        f"Compact fan preview must retain its layout anchor while hiding on narrow screens: {compact_type}"
+                    )
+                    assert compact_type["dockBottom"] <= compact_type["composerTop"] + 1, (
+                        f"Centered resource dock must remain above the Chat composer: {compact_type}"
+                    )
 
             # Pin an older generated image as the visual base for the next edit.
             page.set_viewport_size({"width": 1440, "height": 900})
@@ -785,12 +809,14 @@ def main() -> int:
               const stage=document.querySelector("#avatarConversationStage").getBoundingClientRect();
               const monitor=document.querySelector("#ialocalResourceMonitor");
               const monitorRect=monitor.getBoundingClientRect();
-              const fan=document.querySelector("[data-resource-fan-compact]").getBoundingClientRect();
+              const fanHost=document.querySelector("[data-resource-fan-compact]");
+              const fan=fanHost.getBoundingClientRect();
+              const referenceTop=getComputedStyle(fanHost).visibility==="hidden"?monitorRect.top:fan.top;
               return {
                 x:rect.x,y:rect.y,right:rect.right,bottom:rect.bottom,width:rect.width,height:rect.height,
                 centerX:(rect.left+rect.right)/2,
                 monitorWidth:monitorRect.width,monitorCenterX:(monitorRect.left+monitorRect.right)/2,
-                fanTop:fan.top,stageWidth:stage.width,stageHeight:stage.height,
+                fanTop:referenceTop,stageWidth:stage.width,stageHeight:stage.height,
                 documentWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,viewportHeight:innerHeight
               };
             }""")
@@ -875,12 +901,14 @@ def main() -> int:
               const panel=node.getBoundingClientRect();
               const stage=document.querySelector("#avatarConversationStage").getBoundingClientRect();
               const monitor=document.querySelector("#ialocalResourceMonitor").getBoundingClientRect();
-              const fan=document.querySelector("[data-resource-fan-compact]").getBoundingClientRect();
+              const fanHost=document.querySelector("[data-resource-fan-compact]");
+              const fan=fanHost.getBoundingClientRect();
+              const referenceTop=getComputedStyle(fanHost).visibility==="hidden"?monitor.top:fan.top;
               return {
                 panelX:panel.x,panelY:panel.y,panelRight:panel.right,panelBottom:panel.bottom,
                 panelWidth:panel.width,panelHeight:panel.height,
                 centerX:(panel.left+panel.right)/2,monitorWidth:monitor.width,
-                monitorCenterX:(monitor.left+monitor.right)/2,fanTop:fan.top,
+                monitorCenterX:(monitor.left+monitor.right)/2,fanTop:referenceTop,
                 stageWidth:stage.width,stageHeight:stage.height,
                 documentWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,viewportHeight:innerHeight
               };
@@ -927,10 +955,12 @@ def main() -> int:
             medium_metrics=page.locator("#avatarConversationMode").evaluate("""node => {
               const panel=node.getBoundingClientRect();
               const monitor=document.querySelector("#ialocalResourceMonitor").getBoundingClientRect();
-              const fan=document.querySelector("[data-resource-fan-compact]").getBoundingClientRect();
+              const fanHost=document.querySelector("[data-resource-fan-compact]");
+              const fan=fanHost.getBoundingClientRect();
+              const referenceTop=getComputedStyle(fanHost).visibility==="hidden"?monitor.top:fan.top;
               return {width:panel.width,monitorWidth:monitor.width,
                 centerX:(panel.left+panel.right)/2,monitorCenterX:(monitor.left+monitor.right)/2,
-                bottom:panel.bottom,fanTop:fan.top};
+                bottom:panel.bottom,fanTop:referenceTop};
             }""")
             assert abs(medium_metrics["width"]-medium_metrics["monitorWidth"])<=1, medium_metrics
             assert abs(medium_metrics["centerX"]-medium_metrics["monitorCenterX"])<=1, medium_metrics

@@ -508,6 +508,10 @@ def main() -> int:
             assert page.locator('[data-resource-value="gpu"]').inner_text() == "57%"
             assert page.locator('[data-resource-value="memory"]').inner_text() == "43%"
             assert page.locator('[data-resource-value="temperature"]').inner_text() == "68°C"
+            page.wait_for_function(
+                "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'side'",
+                timeout=5000,
+            )
             page.locator("#resourceMonitorToggle").click()
             assert page.locator("#resourceMonitorToggle").get_attribute("aria-expanded") == "true"
             expected_resources = [
@@ -526,31 +530,22 @@ def main() -> int:
             dock_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
               const dockBox=dock.getBoundingClientRect();
               const composerBox=document.querySelector("#agentTeamRunForm").getBoundingClientRect();
-              return {dockBottom:dockBox.bottom,composerTop:composerBox.top};
-            }""")
-            assert dock_layout["dockBottom"] <= dock_layout["composerTop"], f"Resource dock must not cover the Agents composer: {dock_layout}"
-
-            page.locator(".agents-chat-workbench").evaluate(
-                "(workbench) => workbench.classList.add('has-team-progress')"
-            )
-            page.wait_for_function(
-                "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'side'",
-                timeout=5000,
-            )
-            side_dock_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
-              const box = dock.getBoundingClientRect();
+              const overlapsX=dockBox.left<composerBox.right&&dockBox.right>composerBox.left;
+              const overlapsY=dockBox.top<composerBox.bottom&&dockBox.bottom>composerBox.top;
               return {
-                rightGap: window.innerWidth - box.right,
-                bottomGap: window.innerHeight - box.bottom,
+                rightGap:window.innerWidth-dockBox.right,
+                overlapsComposer:overlapsX&&overlapsY,
+                dockBottom:dockBox.bottom,
+                composerTop:composerBox.top,
               };
             }""")
-            assert 0 <= side_dock_layout["rightGap"] <= 30, f"Agents monitor must dock at the right edge: {side_dock_layout}"
-            assert 0 <= side_dock_layout["bottomGap"] <= 24, f"Agents monitor must dock at the bottom edge: {side_dock_layout}"
-            page.locator(".agents-chat-workbench").evaluate(
-                "(workbench) => workbench.classList.remove('has-team-progress')"
+            assert 0 <= dock_layout["rightGap"] <= 30, f"Agents monitor must use Chat's desktop side alignment: {dock_layout}"
+            assert not dock_layout["overlapsComposer"], (
+                f"Resource monitor must not cover the Agents composer: {dock_layout}"
             )
+            page.locator("#resourceMonitorToggle").click()
             page.wait_for_function(
-                "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'center'",
+                "document.querySelector('#resourceMonitorToggle')?.getAttribute('aria-expanded') === 'false'",
                 timeout=5000,
             )
 
@@ -600,7 +595,41 @@ def main() -> int:
 
             assert_agents_chat_layout(expected_progress=False)
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/bootstrap" for call in calls)
-            agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
+            agents_metrics = []
+            for width in VIEWPORTS:
+                page.set_viewport_size({"width": width, "height": 900})
+                page.wait_for_function("""() => {
+                  const dock=document.querySelector("#ialocalResourceMonitor");
+                  return dock && dock.dataset.placement === (innerWidth >= 1240 ? "side" : "center");
+                }""", timeout=5000)
+                resource_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
+                  const dockBox=dock.getBoundingClientRect();
+                  const composerBox=document.querySelector("#agentTeamRunForm").getBoundingClientRect();
+                  const fan=getComputedStyle(dock.querySelector("[data-resource-fan-compact]"));
+                  return {
+                    placement:dock.dataset.placement,
+                    dockBottom:dockBox.bottom,
+                    composerTop:composerBox.top,
+                    fanVisibility:fan.visibility,
+                    fanDisplay:fan.display,
+                    overlapsComposer:dockBox.left<composerBox.right&&dockBox.right>composerBox.left
+                      &&dockBox.top<composerBox.bottom&&dockBox.bottom>composerBox.top,
+                  };
+                }""")
+                if width < 1240:
+                    assert resource_layout["placement"] == "center", f"Compact Agents mode must center the monitor: {resource_layout}"
+                    assert resource_layout["fanVisibility"] == "hidden" and resource_layout["fanDisplay"] != "none", (
+                        f"Compact fan preview must not cover Agents content at {width}px: {resource_layout}"
+                    )
+                    assert resource_layout["dockBottom"] <= resource_layout["composerTop"] + 1, (
+                        f"Centered monitor must stay above the Agents composer at {width}px: {resource_layout}"
+                    )
+                else:
+                    assert resource_layout["placement"] == "side", f"Desktop Agents mode must match Chat: {resource_layout}"
+                    assert not resource_layout["overlapsComposer"], (
+                        f"Desktop side dock must not cover the Agents composer at {width}px: {resource_layout}"
+                    )
+                agents_metrics.append(assert_no_horizontal_overflow(page, width))
             agents_history_metrics = []
             page.set_viewport_size({"width": 1440, "height": 900})
             page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
@@ -620,6 +649,23 @@ def main() -> int:
             assert "VRAM" not in final_text
             assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
             assert_agents_chat_layout(expected_progress=True)
+            progress_dock_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
+              const dockBox=dock.getBoundingClientRect();
+              const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
+              return {
+                width:dockBox.width,
+                overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
+                  &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
+                agentsProgress:dock.dataset.agentsProgress,
+              };
+            }""")
+            assert progress_dock_layout["agentsProgress"] == "true", progress_dock_layout
+            assert progress_dock_layout["width"] <= 261, (
+                f"Progress mode should use the reserved compact dock width: {progress_dock_layout}"
+            )
+            assert not progress_dock_layout["overlapsRail"], (
+                f"Resource dock must not cover the Agent progress rail: {progress_dock_layout}"
+            )
             page.wait_for_function(
                 """() => {
                     const status = document.querySelector("#agentTeamStatus")?.textContent || "";
