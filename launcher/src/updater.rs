@@ -133,7 +133,7 @@ pub fn check_for_update() -> Result<UpdateCheck, String> {
         .ok_or_else(|| "A versão instalada não segue o formato esperado pelo pacote Arch.".to_string())?;
 
     let response = request_release_metadata()?;
-    let release = parse_release(&response, &current_version)?;
+    let release = parse_release(&response)?;
 
     let latest = PackageVersion::parse(&release.latest_version)
         .ok_or_else(|| "A versão publicada não segue o formato esperado pelo pacote Arch.".to_string())?;
@@ -196,7 +196,7 @@ fn request_release_metadata() -> Result<Value, String> {
     }
 }
 
-fn parse_release(payload: &Value, current_version: &str) -> Result<ReleaseInfo, String> {
+fn parse_release(payload: &Value) -> Result<ReleaseInfo, String> {
     if payload.get("prerelease").and_then(Value::as_bool) == Some(true)
         || payload.get("draft").and_then(Value::as_bool) == Some(true)
     {
@@ -233,19 +233,6 @@ fn parse_release(payload: &Value, current_version: &str) -> Result<ReleaseInfo, 
 
     let package_url = validated_asset_url(package, &expected_package, &prefix)?;
     let checksum_url = validated_asset_url(checksum, &expected_checksum, &prefix)?;
-
-    let current = PackageVersion::parse(current_version)
-        .ok_or_else(|| "A versão instalada é inválida.".to_string())?;
-    let latest = PackageVersion::parse(version)
-        .ok_or_else(|| "A versão publicada é inválida.".to_string())?;
-    if latest <= current {
-        return Ok(ReleaseInfo {
-            latest_version: current_version.to_string(),
-            package_name: expected_package,
-            package_url,
-            checksum_url,
-        });
-    }
 
     Ok(ReleaseInfo {
         latest_version: version.to_string(),
@@ -372,25 +359,27 @@ fn download_to_file(
     Ok(())
 }
 
+fn checksum_digest<'a>(checksum_text: &'a str, package_name: &str) -> Option<&'a str> {
+    let mut fields = checksum_text.split_whitespace();
+    let digest = fields.next()?;
+    let filename = fields.next()?.trim_start_matches('*');
+    if fields.next().is_some()
+        || digest.len() != 64
+        || !digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || filename != package_name
+    {
+        return None;
+    }
+    Some(digest)
+}
+
 fn verify_sha256(
     package_path: &Path,
     package_name: &str,
     checksum_text: &str,
 ) -> Result<(), String> {
-    let mut fields = checksum_text.split_whitespace();
-    let expected = fields
-        .next()
-        .ok_or_else(|| "O checksum publicado está vazio.".to_string())?;
-    let expected_name = fields
-        .next()
-        .map(|name| name.trim_start_matches('*'));
-    if fields.next().is_some()
-        || expected.len() != 64
-        || !expected.bytes().all(|byte| byte.is_ascii_hexdigit())
-        || expected_name != Some(package_name)
-    {
-        return Err("O arquivo de checksum não corresponde ao pacote esperado.".to_string());
-    }
+    let expected = checksum_digest(checksum_text, package_name)
+        .ok_or_else(|| "O arquivo de checksum não corresponde ao pacote esperado.".to_string())?;
 
     let output = Command::new("sha256sum")
         .arg("--")
@@ -560,7 +549,7 @@ mod tests {
 
     #[test]
     fn accepts_official_release_assets_for_the_exact_arch_package() {
-        let release = parse_release(&release_payload("0.1.0-20"), "0.1.0-19").unwrap();
+        let release = parse_release(&release_payload("0.1.0-20")).unwrap();
         assert_eq!(release.latest_version, "0.1.0-20");
         assert_eq!(
             release.package_name,
@@ -573,7 +562,7 @@ mod tests {
         let mut payload = release_payload("0.1.0-20");
         payload["assets"][0]["browser_download_url"] =
             json!("https://attacker.invalid/ialocal-launcher.pkg.tar.zst");
-        assert!(parse_release(&payload, "0.1.0-19").is_err());
+        assert!(parse_release(&payload).is_err());
 
         let mut payload = release_payload("0.1.0-20");
         payload["assets"].as_array_mut().unwrap().pop();
@@ -583,26 +572,11 @@ mod tests {
     #[test]
     fn checksum_must_name_the_exact_package() {
         let digest = "a".repeat(64);
-        assert!(verify_checksum_text(
-            &digest,
-            "ialocal-launcher-0.1.0-20-x86_64.pkg.tar.zst"
-        ));
-        assert!(!verify_checksum_text(&digest, "another-file.pkg.tar.zst"));
-        assert!(!verify_checksum_text("not-a-digest", "package.pkg.tar.zst"));
+        let package = "ialocal-launcher-0.1.0-20-x86_64.pkg.tar.zst";
+        let entry = format!("{digest}  {package}");
+        assert!(checksum_digest(&entry, package).is_some());
+        assert!(checksum_digest(&entry, "another-file.pkg.tar.zst").is_none());
+        assert!(checksum_digest("not-a-digest  package.pkg.tar.zst", "package.pkg.tar.zst").is_none());
     }
 }
 
-#[cfg(test)]
-fn verify_checksum_text(checksum_text: &str, package_name: &str) -> bool {
-    let mut fields = checksum_text.split_whitespace();
-    let Some(digest) = fields.next() else {
-        return false;
-    };
-    let Some(filename) = fields.next().map(|name| name.trim_start_matches('*')) else {
-        return false;
-    };
-    fields.next().is_none()
-        && digest.len() == 64
-        && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
-        && filename == package_name
-}
