@@ -1,0 +1,98 @@
+name: Publish IAlocal Launcher release
+
+on:
+  push:
+    tags:
+      - "launcher-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-arch-package:
+    name: Build verified Arch package
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Install build and package tools
+        run: |
+          pacman -Syu --noconfirm --needed
+          pacman -S --noconfirm --needed cargo git gtk4 pkgconf desktop-file-utils hicolor-icon-theme curl
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate release tag and immutable source pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected_version="$(printf '%s' "$GITHUB_REF_NAME" | sed 's/^launcher-v//')"
+          pkgver="$(sed -nE 's/^pkgver=([^[:space:]]+).*$/\1/p' packaging/arch/PKGBUILD)"
+          pkgrel="$(sed -nE 's/^pkgrel=([^[:space:]]+).*$/\1/p' packaging/arch/PKGBUILD)"
+          test -n "$pkgver"
+          test -n "$pkgrel"
+          test "$expected_version" = "$pkgver-$pkgrel"
+
+          source_commit="$(sed -nE 's/.*#commit=([0-9a-f]{40}).*/\1/p' packaging/arch/PKGBUILD)"
+          test -n "$source_commit"
+          git cat-file -e "$source_commit^{commit}"
+          git diff --exit-code "$source_commit" "$GITHUB_SHA" -- launcher/ docs/native-launcher.md docs/launcher-zyphon-validation.md
+
+      - name: Build package as an unprivileged user
+        run: |
+          set -euo pipefail
+          useradd --create-home builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          runuser --user builder -- env HOME=/home/builder GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bash -lc '
+            set -euo pipefail
+            cd "$GITHUB_WORKSPACE/packaging/arch"
+            makepkg --printsrcinfo | diff -u .SRCINFO -
+            makepkg --syncdeps --noconfirm
+          '
+
+      - name: Verify package and create SHA-256 manifest
+        run: |
+          set -euo pipefail
+          package="$(find "$GITHUB_WORKSPACE/packaging/arch" -maxdepth 1 -name 'ialocal-launcher-[0-9]*.pkg.tar.zst' -print -quit)"
+          test -n "$package"
+          package_version="$(pacman -Qp "$package" | awk '{print $2}')"
+          expected_version="$(printf '%s' "$GITHUB_REF_NAME" | sed 's/^launcher-v//')"
+          test "$package_version" = "$expected_version"
+          package_name="$(pacman -Qp "$package" | awk '{print $1}')"
+          test "$package_name" = "ialocal-launcher"
+          (cd "$(dirname "$package")" && sha256sum "$(basename "$package")" > "$(basename "$package").sha256")
+          mkdir -p "$GITHUB_WORKSPACE/release-assets"
+          cp "$package" "$package.sha256" "$GITHUB_WORKSPACE/release-assets/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-release-arch-x86_64
+          path: release-assets/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+
+  publish-github-release:
+    name: Publish package and checksum
+    needs: build-arch-package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-release-arch-x86_64
+          path: release-assets
+
+      - name: Publish stable release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: IAlocal Launcher ${{ github.ref_name }}
+          generate_release_notes: true
+          prerelease: false
+          files: |
+            release-assets/*.pkg.tar.zst
+            release-assets/*.pkg.tar.zst.sha256
