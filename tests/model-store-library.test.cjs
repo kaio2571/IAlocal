@@ -74,7 +74,7 @@ for (const [id, quantization, size, ram, vram, kv] of [
   ["nanbeige/Nanbeige4.3-3B:q6_k","Q6_K","3.47 GiB",6.5,4.8,"K q8_0 / V q5_1"],
   ["nanbeige/Nanbeige4.3-3B:q4_k_m","Q4_K_M","2.60 GiB",5.0,3.5,"K q5_1 / V q5_1"]
 ]) {
-  const entry = app.split("\\n").find(line => line.includes('name:"' + id + '"'));
+  const entry = app.split("\n").find(line => line.includes('name:"' + id + '"'));
   assert.ok(entry, id + " must have a dedicated store entry");
   for (const [field, label] of [
     ['developer:"Nanbeige LLM Lab"', "publisher"],
