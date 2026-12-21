@@ -387,13 +387,20 @@
     setNotice("Interrupção cooperativa solicitada. As etapas seguintes serão interrompidas e os resultados concluídos serão preservados.", "warn");
     if (state.monitorSessionId) void sendTeamCancellation(state.monitorSessionId);
   }
+  function setTeamMonitorVisible(visible) {
+    const section = $("agentTeamProgress");
+    const workbench = $("agentTeamConsole");
+    const shouldShow = Boolean(visible);
+    if (section) section.hidden = !shouldShow;
+    if (workbench) workbench.classList.toggle("has-team-progress", shouldShow);
+  }
+
   function renderTeamProgress(session) {
     const section = $("agentTeamProgress");
     const target = $("agentTeamProgressList");
     const summary = $("agentTeamProgressSummary");
     const detailsButton = $("agentTeamDetailsToggle");
     const emptyState = $("agentTeamProgressEmpty");
-    const workbench = $("agentTeamConsole");
     if (!section || !target) return;
 
     const participants = Array.isArray(session.participants) ? session.participants : [];
@@ -401,20 +408,20 @@
     const review = reviews.find(item => item.agent || item.agent_id) || null;
     const active = teamSessionIsActive(session.status);
     const hasSessionDetails = Boolean(
-      participants.length || reviews.length || active ||
+      session.message || session.final_output || participants.length || reviews.length || active ||
       session.plan?.assignments?.length || session.messages?.length ||
       session.errors?.length || session.recovered_errors?.length || session.artifacts?.length
     );
 
-    // The team monitor is a persistent Chat-style right dock. Only its content
-    // switches between the idle placeholder and live execution state.
-    section.hidden = false;
+    // Only show the right dock for an actual team execution/session. The idle
+    // conversation keeps the full Chat column and does not reserve empty space.
+    setTeamMonitorVisible(hasSessionDetails);
     target.hidden = !hasSessionDetails;
-    if (emptyState) emptyState.hidden = hasSessionDetails;
+    if (emptyState) emptyState.hidden = true;
     if (detailsButton) detailsButton.hidden = !hasSessionDetails;
-    if (workbench) workbench.classList.add("has-team-progress");
     target.replaceChildren();
     if (summary) summary.textContent = teamProgressText(session);
+    if (!hasSessionDetails) return;
     renderTeamLiveProgress(session);
 
     const coordinatorStatus = session.status === "planning" ? "Planejando"
@@ -1382,6 +1389,7 @@
 
   async function openTeamConversation(conversationId) {
     if (!conversationId || state.busy) return;
+    setTeamMonitorVisible(false);
     try {
       const data = await request("/v1/agents/team/conversations/" + encodeURIComponent(conversationId));
       const conversation = data.conversation || {};
@@ -1419,7 +1427,7 @@
         const liveProgress = $("agentTeamLiveProgress");
         if (liveProgress) liveProgress.hidden = true;
         $("agentTeamOutput").hidden = false;
-        $("agentTeamProgress").hidden = true;
+        setTeamMonitorVisible(false);
         setNotice("Conversa carregada. Envie uma nova mensagem para continuar.", "ok");
       }
       setHistoryView(false);
@@ -1443,7 +1451,7 @@
     const liveProgress = $("agentTeamLiveProgress");
     if (liveProgress) liveProgress.hidden = true;
     $("agentTeamOutput").hidden = false;
-    $("agentTeamProgress").hidden = true;
+    setTeamMonitorVisible(false);
     $("agentTeamTask").value = "";
     $("agentTeamTimeline").replaceChildren();
     $("agentTeamTimelineCount").textContent = "Aguardando eventos";
@@ -1454,8 +1462,6 @@
     const detailsDialog = $("agentTeamDetailsDialog");
     if (detailsDialog?.open) detailsDialog.close();
     setHistoryView(false);
-    const workbench = $("agentTeamConsole");
-    if (workbench) workbench.classList.remove("has-team-progress");
   }
 
   async function deleteTeamConversation(conversationId) {
