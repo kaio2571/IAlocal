@@ -8,6 +8,8 @@ const read = relative => fs.readFileSync(path.join(__dirname, "..", relative), "
 const runtime = read("assets/agents-runtime.js");
 const page = read("pages/agents.html");
 const styles = read("assets/agents-responsive.css");
+const appStyles = read("assets/app.css");
+const resourceRuntime = read("assets/app.js");
 const agent = read("agent/ialocal_agent.py");
 const workspace = read("agent/agents_runtime.py");
 const manifest = JSON.parse(read("agent/environment-manifest.json"));
@@ -83,6 +85,11 @@ assert.ok(/grid-template-areas:\s*"conversation"\s*"monitor";/.test(styles), "co
 assert.ok(styles.includes("grid-template-columns: minmax(0, 1.08fr) minmax(320px, .92fr);"), "desktop Agents must reuse the Chat column proportions");
 assert.ok(styles.includes(".agents-team-monitor-dock"), "the team monitor must be styled as a Chat right dock");
 assert.ok(styles.includes("height: 50dvh;"), "the active team monitor must occupy half the viewport height");
+assert.ok(styles.includes("max-height: 50dvh;"), "the team monitor must not be shrunk by the floating resource dock");
+assert.ok(resourceRuntime.includes("--agents-resource-monitor-max-height"), "the floating monitor must receive the remaining vertical lane");
+assert.ok(resourceRuntime.includes("window.innerHeight-railRect.bottom-18-16"), "the floating monitor must start below the full-height team dock with a 16px gap");
+assert.ok(!resourceRuntime.includes("setProperty(\"--agents-resource-monitor-rail-max-height\""), "the resource dock must not reduce the team monitor height");
+assert.ok(appStyles.includes(".resource-monitor-dock[data-agents-progress=\"true\"].is-expanded"), "the floating monitor must scroll inside its available lane");
 assert.ok(styles.includes("#ialocalResourceMonitor.is-expanded #resourceMonitorToggle"), "the expanded monitor close control must remain above its content");
 assert.ok(styles.includes(".agents-chat-workbench:not(.has-team-progress)"), "idle Agents must use the full conversation width");
 assert.ok(styles.includes("width: calc(100% - 48px);"), "Agents must share the Chat content width contract");
