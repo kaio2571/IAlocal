@@ -1069,8 +1069,7 @@ fn animate_sidebar_width<F>(
     target_width: i32,
     animation_generation: &Rc<Cell<u64>>,
     on_complete: F,
-)
-where
+) where
     F: FnOnce() + 'static,
 {
     let generation = animation_generation.get().wrapping_add(1);
@@ -1192,16 +1191,11 @@ fn sync_sidebar_state(
 
     let target_width = sidebar_target_width(expanded);
     let expanded_layout = layout.clone();
-    animate_sidebar_width(
-        sidebar,
-        target_width,
-        animation_generation,
-        move || {
-            if expanded {
-                expanded_layout.apply(true);
-            }
-        },
-    );
+    animate_sidebar_width(sidebar, target_width, animation_generation, move || {
+        if expanded {
+            expanded_layout.apply(true);
+        }
+    });
 }
 
 fn connect_uri_button(button: &Button, uri: &'static str, status: &Label) {
