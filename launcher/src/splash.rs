@@ -7,40 +7,50 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
-use gtk4::{Align, Box as GtkBox, CssProvider, DrawingArea, Label, Orientation, Overlay};
+use gtk4::{Align, Box as GtkBox, CssProvider, DrawingArea, Image, Label, Orientation, Overlay};
+
+use crate::visual::brand_mark;
 
 const SPLASH_CSS: &str = r#"
 .splash-surface {
-    background-color: #050914;
+    background-color: @ialocal-bg;
+    color: @ialocal-text;
+}
+.ialocal-brand-mark-frame,
+.ialocal-brand-mark-background {
+    background-color: @ialocal-bg;
 }
 .splash-title {
-    color: #f1f7ff;
+    color: @ialocal-text;
+    font-family: Inter, sans-serif;
     font-size: 34px;
     font-weight: 800;
     letter-spacing: 1px;
 }
 .splash-glow {
-    color: #35bfff;
+    color: @ialocal-text;
+    font-family: Inter, sans-serif;
     font-size: 35px;
     font-weight: 800;
     letter-spacing: 1px;
-    text-shadow: 0 0 22px rgba(20, 155, 255, 0.95),
-                 0 0 44px rgba(0, 105, 255, 0.60);
+    text-shadow: 0 0 14px rgba(244, 244, 244, 0.14);
 }
 .splash-subtitle {
-    color: #8fa7c4;
+    color: @ialocal-muted;
+    font-family: Inter, sans-serif;
     font-size: 11px;
     letter-spacing: 2px;
 }
 .splash-caption {
-    color: #6d86a5;
+    color: @ialocal-dim;
+    font-family: Inter, sans-serif;
     font-size: 12px;
 }
 "#;
 
 pub struct SplashScreen {
     pub widget: GtkBox,
-    logo: DrawingArea,
+    logo: Image,
     dots: DrawingArea,
     glow_title: Label,
     sharp_title: Label,
@@ -61,13 +71,10 @@ impl SplashScreen {
         center.set_hexpand(true);
         center.set_vexpand(true);
 
-        let logo = DrawingArea::new();
-        logo.set_content_width(88);
-        logo.set_content_height(88);
+        let logo = brand_mark(112, 60);
         logo.set_halign(Align::Center);
-        logo.set_draw_func(|_, context, width, height| {
-            draw_cube_mark(context, width, height);
-        });
+        logo.set_valign(Align::Center);
+        logo.set_opacity(0.0);
 
         let glow_title = Label::new(Some("IAlocal"));
         glow_title.add_css_class("splash-glow");
@@ -86,7 +93,7 @@ impl SplashScreen {
         title_layers.set_valign(Align::Center);
         title_layers.set_size_request(340, 54);
 
-        let subtitle = Label::new(Some("AMBIENTE LOCAL DE INTELIGÊNCIA"));
+        let subtitle = Label::new(Some("LOCAL AI INVENTORY"));
         subtitle.add_css_class("splash-subtitle");
         subtitle.set_halign(Align::Center);
 
@@ -123,12 +130,14 @@ impl SplashScreen {
         let reveal_started = Instant::now();
         let glow = self.glow_title.clone();
         let sharp = self.sharp_title.clone();
+        let logo = self.logo.clone();
 
         glib::timeout_add_local(Duration::from_millis(16), move || {
             let progress = (reveal_started.elapsed().as_secs_f64() / 1.15).clamp(0.0, 1.0);
             let eased = 1.0 - (1.0 - progress).powi(3);
             glow.set_opacity(0.88 * (1.0 - eased));
             sharp.set_opacity(eased);
+            logo.set_opacity(eased);
 
             if progress >= 1.0 {
                 glib::ControlFlow::Break
@@ -148,14 +157,14 @@ impl SplashScreen {
             }
         });
 
-        // Keep the logo alive with its owning widget for the full intro.
+        // Keep the canonical brand mark alive for the complete intro.
         self.logo.queue_draw();
     }
 }
 
 fn install_css() {
     let provider = CssProvider::new();
-    provider.load_from_data(SPLASH_CSS);
+    provider.load_from_data(&crate::visual::compose_stylesheet(SPLASH_CSS));
 
     if let Some(display) = gtk4::gdk::Display::default() {
         gtk4::style_context_add_provider_for_display(
@@ -163,43 +172,6 @@ fn install_css() {
             &provider,
             gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
-    }
-}
-
-fn draw_cube_mark(context: &gtk4::cairo::Context, width: i32, height: i32) {
-    let cx = f64::from(width.max(1)) / 2.0;
-    let cy = f64::from(height.max(1)) / 2.0;
-    let top = (cx, cy - 28.0);
-    let upper_right = (cx + 25.0, cy - 13.0);
-    let middle_right = (cx + 25.0, cy + 15.0);
-    let bottom = (cx, cy + 30.0);
-    let middle_left = (cx - 25.0, cy + 15.0);
-    let upper_left = (cx - 25.0, cy - 13.0);
-    let center = (cx, cy);
-
-    let segments = [
-        (top, upper_right),
-        (upper_right, center),
-        (center, upper_left),
-        (upper_left, top),
-        (upper_left, middle_left),
-        (middle_left, bottom),
-        (bottom, middle_right),
-        (middle_right, upper_right),
-        (center, bottom),
-    ];
-
-    for (line_width, alpha) in [(9.0, 0.12), (2.2, 0.96)] {
-        context.new_path();
-        for (from, to) in segments {
-            context.move_to(from.0, from.1);
-            context.line_to(to.0, to.1);
-        }
-        context.set_line_width(line_width);
-        context.set_line_cap(gtk4::cairo::LineCap::Round);
-        context.set_line_join(gtk4::cairo::LineJoin::Round);
-        context.set_source_rgba(0.08, 0.67, 1.0, alpha);
-        let _ = context.stroke();
     }
 }
 
@@ -237,15 +209,15 @@ fn draw_wave_dots(context: &gtk4::cairo::Context, width: i32, height: i32) {
         let pulse = 0.82 + 0.18 * (TAU * phase).sin().abs();
         let radius = 3.2 * pulse;
 
-        context.set_source_rgba(0.06, 0.58, 1.0, opacity * 0.12);
+        context.set_source_rgba(0.60, 0.60, 0.60, opacity * 0.10);
         context.arc(x, y, radius * 3.2, 0.0, TAU);
         let _ = context.fill();
 
-        context.set_source_rgba(0.16, 0.72, 1.0, opacity * 0.30);
+        context.set_source_rgba(0.62, 0.62, 0.62, opacity * 0.24);
         context.arc(x, y, radius * 1.8, 0.0, TAU);
         let _ = context.fill();
 
-        context.set_source_rgba(0.72, 0.92, 1.0, opacity * 0.94);
+        context.set_source_rgba(0.96, 0.96, 0.96, opacity * 0.92);
         context.arc(x, y, radius, 0.0, TAU);
         let _ = context.fill();
     }

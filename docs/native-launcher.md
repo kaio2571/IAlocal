@@ -41,7 +41,7 @@ O PKGBUILD está em `packaging/arch/PKGBUILD`. O pacote `ialocal-launcher`:
 
 - é compilado para `x86_64`;
 - instala `/usr/bin/ialocal-launcher`;
-- instala o arquivo desktop e o ícone em diretórios XDG do sistema;
+- instala o arquivo desktop, o ícone do aplicativo, a marca compartilhada da splash/sidebar e os SVGs Lucide na família simbólica Hicolor;
 - instala a licença e a documentação do Launcher;
 - declara GTK4/GLib como dependências de execução e Rust/Cargo, Git e pkgconf como dependências de build;
 - não contém nem instala o Agent, Ollama, modelos ou runtimes;
@@ -72,7 +72,8 @@ A criação do pacote usa uma revisão de origem fixada por commit no PKGBUILD, 
 | Destino | Conteúdo |
 |---|---|
 | `/usr/bin/ialocal-launcher` | Binário GTK4 |
-| `/usr/share/ialocal-launcher/icons/*.svg` | Ícones Lucide locais carregados diretamente pelo GTK4 |
+| `/usr/share/ialocal-launcher/brand-mark.svg` | Marca geométrica compartilhada pela sidebar e tela de abertura |
+| `/usr/share/icons/hicolor/scalable/actions/*-symbolic.svg` | Ícones Lucide simbólicos; GTK aplica currentColor por estado |
 | `/usr/share/applications/io.github.kaio2571.IAlocalLauncher.desktop` | Entrada do menu |
 | `/usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg` | Ícone |
 | `/usr/share/licenses/ialocal-launcher/LICENSE` | GPL-3.0-only do Launcher |

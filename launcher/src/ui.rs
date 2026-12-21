@@ -17,8 +17,11 @@ use crate::updater::{self, ReleaseInfo, UpdateCheck};
 const WEB_INTERFACE_URL: &str = "https://kaio2571.github.io/IAlocal/";
 const INSTALL_GUIDE_URL: &str =
     "https://github.com/kaio2571/IAlocal/blob/main/docs/native-launcher.md#primeiro-acesso";
-const SIDEBAR_COLLAPSED_WIDTH: i32 = 66;
-const SIDEBAR_EXPANDED_WIDTH: i32 = 240;
+// Content width plus 20px of GTK chrome (10px left + 9px right + 1px divider)
+// produces the WebUI's exact 76px compact rail and 250px expanded sidebar.
+const SIDEBAR_COLLAPSED_WIDTH: i32 = 56;
+const SIDEBAR_EXPANDED_WIDTH: i32 = 230;
+const SIDEBAR_LAYOUT_CHROME: i32 = 20;
 const SIDEBAR_ANIMATION_MS: u64 = 220;
 
 #[derive(Debug)]
@@ -58,24 +61,21 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     sidebar.set_size_request(SIDEBAR_COLLAPSED_WIDTH, -1);
     sidebar.set_hexpand(false);
     sidebar.set_halign(gtk4::Align::Start);
-    sidebar.set_margin_top(12);
-    sidebar.set_margin_bottom(12);
-    sidebar.set_margin_start(10);
-    sidebar.set_margin_end(0);
 
     let brand = GtkBox::new(Orientation::Horizontal, 10);
     brand.add_css_class("launcher-brand");
-    brand.set_margin_start(7);
     brand.set_margin_bottom(14);
-    let brand_mark = Image::from_icon_name("io.github.kaio2571.IAlocalLauncher");
-    brand_mark.set_pixel_size(38);
+    let brand_mark = crate::visual::brand_mark(
+        crate::visual::BRAND_MARK_WIDTH,
+        crate::visual::BRAND_MARK_HEIGHT,
+    );
     brand_mark.add_css_class("launcher-brand-mark");
     let brand_copy = GtkBox::new(Orientation::Vertical, 2);
     brand_copy.add_css_class("launcher-brand-copy");
     let brand_name = Label::new(Some("IAlocal"));
     brand_name.add_css_class("launcher-brand-name");
     brand_name.set_xalign(0.0);
-    let brand_caption = Label::new(Some("AMBIENTE LOCAL DE IA"));
+    let brand_caption = Label::new(Some("Local AI inventory"));
     brand_caption.add_css_class("launcher-brand-caption");
     brand_caption.set_xalign(0.0);
     brand_copy.append(&brand_name);
@@ -85,6 +85,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     sidebar.append(&brand);
 
     let sidebar_nav_rows = Rc::new(RefCell::new(Vec::<(GtkBox, Label)>::new()));
+    let sidebar_group_titles = Rc::new(RefCell::new(Vec::<Label>::new()));
 
     let navigation_status = Label::new(Some("Navegação para as páginas oficiais do IAlocal."));
     navigation_status.set_xalign(0.0);
@@ -106,6 +107,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         Some("Início"),
         &navigation_status,
         &sidebar_nav_rows,
+        &sidebar_group_titles,
     );
     append_nav_group(
         &sidebar,
@@ -127,6 +129,11 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                 "https://kaio2571.github.io/IAlocal/pages/agents.html",
             ),
             (
+                "file-code",
+                "CodeHub",
+                "https://kaio2571.github.io/IAlocal/pages/codehub.html",
+            ),
+            (
                 "message-circle",
                 "Chat",
                 "https://kaio2571.github.io/IAlocal/pages/chat.html",
@@ -140,6 +147,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         None,
         &navigation_status,
         &sidebar_nav_rows,
+        &sidebar_group_titles,
     );
     append_nav_group(
         &sidebar,
@@ -174,6 +182,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         None,
         &navigation_status,
         &sidebar_nav_rows,
+        &sidebar_group_titles,
     );
 
     let sidebar_spacer = GtkBox::new(Orientation::Vertical, 0);
@@ -182,7 +191,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     let sidebar_connection = GtkBox::new(Orientation::Vertical, 6);
     sidebar_connection.add_css_class("launcher-sidebar-connection");
-    let sidebar_connection_icon = lucide_icon("activity", 18);
+    let sidebar_connection_icon = Label::new(Some("●"));
     sidebar_connection_icon.add_css_class("launcher-sidebar-connection-icon");
     sidebar_connection_icon.set_halign(gtk4::Align::Center);
     let sidebar_connection_copy = GtkBox::new(Orientation::Vertical, 5);
@@ -223,6 +232,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         connection_icon: sidebar_connection_icon.clone(),
         connection_copy: sidebar_connection_copy.clone(),
         nav_rows: sidebar_nav_rows.clone(),
+        group_titles: sidebar_group_titles.clone(),
     });
     sidebar_layout.apply(false);
 
@@ -237,6 +247,10 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     topbar.set_margin_end(26);
     let sidebar_toggle = Button::new();
     sidebar_toggle.add_css_class("launcher-sidebar-toggle");
+    sidebar_toggle.set_size_request(34, 34);
+    sidebar_toggle.set_hexpand(false);
+    sidebar_toggle.set_halign(gtk4::Align::Start);
+    sidebar_toggle.set_valign(gtk4::Align::Center);
     sidebar_toggle.set_child(Some(&lucide_icon("panel-left-open", 18)));
     sidebar_toggle.set_tooltip_text(Some("Fixar barra lateral aberta"));
     let breadcrumb = Label::new(Some("IAlocal   /   Início"));
@@ -273,7 +287,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     ));
     hero_eyebrow.add_css_class("launcher-hero-eyebrow");
     hero_eyebrow.set_xalign(0.0);
-    let hero_title = Label::new(Some("IA local.\nSob seu controle."));
+    let hero_title = Label::new(Some("Sob seu controle."));
     hero_title.add_css_class("launcher-hero-title");
     hero_title.set_xalign(0.0);
     hero_title.set_wrap(true);
@@ -286,12 +300,11 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     hero_description.set_wrap(true);
     hero_description.set_max_width_chars(88);
 
-    let open_button = Button::with_label("Abrir IAlocal  →");
-    open_button.add_css_class("launcher-primary-button");
-    open_button.add_css_class("suggested-action");
+    let open_button = Button::with_label("Abrir IAlocal");
+    open_button.add_css_class("launcher-secondary-button");
     open_button.set_sensitive(false);
-    let explore_button = Button::with_label("Explorar modelos");
-    explore_button.add_css_class("launcher-secondary-button");
+    let explore_button = Button::with_label("Explorar modelos  →");
+    explore_button.add_css_class("launcher-primary-button");
     let hero_actions = GtkBox::new(Orientation::Horizontal, 10);
     hero_actions.set_margin_top(4);
     hero_actions.append(&open_button);
@@ -312,6 +325,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     let shortcut_cards = [
         feature_card(
+            "shopping-bag",
             "Loja de modelos",
             "Descubra modelos e encontre opções para seu hardware.",
             "Explorar loja  →",
@@ -319,6 +333,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
             &navigation_status,
         ),
         feature_card(
+            "brain",
             "Modelos",
             "Consulte e gerencie o inventário de modelos locais.",
             "Abrir modelos  →",
@@ -326,6 +341,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
             &navigation_status,
         ),
         feature_card(
+            "message-circle",
             "Chat",
             "Converse com os modelos disponíveis no seu ambiente.",
             "Abrir chat  →",
@@ -333,6 +349,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
             &navigation_status,
         ),
         feature_card(
+            "users",
             "Agentes",
             "Acesse os agentes e os fluxos especializados.",
             "Ver agentes  →",
@@ -340,6 +357,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
             &navigation_status,
         ),
         feature_card(
+            "cpu",
             "Executores",
             "Consulte os runtimes e os backends de execução.",
             "Ver executores  →",
@@ -347,6 +365,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
             &navigation_status,
         ),
         feature_card(
+            "monitor",
             "Hardware",
             "Acompanhe CPU, memória, GPUs e recursos do sistema.",
             "Ver hardware  →",
@@ -834,26 +853,61 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
 fn install_launcher_css() {
     const LAUNCHER_CSS: &str = r#"
-    window { background-color: #070a10; color: #e8edf5; }
-    .launcher-shell { background-color: #070a10; color: #e8edf5; }
+    window {
+        background-color: @ialocal-bg;
+        color: @ialocal-text;
+        font-family: Inter, Cantarell, sans-serif;
+    }
+    .launcher-shell,
+    .launcher-workspace,
+    .launcher-content {
+        background-color: @ialocal-bg;
+        color: @ialocal-text;
+    }
     .launcher-sidebar {
         min-width: 0;
-        padding: 18px 10px 14px;
-        background-color: #0b1019;
-        border-right: 1px solid #202b3a;
+        /* 10px left + 9px right + 1px divider = 20px shared layout chrome. */
+        padding: 22px 9px 15px 10px;
+        background-color: @ialocal-sidebar;
+        border-right: 1px solid @ialocal-border;
         overflow: hidden;
     }
-    .launcher-sidebar.collapsed { padding-left: 7px; padding-right: 7px; }
-    .launcher-brand {
-        min-height: 52px;
-        margin-bottom: 10px;
-        padding: 0 5px 13px;
-        border-bottom: 1px solid #202b3a;
+    .launcher-sidebar.collapsed {
+        padding-left: 10px;
+        padding-right: 9px;
     }
-    .launcher-brand-mark {
-        min-width: 38px; min-height: 38px;
-        padding: 2px; border: 1px solid #17476a; border-radius: 9px;
-        background-color: #0b1d2e;
+    .launcher-brand {
+        min-height: 49px;
+        margin-bottom: 22px;
+        padding: 0 9px 17px;
+        border-bottom: 1px solid @ialocal-border-soft;
+    }
+    .launcher-sidebar.collapsed .launcher-brand {
+        justify-content: center;
+        padding-left: 0;
+        padding-right: 0;
+    }
+    .launcher-sidebar.collapsed .launcher-sidebar-connection {
+        padding: 8px 4px;
+        border-color: transparent;
+        background-color: transparent;
+    }
+    .launcher-brand-mark,
+    .ialocal-brand-mark-frame,
+    .ialocal-brand-mark-background {
+        background-color: #000000;
+    }
+    .launcher-brand-name {
+        color: @ialocal-text;
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 1.5px;
+    }
+    .launcher-brand-caption {
+        color: @ialocal-dim;
+        font-size: 8px;
+        font-weight: 700;
+        letter-spacing: 1px;
     }
     .launcher-brand-copy,
     .launcher-nav-label,
@@ -861,137 +915,271 @@ fn install_launcher_css() {
     .launcher-sidebar-connection-copy {
         transition: opacity 150ms ease, margin 180ms ease;
     }
-    .launcher-brand-name { color: #f4f7fb; font-size: 18px; font-weight: 800; letter-spacing: .3px; }
-    .launcher-brand-caption { color: #72869e; font-size: 8px; font-weight: 700; letter-spacing: 1.5px; }
-    .launcher-eyebrow { color: #6f8aa6; font-size: 9px; font-weight: 800; letter-spacing: 1.4px; }
-    .launcher-nav-group { margin-top: 12px; }
-    .launcher-nav-group-title { margin: 0 0 5px 8px; }
-    .launcher-nav-button {
-        min-height: 39px; padding: 0 10px;
-        border: 1px solid transparent; border-radius: 6px;
-        background-color: transparent; color: #a7b2c1;
-        font-size: 12px; font-weight: 550;
-        transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease;
+    .launcher-eyebrow,
+    .launcher-nav-group-title {
+        color: @ialocal-dim;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 1.3px;
     }
-    .launcher-nav-button:hover { background-color: #151e2b; color: #f4f7fb; }
+    .launcher-nav-group {
+        margin-top: 22px;
+    }
+    .launcher-nav-group-title {
+        margin: 0 0 8px 11px;
+    }
+    .launcher-nav-button {
+        min-height: 41px;
+        padding: 0 11px;
+        border: 1px solid transparent;
+        border-radius: 5px;
+        background-color: transparent;
+        color: @ialocal-muted;
+        font-size: 12px;
+        font-weight: 600;
+        transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+    .launcher-nav-button:hover {
+        background-color: @ialocal-surface-hover;
+        color: @ialocal-text;
+    }
     .launcher-nav-button.active {
-        border-color: #21415c; background-color: #12283b; color: #d9f1ff;
+        border-color: @ialocal-selected-border;
+        background-color: @ialocal-selected-surface;
+        color: @ialocal-text;
     }
     .launcher-nav-button:focus-visible,
     .launcher-sidebar-toggle:focus-visible {
-        outline: 2px solid #43bfff;
+        outline: 2px solid @ialocal-text;
         outline-offset: 2px;
     }
-    .launcher-nav-row { min-width: 0; }
-    .launcher-nav-icon { min-width: 20px; color: #8e9db1; }
+    .launcher-nav-row {
+        min-width: 0;
+    }
+    .launcher-nav-icon {
+        min-width: 22px;
+        color: @ialocal-icon;
+    }
+    .launcher-nav-button.active .launcher-nav-icon {
+        color: @ialocal-text;
+    }
+    .launcher-sidebar-toggle image {
+        color: @ialocal-text;
+    }
+    .launcher-card-icon {
+        color: @ialocal-icon;
+    }
+    .ialocal-brand-mark-image {
+        min-width: 0;
+        min-height: 0;
+    }
     .launcher-nav-label {
         min-width: 0;
         color: inherit;
         font-size: 12px;
     }
-    .launcher-nav-button.active .launcher-nav-icon { color: #62c3ff; }
-    .launcher-sidebar.collapsed .launcher-brand-copy,
-    .launcher-sidebar.collapsed .launcher-nav-group-title,
-    .launcher-sidebar.collapsed .launcher-nav-label,
-    .launcher-sidebar.collapsed .launcher-sidebar-connection-copy {
-        opacity: 0;
-        margin: 0;
-    }
-    .launcher-sidebar.collapsed .launcher-nav-group-title {
-        min-height: 0;
-        max-height: 0;
-        margin: 0;
-    }
-    .launcher-sidebar.collapsed .launcher-nav-group { margin-top: 10px; }
     .launcher-sidebar.collapsed .launcher-nav-button {
-        justify-content: center;
         padding-left: 0;
         padding-right: 0;
     }
     .launcher-sidebar-connection {
         min-height: 42px;
-        padding: 11px;
-        border: 1px solid #223245; border-radius: 8px;
-        background-color: #0f1824;
+        padding: 12px 11px;
+        border: 1px solid @ialocal-border;
+        border-radius: 6px;
+        background-color: @ialocal-surface;
     }
-    .launcher-sidebar-connection-icon { color: #8e9db1; opacity: 0; }
-    .launcher-sidebar.collapsed .launcher-sidebar-connection-icon { opacity: 1; }
-    .launcher-sidebar.collapsed .launcher-sidebar-connection {
-        padding: 8px 4px;
-        border-color: transparent;
-        background-color: transparent;
+    .launcher-sidebar-connection-icon {
+        color: @ialocal-muted;
+        font-size: 14px;
     }
-    .launcher-sidebar.collapsed .launcher-sidebar-connection-icon { opacity: 1; }
-    .launcher-sidebar-agent { color: #e6edf5; font-size: 12px; font-weight: 700; }
-    .launcher-sidebar-footer { margin-top: 8px; }
+    .launcher-sidebar-agent {
+        color: @ialocal-text;
+        font-size: 12px;
+        font-weight: 650;
+    }
+    .launcher-sidebar-footer {
+        margin-top: 8px;
+    }
     .launcher-sidebar-toggle {
-        min-width: 34px; min-height: 34px;
-        padding: 0 8px; border: 1px solid #26384c;
-        border-radius: 6px; background-color: #0d1622; color: #a9b8ca;
+        min-width: 34px;
+        min-height: 34px;
+        padding: 0 8px;
+        border: 1px solid @ialocal-border;
+        border-radius: 4px;
+        background-color: transparent;
+        color: @ialocal-text;
     }
-    .launcher-sidebar-toggle:hover { background-color: #152438; color: #e8f5ff; border-color: #315c7b; }
-    .launcher-muted { color: #77869a; font-size: 10px; line-height: 1.5; }
-    .launcher-workspace { background-color: #070a10; }
+    .launcher-sidebar-toggle:hover {
+        background-color: @ialocal-surface-hover;
+        border-color: @ialocal-border-strong;
+    }
+    .launcher-muted {
+        color: @ialocal-dim;
+        font-size: 10px;
+        line-height: 1.5;
+    }
     .launcher-topbar {
-        min-height: 62px; border-bottom: 1px solid #1d2734;
-        background-color: #090e16;
+        min-height: 60px;
+        border-bottom: 1px solid @ialocal-border-soft;
+        background-color: @ialocal-bg;
     }
-    .launcher-breadcrumb { color: #c6d0dc; font-size: 11px; font-weight: 600; }
-    .launcher-privacy { color: #91a5b9; font-size: 9px; font-weight: 800; letter-spacing: 1px; }
-    .launcher-content { background-color: #070a10; }
+    .launcher-breadcrumb {
+        color: @ialocal-muted;
+        font-size: 11px;
+        font-weight: 600;
+    }
+    .launcher-privacy {
+        color: @ialocal-dim;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 1px;
+    }
     .launcher-hero {
-        padding: 28px; border: 1px solid #214563; border-radius: 13px;
-        background-image: linear-gradient(115deg, #102338 0%, #0d1724 52%, #0a101a 100%);
+        padding: 24px;
+        border: 1px solid @ialocal-border;
+        border-radius: 7px;
+        background-color: @ialocal-surface;
     }
-    .launcher-hero-eyebrow { color: #5ab9f4; font-size: 9px; font-weight: 800; letter-spacing: 1.6px; }
-    .launcher-hero-title { color: #f5f8fc; font-size: 34px; font-weight: 850; letter-spacing: -.8px; }
-    .launcher-hero-description { color: #a4b3c5; font-size: 12px; line-height: 1.6; }
+    .launcher-hero-eyebrow {
+        color: @ialocal-muted;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 1.4px;
+    }
+    .launcher-hero-title {
+        color: @ialocal-text;
+        font-size: 34px;
+        font-weight: 650;
+        letter-spacing: -0.5px;
+    }
+    .launcher-hero-description {
+        color: @ialocal-muted;
+        font-size: 12px;
+        line-height: 1.6;
+    }
     .launcher-primary-button {
-        min-height: 38px; padding: 0 15px; border: 1px solid #42a9e6;
-        border-radius: 6px; background-color: #1577b7; color: #fff;
-        font-size: 11px; font-weight: 750;
+        min-height: 40px;
+        padding: 0 15px;
+        border: 1px solid @ialocal-text;
+        border-radius: 3px;
+        background-color: @ialocal-text;
+        color: @ialocal-bg;
+        font-size: 11px;
+        font-weight: 750;
     }
-    .launcher-primary-button:hover { background-color: #218bce; }
-    .launcher-primary-button:disabled { background-color: #1a2b3a; border-color: #2c4052; color: #6f8092; }
+    .launcher-primary-button:hover {
+        border-color: @ialocal-text-hover;
+        background-color: @ialocal-text-hover;
+    }
+    .launcher-primary-button:disabled {
+        border-color: #777777;
+        background-color: #777777;
+        color: @ialocal-bg;
+    }
     .launcher-secondary-button {
-        min-height: 36px; padding: 0 13px; border: 1px solid #34465a;
-        border-radius: 6px; background-color: #121b27; color: #d4deea;
-        font-size: 10px; font-weight: 650;
+        min-height: 36px;
+        padding: 0 13px;
+        border: 1px solid @ialocal-border;
+        border-radius: 4px;
+        background-color: transparent;
+        color: @ialocal-text;
+        font-size: 10px;
+        font-weight: 650;
     }
-    .launcher-secondary-button:hover { background-color: #1a2a3a; border-color: #45627e; }
-    .launcher-section-title { color: #edf3fa; font-size: 17px; font-weight: 750; }
-    .launcher-section-description { color: #78899c; font-size: 10px; }
+    .launcher-secondary-button:hover {
+        border-color: @ialocal-border-strong;
+        background-color: @ialocal-surface-hover;
+    }
+    .launcher-section-title {
+        color: @ialocal-text;
+        font-size: 16px;
+        font-weight: 650;
+    }
+    .launcher-section-description {
+        color: @ialocal-muted;
+        font-size: 10px;
+    }
     .launcher-feature-card {
-        min-height: 132px; padding: 16px; border: 1px solid #202d3d;
-        border-radius: 9px; background-color: #0d1420; color: #e8edf5;
+        min-height: 132px;
+        padding: 16px;
+        border: 1px solid @ialocal-border;
+        border-radius: 5px;
+        background-color: @ialocal-surface;
+        color: @ialocal-text;
     }
     .launcher-feature-card:hover {
-        border-color: #2677a8; background-color: #111f2e;
+        border-color: @ialocal-border-strong;
+        background-color: @ialocal-surface-hover;
     }
-    .launcher-card-kicker { color: #55aee4; font-size: 8px; font-weight: 800; letter-spacing: 1.3px; }
-    .launcher-card-title { color: #edf4fb; font-size: 14px; font-weight: 750; }
-    .launcher-card-description { color: #8999ac; font-size: 10px; line-height: 1.5; }
-    .launcher-card-action { color: #8dcbf2; font-size: 9px; font-weight: 750; }
+    .launcher-card-heading {
+        min-height: 22px;
+    }
+    .launcher-card-icon {
+        color: @ialocal-icon;
+    }
+    .launcher-card-kicker {
+        color: @ialocal-dim;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 1.5px;
+    }
+    .launcher-card-title {
+        color: @ialocal-text;
+        font-size: 14px;
+        font-weight: 650;
+    }
+    .launcher-card-description {
+        color: @ialocal-muted;
+        font-size: 10px;
+        line-height: 1.5;
+    }
+    .launcher-card-action {
+        color: @ialocal-text;
+        font-size: 9px;
+        font-weight: 650;
+    }
     .launcher-status-card {
-        padding: 8px; border: 1px solid #202d3d; border-radius: 9px;
-        background-color: #0d1420; color: #e8edf5;
+        padding: 8px;
+        border: 1px solid @ialocal-border;
+        border-radius: 5px;
+        background-color: @ialocal-surface;
+        color: @ialocal-text;
     }
-    .launcher-status-card > label { color: #90a2b6; font-size: 10px; font-weight: 700; }
-    .launcher-status-value { color: #edf4fb; font-size: 13px; font-weight: 750; }
-    .launcher-status-detail { color: #8797aa; font-size: 10px; line-height: 1.55; }
+    .launcher-status-card > label {
+        color: @ialocal-muted;
+        font-size: 10px;
+        font-weight: 650;
+    }
+    .launcher-status-value {
+        color: @ialocal-text;
+        font-size: 13px;
+        font-weight: 700;
+    }
+    .launcher-status-detail {
+        color: @ialocal-muted;
+        font-size: 10px;
+        line-height: 1.55;
+    }
     .launcher-panel {
-        padding: 15px; border: 1px solid #202d3d; border-radius: 9px;
-        background-color: #0a111b;
+        padding: 15px;
+        border: 1px solid @ialocal-border;
+        border-radius: 5px;
+        background-color: @ialocal-surface;
     }
     .launcher-update-row {
-        padding: 15px; border: 1px solid #202d3d; border-radius: 9px;
-        background-color: #0d1420;
+        padding: 15px;
+        border: 1px solid @ialocal-border;
+        border-radius: 5px;
+        background-color: @ialocal-surface;
     }
-    button:disabled { opacity: .58; }
+    button:disabled {
+        opacity: 0.5;
+    }
     "#;
 
     let provider = gtk4::CssProvider::new();
-    provider.load_from_data(LAUNCHER_CSS);
+    provider.load_from_data(&crate::visual::compose_stylesheet(LAUNCHER_CSS));
     if let Some(display) = gtk4::gdk::Display::default() {
         gtk4::style_context_add_provider_for_display(
             &display,
@@ -1008,6 +1196,7 @@ fn append_nav_group(
     active: Option<&str>,
     status: &Label,
     nav_rows: &Rc<RefCell<Vec<(GtkBox, Label)>>>,
+    group_titles: &Rc<RefCell<Vec<Label>>>,
 ) {
     let group = GtkBox::new(Orientation::Vertical, 3);
     group.add_css_class("launcher-nav-group");
@@ -1018,6 +1207,7 @@ fn append_nav_group(
     heading.set_xalign(0.0);
     heading.set_margin_start(10);
     heading.set_margin_bottom(4);
+    group_titles.borrow_mut().push(heading.clone());
     group.append(&heading);
 
     for (icon, label, uri) in entries.iter().copied() {
@@ -1039,11 +1229,11 @@ fn append_nav_group(
     sidebar.append(&group);
 }
 
-const LUCIDE_ICON_DIRECTORY: &str = "/usr/share/ialocal-launcher/icons";
-
 fn lucide_icon(name: &str, pixel_size: i32) -> Image {
-    let icon_path = format!("{LUCIDE_ICON_DIRECTORY}/{name}.svg");
-    let icon = Image::from_file(icon_path);
+    // Hicolor symbolic actions inherit the same foreground color as the WebUI's
+    // currentColor Lucide SVGs, including the white active-navigation state.
+    let icon_name = format!("{name}-symbolic");
+    let icon = Image::from_icon_name(&icon_name);
     icon.set_pixel_size(pixel_size);
     icon
 }
@@ -1077,7 +1267,7 @@ fn animate_sidebar_width<F>(
 
     let current_width = sidebar.width();
     let start_width = if current_width > 0 {
-        current_width
+        current_width.saturating_sub(SIDEBAR_LAYOUT_CHROME)
     } else {
         SIDEBAR_COLLAPSED_WIDTH
     };
@@ -1118,9 +1308,10 @@ fn animate_sidebar_width<F>(
 struct SidebarCompactWidgets {
     brand: GtkBox,
     brand_copy: GtkBox,
-    connection_icon: Image,
+    connection_icon: Label,
     connection_copy: GtkBox,
     nav_rows: Rc<RefCell<Vec<(GtkBox, Label)>>>,
+    group_titles: Rc<RefCell<Vec<Label>>>,
 }
 
 impl SidebarCompactWidgets {
@@ -1131,10 +1322,12 @@ impl SidebarCompactWidgets {
             gtk4::Align::Center
         });
         self.brand.set_hexpand(expanded);
-        self.brand.set_margin_start(if expanded { 7 } else { 0 });
         self.brand_copy.set_visible(expanded);
-        self.connection_icon.set_visible(!expanded);
+        self.connection_icon.set_visible(true);
         self.connection_copy.set_visible(expanded);
+        for title in self.group_titles.borrow().iter() {
+            title.set_visible(expanded);
+        }
         for (row, label) in self.nav_rows.borrow().iter() {
             row.set_halign(if expanded {
                 gtk4::Align::Fill
@@ -1166,6 +1359,11 @@ fn sidebar_target_width(expanded: bool) -> i32 {
     } else {
         SIDEBAR_COLLAPSED_WIDTH
     }
+}
+
+#[cfg(test)]
+fn sidebar_outer_width(expanded: bool) -> i32 {
+    sidebar_target_width(expanded) + SIDEBAR_LAYOUT_CHROME
 }
 
 fn sync_sidebar_state(
@@ -1227,6 +1425,7 @@ fn section_heading(title: &str, description: &str) -> GtkBox {
 }
 
 fn feature_card(
+    icon_name: &str,
     title: &str,
     description: &str,
     action: &str,
@@ -1238,12 +1437,20 @@ fn feature_card(
     button.set_hexpand(true);
     button.set_halign(gtk4::Align::Fill);
 
-    let card = GtkBox::new(Orientation::Vertical, 8);
+    let card = GtkBox::new(Orientation::Vertical, 9);
     card.set_halign(gtk4::Align::Fill);
     card.set_valign(gtk4::Align::Center);
-    let kicker = Label::new(Some("I A L O C A L"));
+
+    let card_heading = GtkBox::new(Orientation::Horizontal, 9);
+    card_heading.add_css_class("launcher-card-heading");
+    let icon = lucide_icon(icon_name, 18);
+    icon.add_css_class("launcher-card-icon");
+    let kicker = Label::new(Some("IAlocal"));
     kicker.add_css_class("launcher-card-kicker");
     kicker.set_xalign(0.0);
+    card_heading.append(&icon);
+    card_heading.append(&kicker);
+
     let title_label = Label::new(Some(title));
     title_label.add_css_class("launcher-card-title");
     title_label.set_xalign(0.0);
@@ -1255,7 +1462,7 @@ fn feature_card(
     let action_label = Label::new(Some(action));
     action_label.add_css_class("launcher-card-action");
     action_label.set_xalign(0.0);
-    card.append(&kicker);
+    card.append(&card_heading);
     card.append(&title_label);
     card.append(&description_label);
     card.append(&action_label);
@@ -2084,9 +2291,11 @@ mod onboarding_tests {
     }
 
     #[test]
-    fn sidebar_uses_a_compact_66px_rail_and_240px_expanded_content_width() {
-        assert_eq!(sidebar_target_width(false), 66);
-        assert_eq!(sidebar_target_width(true), 240);
+    fn sidebar_matches_the_webui_76px_rail_and_250px_expanded_width() {
+        assert_eq!(sidebar_target_width(false), 56);
+        assert_eq!(sidebar_target_width(true), 230);
+        assert_eq!(sidebar_outer_width(false), 76);
+        assert_eq!(sidebar_outer_width(true), 250);
     }
 
     #[test]

@@ -11,7 +11,17 @@ command -v ialocal-launcher
 desktop-file-validate /usr/share/applications/io.github.kaio2571.IAlocalLauncher.desktop
 ```
 
-Critério: o pacote instala o executável, desktop entry, ícone, licença e documentação; não instala Agent, runtimes, modelos nem unidades systemd.
+Critério: o pacote instala o executável, desktop entry, ícone do aplicativo, marca compartilhada, 18 ícones Lucide simbólicos, licença e documentação; não instala Agent, runtimes, modelos nem unidades systemd.
+
+Verifique a identidade visual empacotada:
+
+```bash
+pacman -Ql ialocal-launcher | grep -E 'brand-mark.svg|actions/.*-symbolic.svg|io.github.kaio2571.IAlocalLauncher.svg'
+rsvg-convert -f png /usr/share/ialocal-launcher/brand-mark.svg > /tmp/ialocal-brand-mark.png
+rsvg-convert -f png /usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg > /tmp/ialocal-app-icon.png
+```
+
+Critério: a marca renderiza sem erro e os ícones simbólicos estão disponíveis no tema Hicolor.
 
 ## 2. Verificar o Agent sem alterá-lo
 
@@ -45,6 +55,11 @@ gtk-launch io.github.kaio2571.IAlocalLauncher
 Caso o desktop shell não localize a entrada, execute `ialocal-launcher` diretamente no terminal da sessão gráfica.
 
 Critérios visuais:
+- sidebar recolhida mede 76 px no total e expandida mede 250 px no total;
+- sidebar só expande ao passar o ponteiro, receber foco ou ser fixada; grupos e rótulos ocultos não podem reservar largura;
+- fundo e superfícies usam os tokens do site (`#080808`, `#0c0c0c`, `#111`, `#151515`, bordas `#2b2b2b`);
+- ícones Lucide inativos aparecem em cinza e o item ativo em branco, sem quadrados ou fallback de glifos;
+- a mesma marca geométrica aparece na sidebar, splash e ícone desktop;
 - primeira abertura exibe estado observado e orientação correspondente;
 - botão Atualizar status atualiza serviço, health e Bridge sem travar a thread GTK;
 - painel mostra dados reais quando cada fonte está disponível;
