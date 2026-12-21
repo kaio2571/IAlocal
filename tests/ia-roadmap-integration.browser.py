@@ -587,13 +587,15 @@ def main() -> int:
                       };
                     }"""
                 )
-                assert abs(layout["chat"]["width"] / layout["workbench"]["width"] - 0.5) < 0.015, (
-                    f"Desktop Agents chat should occupy 50% of the workspace: {layout}"
-                )
-                center_offset = abs(layout["chat"]["center"] - layout["workbench"]["center"])
-                assert center_offset / layout["workbench"]["width"] < 0.015, (
-                    f"Desktop Agents chat should be horizontally centered: {layout}"
-                )
+                chat_ratio = layout["chat"]["width"] / layout["workbench"]["width"]
+                if expected_progress:
+                    assert chat_ratio >= 0.62, (
+                        f"Desktop Agents chat must retain at least 62% of the workbench beside progress: {layout}"
+                    )
+                else:
+                    assert chat_ratio >= 0.94, (
+                        f"Agents chat must use the available workbench width when progress is hidden: {layout}"
+                    )
                 assert layout["progressVisible"] is expected_progress, (
                     f"Team progress visibility did not match the expected layout state: {layout}"
                 )
@@ -608,6 +610,7 @@ def main() -> int:
             assert_agents_chat_layout(expected_progress=False)
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/bootstrap" for call in calls)
             agents_metrics = []
+            agents_chat_width_ratios = []
             for width in VIEWPORTS:
                 page.set_viewport_size({"width": width, "height": 900})
                 page.wait_for_function("""() => {
@@ -648,6 +651,16 @@ def main() -> int:
                     assert not resource_layout["overlapsComposer"], (
                         f"Desktop side dock must not cover the Agents composer at {width}px: {resource_layout}"
                     )
+                chat_width_ratio = page.locator(".agents-chat-workbench").evaluate(
+                    "workbench => workbench.querySelector('.agents-chat-panel').getBoundingClientRect().width / workbench.getBoundingClientRect().width"
+                )
+                assert chat_width_ratio >= 0.94, (
+                    f"Agents chat must use the available workbench width at {width}px: ratio={chat_width_ratio}"
+                )
+                agents_chat_width_ratios.append({
+                    "viewport": width,
+                    "ratio": round(chat_width_ratio, 3),
+                })
                 agents_metrics.append(assert_no_horizontal_overflow(page, width))
             agents_history_metrics = []
             page.set_viewport_size({"width": 1440, "height": 900})
@@ -1605,6 +1618,7 @@ def main() -> int:
                 "result": "PASS",
                 "browser": "Chromium",
                 "agents_viewports": VIEWPORTS,
+                "agents_chat_width_ratios": agents_chat_width_ratios,
                 "agents_history_viewports": VIEWPORTS,
                 "agents_history_metrics": agents_history_metrics,
                 "library_viewports": VIEWPORTS,
