@@ -863,14 +863,15 @@ fn install_launcher_css() {
     }
     .launcher-sidebar {
         min-width: 0;
-        padding: 22px 10px 15px;
+        /* 10px left + 9px right + 1px divider = 20px shared layout chrome. */
+        padding: 22px 9px 15px 10px;
         background-color: @ialocal-sidebar;
         border-right: 1px solid @ialocal-border;
         overflow: hidden;
     }
     .launcher-sidebar.collapsed {
         padding-left: 10px;
-        padding-right: 10px;
+        padding-right: 9px;
     }
     .launcher-brand {
         min-height: 49px;
