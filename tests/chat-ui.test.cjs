@@ -157,7 +157,7 @@ assert.match(app, /item\?\.backend==="rustingstrata"\?"RustingStrata"/, "the mod
 assert.match(app, /rustingstrataSelected&&hasAttachments/, "the Chat must prevent unsupported attachments on RustingStrata");
 assert.match(app, /rustingstrataSelected/, "the Chat must recognize RustingStrata as an independent local backend");
 assert.match(app, /const structuredFileIntent=!imageRequested&&\(artifactEditIntent\|\|isChatFileCreationRequest\(effectiveContent,intentMessages\)\)/, "programming and file-creation intent must be detected separately from structured file assembly");
-assert.match(app, /const fileRequested=structuredFileIntent&&!localModelSelected&&!rustingstrataSelected/, "only backends with structured artifact support may enter the file-assembly endpoint");
+assert.match(app, /const fileRequested=structuredFileIntent&&!localModelSelected&&!rustingstrataSelected&&!agentPackSelected/, "only backends with structured artifact support may enter the file-assembly endpoint");
 assert.match(app, /const codeBlockRequested=structuredFileIntent&&!fileRequested/, "llama.cpp and RustingStrata must receive code-generation requests through normal chat");
 assert.doesNotMatch(app, /if\(\(localModelSelected\|\|rustingstrataSelected\)&&fileRequested\)/, "unsupported structured-file adapters must not reject ordinary programming requests");
 assert.match(app, /selected\.backend!=="rustingstrata"/, "Ollama-only requirements must not block a ready RustingStrata model");
