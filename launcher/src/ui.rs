@@ -15,12 +15,16 @@ use crate::core::{AgentHealth, BridgeObservation, LauncherCore, LauncherSnapshot
 use crate::updater::{self, ReleaseInfo, UpdateCheck};
 
 const WEB_INTERFACE_URL: &str = "https://kaio2571.github.io/IAlocal/";
-const INSTALL_GUIDE_URL: &str = "https://github.com/kaio2571/IAlocal/blob/main/docs/native-launcher.md#primeiro-acesso";
+const INSTALL_GUIDE_URL: &str =
+    "https://github.com/kaio2571/IAlocal/blob/main/docs/native-launcher.md#primeiro-acesso";
 
 #[derive(Debug)]
 enum UpdateUiEvent {
     Checked(Result<UpdateCheck, String>),
-    Installed { result: Result<(), String>, release: ReleaseInfo },
+    Installed {
+        result: Result<(), String>,
+        release: ReleaseInfo,
+    },
 }
 
 pub fn build(application: &Application, core: Arc<LauncherCore>) {
@@ -224,10 +228,8 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                         "Nova versão {} disponível. Clique em instalar para baixar, validar e autorizar a atualização.",
                         release.latest_version
                     ));
-                    update_button_for_results.set_label(&format!(
-                        "Instalar {}",
-                        release.latest_version
-                    ));
+                    update_button_for_results
+                        .set_label(&format!("Instalar {}", release.latest_version));
                     pending_release_for_results.replace(Some(release));
                     update_button_for_results.set_sensitive(true);
                     update_running_for_results.set(false);
@@ -240,7 +242,10 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                     update_button_for_results.set_sensitive(true);
                     update_running_for_results.set(false);
                 }
-                UpdateUiEvent::Installed { result: Ok(()), release } => {
+                UpdateUiEvent::Installed {
+                    result: Ok(()),
+                    release,
+                } => {
                     pending_release_for_results.borrow_mut().take();
                     update_status_for_results.set_label(&format!(
                         "Versão {} instalada. Feche e abra o Launcher novamente para carregar o binário atualizado.",
@@ -250,10 +255,12 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                     update_button_for_results.set_sensitive(true);
                     update_running_for_results.set(false);
                 }
-                UpdateUiEvent::Installed { result: Err(reason), release } => {
-                    update_status_for_results.set_label(&format!(
-                        "A atualização não foi concluída: {reason}"
-                    ));
+                UpdateUiEvent::Installed {
+                    result: Err(reason),
+                    release,
+                } => {
+                    update_status_for_results
+                        .set_label(&format!("A atualização não foi concluída: {reason}"));
                     pending_release_for_results.replace(Some(release));
                     update_button_for_results.set_label("Tentar novamente");
                     update_button_for_results.set_sensitive(true);
