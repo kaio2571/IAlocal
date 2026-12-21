@@ -29,6 +29,30 @@
   </div>
   <p id="modelStoreHardwareProfile" class="model-fit-profile" role="status" aria-live="polite">Consultando o hardware local. Sem snapshot atual, os modelos permanecem não verificados.</p>
 </section>
+<section class="panel development-agent-pack-panel" aria-labelledby="developmentAgentPackHeading">
+  <div class="panel-heading">
+    <div>
+      <p class="development-agent-pack-kicker">PACOTE COOPERATIVO · CODEHUB</p>
+      <h2 id="developmentAgentPackHeading">Equipe de Desenvolvimento · 5 especialistas</h2>
+      <p class="panel-description">Um único pacote para o Chat. O IAlocal instala os cinco modelos em sequência e depois os coordena como uma equipe.</p>
+    </div>
+    <span class="section-meta">5 modelos locais</span>
+  </div>
+  <div class="development-agent-pack-specialists">
+    <div><strong>Gemma 4 E4B IT</strong><span>HTML, CSS e interfaces</span></div>
+    <div><strong>Granite 4.2 8B</strong><span>JavaScript e correções</span></div>
+    <div><strong>Nemotron Nano 9B v2</strong><span>Revisão e auditoria · conversão comunitária</span></div>
+    <div><strong>Qwen3.5 4B</strong><span>Lógica e implementação</span></div>
+    <div><strong>Nanbeige4.3-3B Q6_K</strong><span>Raciocínio e tarefas agênticas</span></div>
+  </div>
+  <div class="development-agent-pack-footer">
+    <div>
+      <p id="developmentAgentPackStatus" class="development-agent-pack-status" role="status" aria-live="polite">Verificando os cinco modelos instalados…</p>
+      <p class="development-agent-pack-note">Downloads sequenciais · aproximadamente 25–27 GB no total, conforme os artefatos servidos pelo Ollama. Os modelos não são carregados todos ao mesmo tempo.</p>
+    </div>
+    <button id="developmentAgentPackInstall" class="model-store-install development-agent-pack-install" type="button" disabled>Verificando Ollama…</button>
+  </div>
+</section>
 <section class="panel">
   <div class="panel-heading"><div><h2>Catálogo rápido</h2><p class="panel-description">Modelos classificados pela capacidade estimada de execução neste computador. A lista não limita os identificadores aceitos pelo Ollama. Downloads já existentes e instalações em andamento são verificados pelo agente antes de iniciar outra transferência.</p></div><button id="modelStoreRefresh" class="chat-refresh" type="button" title="Atualizar modelos instalados" aria-label="Atualizar modelos instalados"><span data-lucide="refresh-cw"></span></button></div>
   <div class="model-store-search-wrap"><input id="modelStoreSearch" type="search" aria-label="Buscar modelos por nome, família ou finalidade" placeholder="Buscar por nome, família ou finalidade…" autocomplete="off"></div>
@@ -262,6 +286,6 @@
 </section>
 </div>
 <script src="../assets/media-model-compatibility.js?v=compat-engine-0.2.0"></script>
-<script src="../assets/app.js?v=nanbeige43-catalog-0.1.0&experimentalModels=0.2.0&llamaRuntime=adaptive-0.5.0&modelDownloads=ollama-queue-1.1.0&gpuFan=adaptive-0.1.0&modelCatalog=ollama-code-text-0.1.0&rustingStrataChat=0.1.6&qwen3VlVision=0.1.0" defer></script>
+<script src="../assets/app.js?v=nanbeige43-catalog-0.1.0&experimentalModels=0.2.0&llamaRuntime=adaptive-0.5.0&modelDownloads=ollama-queue-1.1.0&gpuFan=adaptive-0.1.0&modelCatalog=ollama-code-text-0.1.0&rustingStrataChat=0.1.6&qwen3VlVision=0.1.0&developmentAgentPackStore=0.1.0" defer></script>
 <script src="../assets/model-brand-icons.js?v=roadmap-icons-1.0.0" defer></script>
 </body></html>
