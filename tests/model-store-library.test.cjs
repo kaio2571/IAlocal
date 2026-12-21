@@ -48,8 +48,15 @@ const additionalOllamaModels = [
   "hf.co/bartowski/Qwen_Qwen3-4B-GGUF:Q8_0",
   "sqlcoder:7b","codegemma:2b","stable-code:3b","codeqwen:7b","deepcoder:1.5b","magicoder:7b",
   "gpt-oss:20b",
-  "nanbeige/Nanbeige4.3-3B:q6_k","nanbeige/Nanbeige4.3-3B:q4_k_m"
+  "nanbeige/Nanbeige4.3-3B:q6_k","nanbeige/Nanbeige4.3-3B:q4_k_m",
+  "gemma4:e4b-it-q4_K_M","granite4.2:8b",
+  "oamazonasgabriel/nemotron-nano-9b-v2:q4-km-16gbGPU","qwen3.5:4b"
 ];
+for (const name of ["gemma4:e4b-it-q4_K_M","granite4.2:8b","oamazonasgabriel/nemotron-nano-9b-v2:q4-km-16gbGPU","qwen3.5:4b"]) {
+  assert.ok(app.includes('name:"' + name + '"'), name+" must be present in the quick-install Store catalog");
+}
+assert.match(app,/Equipe IAlocal · 5 especialistas/,"the five-model package must have one virtual Chat selector label");
+assert.match(app,/development_agent_pack|agent-pack/,"Chat must recognize the virtual package backend");
 for (const name of additionalOllamaModels) {
   assert.ok(app.includes('name:"' + name + '"'), name + " must be available in the local Ollama catalog");
 }
