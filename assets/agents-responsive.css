@@ -1510,3 +1510,14 @@ body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock {
     top: auto;
   }
 }
+
+
+/* The telemetry panel is read-only. Keep the expand/collapse control hit-testable
+   while the hover-driven transition reveals its content. */
+body[data-page="agents"] #ialocalResourceMonitor.is-expanded #resourceMonitorToggle {
+  z-index: 4;
+}
+
+body[data-page="agents"] #ialocalResourceMonitor.is-expanded #resourceMonitorContent {
+  pointer-events: none;
+}
