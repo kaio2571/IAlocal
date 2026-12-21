@@ -1488,14 +1488,14 @@ body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock[hidden] 
   display: none !important;
 }
 
-/* The active team monitor occupies half of the viewport height. The max-height
-   remains responsive to the floating resource monitor's measured clearance. */
+/* The active team monitor keeps a stable half-viewport height.
+   The floating resource monitor yields space below it when expanded. */
 body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock {
   height: 50vh;
   height: 50dvh;
   min-height: 0;
-  max-height: min(50vh, var(--agents-resource-monitor-rail-max-height, calc(100vh - 256px)));
-  max-height: min(50dvh, var(--agents-resource-monitor-rail-max-height, calc(100dvh - 256px)));
+  max-height: 50vh;
+  max-height: 50dvh;
   box-sizing: border-box;
 }
 
