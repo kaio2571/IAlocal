@@ -13,6 +13,7 @@ pkgbase = ialocal-launcher
 	depends = glib2
 	depends = hicolor-icon-theme
 	depends = curl
+	depends = coreutils
 	optdepends = polkit: desktop authentication for the integrated Launcher updater
 	source = IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=51490f0b60dc210f87486f86e1665933becfef5d
 	sha256sums = SKIP
