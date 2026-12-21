@@ -464,4 +464,42 @@ assert.match(css,/\.model-reasoning-indicator\{[^}]*color:var\(--brand/,
 assert.match(css,/\.model-reasoning-indicator\.is-non-thinking\{color:#9299a2\}/,
   "non-thinking brain with a diagonal slash must use a neutral gray");
 
+const developmentPackModels = [
+  "gemma4:e4b-it-q4_K_M",
+  "granite4.2:8b",
+  "oamazonasgabriel/nemotron-nano-9b-v2:q4-km-16gbGPU",
+  "qwen3.5:4b",
+  "nanbeige/Nanbeige4.3-3B:q6_k"
+];
+assert.match(store, /Equipe de Desenvolvimento · 5 especialistas/,
+  "the Store must render the five-specialist pack as a distinct package");
+assert.match(store, /id="developmentAgentPackInstall"/,
+  "the Store package must have an explicit install action");
+assert.match(store, /id="developmentAgentPackStatus"/,
+  "the Store package must expose installation status");
+assert.match(store, /developmentAgentPackStore=0\\.1\\.0/,
+  "the Store must refresh the shared app bundle for the package installer");
+assert.match(app, /const DEVELOPMENT_AGENT_PACK_MODELS=\\[/,
+  "the Store must own one explicit ordered list of package model IDs");
+assert.match(app, /async function installDevelopmentAgentPack\\(\\)/,
+  "the Store package install action must have a real installation workflow");
+assert.match(app, /const completed=await pullModel\\(model\\.name\\)/,
+  "package installation must await each model pull before starting the next");
+assert.match(app, /if\\(!completed\\)[\\s\\S]*?Instalação do pacote pausada/,
+  "a failed model pull must pause the package and preserve completed downloads");
+assert.match(app, /return installed\\.has\\(name\\)/,
+  "individual download success must be reconciled against Ollama's installed inventory");
+for (const name of developmentPackModels) {
+  assert.ok(app.includes('name:"' + name + '"') || app.includes('name:"' + name + '",'),
+    name + " must be included in the Store pack installer");
+  assert.ok(agent.includes(name),
+    name + " must exactly match the Agent's virtual package requirements");
+}
+assert.match(app, /Pacote completo · os cinco modelos foram confirmados pelo inventário do Ollama/,
+  "the package may be marked ready only after all five model IDs are installed");
+assert.match(app, /developmentPackInstall\\.disabled=developmentPackInstalling\\|\\|pulling\\|\\|ready\\|\\|!pullSupported\\|\\|!ollamaOnline/,
+  "the package action must be disabled while unavailable, downloading, or already installed");
+assert.match(css, /\\.development-agent-pack-panel/);
+assert.match(css, /\\.development-agent-pack-specialists/);
+
 console.log("Model store and generated-file library tests passed.");
