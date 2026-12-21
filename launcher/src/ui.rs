@@ -3,11 +3,11 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{mpsc, Arc};
 use std::thread;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use gtk4::prelude::*;
 use gtk4::{
-    Application, ApplicationWindow, Box as GtkBox, Button, Frame, Grid, Label, Orientation,
+    Application, ApplicationWindow, Box as GtkBox, Button, Frame, Grid, Image, Label, Orientation,
 };
 use serde_json::Value;
 
@@ -17,6 +17,9 @@ use crate::updater::{self, ReleaseInfo, UpdateCheck};
 const WEB_INTERFACE_URL: &str = "https://kaio2571.github.io/IAlocal/";
 const INSTALL_GUIDE_URL: &str =
     "https://github.com/kaio2571/IAlocal/blob/main/docs/native-launcher.md#primeiro-acesso";
+const SIDEBAR_COLLAPSED_WIDTH: i32 = 66;
+const SIDEBAR_EXPANDED_WIDTH: i32 = 240;
+const SIDEBAR_ANIMATION_MS: u64 = 220;
 
 #[derive(Debug)]
 enum UpdateUiEvent {
@@ -48,21 +51,24 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     root.set_hexpand(true);
     root.set_vexpand(true);
 
-    // Steam-inspired information architecture, populated with real IAlocal pages.
+    // Match the IAlocal WebUI: compact rail by default, expanded on hover/focus.
     let sidebar = GtkBox::new(Orientation::Vertical, 12);
     sidebar.add_css_class("launcher-sidebar");
-    sidebar.set_size_request(228, -1);
-    sidebar.set_margin_top(20);
-    sidebar.set_margin_bottom(18);
-    sidebar.set_margin_start(14);
-    sidebar.set_margin_end(12);
+    sidebar.add_css_class("collapsed");
+    sidebar.set_size_request(SIDEBAR_COLLAPSED_WIDTH, -1);
+    sidebar.set_margin_top(12);
+    sidebar.set_margin_bottom(12);
+    sidebar.set_margin_start(10);
+    sidebar.set_margin_end(0);
 
     let brand = GtkBox::new(Orientation::Horizontal, 10);
     brand.set_margin_start(7);
     brand.set_margin_bottom(14);
-    let brand_mark = Label::new(Some("◇"));
+    let brand_mark = Image::from_icon_name("io.github.kaio2571.IAlocalLauncher");
+    brand_mark.set_pixel_size(38);
     brand_mark.add_css_class("launcher-brand-mark");
     let brand_copy = GtkBox::new(Orientation::Vertical, 2);
+    brand_copy.add_css_class("launcher-brand-copy");
     let brand_name = Label::new(Some("IAlocal"));
     brand_name.add_css_class("launcher-brand-name");
     brand_name.set_xalign(0.0);
@@ -85,9 +91,9 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         &sidebar,
         "PRINCIPAL",
         &[
-            ("⌂", "Início", WEB_INTERFACE_URL),
+            ("house", "Início, WEB_INTERFACE_URL),
             (
-                "▦",
+                "layout-dashboard",
                 "Visão geral",
                 "https://kaio2571.github.io/IAlocal/pages/overview.html",
             ),
@@ -100,27 +106,27 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         "GERENCIAMENTO",
         &[
             (
-                "◇",
+                "brain",
                 "Modelos",
                 "https://kaio2571.github.io/IAlocal/pages/models.html",
             ),
             (
-                "▣",
+                "shopping-bag",
                 "Loja de modelos",
                 "https://kaio2571.github.io/IAlocal/pages/store.html",
             ),
             (
-                "◈",
+                "users",
                 "Agentes",
                 "https://kaio2571.github.io/IAlocal/pages/agents.html",
             ),
             (
-                "◌",
+                "message-circle",
                 "Chat",
                 "https://kaio2571.github.io/IAlocal/pages/chat.html",
             ),
             (
-                "↗",
+                "cpu",
                 "Executores",
                 "https://kaio2571.github.io/IAlocal/pages/executors.html",
             ),
@@ -133,27 +139,27 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         "RECURSOS",
         &[
             (
-                "▣",
+                "monitor",
                 "Hardware",
                 "https://kaio2571.github.io/IAlocal/pages/hardware.html",
             ),
             (
-                "▱",
+                "hard-drive",
                 "Armazenamento",
                 "https://kaio2571.github.io/IAlocal/pages/storage.html",
             ),
             (
-                "▤",
+                "library",
                 "Biblioteca",
                 "https://kaio2571.github.io/IAlocal/pages/library.html",
             ),
             (
-                "⌘",
+                "code",
                 "Software",
                 "https://kaio2571.github.io/IAlocal/pages/software.html",
             ),
             (
-                "⚙",
+                "settings",
                 "Configuração",
                 "https://kaio2571.github.io/IAlocal/pages/setup.html",
             ),
@@ -168,6 +174,10 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     let sidebar_connection = GtkBox::new(Orientation::Vertical, 6);
     sidebar_connection.add_css_class("launcher-sidebar-connection");
+    let sidebar_connection_icon = lucide_icon("activity", 18);
+    sidebar_connection_icon.add_css_class("launcher-sidebar-connection-icon");
+    let sidebar_connection_copy = GtkBox::new(Orientation::Vertical, 5);
+    sidebar_connection_copy.add_css_class("launcher-sidebar-connection-copy");
     let sidebar_connection_title = Label::new(Some("CONEXÃO LOCAL"));
     sidebar_connection_title.add_css_class("launcher-eyebrow");
     sidebar_connection_title.set_xalign(0.0);
@@ -178,15 +188,18 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     sidebar_connection_detail.add_css_class("launcher-muted");
     sidebar_connection_detail.set_xalign(0.0);
     sidebar_connection_detail.set_wrap(true);
-    sidebar_connection.append(&sidebar_connection_title);
-    sidebar_connection.append(&sidebar_connection_name);
-    sidebar_connection.append(&sidebar_connection_detail);
+    sidebar_connection_copy.append(&sidebar_connection_title);
+    sidebar_connection_copy.append(&sidebar_connection_name);
+    sidebar_connection_copy.append(&sidebar_connection_detail);
+    sidebar_connection.append(&sidebar_connection_icon);
+    sidebar_connection.append(&sidebar_connection_copy);
     sidebar.append(&sidebar_connection);
 
     let sidebar_footer = GtkBox::new(Orientation::Vertical, 5);
-    let about_button = Button::with_label("ⓘ   Sobre e licença");
+    sidebar_footer.add_css_class("launcher-sidebar-footer");
+    let about_button = icon_text_button("info", "Sobre e licença");
     about_button.add_css_class("launcher-nav-button");
-    let guide_button = Button::with_label("↗   Guia de instalação");
+    let guide_button = icon_text_button("book-open", "Guia de instalação");
     guide_button.add_css_class("launcher-nav-button");
     sidebar_footer.append(&about_button);
     sidebar_footer.append(&guide_button);
@@ -201,6 +214,10 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     topbar.add_css_class("launcher-topbar");
     topbar.set_margin_start(26);
     topbar.set_margin_end(26);
+    let sidebar_toggle = Button::new();
+    sidebar_toggle.add_css_class("launcher-sidebar-toggle");
+    sidebar_toggle.set_child(Some(&lucide_icon("panel-left-open", 18)));
+    sidebar_toggle.set_tooltip_text(Some("Fixar barra lateral aberta"));
     let breadcrumb = Label::new(Some("IAlocal   /   Início"));
     breadcrumb.add_css_class("launcher-breadcrumb");
     breadcrumb.set_xalign(0.0);
@@ -209,6 +226,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     privacy_label.add_css_class("launcher-privacy");
     let topbar_open_button = Button::with_label("Abrir IAlocal");
     topbar_open_button.add_css_class("launcher-secondary-button");
+    topbar.append(&sidebar_toggle);
     topbar.append(&breadcrumb);
     topbar.append(&privacy_label);
     topbar.append(&topbar_open_button);
@@ -678,6 +696,90 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         }
     });
 
+    // One state machine governs pointer hover, keyboard focus and explicit pinning.
+    let sidebar_state = Rc::new(SidebarInteractionState::default());
+    let sidebar_animation = Rc::new(Cell::new(0_u64));
+
+    let motion = gtk4::EventControllerMotion::new();
+    let state_on_enter = sidebar_state.clone();
+    let sidebar_on_enter = sidebar.downgrade();
+    let toggle_on_enter = sidebar_toggle.clone();
+    let animation_on_enter = sidebar_animation.clone();
+    motion.connect_enter(move |_, _, _| {
+        state_on_enter.pointer_inside.set(true);
+        if let Some(sidebar) = sidebar_on_enter.upgrade() {
+            sync_sidebar_state(
+                &sidebar,
+                &toggle_on_enter,
+                &state_on_enter,
+                &animation_on_enter,
+            );
+        }
+    });
+    let state_on_leave = sidebar_state.clone();
+    let sidebar_on_leave = sidebar.downgrade();
+    let toggle_on_leave = sidebar_toggle.clone();
+    let animation_on_leave = sidebar_animation.clone();
+    motion.connect_leave(move |_| {
+        state_on_leave.pointer_inside.set(false);
+        if let Some(sidebar) = sidebar_on_leave.upgrade() {
+            sync_sidebar_state(
+                &sidebar,
+                &toggle_on_leave,
+                &state_on_leave,
+                &animation_on_leave,
+            );
+        }
+    });
+    sidebar.add_controller(motion);
+
+    let focus = gtk4::EventControllerFocus::new();
+    let state_on_focus = sidebar_state.clone();
+    let sidebar_on_focus = sidebar.downgrade();
+    let toggle_on_focus = sidebar_toggle.clone();
+    let animation_on_focus = sidebar_animation.clone();
+    focus.connect_enter(move |_| {
+        state_on_focus.focus_inside.set(true);
+        if let Some(sidebar) = sidebar_on_focus.upgrade() {
+            sync_sidebar_state(
+                &sidebar,
+                &toggle_on_focus,
+                &state_on_focus,
+                &animation_on_focus,
+            );
+        }
+    });
+    let state_on_focus_leave = sidebar_state.clone();
+    let sidebar_on_focus_leave = sidebar.downgrade();
+    let toggle_on_focus_leave = sidebar_toggle.clone();
+    let animation_on_focus_leave = sidebar_animation.clone();
+    focus.connect_leave(move |_| {
+        state_on_focus_leave.focus_inside.set(false);
+        if let Some(sidebar) = sidebar_on_focus_leave.upgrade() {
+            sync_sidebar_state(
+                &sidebar,
+                &toggle_on_focus_leave,
+                &state_on_focus_leave,
+                &animation_on_focus_leave,
+            );
+        }
+    });
+    sidebar.add_controller(focus);
+
+    let state_on_toggle = sidebar_state.clone();
+    let sidebar_on_toggle = sidebar.clone();
+    let toggle_on_toggle = sidebar_toggle.clone();
+    let animation_on_toggle = sidebar_animation.clone();
+    sidebar_toggle.connect_clicked(move |_| {
+        state_on_toggle.pinned_open.set(!state_on_toggle.pinned_open.get());
+        sync_sidebar_state(
+            &sidebar_on_toggle,
+            &toggle_on_toggle,
+            &state_on_toggle,
+            &animation_on_toggle,
+        );
+    });
+
     window.present();
 
     let skip_intro = std::env::var_os("IALOCAL_LAUNCHER_SKIP_INTRO").is_some();
@@ -702,34 +804,102 @@ fn install_launcher_css() {
     window { background-color: #070a10; color: #e8edf5; }
     .launcher-shell { background-color: #070a10; color: #e8edf5; }
     .launcher-sidebar {
+        min-width: 0;
+        padding: 18px 10px 14px;
         background-color: #0b1019;
         border-right: 1px solid #202b3a;
-        min-width: 228px;
+        overflow: hidden;
+    }
+    .launcher-sidebar.collapsed { padding-left: 7px; padding-right: 7px; }
+    .launcher-brand {
+        min-height: 52px;
+        margin-bottom: 10px;
+        padding: 0 5px 13px;
+        border-bottom: 1px solid #202b3a;
     }
     .launcher-brand-mark {
-        min-width: 38px; min-height: 38px; padding: 2px;
-        border: 1px solid #17476a; border-radius: 9px;
-        background-color: #0b1d2e; color: #43bfff;
-        font-size: 29px; font-weight: 700;
+        min-width: 38px; min-height: 38px;
+        padding: 2px; border: 1px solid #17476a; border-radius: 9px;
+        background-color: #0b1d2e;
     }
-    .launcher-brand-name { color: #f4f7fb; font-size: 19px; font-weight: 800; letter-spacing: .3px; }
+    .launcher-brand-copy,
+    .launcher-nav-label,
+    .launcher-nav-group-title,
+    .launcher-sidebar-connection-copy {
+        transition: opacity 150ms ease, margin 180ms ease;
+    }
+    .launcher-brand-name { color: #f4f7fb; font-size: 18px; font-weight: 800; letter-spacing: .3px; }
     .launcher-brand-caption { color: #72869e; font-size: 8px; font-weight: 700; letter-spacing: 1.5px; }
     .launcher-eyebrow { color: #6f8aa6; font-size: 9px; font-weight: 800; letter-spacing: 1.4px; }
+    .launcher-nav-group { margin-top: 12px; }
+    .launcher-nav-group-title { margin: 0 0 5px 8px; }
     .launcher-nav-button {
-        min-height: 36px; padding: 0 10px;
+        min-height: 39px; padding: 0 10px;
         border: 1px solid transparent; border-radius: 6px;
         background-color: transparent; color: #a7b2c1;
         font-size: 12px; font-weight: 550;
+        transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease;
     }
     .launcher-nav-button:hover { background-color: #151e2b; color: #f4f7fb; }
     .launcher-nav-button.active {
         border-color: #21415c; background-color: #12283b; color: #d9f1ff;
     }
+    .launcher-nav-button:focus-visible,
+    .launcher-sidebar-toggle:focus-visible {
+        outline: 2px solid #43bfff;
+        outline-offset: 2px;
+    }
+    .launcher-nav-row { min-width: 0; }
+    .launcher-nav-icon { min-width: 20px; color: #8e9db1; }
+    .launcher-nav-label {
+        min-width: 0;
+        color: inherit;
+        font-size: 12px;
+    }
+    .launcher-nav-button.active .launcher-nav-icon { color: #62c3ff; }
+    .launcher-sidebar.collapsed .launcher-brand { justify-content: center; padding-left: 0; padding-right: 0; }
+    .launcher-sidebar.collapsed .launcher-brand-copy,
+    .launcher-sidebar.collapsed .launcher-nav-group-title,
+    .launcher-sidebar.collapsed .launcher-nav-label,
+    .launcher-sidebar.collapsed .launcher-sidebar-connection-copy {
+        opacity: 0;
+        margin: 0;
+    }
+    .launcher-sidebar.collapsed .launcher-nav-group-title {
+        min-height: 0;
+        max-height: 0;
+        margin: 0;
+    }
+    .launcher-sidebar.collapsed .launcher-nav-group { margin-top: 10px; }
+    .launcher-sidebar.collapsed .launcher-nav-button {
+        justify-content: center;
+        padding-left: 0;
+        padding-right: 0;
+    }
+    .launcher-sidebar.collapsed .launcher-nav-row { justify-content: center; gap: 0; }
+    .launcher-sidebar.collapsed .launcher-nav-label { max-width: 0; }
     .launcher-sidebar-connection {
-        padding: 13px; border: 1px solid #223245; border-radius: 8px;
+        min-height: 42px;
+        padding: 11px;
+        border: 1px solid #223245; border-radius: 8px;
         background-color: #0f1824;
     }
+    .launcher-sidebar-connection-icon { color: #8e9db1; }
+    .launcher-sidebar.collapsed .launcher-sidebar-connection {
+        justify-content: center;
+        padding: 8px 4px;
+        border-color: transparent;
+        background-color: transparent;
+    }
+    .launcher-sidebar.collapsed .launcher-sidebar-connection-icon { opacity: 1; }
     .launcher-sidebar-agent { color: #e6edf5; font-size: 12px; font-weight: 700; }
+    .launcher-sidebar-footer { margin-top: 8px; }
+    .launcher-sidebar-toggle {
+        min-width: 34px; min-height: 34px;
+        padding: 0 8px; border: 1px solid #26384c;
+        border-radius: 6px; background-color: #0d1622; color: #a9b8ca;
+    }
+    .launcher-sidebar-toggle:hover { background-color: #152438; color: #e8f5ff; border-color: #315c7b; }
     .launcher-muted { color: #77869a; font-size: 10px; line-height: 1.5; }
     .launcher-workspace { background-color: #070a10; }
     .launcher-topbar {
@@ -809,19 +979,22 @@ fn append_nav_group(
     status: &Label,
 ) {
     let group = GtkBox::new(Orientation::Vertical, 3);
+    group.add_css_class("launcher-nav-group");
     group.set_margin_top(5);
     let heading = Label::new(Some(title));
     heading.add_css_class("launcher-eyebrow");
+    heading.add_css_class("launcher-nav-group-title");
     heading.set_xalign(0.0);
     heading.set_margin_start(10);
     heading.set_margin_bottom(4);
     group.append(&heading);
 
     for (icon, label, uri) in entries.iter().copied() {
-        let button = Button::with_label(&format!("{icon}   {label}"));
+        let button = icon_text_button(icon, label);
         button.add_css_class("launcher-nav-button");
         button.set_halign(gtk4::Align::Fill);
         button.set_hexpand(true);
+        button.set_tooltip_text(Some(label));
         if active == Some(label) {
             button.add_css_class("active");
         }
@@ -829,6 +1002,109 @@ fn append_nav_group(
         group.append(&button);
     }
     sidebar.append(&group);
+}
+
+fn lucide_icon(name: &str, pixel_size: i32) -> Image {
+    let icon = Image::from_icon_name(&format!("ialocal-lucide-{name}-symbolic"));
+    icon.set_pixel_size(pixel_size);
+    icon
+}
+
+fn icon_text_button(icon: &str, label: &str) -> Button {
+    let button = Button::new();
+    let row = GtkBox::new(Orientation::Horizontal, 11);
+    row.add_css_class("launcher-nav-row");
+    let icon = lucide_icon(icon, 18);
+    icon.add_css_class("launcher-nav-icon");
+    let label = Label::new(Some(label));
+    label.add_css_class("launcher-nav-label");
+    label.set_xalign(0.0);
+    label.set_hexpand(true);
+    row.append(&icon);
+    row.append(&label);
+    button.set_child(Some(&row));
+    button
+}
+
+fn animate_sidebar_width(
+    sidebar: &GtkBox,
+    target_width: i32,
+    animation_generation: &Rc<Cell<u64>>,
+) {
+    let generation = animation_generation.get().wrapping_add(1);
+    animation_generation.set(generation);
+
+    let current_width = sidebar.width();
+    let start_width = if current_width > 0 {
+        current_width
+    } else {
+        SIDEBAR_COLLAPSED_WIDTH
+    };
+    if start_width == target_width {
+        sidebar.set_size_request(target_width, -1);
+        return;
+    }
+
+    let started = Instant::now();
+    let sidebar = sidebar.clone();
+    let animation_generation = animation_generation.clone();
+    glib::timeout_add_local(Duration::from_millis(16), move || {
+        if animation_generation.get() != generation {
+            return glib::ControlFlow::Break;
+        }
+
+        let progress =
+            (started.elapsed().as_secs_f64() / (SIDEBAR_ANIMATION_MS as f64 / 1000.0))
+                .clamp(0.0, 1.0);
+        let eased = progress * progress * (3.0 - 2.0 * progress);
+        let width = start_width as f64 + (target_width - start_width) as f64 * eased;
+        sidebar.set_size_request(width.round() as i32, -1);
+
+        if progress >= 1.0 {
+            sidebar.set_size_request(target_width, -1);
+            glib::ControlFlow::Break
+        } else {
+            glib::ControlFlow::Continue
+        }
+    });
+}
+
+#[derive(Default)]
+struct SidebarInteractionState {
+    pinned_open: Cell<bool>,
+    pointer_inside: Cell<bool>,
+    focus_inside: Cell<bool>,
+}
+
+impl SidebarInteractionState {
+    fn is_expanded(&self) -> bool {
+        self.pinned_open.get() || self.pointer_inside.get() || self.focus_inside.get()
+    }
+}
+
+fn sync_sidebar_state(
+    sidebar: &GtkBox,
+    toggle: &Button,
+    state: &SidebarInteractionState,
+    animation_generation: &Rc<Cell<u64>>,
+) {
+    let expanded = state.is_expanded();
+    if expanded {
+        sidebar.remove_css_class("collapsed");
+        toggle.set_child(Some(&lucide_icon("panel-left-close", 18)));
+        toggle.set_tooltip_text(Some("Recolher automaticamente ao sair"));
+    } else {
+        sidebar.add_css_class("collapsed");
+        toggle.set_child(Some(&lucide_icon("panel-left-open", 18)));
+        toggle.set_tooltip_text(Some("Fixar barra lateral aberta"));
+    }
+
+    let target_width = if expanded {
+        SIDEBAR_EXPANDED_WIDTH
+    } else {
+        SIDEBAR_COLLAPSED_WIDTH
+    };
+    animate_sidebar_width(sidebar, target_width, animation_generation);
 }
 
 fn connect_uri_button(button: &Button, uri: &'static str, status: &Label) {
@@ -1713,6 +1989,54 @@ mod onboarding_tests {
         assert!(detail.contains("raiz não identificada"));
         assert!(detail.contains("Grupos de requisitos: indisponíveis"));
         assert!(!title.contains("0/0"));
+    }
+
+    #[test]
+    fn sidebar_starts_collapsed_and_expands_only_for_pointer_focus_or_pin() {
+        let state = SidebarInteractionState::default();
+        assert!(!state.is_expanded());
+
+        state.pointer_inside.set(true);
+        assert!(state.is_expanded());
+        state.pointer_inside.set(false);
+        assert!(!state.is_expanded());
+
+        state.focus_inside.set(true);
+        assert!(state.is_expanded());
+        state.focus_inside.set(false);
+        assert!(!state.is_expanded());
+
+        state.pinned_open.set(true);
+        assert!(state.is_expanded());
+    }
+
+    #[test]
+    fn sidebar_remains_expanded_when_pointer_leaves_but_keyboard_focus_remains() {
+        let state = SidebarInteractionState::default();
+        state.pointer_inside.set(true);
+        state.focus_inside.set(true);
+        assert!(state.is_expanded());
+
+        state.pointer_inside.set(false);
+        assert!(state.is_expanded());
+
+        state.focus_inside.set(false);
+        assert!(!state.is_expanded());
+    }
+
+    #[test]
+    fn sidebar_pin_survives_pointer_and_focus_exit_until_unpinned() {
+        let state = SidebarInteractionState::default();
+        state.pinned_open.set(true);
+        state.pointer_inside.set(true);
+        state.focus_inside.set(true);
+
+        state.pointer_inside.set(false);
+        state.focus_inside.set(false);
+        assert!(state.is_expanded());
+
+        state.pinned_open.set(false);
+        assert!(!state.is_expanded());
     }
 
     #[test]
