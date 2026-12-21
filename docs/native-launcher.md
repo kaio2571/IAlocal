@@ -72,6 +72,7 @@ A criação do pacote usa uma revisão de origem fixada por commit no PKGBUILD, 
 | Destino | Conteúdo |
 |---|---|
 | `/usr/bin/ialocal-launcher` | Binário GTK4 |
+| `/usr/share/ialocal-launcher/icons/*.svg` | Ícones Lucide locais carregados diretamente pelo GTK4 |
 | `/usr/share/applications/io.github.kaio2571.IAlocalLauncher.desktop` | Entrada do menu |
 | `/usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg` | Ícone |
 | `/usr/share/licenses/ialocal-launcher/LICENSE` | GPL-3.0-only do Launcher |
