@@ -25,6 +25,7 @@ A ordem visual do seletor segue a lista de especialistas; a execução segue as 
 
 ## Recursos e ciclo de vida
 - Execução serial: uma geração de especialista por vez.
+- Uma única licença do `model_runtime_lifecycle` protege as cinco etapas inteiras, impedindo troca de runtime entre especialistas; as chamadas internas reutilizam a licença.
 - Contexto inicial de 4K para cada chamada.
 - keep_alive=0 solicita descarga após cada etapa.
 - Nemotron usa num_gpu=0 até validação do backend AMD/Vulkan.
