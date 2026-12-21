@@ -912,3 +912,560 @@ body[data-page="agents"] .agents-chat-content .agents-chat-workbench .agents-tea
     overflow: visible;
   }
 }
+
+
+/* Agents now uses the same Chat workbench: global navigation, main
+   conversation column, and a persistent right-side execution dock. */
+body[data-page="agents"] .agents-chat-content {
+  width: calc(100% - 48px);
+  max-width: none;
+  min-height: 0;
+  margin: 0 auto;
+  padding: 25px 0 42px;
+}
+
+body[data-page="agents"] .agents-chat-content .agents-chat-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(320px, .92fr);
+  grid-template-areas: "conversation monitor";
+  align-items: start;
+  gap: 16px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+body[data-page="agents"] .agents-chat-content .agents-main-column {
+  grid-area: conversation;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  container-type: inline-size;
+  container-name: agents-main;
+}
+
+body[data-page="agents"] .agents-main-column .page-head {
+  align-items: flex-end;
+  margin-bottom: 16px;
+}
+
+body[data-page="agents"] .agents-main-column .page-description {
+  max-width: 720px;
+}
+
+body[data-page="agents"] .agents-main-column .agents-page-status {
+  margin: 0 0 15px;
+  min-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+body[data-page="agents"] .agents-page-status[data-state="ok"],
+body[data-page="agents"] .agents-page-status[data-state="success"] {
+  color: #a8c8ae;
+}
+
+body[data-page="agents"] .agents-page-status[data-state="warn"] {
+  color: #c7b58f;
+}
+
+body[data-page="agents"] .agents-page-status[data-state="error"] {
+  color: #d6a0a0;
+}
+
+body[data-page="agents"] .agents-main-column .agents-chat-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+body[data-page="agents"] .agents-main-column .agents-chat-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 14px 17px;
+  background: #0d0d0d;
+}
+
+body[data-page="agents"] .agents-chat-toolbar-status {
+  min-width: 0;
+}
+
+body[data-page="agents"] .agents-chat-toolbar-status .status {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+body[data-page="agents"] .agents-chat-health-icon {
+  width: 30px;
+  height: 30px;
+  flex-basis: 30px;
+}
+
+body[data-page="agents"] .agents-chat-toolbar-label {
+  color: #777;
+  font-size: .58rem;
+  text-align: right;
+}
+
+body[data-page="agents"] .agents-main-column .agents-chat-monitor {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  overflow: visible;
+  padding: 20px clamp(12px, 2vw, 28px);
+}
+
+body[data-page="agents"] .agents-main-column .agents-chat-monitor .chat-welcome {
+  min-height: 330px;
+}
+
+body[data-page="agents"] .agents-main-column .agents-chat-composer {
+  flex: 0 0 auto;
+  gap: 5px;
+  margin: 0 17px 12px;
+  padding: 10px;
+  border: 1px solid #383838;
+  border-radius: 7px;
+  background: #0b0b0b;
+}
+
+body[data-page="agents"] .agents-chat-composer textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  max-height: 160px;
+  padding: 8px 7px;
+  resize: vertical;
+  font-size: .78rem;
+  line-height: 1.5;
+}
+
+body[data-page="agents"] .agents-chat-composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 40px;
+  padding-top: 7px;
+  border-top: 1px solid #202020;
+}
+
+body[data-page="agents"] .agents-chat-composer-actions .chat-composer-primary-tools {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+body[data-page="agents"] .agents-chat-composer-meta {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  color: #888;
+}
+
+body[data-page="agents"] .agents-chat-composer-meta > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+body[data-page="agents"] .agents-chat-composer-meta strong {
+  color: #c7c7c7;
+  font-size: .61rem;
+  font-weight: 650;
+}
+
+body[data-page="agents"] .agents-chat-composer-meta small {
+  max-width: 65vw;
+  color: #797979;
+  font-size: .55rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+body[data-page="agents"] .agents-chat-send {
+  min-width: 112px;
+  min-height: 40px;
+}
+
+body[data-page="agents"] .agents-chat-footnote {
+  margin: 0 17px 14px;
+  color: #777;
+  font-size: .57rem;
+  line-height: 1.55;
+}
+
+body[data-page="agents"] #agentTeamChatPanel[hidden],
+body[data-page="agents"] #agentTeamHistoryView[hidden] {
+  display: none !important;
+}
+
+body[data-page="agents"] .agents-team-history-view {
+  align-self: stretch;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+  box-sizing: border-box;
+}
+
+body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock {
+  grid-area: monitor;
+  position: sticky;
+  top: 76px;
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  width: 100%;
+  min-width: 0;
+  height: calc(100vh - 96px);
+  height: calc(100dvh - 96px);
+  min-height: 500px;
+  max-height: 900px;
+  gap: 0;
+  padding: 0;
+  border: 1px solid #353535;
+  border-radius: 8px;
+  background: #101010;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+body[data-page="agents"] .agents-team-monitor-header {
+  flex: 0 0 auto;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 15px 16px;
+  border-bottom: 1px solid #303030;
+  background: #151515;
+}
+
+body[data-page="agents"] .agents-team-monitor-header > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+body[data-page="agents"] .agents-team-monitor-header h2 {
+  margin: 0;
+  color: #eee;
+  font-size: .9rem;
+  font-weight: 650;
+}
+
+body[data-page="agents"] .agents-team-progress-summary {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 48%;
+  padding: 5px 7px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+body[data-page="agents"] .agents-team-monitor-stage {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+body[data-page="agents"] .agents-team-progress-empty {
+  flex: 1 0 250px;
+  min-height: 250px;
+  padding: 22px 18px;
+}
+
+body[data-page="agents"] .agents-team-progress-empty .runtime-placeholder-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+}
+
+body[data-page="agents"] .agents-team-progress-empty p {
+  max-width: 300px;
+}
+
+body[data-page="agents"] .agents-team-progress-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+}
+
+body[data-page="agents"] .agents-team-progress-list[hidden],
+body[data-page="agents"] .agents-team-progress-empty[hidden] {
+  display: none !important;
+}
+
+body[data-page="agents"] .agents-team-progress-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 9px;
+  border: 1px solid #2d333b;
+  border-radius: 7px;
+  background: rgba(8, 10, 13, .7);
+}
+
+body[data-page="agents"] .agents-team-progress-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+body[data-page="agents"] .agents-team-progress-copy strong {
+  color: #dedede;
+  font-size: .61rem;
+}
+
+body[data-page="agents"] .agents-team-progress-copy small {
+  color: #858b93;
+  font-size: .53rem;
+}
+
+body[data-page="agents"] .agents-team-progress-state {
+  flex: 0 0 auto;
+  padding: 4px 6px;
+  font-size: .5rem;
+}
+
+body[data-page="agents"] .agents-team-monitor-stage .agents-team-details-toggle {
+  flex: 0 0 auto;
+  width: 100%;
+  margin-top: auto;
+}
+
+body[data-page="agents"] .agents-team-monitor-stage .agents-team-details-toggle[hidden] {
+  display: none !important;
+}
+
+body[data-page="agents"] .agents-team-monitor-footer {
+  flex: 0 0 auto;
+  padding: 9px 12px;
+}
+
+@media (max-width: 1100px) {
+  body[data-page="agents"] .agents-chat-content {
+    width: calc(100% - 32px);
+  }
+
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench {
+    grid-template-columns: minmax(330px, 1fr) minmax(310px, .9fr);
+    gap: 12px;
+  }
+
+  body[data-page="agents"] .agents-team-monitor-header {
+    padding: 12px;
+  }
+
+  body[data-page="agents"] .agents-team-monitor-stage {
+    padding: 10px;
+  }
+}
+
+@media (max-width: 850px) {
+  body[data-page="agents"] .agents-chat-content {
+    width: calc(100% - 32px);
+    padding-top: 20px;
+  }
+
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "conversation"
+      "monitor";
+    gap: 14px;
+  }
+
+  body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock {
+    position: relative;
+    top: auto;
+    height: auto;
+    min-height: 380px;
+    max-height: none;
+  }
+
+  body[data-page="agents"] .agents-team-monitor-stage {
+    min-height: 260px;
+    max-height: 520px;
+  }
+
+  body[data-page="agents"] .agents-main-column .agents-chat-monitor {
+    padding: 18px 16px;
+  }
+}
+
+@media (max-width: 560px) {
+  body[data-page="agents"] .agents-chat-content {
+    width: calc(100% - 24px);
+    padding-top: 18px;
+  }
+
+  body[data-page="agents"] .agents-main-column .page-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  body[data-page="agents"] .agents-main-column .chat-page-actions {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    justify-content: flex-start;
+    gap: 14px;
+  }
+
+  body[data-page="agents"] .agents-main-column .agents-chat-toolbar {
+    align-items: flex-start;
+  }
+
+  body[data-page="agents"] .agents-chat-toolbar-label {
+    text-align: left;
+  }
+
+  body[data-page="agents"] .agents-main-column .agents-chat-monitor {
+    padding: 16px 11px;
+  }
+
+  body[data-page="agents"] .agents-main-column .agents-chat-composer {
+    margin: 0 8px 9px;
+    padding: 8px;
+  }
+
+  body[data-page="agents"] .agents-chat-composer-actions {
+    align-items: center;
+    gap: 8px;
+  }
+
+  body[data-page="agents"] .agents-chat-composer-meta {
+    max-width: calc(100% - 92px);
+  }
+
+  body[data-page="agents"] .agents-chat-composer-meta small {
+    max-width: 100%;
+  }
+
+  body[data-page="agents"] .agents-chat-send {
+    min-width: 92px;
+  }
+
+  body[data-page="agents"] .agents-team-monitor-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  body[data-page="agents"] .agents-team-progress-summary {
+    max-width: 100%;
+    text-align: left;
+  }
+}
+
+
+/* Higher-specificity contract: the previous progress-only grid is retained
+   for compatibility with older pages, but Agents now always reserves the
+   Chat-style conversation + monitor tracks, including the idle state. */
+@media (min-width: 851px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
+    grid-template-columns: minmax(330px, 1fr) minmax(310px, .9fr);
+    grid-template-areas: "conversation monitor";
+    align-items: start;
+    justify-content: stretch;
+  }
+}
+
+@media (min-width: 1240px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
+    grid-template-columns: minmax(0, 1.08fr) minmax(320px, .92fr);
+    grid-template-areas: "conversation monitor";
+  }
+}
+
+@media (max-width: 850px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "conversation"
+      "monitor";
+    align-items: stretch;
+  }
+}
+
+
+/* Normalize legacy grid-area assignments from app.css. The workbench now has
+   exactly two direct grid children: the conversation and the persistent dock. */
+@media (min-width: 851px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress .agents-main-column {
+    grid-area: conversation;
+    min-width: 0;
+  }
+
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress .agents-team-progress-rail {
+    grid-area: monitor;
+    position: sticky;
+    top: 76px;
+    align-self: start;
+    justify-self: stretch;
+    width: 100%;
+    min-width: 0;
+  }
+
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
+    grid-template-columns: minmax(330px, 1fr) minmax(310px, .9fr);
+    grid-template-areas: "conversation monitor";
+    grid-auto-columns: minmax(0, 0);
+    grid-auto-flow: row;
+  }
+}
+
+@media (min-width: 1240px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
+    grid-template-columns: minmax(0, 1.08fr) minmax(320px, .92fr);
+    grid-template-areas: "conversation monitor";
+  }
+}
+
+@media (max-width: 850px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress .agents-main-column {
+    grid-area: conversation;
+  }
+
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress .agents-team-progress-rail {
+    grid-area: monitor;
+    position: relative;
+    top: auto;
+    width: 100%;
+  }
+}
+
+
+/* The shared resource widget can expand over the lower part of this lane.
+   Allow the team dock to shrink to the measured safe height; its own stage
+   remains scrollable so the specialist list and details stay reachable. */
+@media (min-width: 851px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress .agents-team-monitor-dock {
+    min-height: 0;
+  }
+}
