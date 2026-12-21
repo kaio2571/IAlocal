@@ -19,7 +19,7 @@ use serde_json::Value;
 const RELEASE_API_URL: &str = "https://api.github.com/repos/kaio2571/IAlocal/releases?per_page=100";
 const RELEASE_TAG_PREFIX: &str = "launcher-v";
 const RELEASE_DOWNLOAD_PREFIX: &str = "https://github.com/kaio2571/IAlocal/releases/download/";
-const MAX_RELEASE_JSON_BYTES: usize = 1024 * 1024;
+const MAX_RELEASE_JSON_BYTES: usize = 4 * 1024 * 1024;
 const MAX_CHECKSUM_BYTES: u64 = 4096;
 const MAX_PACKAGE_BYTES: u64 = 150 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_SECONDS: &str = "600";
@@ -129,6 +129,10 @@ fn parse_package_query(output: &str) -> Option<String> {
 }
 
 pub fn check_for_update() -> Result<UpdateCheck, String> {
+    if std::env::consts::ARCH != "x86_64" {
+        return Err("O canal de atualização atual publica somente pacotes Arch Linux x86_64.".to_string());
+    }
+
     let current_version = current_package_version()?;
     let current = PackageVersion::parse(&current_version).ok_or_else(|| {
         "A versão instalada não segue o formato esperado pelo pacote Arch.".to_string()
@@ -159,7 +163,7 @@ fn request_release_metadata() -> Result<Value, String> {
             "--max-time",
             "30",
             "--max-filesize",
-            "1048576",
+            "4194304",
             "--proto",
             "=https",
             "--proto-redir",
