@@ -13,22 +13,22 @@ use crate::visual::brand_mark;
 
 const SPLASH_CSS: &str = r#"
 .splash-surface {
-    background-color: #080808;
-    color: #f4f4f4;
+    background-color: @ialocal-bg;
+    color: @ialocal-text;
 }
 .ialocal-brand-mark-frame,
 .ialocal-brand-mark-background {
-    background-color: #080808;
+    background-color: @ialocal-bg;
 }
 .splash-title {
-    color: #f4f4f4;
+    color: @ialocal-text;
     font-family: Inter, sans-serif;
     font-size: 34px;
     font-weight: 800;
     letter-spacing: 1px;
 }
 .splash-glow {
-    color: #f4f4f4;
+    color: @ialocal-text;
     font-family: Inter, sans-serif;
     font-size: 35px;
     font-weight: 800;
@@ -36,13 +36,13 @@ const SPLASH_CSS: &str = r#"
     text-shadow: 0 0 14px rgba(244, 244, 244, 0.14);
 }
 .splash-subtitle {
-    color: #999999;
+    color: @ialocal-muted;
     font-family: Inter, sans-serif;
     font-size: 11px;
     letter-spacing: 2px;
 }
 .splash-caption {
-    color: #686868;
+    color: @ialocal-dim;
     font-family: Inter, sans-serif;
     font-size: 12px;
 }
@@ -164,7 +164,7 @@ impl SplashScreen {
 
 fn install_css() {
     let provider = CssProvider::new();
-    provider.load_from_data(SPLASH_CSS);
+    provider.load_from_data(&crate::visual::compose_stylesheet(SPLASH_CSS));
 
     if let Some(display) = gtk4::gdk::Display::default() {
         gtk4::style_context_add_provider_for_display(
