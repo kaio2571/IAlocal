@@ -3,16 +3,16 @@
 
 pkgname=ialocal-launcher
 pkgver=0.1.0
-pkgrel=21
+pkgrel=22
 pkgdesc="Native GTK4 desktop launcher for IAlocal"
 arch=('x86_64')
 url="https://github.com/kaio2571/IAlocal"
 license=('GPL-3.0-only')
-depends=('gtk4' 'glib2' 'hicolor-icon-theme' 'curl' 'coreutils')
+depends=('gtk4' 'glib2' 'hicolor-icon-theme' 'librsvg' 'curl' 'coreutils')
 optdepends=('polkit: desktop authentication for the integrated Launcher updater')
 makedepends=('cargo' 'git' 'pkgconf')
 checkdepends=('desktop-file-utils')
-source=("IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=d10516114c53206046a78cc3db46ee41bd6155e2")
+source=("IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=a765f8bfcc3f0d54000b4159d0dea69870ad2a93")
 sha256sums=('SKIP')
 
 build() {
@@ -28,6 +28,10 @@ check() {
   export IALOCAL_LAUNCHER_PACKAGE_VERSION="$pkgver-$pkgrel"
   cargo test --locked
   desktop-file-validate "$srcdir/IAlocal/launcher/data/io.github.kaio2571.IAlocalLauncher.desktop"
+  for icon in activity book-open brain code cpu file-code hard-drive house info layout-dashboard library message-circle monitor panel-left-close panel-left-open settings shopping-bag users; do
+    test -s "$srcdir/IAlocal/launcher/data/icons/$icon.svg"
+  done
+  test -s "$srcdir/IAlocal/launcher/data/icons/LICENSE"
 }
 
 package() {
@@ -39,6 +43,14 @@ package() {
     "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg"
   install -Dm644 "$srcdir/IAlocal/launcher/LICENSE" \
     "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$srcdir/IAlocal/launcher/data/icons/LICENSE" \
+    "$pkgdir/usr/share/licenses/$pkgname/LUCIDE-LICENSE"
+  install -Dm644 "$srcdir/IAlocal/THIRD_PARTY_NOTICES.md" \
+    "$pkgdir/usr/share/doc/$pkgname/THIRD_PARTY_NOTICES.md"
+  for icon in activity book-open brain code cpu file-code hard-drive house info layout-dashboard library message-circle monitor panel-left-close panel-left-open settings shopping-bag users; do
+    install -Dm644 "$srcdir/IAlocal/launcher/data/icons/$icon.svg" \
+      "$pkgdir/usr/share/icons/hicolor/scalable/actions/ialocal-lucide-$icon-symbolic.svg"
+  done
   install -Dm644 "$srcdir/IAlocal/launcher/README.md" \
     "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 "$srcdir/IAlocal/docs/native-launcher.md" \

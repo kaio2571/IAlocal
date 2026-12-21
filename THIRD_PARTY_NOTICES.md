@@ -31,24 +31,15 @@ Source: https://github.com/mrdoob/three.js/tree/r180
 
 ## Lucide Icons
 
-IAlocal bundles inline SVG paths from [Lucide](https://lucide.dev/) for interface navigation.
+The IAlocal WebUI and native GTK4 Launcher reuse the Lucide navigation icon set. The native Launcher bundles the original SVG assets in `launcher/data/icons`, pinned to Lucide 1.85.0 at commit `a05d1700c9aad259b076faa696107d303823bec5`. The icon-name mapping follows `NAV_ICONS` in `assets/app.js`.
 
-Copyright (c) 2024 Lucide Contributors
+Copyright (c) 2026 Lucide Icons and Contributors
 
-Licensed under the ISC License:
+Licensed under the ISC License. The complete notice is included in `launcher/data/icons/LICENSE` and installed as `/usr/share/licenses/ialocal-launcher/LUCIDE-LICENSE`.
 
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
+Source: https://github.com/lucide-icons/lucide/tree/1.85.0
 
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
-OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-
+The `shopping-bag` icon is derived from Feather and is covered by the MIT notice in the same bundled license file.
 
 ## Local chat formatting libraries
 
