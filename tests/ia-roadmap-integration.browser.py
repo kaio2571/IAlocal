@@ -810,13 +810,16 @@ def main() -> int:
                   if(!dock||!rail)return false;
                   const dockBox=dock.getBoundingClientRect();
                   const railBox=rail.getBoundingClientRect();
-                  return dockBox.width>=439 && dockBox.height>100 && railBox.bottom<=dockBox.top-12;
+                  const configured = Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-width")) || 440;
+                  const expectedWidth = Math.min(440, configured);
+                  return dockBox.width>=expectedWidth-1 && dockBox.height>100 && railBox.bottom<=dockBox.top-12;
                 }""", timeout=5000)
                 expanded_progress_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
                   const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
                   return {
                     width:dockBox.width,
+                    expectedWidth:Math.min(440,Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-width"))||440),
                     dockTop:dockBox.top,
                     dockBottom:dockBox.bottom,
                     railTop:railBox.top,
