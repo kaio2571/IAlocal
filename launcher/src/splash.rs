@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
-use gtk4::{Align, Box as GtkBox, CssProvider, DrawingArea, Label, Orientation, Overlay};
+use gtk4::{Align, Box as GtkBox, CssProvider, DrawingArea, Image, Label, Orientation, Overlay};
 
 use crate::visual::brand_mark;
 
@@ -50,7 +50,7 @@ const SPLASH_CSS: &str = r#"
 
 pub struct SplashScreen {
     pub widget: GtkBox,
-    logo: Overlay,
+    logo: Image,
     dots: DrawingArea,
     glow_title: Label,
     sharp_title: Label,
@@ -71,7 +71,7 @@ impl SplashScreen {
         center.set_hexpand(true);
         center.set_vexpand(true);
 
-        let logo = brand_mark(112, 64, 224);
+        let logo = brand_mark(112, 60);
         logo.set_halign(Align::Center);
         logo.set_valign(Align::Center);
         logo.set_opacity(0.0);
@@ -157,8 +157,8 @@ impl SplashScreen {
             }
         });
 
-        // Keep the canonical brand mark visible for the complete intro.
-        self.logo.set_opacity(1.0);
+        // Keep the canonical brand mark alive for the complete intro.
+        self.logo.queue_draw();
     }
 }
 
