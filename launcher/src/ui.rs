@@ -281,7 +281,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     ));
     hero_eyebrow.add_css_class("launcher-hero-eyebrow");
     hero_eyebrow.set_xalign(0.0);
-    let hero_title = Label::new(Some("IA local.\nSob seu controle."));
+    let hero_title = Label::new(Some("Sob seu controle."));
     hero_title.add_css_class("launcher-hero-title");
     hero_title.set_xalign(0.0);
     hero_title.set_wrap(true);
@@ -294,12 +294,11 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     hero_description.set_wrap(true);
     hero_description.set_max_width_chars(88);
 
-    let open_button = Button::with_label("Abrir IAlocal  →");
-    open_button.add_css_class("launcher-primary-button");
-    open_button.add_css_class("suggested-action");
+    let open_button = Button::with_label("Abrir IAlocal");
+    open_button.add_css_class("launcher-secondary-button");
     open_button.set_sensitive(false);
-    let explore_button = Button::with_label("Explorar modelos");
-    explore_button.add_css_class("launcher-secondary-button");
+    let explore_button = Button::with_label("Explorar modelos  →");
+    explore_button.add_css_class("launcher-primary-button");
     let hero_actions = GtkBox::new(Orientation::Horizontal, 10);
     hero_actions.set_margin_top(4);
     hero_actions.append(&open_button);
@@ -320,6 +319,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     let shortcut_cards = [
         feature_card(
+            "shopping-bag",
             "Loja de modelos",
             "Descubra modelos e encontre opções para seu hardware.",
             "Explorar loja  →",
@@ -327,6 +327,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
             &navigation_status,
         ),
         feature_card(
+            "brain",
             "Modelos",
             "Consulte e gerencie o inventário de modelos locais.",
             "Abrir modelos  →",
@@ -334,6 +335,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
             &navigation_status,
         ),
         feature_card(
+            "message-circle",
             "Chat",
             "Converse com os modelos disponíveis no seu ambiente.",
             "Abrir chat  →",
@@ -341,6 +343,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
             &navigation_status,
         ),
         feature_card(
+            "users",
             "Agentes",
             "Acesse os agentes e os fluxos especializados.",
             "Ver agentes  →",
@@ -348,6 +351,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
             &navigation_status,
         ),
         feature_card(
+            "cpu",
             "Executores",
             "Consulte os runtimes e os backends de execução.",
             "Ver executores  →",
@@ -355,6 +359,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
             &navigation_status,
         ),
         feature_card(
+            "monitor",
             "Hardware",
             "Acompanhe CPU, memória, GPUs e recursos do sistema.",
             "Ver hardware  →",
@@ -1246,6 +1251,7 @@ fn section_heading(title: &str, description: &str) -> GtkBox {
 }
 
 fn feature_card(
+    icon_name: &str,
     title: &str,
     description: &str,
     action: &str,
@@ -1257,12 +1263,20 @@ fn feature_card(
     button.set_hexpand(true);
     button.set_halign(gtk4::Align::Fill);
 
-    let card = GtkBox::new(Orientation::Vertical, 8);
+    let card = GtkBox::new(Orientation::Vertical, 9);
     card.set_halign(gtk4::Align::Fill);
     card.set_valign(gtk4::Align::Center);
-    let kicker = Label::new(Some("I A L O C A L"));
+
+    let card_heading = GtkBox::new(Orientation::Horizontal, 9);
+    card_heading.add_css_class("launcher-card-heading");
+    let icon = lucide_icon(icon_name, 18);
+    icon.add_css_class("launcher-card-icon");
+    let kicker = Label::new(Some("IAlocal"));
     kicker.add_css_class("launcher-card-kicker");
     kicker.set_xalign(0.0);
+    card_heading.append(&icon);
+    card_heading.append(&kicker);
+
     let title_label = Label::new(Some(title));
     title_label.add_css_class("launcher-card-title");
     title_label.set_xalign(0.0);
@@ -1274,7 +1288,7 @@ fn feature_card(
     let action_label = Label::new(Some(action));
     action_label.add_css_class("launcher-card-action");
     action_label.set_xalign(0.0);
-    card.append(&kicker);
+    card.append(&card_heading);
     card.append(&title_label);
     card.append(&description_label);
     card.append(&action_label);
