@@ -18,7 +18,7 @@ const WEB_INTERFACE_URL: &str = "https://kaio2571.github.io/IAlocal/";
 const INSTALL_GUIDE_URL: &str =
     "https://github.com/kaio2571/IAlocal/blob/main/docs/native-launcher.md#primeiro-acesso";
 // Content width plus 20px of GTK chrome (10px left + 9px right + 1px divider)
- // produces the WebUI's exact 76px compact rail and 250px expanded sidebar.
+// produces the WebUI's exact 76px compact rail and 250px expanded sidebar.
 const SIDEBAR_COLLAPSED_WIDTH: i32 = 56;
 const SIDEBAR_EXPANDED_WIDTH: i32 = 230;
 const SIDEBAR_LAYOUT_CHROME: i32 = 20;
@@ -931,8 +931,8 @@ fn install_launcher_css() {
         color: @ialocal-text;
     }
     .launcher-nav-button.active {
-        border-color: #303030;
-        background-color: #191919;
+        border-color: @ialocal-selected-border;
+        background-color: @ialocal-selected-surface;
         color: @ialocal-text;
     }
     .launcher-nav-button:focus-visible,
