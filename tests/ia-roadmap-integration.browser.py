@@ -819,7 +819,7 @@ def main() -> int:
                     verticalGap:dockBox.top-railBox.bottom,
                     overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
                       &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
-                    railMaxHeight:getComputedStyle(document.querySelector(".agents-team-progress-rail")).maxHeight,
+                    resourceDockMaxHeight:getComputedStyle(dock).maxHeight,
                     toggleReceivesPointer:(() => {
                       const toggle=document.querySelector("#resourceMonitorToggle");
                       const box=toggle.getBoundingClientRect();
@@ -837,8 +837,8 @@ def main() -> int:
                 assert expanded_progress_layout["verticalGap"] >= 12, (
                     f"Expanded resource monitor must keep at least 12px clearance below the Agent progress rail: {expanded_progress_layout}"
                 )
-                assert expanded_progress_layout["railMaxHeight"].endswith("px"), (
-                    f"Agent rail must use a measured pixel clearance while the resource monitor is expanded: {expanded_progress_layout}"
+                assert expanded_progress_layout["resourceDockMaxHeight"].endswith("px"), (
+                    f"Expanded resource monitor must be bounded to its remaining lane: {expanded_progress_layout}"
                 )
                 assert expanded_progress_layout["toggleReceivesPointer"], (
                     f"Expanded close control must remain the top hit target: {expanded_progress_layout}"
