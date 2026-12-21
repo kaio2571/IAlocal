@@ -10136,8 +10136,24 @@ function setupFloatingResourceMonitor(){
     );
     const composerInView=Boolean(rect&&rect.top>120&&rect.top<window.innerHeight-60);
     const shouldAvoid=composerInView&&(!sidePlacement||sideDockOverlapsComposer);
-    const bottom=shouldAvoid?Math.max(18,window.innerHeight-rect.top+12):18;
-    root.style.insetBlockEnd="calc("+bottom+"px + env(safe-area-inset-bottom,0px))";
+    let bottom=shouldAvoid?Math.max(18,window.innerHeight-rect.top+12):18;
+    const applyDockBottom=()=>{
+      root.style.insetBlockEnd="calc("+bottom+"px + env(safe-area-inset-bottom,0px))";
+    };
+    applyDockBottom();
+
+    // A full-width Agents composer can extend beneath the side dock at
+    // browser-zoomed desktop widths. Re-measure the actual fixed dock after
+    // applying its first position, then guarantee a visible clearance.
+    if(shouldAvoid&&page==="agents"){
+      const placedDockBottom=root.getBoundingClientRect().bottom;
+      const currentComposerTop=composer.getBoundingClientRect().top;
+      const clearanceCorrection=Math.ceil(placedDockBottom-currentComposerTop+12);
+      if(clearanceCorrection>0){
+        bottom+=clearanceCorrection;
+        applyDockBottom();
+      }
+    }
 
     // The Agent progress rail can share the monitor's horizontal lane. Limit
     // its rendered height against the dock's actual top after composer avoidance
