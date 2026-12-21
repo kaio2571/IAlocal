@@ -130,7 +130,9 @@ fn parse_package_query(output: &str) -> Option<String> {
 
 pub fn check_for_update() -> Result<UpdateCheck, String> {
     if std::env::consts::ARCH != "x86_64" {
-        return Err("O canal de atualização atual publica somente pacotes Arch Linux x86_64.".to_string());
+        return Err(
+            "O canal de atualização atual publica somente pacotes Arch Linux x86_64.".to_string(),
+        );
     }
 
     let current_version = current_package_version()?;
@@ -636,4 +638,3 @@ mod tests {
         );
     }
 }
-
