@@ -65,6 +65,24 @@ class DevelopmentAgentPackTests(unittest.TestCase):
         options = next(opts for model, opts in calls if model == pack.MODEL_SPECS[2]["id"])
         self.assertEqual(options["num_gpu"], 0)
 
+    def test_pipeline_holds_one_lifecycle_lease_across_all_five_specialists(self):
+        from model_runtime_lifecycle import state_snapshot
+
+        observed_leases = []
+
+        def fake_generate(model, messages, **kwargs):
+            observed_leases.append(state_snapshot()["active_generations"])
+            return {"content": "ok"}
+
+        pack.run_pack(
+            [{"role": "user", "content": "Implemente a tarefa solicitada."}],
+            self.models(),
+            generate=fake_generate,
+        )
+        self.assertEqual(len(observed_leases), 5)
+        self.assertTrue(all(value == 1 for value in observed_leases))
+        self.assertEqual(state_snapshot()["active_generations"], 0)
+
     def test_missing_model_stops_before_generation(self):
         calls = []
         def fake_generate(*args, **kwargs):
