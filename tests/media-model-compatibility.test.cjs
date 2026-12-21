@@ -314,7 +314,8 @@ for(const name of addedOllamaNames){
   assert.ok(item.requirements&&item.requirements.ramGb>0&&item.requirements.vramGb>0,
     name+" must have explicit estimated RAM and VRAM requirements");
   assert.equal(item.requirements.cpuFallback,true,name+" must allow CPU/offload fallback");
-  assert.equal(item.requirements.contextTokens,8192,name+" must use a conservative 8K initial context");
+  const expectedInitialContext = name==="gpt-oss:20b" ? 4096 : 8192;
+  assert.equal(item.requirements.contextTokens,expectedInitialContext,name+" must use its conservative initial context");
   assert.ok(item.maxContextTokens>=item.requirements.contextTokens,
     name+" must separate maximum published context from initial context");
 }
