@@ -879,6 +879,16 @@ fn install_launcher_css() {
         padding: 0 9px 17px;
         border-bottom: 1px solid @ialocal-border-soft;
     }
+    .launcher-sidebar.collapsed .launcher-brand {
+        justify-content: center;
+        padding-left: 0;
+        padding-right: 0;
+    }
+    .launcher-sidebar.collapsed .launcher-sidebar-connection {
+        padding: 8px 4px;
+        border-color: transparent;
+        background-color: transparent;
+    }
     .launcher-brand-mark,
     .ialocal-brand-mark-frame,
     .ialocal-brand-mark-background {
