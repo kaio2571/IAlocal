@@ -1500,7 +1500,7 @@ body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock {
 }
 
 @media (max-width: 850px) {
-  body[data-page="agents"] .agents-chat-content .agents-team-chat-workbench:not(.has-team-progress) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench:not(.has-team-progress) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "conversation";
   }
