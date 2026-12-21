@@ -718,6 +718,29 @@ def main() -> int:
             assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
             assert page.locator("#agentTeamProgress").is_visible(), "A real execution must activate the team monitor"
             assert_agents_chat_layout(expect_monitor=True)
+            def wait_for_resource_toggle_stable() -> None:
+                page.wait_for_function(
+                    """() => new Promise(resolve => {
+                      const button = document.querySelector("#resourceMonitorToggle");
+                      if (!button) return resolve(false);
+                      let previous = null;
+                      let stableFrames = 0;
+                      const sample = () => {
+                        const box = button.getBoundingClientRect();
+                        const current = [box.x, box.y, box.width, box.height];
+                        if (previous && current.every((value, index) =>
+                          Math.abs(value - previous[index]) < 0.5
+                        )) stableFrames += 1;
+                        else stableFrames = 0;
+                        previous = current;
+                        if (stableFrames >= 4) resolve(true);
+                        else requestAnimationFrame(sample);
+                      };
+                      sample();
+                    })""",
+                    timeout=5000,
+                )
+
             for progress_width in (1440, 1024, 960):
                 page.set_viewport_size({"width": progress_width, "height": 900})
                 page.wait_for_function(
@@ -775,11 +798,20 @@ def main() -> int:
                     expanded_toggle["y"] + expanded_toggle["height"] / 2,
                 )
                 page.mouse.move(*expanded_toggle_center)
+                wait_for_resource_toggle_stable()
                 page.mouse.click(*expanded_toggle_center)
                 page.wait_for_function(
                     "document.querySelector('#resourceMonitorToggle')?.getAttribute('aria-expanded') === 'true'",
                     timeout=5000,
                 )
+                # Pinning must keep the resource monitor expanded after the
+                # pointer leaves it; only the explicit close click may collapse it.
+                page.mouse.move(0, 0)
+                page.wait_for_function(
+                    "document.querySelector('#ialocalResourceMonitor')?.classList.contains('is-expanded')",
+                    timeout=3000,
+                )
+                wait_for_resource_toggle_stable()
                 page.wait_for_function("""() => {
                   const dock=document.querySelector("#ialocalResourceMonitor");
                   const rail=document.querySelector(".agents-team-progress-rail");
@@ -821,10 +853,13 @@ def main() -> int:
                 )
                 close_toggle = page.locator("#resourceMonitorToggle").bounding_box()
                 assert close_toggle, "Expanded resource monitor toggle must remain measurable"
-                page.mouse.click(
+                close_center = (
                     close_toggle["x"] + close_toggle["width"] / 2,
                     close_toggle["y"] + close_toggle["height"] / 2,
                 )
+                page.mouse.move(*close_center)
+                wait_for_resource_toggle_stable()
+                page.mouse.click(*close_center)
                 page.wait_for_function(
                     "document.querySelector('#ialocalResourceMonitor')?.classList.contains('is-expanded') === false",
                     timeout=5000,
