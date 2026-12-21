@@ -7739,6 +7739,13 @@ const MODEL_STORE_CATALOG=[
   {name:"oamazonasgabriel/nemotron-nano-9b-v2:q4-km-16gbGPU",displayName:"Nemotron Nano 9B v2 · Q4_K_M comunitário",family:"Nemotron Nano 9B v2",familyLabel:"NVIDIA Nemotron Nano 9B v2 · Q4_K_M comunitário",brand:"nvidia",developer:"NVIDIA · conversão Ollama comunitária",category:"Auditoria de código",task:"Revisão · auditoria · raciocínio · segurança",description:"Conversão comunitária Q4_K_M do NVIDIA Nemotron Nano 9B v2. O preset publicado é orientado a GPU de 16 GB; não é uma quantização Ollama oficial da NVIDIA. No pacote IAlocal, a primeira execução será em CPU até validar offload parcial na RX 5700 XT.",parameters:"9B",architecture:"Nemotron Nano 9B v2",variant:"Q4_K_M · tag comunitária 16GBGPU",downloadSizeLabel:"≈6,5 GB · Q4_K_M comunitário",maxContextTokens:32768,license:"NVIDIA Open Model License",source:"https://ollama.com/oamazonasgabriel/nemotron-nano-9b-v2",source_url:"https://huggingface.co/nvidia/NVIDIA-Nemotron-Nano-9B-v2",requirement_notes:"Conversão comunitária com preset de GPU de 16 GB. O pacote IAlocal força execução CPU (num_gpu=0) até validação de um perfil AMD/Vulkan específico. Requisitos de memória são estimativas e devem ser confirmados na máquina.",requirements:{ramGb:10.8,vramGb:2,cpuFallback:true,amdBackendUnverified:true,quantization:"Q4_K_M comunitário · ~6,5 GB",contextTokens:4096}},
   {name:"qwen3.5:4b",displayName:"Qwen3.5 · 4B",family:"Qwen3.5",familyLabel:"Qwen3.5 · 4B · Q4_K_M",brand:"qwen",developer:"Alibaba · Qwen",category:"Lógica e programação",task:"Lógica · implementação · matemática · ferramentas",description:"Qwen3.5 4B, modelo multimodal compacto com raciocínio, programação, matemática e uso de ferramentas. O tag Ollama de 4B ocupa aproximadamente 3,3–4,0 GB conforme a variante publicada.",parameters:"4,21B",architecture:"Qwen3.5",variant:"Q4_K_M · Ollama",downloadSizeLabel:"3,3–4,0 GB · Q4_K_M",maxContextTokens:262144,license:"Apache-2.0",source:"https://ollama.com/library/qwen3.5",source_url:"https://huggingface.co/Qwen/Qwen3.5-4B",requirement_notes:"Estimativas internas de RAM/VRAM, não benchmark físico do Zyphon. Contexto inicial de 4K; o contexto máximo publicado não é recomendação de execução nesta máquina.",requirements:{ramGb:6,vramGb:3.5,cpuFallback:true,amdBackendUnverified:true,quantization:"Q4_K_M · qwen3.5:4b",contextTokens:4096}},
 ];
+const DEVELOPMENT_AGENT_PACK_MODELS=[
+  {name:"gemma4:e4b-it-q4_K_M",label:"Gemma 4 E4B IT"},
+  {name:"granite4.2:8b",label:"Granite 4.2 8B"},
+  {name:"oamazonasgabriel/nemotron-nano-9b-v2:q4-km-16gbGPU",label:"Nemotron Nano 9B v2"},
+  {name:"qwen3.5:4b",label:"Qwen3.5 4B"},
+  {name:"nanbeige/Nanbeige4.3-3B:q6_k",label:"Nanbeige4.3-3B Q6_K"}
+];
 const MODEL_FIT_LABELS=window.IAlocalMediaCompatibility?.FIT_LABELS||{green:"Compatível · estimativa",yellow:"Limitado · estimativa",red:"Incompatível · estimativa",unknown:"Não verificado"};
 const MODEL_BRAND_ICONS={
 qwen:"../assets/provider-icons/icons/qwen-color.svg",
@@ -8096,6 +8103,7 @@ function setupStoreDownloadOverlay(){
 
 function setupModelStore(){
   const list=$("modelStoreList"),search=$("modelStoreSearch"),customForm=$("modelStoreCustomForm"),customInput=$("modelStoreCustomName"),customAccordion=$("modelStoreCustomAccordion");
+  const developmentPackInstall=$("developmentAgentPackInstall"),developmentPackStatus=$("developmentAgentPackStatus");
   const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),progressPercent=$("modelPullPercent"),progressTrack=$("modelPullTrack"),downloadCenter=$("storeDownloadCenter"),refresh=$("modelStoreRefresh"),cancelPull=$("modelPullCancel"),clearHistoryButton=$("clearDownloadHistory");
   if(!list||!customForm)return;
   setupStoreDownloadOverlay();
@@ -8103,6 +8111,7 @@ function setupModelStore(){
   const ollamaJobsRoot=$("ollamaDownloadJobs"),ollamaHistoryRoot=$("ollamaDownloadHistory");
   const ollamaHistoryDetails=$("ollamaDownloadHistoryDetails"),ollamaHistorySummary=$("ollamaDownloadHistorySummary");
   let installed=new Set(),pulling=false,controller=null,activeOllamaJobId="",pullSupported=false,ollamaOnline=false,modelRuntimeChecked=false,agentAvailable=false;
+  let developmentPackInstalling=false,developmentPackCurrentIndex=0,developmentPackCurrentName="";
   let ollamaStates=new Map(),ollamaQueueTimer=null;
   function setNotice(message,kind=""){notice.textContent=message||"";notice.className="page-status"+(kind?" "+kind:"");}
   function updateProgress(label,percent=null){
@@ -8136,7 +8145,28 @@ function setupModelStore(){
     compatibility.subscribeHardware(updateStoreHardware);
     compatibility.startHardwareMonitor();
   }
+  function renderDevelopmentPackStatus(){
+    if(!developmentPackInstall||!developmentPackStatus)return;
+    const installedCount=DEVELOPMENT_AGENT_PACK_MODELS.filter(model=>installed.has(model.name)).length;
+    const ready=installedCount===DEVELOPMENT_AGENT_PACK_MODELS.length;
+    if(developmentPackInstalling){
+      developmentPackStatus.textContent="Instalando "+developmentPackCurrentIndex+"/5 · "+developmentPackCurrentName+" · "+installedCount+"/5 confirmados.";
+    }else if(ready){
+      developmentPackStatus.textContent="Pacote completo · os cinco modelos foram confirmados pelo inventário do Ollama. Agora selecione a equipe no Chat.";
+    }else if(!agentAvailable||!pullSupported){
+      developmentPackStatus.textContent="Conecte ou atualize o IAlocal Agent para habilitar a instalação sequencial.";
+    }else if(!ollamaOnline){
+      developmentPackStatus.textContent="Ollama offline · inicie o runtime na página Configuração.";
+    }else{
+      developmentPackStatus.textContent=installedCount+"/5 modelos já instalados · "+(5-installedCount)+" ainda precisam ser baixados.";
+    }
+    developmentPackInstall.disabled=developmentPackInstalling||pulling||ready||!pullSupported||!ollamaOnline;
+    developmentPackInstall.textContent=ready?"Pacote instalado · disponível no Chat":
+      developmentPackInstalling?"Instalando "+installedCount+"/5…":
+      "Instalar pacote · "+(5-installedCount)+" modelos";
+  }
   function render(){
+    renderDevelopmentPackStatus();
     const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR");
     const filtered=MODEL_STORE_CATALOG.filter(item=>{
       const searchRequirements={...(item.requirements||{}),amdBackendUnverified:Number(item.requirements&&item.requirements.vramGb)>0};
@@ -8328,12 +8358,12 @@ function setupModelStore(){
   }
   async function pullModel(rawName){
     const name=String(rawName||"").trim();
-    if(!name||pulling)return;
+    if(!name||pulling)return false;
     if(customAccordion)customAccordion.open=true;
-    if(!pullSupported){setNotice("Atualize o IAlocal Agent para a versão 0.15.0 ou superior na página Configuração.","warn");return;}
-    if(!ollamaOnline){setNotice("O Ollama está offline. Inicie o runtime na página Configuração antes de instalar modelos.","warn");return;}
+    if(!pullSupported){setNotice("Atualize o IAlocal Agent para a versão 0.15.0 ou superior na página Configuração.","warn");return false;}
+    if(!ollamaOnline){setNotice("O Ollama está offline. Inicie o runtime na página Configuração antes de instalar modelos.","warn");return false;}
     if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/.test(name)||name.includes("..")){
-      setNotice("Identificador inválido. Informe um nome de modelo do catálogo Ollama, não uma URL ou caminho.","error");return;
+      setNotice("Identificador inválido. Informe um nome de modelo do catálogo Ollama, não uma URL ou caminho.","error");return false;
     }
     pulling=true;activeOllamaJobId="";controller=new AbortController();render();progress.hidden=false;
     if(progressTrack)progressTrack.hidden=false;
@@ -8356,6 +8386,7 @@ function setupModelStore(){
       updateProgress("Instalação concluída",null);if(progressTrack)progressTrack.hidden=true;
       if(progressPercent)progressPercent.textContent="Concluído";
       await refreshInstalled();
+      return installed.has(name);
     }catch(error){
       if(error.code==="cancelled_by_user"||error.code==="ollama_pull_cancelled"){
         updateProgress("Download cancelado · os blobs preservados podem ser retomados",null);
@@ -8368,12 +8399,52 @@ function setupModelStore(){
         setNotice(ollamaPullErrorMessage(error.code||error.message),error.code==="ollama_model_already_installed"?"warn":"error");
       }
       await refreshInstalled();
+      return installed.has(name);
     }finally{
       pulling=false;controller=null;activeOllamaJobId="";
       if(cancelPull){cancelPull.hidden=true;cancelPull.disabled=false;cancelPull.textContent="Cancelar download";}
       render();void refreshOllamaQueue();
     }
   }
+  async function installDevelopmentAgentPack(){
+    if(developmentPackInstalling||pulling)return;
+    if(!agentAvailable||!pullSupported||!ollamaOnline){
+      renderDevelopmentPackStatus();
+      setNotice("Inicie o Ollama e confirme que o IAlocal Agent está atualizado antes de instalar o pacote.","warn");
+      return;
+    }
+    const missing=DEVELOPMENT_AGENT_PACK_MODELS.filter(model=>!installed.has(model.name));
+    if(!missing.length){renderDevelopmentPackStatus();return;}
+    developmentPackInstalling=true;
+    try{
+      for(let index=0;index<DEVELOPMENT_AGENT_PACK_MODELS.length;index++){
+        const model=DEVELOPMENT_AGENT_PACK_MODELS[index];
+        if(installed.has(model.name))continue;
+        developmentPackCurrentIndex=index+1;
+        developmentPackCurrentName=model.label;
+        renderDevelopmentPackStatus();
+        setNotice("Pacote de desenvolvimento · instalando "+(index+1)+"/5: "+model.label+". Os downloads são sequenciais.","warn");
+        const completed=await pullModel(model.name);
+        if(!completed){
+          setNotice("Instalação do pacote pausada em "+model.label+". Os modelos já confirmados foram preservados; corrija a causa e retome o pacote.","error");
+          break;
+        }
+      }
+      await refreshInstalled();
+      const remaining=DEVELOPMENT_AGENT_PACK_MODELS.filter(model=>!installed.has(model.name));
+      if(!remaining.length){
+        setNotice("Equipe de Desenvolvimento · cinco modelos instalados e confirmados. Abra o Chat e selecione o pacote.","success");
+      }else if(!notice.classList.contains("error")){
+        setNotice("Pacote parcialmente instalado · "+(5-remaining.length)+"/5 confirmados. Você pode retomar a instalação pela mesma opção.","warn");
+      }
+    }finally{
+      developmentPackInstalling=false;
+      developmentPackCurrentIndex=0;
+      developmentPackCurrentName="";
+      render();
+    }
+  }
+  developmentPackInstall?.addEventListener("click",()=>{void installDevelopmentAgentPack();});
   search?.addEventListener("input",render);
   customForm.addEventListener("submit",event=>{event.preventDefault();pullModel(customInput.value);});
   cancelPull?.addEventListener("click",()=>{
