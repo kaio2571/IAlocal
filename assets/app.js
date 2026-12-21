@@ -294,7 +294,7 @@ function writeImageGenerationMirror(value){
   try{localStorage.setItem(IMAGE_GENERATION_MIRROR_KEY,JSON.stringify(normalizeImageGenerationSettings(value)));}catch{}
 }
 const DEFAULT_LOCAL_SETTINGS = Object.freeze({
-  chat_font_size:DEFAULT_CHAT_FONT_SIZE,chat_think_enabled:false,chat_auto_speak:false,
+  chat_font_size:DEFAULT_CHAT_FONT_SIZE,chat_think_enabled:false,think_mode:"normal",chat_auto_speak:false,
   sidebar_pinned_open:false,image_generation:DEFAULT_IMAGE_GENERATION_SETTINGS
 });
 let localSettings = {...DEFAULT_LOCAL_SETTINGS};
@@ -430,6 +430,10 @@ async function requestLocalSettings(method="GET",payload=null){
     return data;
   }finally{window.clearTimeout(timeout);}
 }
+function syncThinkModeControl(){
+  const control=document.getElementById("thinkModeSelect");
+  if(control)control.value=localSettings.think_mode||"normal";
+}
 async function loadLocalSettings(){
   const legacy=readLegacyLocalSettings();
   const pending=readPendingLocalSettings();
@@ -472,6 +476,7 @@ async function loadLocalSettings(){
     writePendingLocalSettings({});
     syncLegacyLocalSettings(localSettings);
     applyChatFontSize(localSettings.chat_font_size);
+    syncThinkModeControl();
     const directory=data.config_directory||"pasta de configuração do IAlocal";
     setLocalSettingsStatus(
       (migrated?"Preferências migradas e salvas no computador: ":"Configurações salvas neste computador: ")+directory,
@@ -491,6 +496,7 @@ async function loadLocalSettings(){
     localSettingsAvailable=false;
     syncLegacyLocalSettings(localSettings);
     applyChatFontSize(localSettings.chat_font_size);
+    syncThinkModeControl();
     setLocalSettingsStatus(
       "Agente local indisponível. As alterações ficam temporariamente neste navegador e serão sincronizadas quando o Agent estiver conectado.",
       false
@@ -501,6 +507,7 @@ function saveLocalPreference(key,value){
   if(!Object.prototype.hasOwnProperty.call(DEFAULT_LOCAL_SETTINGS,key))return;
   if(key==="image_generation")value=normalizeImageGenerationPatch(value);
   if(key==="chat_font_size"&&(!Number.isInteger(value)||value<12||value>20))return;
+  if(key==="think_mode"&&!["normal","deep","extended"].includes(value))return;
   if((key==="chat_think_enabled"||key==="chat_auto_speak"||key==="sidebar_pinned_open")&&typeof value!=="boolean")return;
   localSettings=key==="image_generation"
     ?{...localSettings,image_generation:{...getImageGenerationSettings(),...value}}
@@ -6716,6 +6723,8 @@ function setupSetupPage(){
   let updateCommit="";
   const chatFontSizeRange=$("chatFontSizeRange");
   const chatFontSizeValue=$("chatFontSizeValue");
+  const thinkModeSelect=$("thinkModeSelect");
+  const thinkModeDescription=$("thinkModeDescription");
   const voiceModelSelect=$("voiceModelSelect");
   const voiceActiveStatus=$("voiceActiveStatus");
   const voiceDiagnosticStatus=$("voiceDiagnosticStatus");
@@ -7130,6 +7139,22 @@ function setupSetupPage(){
     applyChatFontSize(chatFontSizeRange.value);
     if(chatFontSizeValue)chatFontSizeValue.textContent=chatFontSizeRange.value+" px";
     chatFontSizeRange.addEventListener("input",updateChatFontSize);
+  }
+  const thinkModeDescriptions={
+    normal:"Raciocínio padrão: até 2.048 tokens de saída e limite total de 10 minutos.",
+    deep:"Análise mais longa: até 4.096 tokens de saída e limite total de 15 minutos.",
+    extended:"Análise estendida: até 6.144 tokens de saída e limite total de 20 minutos. O Agent reduz o orçamento se RAM, contexto ou backend não comportarem o teto."
+  };
+  function updateThinkModeDescription(){
+    if(thinkModeDescription)thinkModeDescription.textContent=thinkModeDescriptions[thinkModeSelect?.value||"normal"]||thinkModeDescriptions.normal;
+  }
+  if(thinkModeSelect){
+    thinkModeSelect.value=localSettings.think_mode||"normal";
+    updateThinkModeDescription();
+    thinkModeSelect.addEventListener("change",()=>{
+      saveLocalPreference("think_mode",thinkModeSelect.value);
+      updateThinkModeDescription();
+    });
   }
   function appendCheck(label,detail,ok){
     const row=document.createElement("div");

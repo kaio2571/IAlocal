@@ -1792,6 +1792,22 @@ def _run_codehub_chat_turn(
         return {**unchanged, "status": "unavailable", "reason": "adaptive_context_runtime_failed"}
 
 
+def _active_think_profile(enabled: bool) -> dict[str, int | str]:
+    """Resolve Think settings on the Agent; browser requests cannot choose token budgets."""
+    if not enabled:
+        return adaptive_token_manager.resolve_think_profile("normal")
+    try:
+        ai_root = Path(os.environ.get(
+            "IALOCAL_AI_ROOT",
+            str(Path.home() / ".local" / "share" / "ialocal" / "AI"),
+        )).expanduser()
+        stored = settings_store.IAlocalSettingsStore(ai_root).read().get("settings", {})
+        mode = stored.get("think_mode", "normal") if isinstance(stored, dict) else "normal"
+        return adaptive_token_manager.resolve_think_profile(mode)
+    except (OSError, RuntimeError, ValueError, TypeError):
+        return adaptive_token_manager.resolve_think_profile("normal")
+
+
 @model_runtime_lifecycle.generation_leased
 def ollama_chat(
     model: str,
@@ -1808,6 +1824,7 @@ def ollama_chat(
     """Generate a local chat response; optionally enable validated Ollama tool calls."""
     if not isinstance(model, str) or not model or len(model) > 200:
         raise ValueError("invalid_model")
+    think_profile = _active_think_profile(think is True)
     if model.startswith(rustingstrata_runtime.MODEL_PREFIX):
         if tools is not None:
             raise RuntimeError("rustingstrata_tool_calling_unsupported")
@@ -1815,7 +1832,8 @@ def ollama_chat(
             raise RuntimeError("rustingstrata_file_generation_unsupported")
         return rustingstrata_runtime.chat_completion(
             model, messages, think=False if think is None else think,
-            on_chunk=on_chunk, timeout=timeout or 180.0
+            on_chunk=on_chunk, timeout=timeout or 180.0,
+            max_tokens=int(think_profile["output_tokens"]) if think is True else None,
         )
     if not isinstance(messages, list) or not 1 <= len(messages) <= 40:
         raise ValueError("invalid_messages")
@@ -1935,14 +1953,22 @@ def ollama_chat(
     if options is not None and not isinstance(options, dict):
         raise ValueError("invalid_options")
     # Normal chat uses an explicit bounded context/output budget.
+    profile_output = int(think_profile["output_tokens"]) if think is True else None
     if options is None:
         options = adaptive_token_manager.build_generation_options(
             context_tokens=ollama_attachment_context_window(model),
+            output_tokens=profile_output,
         )
     else:
+        requested_output = options.get("num_predict")
+        if profile_output is not None:
+            requested_output = max(
+                profile_output,
+                requested_output if isinstance(requested_output, int) and not isinstance(requested_output, bool) else 0,
+            )
         options = adaptive_token_manager.build_generation_options(
             context_tokens=options.get("num_ctx"),
-            output_tokens=options.get("num_predict"),
+            output_tokens=requested_output,
             overrides=options,
         )
     prompt_estimate = chat_context_budget.estimate_prompt_tokens(normalized)["estimated_prompt_tokens"]
@@ -2545,11 +2571,16 @@ def ollama_chat_files(
             },
         }
 
-    generation_guard_instance = guard or generation_guard.GenerationGuard()
+    think_profile = _active_think_profile(think is True)
+    generation_guard_instance = guard or generation_guard.GenerationGuard(
+        max_seconds=float(think_profile["max_seconds"]) if think is True else 600.0,
+        idle_seconds=float(think_profile["idle_seconds"]) if think is True else 90.0,
+    )
     def observe_generation(chunk: str, metadata: dict[str, Any] | None) -> None:
         if metadata is not None and metadata.get("phase") and on_metrics is not None:
             on_metrics(metadata)
         if metadata and metadata.get("channel") == "thinking":
+            generation_guard_instance.touch()
             if chunk and on_thinking:
                 on_thinking(chunk)
             return
@@ -2564,10 +2595,10 @@ def ollama_chat_files(
         format_schema=output_schema,
         options=adaptive_token_manager.build_generation_options(
             context_tokens=ollama_attachment_context_window(model),
-            output_tokens=4096,
+            output_tokens=max(4096, int(think_profile["output_tokens"])) if think is True else 4096,
             overrides={"temperature": 0.1},
         ),
-        timeout=90,
+        timeout=max(90.0, float(think_profile["idle_seconds"]) + 30.0) if think is True else 90.0,
         think=think,
         on_chunk=observe_generation if on_progress is not None else None,
     )
@@ -2746,12 +2777,17 @@ def ollama_chat_file_edits(
     if estimated_tokens + 1024 + 256 > context_window:
         raise RuntimeError("artifact_edit_context_budget_exceeded")
 
-    generation_guard_instance = guard or generation_guard.GenerationGuard()
+    think_profile = _active_think_profile(think is True)
+    generation_guard_instance = guard or generation_guard.GenerationGuard(
+        max_seconds=float(think_profile["max_seconds"]) if think is True else 600.0,
+        idle_seconds=float(think_profile["idle_seconds"]) if think is True else 90.0,
+    )
 
     def observe_generation(chunk: str, metadata: dict[str, Any] | None) -> None:
         if metadata is not None and metadata.get("phase") and on_metrics is not None:
             on_metrics(metadata)
         if metadata and metadata.get("channel") == "thinking":
+            generation_guard_instance.touch()
             if chunk and on_thinking:
                 on_thinking(chunk)
             return
@@ -2767,10 +2803,10 @@ def ollama_chat_file_edits(
         format_schema=schema,
         options=adaptive_token_manager.build_generation_options(
             context_tokens=context_window,
-            output_tokens=1024,
+            output_tokens=max(1024, int(think_profile["output_tokens"])) if think is True else 1024,
             overrides={"temperature": 0},
         ),
-        timeout=90,
+        timeout=max(90.0, float(think_profile["idle_seconds"]) + 30.0) if think is True else 90.0,
         think=think,
         on_chunk=observe_generation if on_progress is not None else None,
     )
@@ -6132,6 +6168,8 @@ class AgentHandler(BaseHTTPRequestHandler):
             emit_invalid_avatar_gesture_control = not isinstance(avatar_gesture_control, bool)
             if emit_invalid:
                 think = False
+            think_profile = _active_think_profile(think)
+            think_timeout = max(90.0, float(think_profile["idle_seconds"]) + 30.0) if think else 90.0
             if emit_invalid_avatar_control:
                 avatar_control = False
             if emit_invalid_avatar_gesture_control:
@@ -6207,9 +6245,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                     return
                 if is_rustingstrata and is_files:
                     emit({"type": "error", "error": "rustingstrata_file_generation_unsupported"})
-                    return
-                if is_llama_cpp and think:
-                    emit({"type": "error", "error": "llama_think_unsupported"})
                     return
                 attachment_options = None
                 llama_model_info = None
@@ -6329,7 +6364,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                               "message": "Organizando seu pedido e preparando o modelo."})
                 if is_files:
                     received_chars = 0
-                    guard = generation_guard.GenerationGuard()
+                    guard = generation_guard.GenerationGuard(
+                        max_seconds=float(think_profile["max_seconds"]) if think else 600.0,
+                        idle_seconds=float(think_profile["idle_seconds"]) if think else 90.0,
+                    )
                     def progress(amount: int) -> None:
                         nonlocal received_chars
                         received_chars += amount
@@ -6369,9 +6407,13 @@ class AgentHandler(BaseHTTPRequestHandler):
                     if is_llama_cpp or is_rustingstrata:
                         emit({"type": "status", "phase": "generating", "backend": backend_label,
                               "message": "Preparando sua resposta."})
-                    guard = generation_guard.GenerationGuard()
+                    guard = generation_guard.GenerationGuard(
+                        max_seconds=float(think_profile["max_seconds"]) if think else 600.0,
+                        idle_seconds=float(think_profile["idle_seconds"]) if think else 90.0,
+                    )
                     def chunk(delta: str, metadata: dict[str, Any] | None) -> None:
                         if metadata and metadata.get("channel") == "thinking":
+                            guard.touch()
                             if metadata.get("phase") == "first_activity":
                                 emit_metrics(metadata, backend_label)
                             if delta:
@@ -6423,20 +6465,23 @@ class AgentHandler(BaseHTTPRequestHandler):
                             emit({"type": "status", "phase": "queued",
                                   "message": "Sua solicitação entrou na fila local de inferência; aguardando a anterior terminar."})
                         result = llama_cpp_runtime.LlamaCppRuntimeManager(ai_root).chat_completion(
-                            model, messages, think=think, on_chunk=chunk, on_wait=queued, timeout=180,
+                            model, messages, think=think, on_chunk=chunk, on_wait=queued, timeout=max(180.0, think_timeout),
                             max_tokens=(
-                                attachment_options["num_predict"]
-                                if attachment_options is not None else None
+                                max(attachment_options["num_predict"], int(think_profile["output_tokens"]))
+                                if attachment_options is not None and think else
+                                attachment_options["num_predict"] if attachment_options is not None else
+                                int(think_profile["output_tokens"]) if think else None
                             ),
                         )
                     elif is_rustingstrata:
                         result = rustingstrata_runtime.chat_completion(
-                            model, messages, think=think, on_chunk=chunk, timeout=180
+                            model, messages, think=think, on_chunk=chunk, timeout=max(180.0, think_timeout),
+                            max_tokens=int(think_profile["output_tokens"]) if think else None,
                         )
                     elif attachment_options is None:
-                        result = ollama_chat(model, messages, timeout=90, think=think, on_chunk=chunk)
+                        result = ollama_chat(model, messages, timeout=think_timeout, think=think, on_chunk=chunk)
                     else:
-                        result = ollama_chat(model, messages, options=attachment_options, timeout=90, think=think, on_chunk=chunk)
+                        result = ollama_chat(model, messages, options=attachment_options, timeout=think_timeout, think=think, on_chunk=chunk)
                     if attachment_context_acquired:
                         _ATTACHMENT_CONTEXT_SEMAPHORE.release()
                         attachment_context_acquired = False

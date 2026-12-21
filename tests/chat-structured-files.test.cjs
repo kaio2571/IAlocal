@@ -292,7 +292,7 @@ assert.ok(appSource.includes("O modelo está elaborando a resposta…"));
 assert.ok(appSource.includes("Ollama está gerando os arquivos solicitados…"));
 assert.ok(appSource.includes("Montando os arquivos…"), "structured generation must explain progress without exposing raw character counts");
 assert.ok(agentSource.includes("adaptive_token_manager.build_generation_options("))
-assert.ok(agentSource.includes("output_tokens=4096"))
+assert.ok(agentSource.includes('output_tokens=max(4096, int(think_profile["output_tokens"]))') && agentSource.includes("else 4096"), "structured generation must preserve its 4096-token normal floor and apply larger Think profiles");
 assert.ok(!agentSource.includes('"num_predict": -1'), "file generation must use a bounded output budget")
 assert.ok(agentSource.includes('ollama_output_context_limit'));
 assert.ok(agentSource.includes('route == "/v1/runtime/execute"'));

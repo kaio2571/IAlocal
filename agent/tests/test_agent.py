@@ -582,7 +582,7 @@ class OllamaChatTests(unittest.TestCase):
         self.assertEqual(result, expected)
         adapter.assert_called_once_with(
             "rustingstrata:test", [{"role": "user", "content": "Olá"}],
-            think=True, on_chunk=callback, timeout=180.0,
+            think=True, on_chunk=callback, timeout=180.0, max_tokens=2048,
         )
 
     def test_chat_rejects_strata_file_generation_through_ollama_adapter(self):
@@ -4026,6 +4026,13 @@ class GenerationGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(agent.generation_guard.GenerationGuardError, "generation_timeout"):
             guard.feed("first token")
 
+    def test_thinking_activity_refreshes_idle_watchdog_without_counting_output(self):
+        guard = agent.generation_guard.GenerationGuard(max_chars=1)
+        guard.touch()
+        self.assertEqual(guard.total_chars, 0)
+        guard.feed("x")
+        self.assertEqual(guard.total_chars, 1)
+
 
 class ArtifactValidatorTests(unittest.TestCase):
     def test_validates_python_syntax_without_executing_program(self):
@@ -4071,6 +4078,30 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         self.assertIs(sent["think"], True)
         self.assertEqual(result["thinking"], "passo de raciocínio")
         self.assertEqual(result["content"], "ok")
+
+    def test_ollama_chat_uses_persisted_think_profile_for_output_budget(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({"message": {
+                    "role": "assistant", "thinking": "análise profunda", "content": "ok"
+                }}).encode()
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        preferences = {"settings": {"think_mode": "deep"}}
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=16384), \
+             mock.patch.object(agent.settings_store.IAlocalSettingsStore, "read", return_value=preferences), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat(
+                "qwen3.5:9b", [{"role": "user", "content": "Analise com profundidade."}], think=True
+            )
+        sent = json.loads(opener.open.call_args.args[0].data.decode("utf-8"))
+        self.assertIs(sent["think"], True)
+        self.assertEqual(sent["options"]["num_predict"], 4096)
+        self.assertEqual(sent["options"]["num_ctx"], 8192)
+        self.assertEqual(result["thinking"], "análise profunda")
 
     def test_ollama_chat_stream_keeps_thinking_separate_from_content(self):
         events = [

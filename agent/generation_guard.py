@@ -55,17 +55,21 @@ class GenerationGuard:
         )
         return excerpt[:maximum]
 
-    def feed(self, chunk: str) -> None:
+    def touch(self) -> None:
+        """Record model activity without counting private reasoning as visible output."""
         now = time.monotonic()
         if now - self.started > self.max_seconds:
             raise GenerationGuardError("generation_timeout")
         if now - self.last_progress > self.idle_seconds:
             raise GenerationGuardError("generation_idle_timeout")
+        self.last_progress = now
+
+    def feed(self, chunk: str) -> None:
         if not isinstance(chunk, str):
             raise GenerationGuardError("generation_invalid_chunk")
         if not chunk:
             return
-        self.last_progress = now
+        self.touch()
         self.total_chars += len(chunk)
         if self.total_chars > self.max_chars:
             raise GenerationGuardError("generation_output_limit")

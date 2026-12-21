@@ -19,6 +19,10 @@ assert.match(app, /if\(!data\.exists\|\|data\.recovered\)/,
 assert.match(app, /readPendingLocalSettings\(\)/);
 assert.match(app, /saveLocalPreference\("chat_font_size",size\)/);
 assert.match(app, /saveLocalPreference\("chat_think_enabled",thinkEnabled\)/);
+assert.match(app, /saveLocalPreference\("think_mode",thinkModeSelect\.value\)/,
+  "Think profile changes must use the persisted Agent settings contract");
+assert.match(app, /think_mode:"normal"/,
+  "Normal must remain the shared settings default");
 assert.match(app, /saveLocalPreference\("sidebar_pinned_open",pinnedExpanded\)/);
 assert.match(setup, /id="settingsPersistenceStatus"/,
   "the settings page must show the local persistence path/state");

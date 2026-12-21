@@ -26,6 +26,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
             saved = first.update({
                 "chat_font_size": 18,
                 "chat_think_enabled": True,
+                "think_mode": "deep",
                 "chat_auto_speak": True,
                 "sidebar_pinned_open": True,
                 "gpu_power_percent": 80,
@@ -38,6 +39,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
             self.assertEqual(loaded["settings"], {
                 "chat_font_size": 18,
                 "chat_think_enabled": True,
+                "think_mode": "deep",
                 "chat_auto_speak": True,
                 "sidebar_pinned_open": True,
                 "gpu_power_percent": 80,
@@ -55,6 +57,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
             self.assertEqual(result["settings"], {
                 "chat_font_size": 19,
                 "chat_think_enabled": True,
+                "think_mode": "normal",
                 "chat_auto_speak": True,
                 "sidebar_pinned_open": False,
                 "gpu_power_percent": None,
@@ -70,6 +73,8 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
                 {"chat_font_size": 21},
                 {"chat_font_size": True},
                 {"chat_think_enabled": 1},
+                {"think_mode": "fast"},
+                {"think_mode": True},
                 {"chat_auto_speak": "true"},
                 {"sidebar_pinned_open": "true"},
                 {"gpu_power_percent": 29},
@@ -163,7 +168,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
             self.assertEqual(loaded["settings"]["image_generation"]["studio_width"], 512)
             store.update({"image_generation": {"studio_width": 1024}})
             persisted = json.loads(store.settings_file.read_text(encoding="utf-8"))
-            self.assertEqual(persisted["schema_version"], 3)
+            self.assertEqual(persisted["schema_version"], 4)
             self.assertEqual(persisted["settings"]["chat_font_size"], 19)
             self.assertEqual(persisted["settings"]["image_generation"]["studio_width"], 1024)
 
@@ -197,10 +202,46 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
             self.assertEqual(loaded["gpu_fan"], {"enabled": False, "profile": "balanced", "max_rpm": None})
             store.update({"gpu_fan": {"profile": "quiet"}})
             persisted = json.loads(store.settings_file.read_text(encoding="utf-8"))
-            self.assertEqual(persisted["schema_version"], 3)
+            self.assertEqual(persisted["schema_version"], 4)
             self.assertEqual(persisted["settings"]["chat_font_size"], 18)
             self.assertEqual(persisted["settings"]["gpu_power_percent"], 75)
             self.assertEqual(persisted["settings"]["gpu_fan"], {"enabled": False, "profile": "quiet", "max_rpm": None})
+    def test_schema_v3_preferences_are_read_and_upgraded_without_losing_existing_values(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            store = settings_store.IAlocalSettingsStore(temporary)
+            store.config_dir.mkdir(parents=True)
+            store.settings_file.write_text(json.dumps({
+                "schema_version": 3,
+                "settings": {
+                    "chat_font_size": 17,
+                    "chat_think_enabled": True,
+                    "chat_auto_speak": True,
+                    "sidebar_pinned_open": True,
+                    "gpu_power_percent": 80,
+                    "gpu_fan": {"enabled": True, "profile": "cooling", "max_rpm": 2500},
+                    "image_generation": {"chat_model": "qwen", "studio_width": 1024},
+                },
+            }), encoding="utf-8")
+
+            loaded = store.read()["settings"]
+            self.assertEqual(loaded["chat_font_size"], 17)
+            self.assertTrue(loaded["chat_think_enabled"])
+            self.assertTrue(loaded["chat_auto_speak"])
+            self.assertTrue(loaded["sidebar_pinned_open"])
+            self.assertEqual(loaded["gpu_power_percent"], 80)
+            self.assertEqual(loaded["gpu_fan"], {"enabled": True, "profile": "cooling", "max_rpm": 2500})
+            self.assertEqual(loaded["image_generation"]["chat_model"], "qwen")
+            self.assertEqual(loaded["image_generation"]["studio_width"], 1024)
+            self.assertEqual(loaded["think_mode"], "normal")
+
+            store.update({"think_mode": "extended"})
+            persisted = json.loads(store.settings_file.read_text(encoding="utf-8"))
+            self.assertEqual(persisted["schema_version"], 4)
+            self.assertEqual(persisted["settings"]["think_mode"], "extended")
+            self.assertEqual(persisted["settings"]["chat_font_size"], 17)
+            self.assertEqual(persisted["settings"]["gpu_fan"]["max_rpm"], 2500)
+            self.assertEqual(persisted["settings"]["image_generation"]["studio_width"], 1024)
+
     def test_image_generation_preferences_reject_invalid_values(self):
         with tempfile.TemporaryDirectory() as temporary:
             store = settings_store.IAlocalSettingsStore(temporary)

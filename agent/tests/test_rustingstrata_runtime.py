@@ -101,12 +101,14 @@ class RustingStrataRuntimeTests(unittest.TestCase):
                 captured["timeout"] = timeout
                 return FakeResponse(lines=lines)
 
-        with mock.patch.object(runtime, "_opener", return_value=FakeOpener()):
+        with mock.patch.object(runtime, "_effective_context_tokens", return_value=16384), \
+             mock.patch.object(runtime, "_opener", return_value=FakeOpener()):
             chunks = []
             result = runtime.chat_completion(
                 MODEL,
                 [{"role": "user", "content": "Olá"}],
                 think=True,
+                max_tokens=4096,
                 on_chunk=lambda content, metadata: chunks.append((content, metadata)),
             )
 
@@ -114,7 +116,7 @@ class RustingStrataRuntimeTests(unittest.TestCase):
         self.assertEqual(captured["payload"]["model"], "Qwen3-30B-A3B-Instruct-2507-UD-Q2_K_XL")
         self.assertTrue(captured["payload"]["stream"])
         self.assertEqual(captured["payload"]["chat_template_kwargs"], {"enable_thinking": True})
-        self.assertEqual(captured["payload"]["max_tokens"], runtime.DEFAULT_OUTPUT_TOKENS)
+        self.assertEqual(captured["payload"]["max_tokens"], 4096)
         self.assertEqual(result["content"], "Olá do Strata.")
         self.assertEqual(result["thinking"], "Vou analisar.")
         self.assertEqual(result["prompt_eval_count"], 12)

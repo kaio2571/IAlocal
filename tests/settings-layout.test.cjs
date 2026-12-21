@@ -22,7 +22,7 @@ const requiredIds = [
   "environmentProvisionerRecommendations", "environmentProvisionerLimitations",
   "setupRuntimeStatus", "setupRuntimeInfo", "setupStartButton",
   "setupRestartButton", "setupStopButton", "chatFontSizeRange",
-  "chatFontSizeValue", "gpuPowerStatus", "gpuPowerValue",
+  "chatFontSizeValue", "thinkModeSelect", "thinkModeDescription", "gpuPowerStatus", "gpuPowerValue",
   "gpuPowerWatts", "gpuPowerRange", "gpuPowerApply",
   "gpuPowerRefresh", "gpuPowerDetail", "gpuPowerPermissionCommand",
   "gpuPowerCopyPermission", "gpuFanStatus", "gpuFanEnabled", "gpuFanProfile", "gpuFanRpm", "gpuFanPwm", "gpuFanControlTemp", "gpuFanEdge", "gpuFanJunction", "gpuFanMemory", "gpuFanApply", "gpuFanRefresh", "gpuFanDetail", "gpuFanPermissionCommand", "gpuFanCopyPermission", "selfUpdateBadge", "selfUpdateInfo",
@@ -64,6 +64,9 @@ assert.match(html, /id="personalizationSettings"/);
 assert.match(html, /id="maintenanceSettings"/);
 assert.match(html, /id="setupRuntimePanel"/);
 assert.match(html, /id="chatAppearancePanel"/);
+assert.match(html, /id="thinkModeSettingsPanel"/);
+assert.match(html, /value="normal"[\s\S]*?value="deep"[\s\S]*?value="extended"/,
+  "global Think settings must expose Normal, Deep and Extended profiles");
 assert.match(html, /id="gpuPowerPanel"/);
 assert.match(html, /id="gpuFanPanel"/);
 assert.match(html, /Ventoinha inteligente/);
@@ -107,7 +110,7 @@ assert.match(settingsCss, /\.settings-card-grid \.settings-card:hover/,
   "hover may lift the active card without obscuring unrelated settings");
 assert.match(settingsCss, /@media\(hover:hover\) and \(pointer:fine\)/,
   "card lift effects must be limited to devices with hover support");
-assert.match(html, /assets\/settings\.css\?v=settings-visual-hierarchy-0\.2\.1&gpuFan=adaptive-0\.1\.0/);
+assert.match(html, /assets\/settings\.css\?v=settings-think-profiles-0\.3\.0&gpuFan=adaptive-0\.1\.0/);
 assert.match(html, /settings-jump-index">01[\s\S]*?settings-jump-index">05/,
   "the five settings destinations must have sequential section numbers");
 assert.equal((html.match(/class="avatar-control-group(?: |")/g)||[]).length, 3,
