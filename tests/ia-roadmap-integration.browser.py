@@ -750,7 +750,8 @@ def main() -> int:
                 page.wait_for_function("""() => {
                   const dock=document.querySelector("#ialocalResourceMonitor");
                   if(!dock)return false;
-                  const expected=dock.classList.contains("is-expanded")?440:400;
+                  const configured = Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-width")) || 440;
+                  const expected = Math.min(dock.classList.contains("is-expanded") ? 440 : 400, configured);
                   return Math.abs(dock.getBoundingClientRect().width-expected)<=1;
                 }""", timeout=3000)
                 assert_agents_chat_layout(expect_monitor=True)
@@ -759,6 +760,7 @@ def main() -> int:
                   const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
                   return {
                     width:dockBox.width,
+                    expectedWidth:Math.min(440,Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-width"))||440),
                     overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
                       &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
                     agentsProgress:dock.dataset.agentsProgress,
@@ -766,7 +768,10 @@ def main() -> int:
                   };
                 }""")
                 assert progress_dock_layout["agentsProgress"] == "true", progress_dock_layout
-                expected_progress_width = 440 if progress_dock_layout["expanded"] else 400
+                configured_progress_width = page.locator("body").evaluate(
+                    "element => Number.parseFloat(getComputedStyle(element).getPropertyValue('--agents-resource-monitor-width')) || 440"
+                )
+                expected_progress_width = min(440 if progress_dock_layout["expanded"] else 400, configured_progress_width)
                 assert abs(progress_dock_layout["width"] - expected_progress_width) <= 1, (
                     f"Progress mode must retain the shared dock width for its current state: {progress_dock_layout}"
                 )
@@ -828,8 +833,8 @@ def main() -> int:
                     })(),
                   };
                 }""")
-                assert abs(expanded_progress_layout["width"] - 440) <= 1, (
-                    f"Expanded progress mode must retain the shared 440px width: {expanded_progress_layout}"
+                assert abs(expanded_progress_layout["width"] - expanded_progress_layout["expectedWidth"]) <= 1, (
+                    f"Expanded resource monitor must fit the available team-monitor lane width: {expanded_progress_layout}"
                 )
                 assert not expanded_progress_layout["overlapsRail"], (
                     f"Expanded resource monitor must not cover the Agent progress rail: {expanded_progress_layout}"
