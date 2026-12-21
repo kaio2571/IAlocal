@@ -56,6 +56,8 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     sidebar.add_css_class("launcher-sidebar");
     sidebar.add_css_class("collapsed");
     sidebar.set_size_request(SIDEBAR_COLLAPSED_WIDTH, -1);
+    sidebar.set_hexpand(false);
+    sidebar.set_halign(gtk4::Align::Start);
     sidebar.set_margin_top(12);
     sidebar.set_margin_bottom(12);
     sidebar.set_margin_start(10);
@@ -1037,8 +1039,11 @@ fn append_nav_group(
     sidebar.append(&group);
 }
 
+const LUCIDE_ICON_DIRECTORY: &str = "/usr/share/ialocal-launcher/icons";
+
 fn lucide_icon(name: &str, pixel_size: i32) -> Image {
-    let icon = Image::from_icon_name(&format!("ialocal-lucide-{name}-symbolic"));
+    let icon_path = format!("{LUCIDE_ICON_DIRECTORY}/{name}.svg");
+    let icon = Image::from_file(icon_path);
     icon.set_pixel_size(pixel_size);
     icon
 }
@@ -1059,11 +1064,15 @@ fn icon_text_button_parts(icon: &str, label: &str) -> (Button, GtkBox, Label) {
     (button, row, label)
 }
 
-fn animate_sidebar_width(
+fn animate_sidebar_width<F>(
     sidebar: &GtkBox,
     target_width: i32,
     animation_generation: &Rc<Cell<u64>>,
-) {
+    on_complete: F,
+)
+where
+    F: FnOnce() + 'static,
+{
     let generation = animation_generation.get().wrapping_add(1);
     animation_generation.set(generation);
 
@@ -1075,12 +1084,14 @@ fn animate_sidebar_width(
     };
     if start_width == target_width {
         sidebar.set_size_request(target_width, -1);
+        on_complete();
         return;
     }
 
     let started = Instant::now();
     let sidebar = sidebar.clone();
     let animation_generation = animation_generation.clone();
+    let mut on_complete = Some(on_complete);
     glib::timeout_add_local(Duration::from_millis(16), move || {
         if animation_generation.get() != generation {
             return glib::ControlFlow::Break;
@@ -1094,6 +1105,9 @@ fn animate_sidebar_width(
 
         if progress >= 1.0 {
             sidebar.set_size_request(target_width, -1);
+            if let Some(callback) = on_complete.take() {
+                callback();
+            }
             glib::ControlFlow::Break
         } else {
             glib::ControlFlow::Continue
@@ -1154,12 +1168,15 @@ fn sync_sidebar_state(
     animation_generation: &Rc<Cell<u64>>,
 ) {
     let expanded = state.is_expanded();
-    layout.apply(expanded);
     if expanded {
+        // Keep the compact children measured during the width animation. Revealing
+        // text before the width grows would force GTK to allocate the natural width.
         sidebar.remove_css_class("collapsed");
         toggle.set_child(Some(&lucide_icon("panel-left-close", 18)));
         toggle.set_tooltip_text(Some("Recolher automaticamente ao sair"));
     } else {
+        // Hide long labels first so their natural width cannot hold the rail open.
+        layout.apply(false);
         sidebar.add_css_class("collapsed");
         toggle.set_child(Some(&lucide_icon("panel-left-open", 18)));
         toggle.set_tooltip_text(Some("Fixar barra lateral aberta"));
@@ -1170,7 +1187,17 @@ fn sync_sidebar_state(
     } else {
         SIDEBAR_COLLAPSED_WIDTH
     };
-    animate_sidebar_width(sidebar, target_width, animation_generation);
+    let expanded_layout = layout.clone();
+    animate_sidebar_width(
+        sidebar,
+        target_width,
+        animation_generation,
+        move || {
+            if expanded {
+                expanded_layout.apply(true);
+            }
+        },
+    );
 }
 
 fn connect_uri_button(button: &Button, uri: &'static str, status: &Label) {
