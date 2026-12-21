@@ -7,6 +7,7 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
+const developmentAgentPack = fs.readFileSync(path.join(root, "agent", "development_agent_pack.py"), "utf8");
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
 const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
@@ -492,8 +493,8 @@ assert.ok(app.includes("return installed.has(name);"),
 for (const name of developmentPackModels) {
   assert.ok(app.includes('name:"' + name + '"'),
     name + " must be included in the Store pack installer");
-  assert.ok(agent.includes(name),
-    name + " must exactly match the Agent's virtual package requirements");
+  assert.ok(developmentAgentPack.includes(name),
+    name + " must exactly match the Agent pack's canonical specialist list");
 }
 assert.ok(app.includes("Pacote completo · os cinco modelos foram confirmados pelo inventário do Ollama"),
   "the package may be marked ready only after all five model IDs are installed");
