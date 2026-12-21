@@ -51,7 +51,10 @@ mod tests {
     fn brand_asset_uses_the_webui_brand_mark_ratio() {
         assert_eq!(BRAND_MARK_WIDTH, 56);
         assert_eq!(BRAND_MARK_HEIGHT, 30);
-        assert!((BRAND_MARK_WIDTH as f32 / BRAND_MARK_HEIGHT as f32 - 56.0 / 30.0).abs() < f32::EPSILON);
+        assert!(
+            (BRAND_MARK_WIDTH as f32 / BRAND_MARK_HEIGHT as f32 - 56.0 / 30.0).abs()
+                < f32::EPSILON
+        );
     }
 
     #[test]
@@ -75,6 +78,5 @@ mod tests {
         let css = compose_stylesheet(".splash-surface { background-color: @ialocal-bg; }");
         assert!(css.starts_with(GTK_VISUAL_TOKENS));
         assert!(css.contains(".splash-surface"));
-    }
     }
 }
