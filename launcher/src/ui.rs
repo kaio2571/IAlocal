@@ -17,8 +17,11 @@ use crate::updater::{self, ReleaseInfo, UpdateCheck};
 const WEB_INTERFACE_URL: &str = "https://kaio2571.github.io/IAlocal/";
 const INSTALL_GUIDE_URL: &str =
     "https://github.com/kaio2571/IAlocal/blob/main/docs/native-launcher.md#primeiro-acesso";
-const SIDEBAR_COLLAPSED_WIDTH: i32 = 66;
-const SIDEBAR_EXPANDED_WIDTH: i32 = 240;
+// GTK size requests are content widths. The shared 10px horizontal padding
+// produces the WebUI's 76px compact rail and 250px expanded sidebar.
+const SIDEBAR_COLLAPSED_WIDTH: i32 = 56;
+const SIDEBAR_EXPANDED_WIDTH: i32 = 230;
+const SIDEBAR_HORIZONTAL_PADDING: i32 = 10;
 const SIDEBAR_ANIMATION_MS: u64 = 220;
 
 #[derive(Debug)]
@@ -58,24 +61,18 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     sidebar.set_size_request(SIDEBAR_COLLAPSED_WIDTH, -1);
     sidebar.set_hexpand(false);
     sidebar.set_halign(gtk4::Align::Start);
-    sidebar.set_margin_top(12);
-    sidebar.set_margin_bottom(12);
-    sidebar.set_margin_start(10);
-    sidebar.set_margin_end(0);
 
     let brand = GtkBox::new(Orientation::Horizontal, 10);
     brand.add_css_class("launcher-brand");
-    brand.set_margin_start(7);
     brand.set_margin_bottom(14);
-    let brand_mark = Image::from_icon_name("io.github.kaio2571.IAlocalLauncher");
-    brand_mark.set_pixel_size(38);
+    let brand_mark = crate::visual::brand_mark(56, 30, 174);
     brand_mark.add_css_class("launcher-brand-mark");
     let brand_copy = GtkBox::new(Orientation::Vertical, 2);
     brand_copy.add_css_class("launcher-brand-copy");
     let brand_name = Label::new(Some("IAlocal"));
     brand_name.add_css_class("launcher-brand-name");
     brand_name.set_xalign(0.0);
-    let brand_caption = Label::new(Some("AMBIENTE LOCAL DE IA"));
+    let brand_caption = Label::new(Some("Local AI inventory"));
     brand_caption.add_css_class("launcher-brand-caption");
     brand_caption.set_xalign(0.0);
     brand_copy.append(&brand_name);
@@ -85,6 +82,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     sidebar.append(&brand);
 
     let sidebar_nav_rows = Rc::new(RefCell::new(Vec::<(GtkBox, Label)>::new()));
+    let sidebar_group_titles = Rc::new(RefCell::new(Vec::<Label>::new()));
 
     let navigation_status = Label::new(Some("Navegação para as páginas oficiais do IAlocal."));
     navigation_status.set_xalign(0.0);
@@ -106,6 +104,8 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         Some("Início"),
         &navigation_status,
         &sidebar_nav_rows,
+        &sidebar_group_titles,
+        &sidebar_group_titles,
     );
     append_nav_group(
         &sidebar,
@@ -127,6 +127,11 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                 "https://kaio2571.github.io/IAlocal/pages/agents.html",
             ),
             (
+                "file-code",
+                "CodeHub",
+                "https://kaio2571.github.io/IAlocal/pages/codehub.html",
+            ),
+            (
                 "message-circle",
                 "Chat",
                 "https://kaio2571.github.io/IAlocal/pages/chat.html",
@@ -140,6 +145,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         None,
         &navigation_status,
         &sidebar_nav_rows,
+        &sidebar_group_titles,
     );
     append_nav_group(
         &sidebar,
@@ -174,6 +180,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         None,
         &navigation_status,
         &sidebar_nav_rows,
+        &sidebar_group_titles,
     );
 
     let sidebar_spacer = GtkBox::new(Orientation::Vertical, 0);
@@ -182,7 +189,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     let sidebar_connection = GtkBox::new(Orientation::Vertical, 6);
     sidebar_connection.add_css_class("launcher-sidebar-connection");
-    let sidebar_connection_icon = lucide_icon("activity", 18);
+    let sidebar_connection_icon = Label::new(Some("●"));
     sidebar_connection_icon.add_css_class("launcher-sidebar-connection-icon");
     sidebar_connection_icon.set_halign(gtk4::Align::Center);
     let sidebar_connection_copy = GtkBox::new(Orientation::Vertical, 5);
@@ -223,6 +230,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         connection_icon: sidebar_connection_icon.clone(),
         connection_copy: sidebar_connection_copy.clone(),
         nav_rows: sidebar_nav_rows.clone(),
+        group_titles: sidebar_group_titles.clone(),
     });
     sidebar_layout.apply(false);
 
@@ -1008,6 +1016,7 @@ fn append_nav_group(
     active: Option<&str>,
     status: &Label,
     nav_rows: &Rc<RefCell<Vec<(GtkBox, Label)>>>,
+    group_titles: &Rc<RefCell<Vec<Label>>>,
 ) {
     let group = GtkBox::new(Orientation::Vertical, 3);
     group.add_css_class("launcher-nav-group");
@@ -1018,9 +1027,15 @@ fn append_nav_group(
     heading.set_xalign(0.0);
     heading.set_margin_start(10);
     heading.set_margin_bottom(4);
+    group_titles.borrow_mut().push(heading.clone());
     group.append(&heading);
 
     for (icon, label, uri) in entries.iter().copied() {
+        let icon = if active == Some(label) && label == "Início" {
+            "house-active"
+        } else {
+            icon
+        };
         let (button, row, label_widget) = icon_text_button_parts(icon, label);
         row.set_halign(gtk4::Align::Center);
         row.set_hexpand(false);
@@ -1077,7 +1092,7 @@ fn animate_sidebar_width<F>(
 
     let current_width = sidebar.width();
     let start_width = if current_width > 0 {
-        current_width
+        current_width.saturating_sub(SIDEBAR_HORIZONTAL_PADDING * 2)
     } else {
         SIDEBAR_COLLAPSED_WIDTH
     };
@@ -1118,9 +1133,10 @@ fn animate_sidebar_width<F>(
 struct SidebarCompactWidgets {
     brand: GtkBox,
     brand_copy: GtkBox,
-    connection_icon: Image,
+    connection_icon: Label,
     connection_copy: GtkBox,
     nav_rows: Rc<RefCell<Vec<(GtkBox, Label)>>>,
+    group_titles: Rc<RefCell<Vec<Label>>>,
 }
 
 impl SidebarCompactWidgets {
@@ -1131,10 +1147,13 @@ impl SidebarCompactWidgets {
             gtk4::Align::Center
         });
         self.brand.set_hexpand(expanded);
-        self.brand.set_margin_start(if expanded { 7 } else { 0 });
+        self.brand.set_margin_start(if expanded { 0 } else { 0 });
         self.brand_copy.set_visible(expanded);
-        self.connection_icon.set_visible(!expanded);
+        self.connection_icon.set_visible(true);
         self.connection_copy.set_visible(expanded);
+        for title in self.group_titles.borrow().iter() {
+            title.set_visible(expanded);
+        }
         for (row, label) in self.nav_rows.borrow().iter() {
             row.set_halign(if expanded {
                 gtk4::Align::Fill
