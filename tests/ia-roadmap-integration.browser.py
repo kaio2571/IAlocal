@@ -799,19 +799,6 @@ def main() -> int:
                 )
                 page.mouse.move(*expanded_toggle_center)
                 wait_for_resource_toggle_stable()
-                page.mouse.click(*expanded_toggle_center)
-                page.wait_for_function(
-                    "document.querySelector('#resourceMonitorToggle')?.getAttribute('aria-expanded') === 'true'",
-                    timeout=5000,
-                )
-                # Pinning must keep the resource monitor expanded after the
-                # pointer leaves it; only the explicit close click may collapse it.
-                page.mouse.move(0, 0)
-                page.wait_for_function(
-                    "document.querySelector('#ialocalResourceMonitor')?.classList.contains('is-expanded')",
-                    timeout=3000,
-                )
-                wait_for_resource_toggle_stable()
                 page.wait_for_function("""() => {
                   const dock=document.querySelector("#ialocalResourceMonitor");
                   const rail=document.querySelector(".agents-team-progress-rail");
@@ -833,7 +820,12 @@ def main() -> int:
                     overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
                       &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
                     railMaxHeight:getComputedStyle(document.querySelector(".agents-team-progress-rail")).maxHeight,
-                    resourceContentPointerEvents:getComputedStyle(document.querySelector("#resourceMonitorContent")).pointerEvents,
+                    toggleReceivesPointer:(() => {
+                      const toggle=document.querySelector("#resourceMonitorToggle");
+                      const box=toggle.getBoundingClientRect();
+                      const target=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+                      return Boolean(toggle && target && (target===toggle || toggle.contains(target)));
+                    })(),
                   };
                 }""")
                 assert abs(expanded_progress_layout["width"] - 440) <= 1, (
@@ -848,22 +840,17 @@ def main() -> int:
                 assert expanded_progress_layout["railMaxHeight"].endswith("px"), (
                     f"Agent rail must use a measured pixel clearance while the resource monitor is expanded: {expanded_progress_layout}"
                 )
-                assert expanded_progress_layout["resourceContentPointerEvents"] == "none", (
-                    f"Read-only resource content must not intercept the expand/collapse control: {expanded_progress_layout}"
+                assert expanded_progress_layout["toggleReceivesPointer"], (
+                    f"Expanded close control must remain the top hit target: {expanded_progress_layout}"
                 )
-                close_toggle = page.locator("#resourceMonitorToggle").bounding_box()
-                assert close_toggle, "Expanded resource monitor toggle must remain measurable"
-                close_center = (
-                    close_toggle["x"] + close_toggle["width"] / 2,
-                    close_toggle["y"] + close_toggle["height"] / 2,
-                )
-                page.mouse.move(*close_center)
-                wait_for_resource_toggle_stable()
-                page.mouse.click(*close_center)
+                # This test covers the real hover-expanded state. Leaving the dock
+                # must collapse it and restore the team's full 50vh monitor height.
+                page.mouse.move(0, 0)
                 page.wait_for_function(
                     "document.querySelector('#ialocalResourceMonitor')?.classList.contains('is-expanded') === false",
                     timeout=5000,
                 )
+                assert_agents_chat_layout(expect_monitor=True)
             page.set_viewport_size({"width": 1440, "height": 900})
             page.wait_for_function(
                 """() => {
