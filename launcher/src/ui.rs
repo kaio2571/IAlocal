@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{mpsc, Arc};
 use std::thread;
@@ -12,9 +12,20 @@ use gtk4::{
 use serde_json::Value;
 
 use crate::core::{AgentHealth, BridgeObservation, LauncherCore, LauncherSnapshot, ServiceState};
+use crate::updater::{self, ReleaseInfo, UpdateCheck};
 
 const WEB_INTERFACE_URL: &str = "https://kaio2571.github.io/IAlocal/";
-const INSTALL_GUIDE_URL: &str = "https://github.com/kaio2571/IAlocal/blob/feat/native-gtk4-launcher/docs/native-launcher.md#primeiro-acesso";
+const INSTALL_GUIDE_URL: &str =
+    "https://github.com/kaio2571/IAlocal/blob/main/docs/native-launcher.md#primeiro-acesso";
+
+#[derive(Debug)]
+enum UpdateUiEvent {
+    Checked(Result<UpdateCheck, String>),
+    Installed {
+        result: Result<(), String>,
+        release: ReleaseInfo,
+    },
+}
 
 pub fn build(application: &Application, core: Arc<LauncherCore>) {
     let window = ApplicationWindow::builder()
@@ -113,6 +124,15 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     let guide_button = Button::with_label("Guia de instalação");
     let open_button = Button::with_label("Abrir IAlocal");
     let about_button = Button::with_label("Sobre e licença");
+    let update_button = Button::with_label("Atualizar Launcher");
+    let update_status = Label::new(Some(
+        "Consulte a versão estável publicada para verificar se há uma atualização.",
+    ));
+    update_status.set_xalign(0.0);
+    update_status.set_wrap(true);
+    update_status.set_hexpand(true);
+    update_status.add_css_class("dim-label");
+    update_button.add_css_class("suggested-action");
     open_button.set_sensitive(false);
     diagnose_environment_button.set_sensitive(false);
     open_button.add_css_class("suggested-action");
@@ -123,6 +143,10 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     action_row.append(&guide_button);
     action_row.append(&open_button);
     action_row.append(&about_button);
+
+    let update_row = GtkBox::new(Orientation::Horizontal, 10);
+    update_row.append(&update_status);
+    update_row.append(&update_button);
 
     let policy_note = Label::new(Some(
         "O Launcher observa o ambiente por uma Bridge local somente leitura. Fechar esta janela não para o Agent, \
@@ -137,6 +161,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     root.append(&onboarding_card);
     root.append(&status_grid);
     root.append(&last_updated);
+    root.append(&update_row);
     root.append(&action_row);
     root.append(&policy_note);
 
@@ -146,6 +171,9 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     let (snapshot_tx, snapshot_rx) = mpsc::channel::<LauncherSnapshot>();
     let (environment_tx, environment_rx) = mpsc::channel::<Result<Value, String>>();
+    let (update_tx, update_rx) = mpsc::channel::<UpdateUiEvent>();
+    let pending_release = Rc::new(RefCell::new(None::<ReleaseInfo>));
+    let update_running = Rc::new(Cell::new(false));
     let environment_available = Rc::new(Cell::new(false));
     let environment_running = Rc::new(Cell::new(false));
     let refresh_button_for_results = refresh_button.clone();
@@ -156,6 +184,10 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         available: environment_available.clone(),
         running: environment_running.clone(),
     };
+    let update_button_for_results = update_button.clone();
+    let update_status_for_results = update_status.clone();
+    let pending_release_for_results = pending_release.clone();
+    let update_running_for_results = update_running.clone();
     let widgets_for_results = SnapshotWidgets {
         service_value: service_value.clone(),
         service_detail: service_detail.clone(),
@@ -180,6 +212,62 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         while let Ok(result) = environment_rx.try_recv() {
             apply_environment_result(&result, &environment_widgets);
         }
+        while let Ok(event) = update_rx.try_recv() {
+            match event {
+                UpdateUiEvent::Checked(Ok(UpdateCheck::UpToDate { current_version })) => {
+                    pending_release_for_results.borrow_mut().take();
+                    update_status_for_results.set_label(&format!(
+                        "Launcher atualizado · versão instalada: {current_version}."
+                    ));
+                    update_button_for_results.set_label("Atualizar Launcher");
+                    update_button_for_results.set_sensitive(true);
+                    update_running_for_results.set(false);
+                }
+                UpdateUiEvent::Checked(Ok(UpdateCheck::Available(release))) => {
+                    update_status_for_results.set_label(&format!(
+                        "Nova versão {} disponível. Clique em instalar para baixar, validar e autorizar a atualização.",
+                        release.latest_version
+                    ));
+                    update_button_for_results
+                        .set_label(&format!("Instalar {}", release.latest_version));
+                    pending_release_for_results.replace(Some(release));
+                    update_button_for_results.set_sensitive(true);
+                    update_running_for_results.set(false);
+                }
+                UpdateUiEvent::Checked(Err(reason)) => {
+                    update_status_for_results.set_label(&format!(
+                        "Não foi possível verificar atualizações: {reason}"
+                    ));
+                    update_button_for_results.set_label("Atualizar Launcher");
+                    update_button_for_results.set_sensitive(true);
+                    update_running_for_results.set(false);
+                }
+                UpdateUiEvent::Installed {
+                    result: Ok(()),
+                    release,
+                } => {
+                    pending_release_for_results.borrow_mut().take();
+                    update_status_for_results.set_label(&format!(
+                        "Versão {} instalada. Feche e abra o Launcher novamente para carregar o binário atualizado.",
+                        release.latest_version
+                    ));
+                    update_button_for_results.set_label("Atualizar Launcher");
+                    update_button_for_results.set_sensitive(true);
+                    update_running_for_results.set(false);
+                }
+                UpdateUiEvent::Installed {
+                    result: Err(reason),
+                    release,
+                } => {
+                    update_status_for_results
+                        .set_label(&format!("A atualização não foi concluída: {reason}"));
+                    pending_release_for_results.replace(Some(release));
+                    update_button_for_results.set_label("Tentar novamente");
+                    update_button_for_results.set_sensitive(true);
+                    update_running_for_results.set(false);
+                }
+            }
+        }
         glib::ControlFlow::Continue
     });
 
@@ -189,6 +277,40 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     refresh_button.connect_clicked(move |_| {
         button_for_refresh.set_sensitive(false);
         spawn_refresh(core_for_refresh.clone(), sender_for_refresh.clone());
+    });
+
+    let update_sender_for_click = update_tx.clone();
+    let pending_release_for_click = pending_release.clone();
+    let update_running_for_click = update_running.clone();
+    let update_button_for_click = update_button.clone();
+    let update_status_for_click = update_status.clone();
+    update_button.connect_clicked(move |_| {
+        if update_running_for_click.replace(true) {
+            return;
+        }
+        update_button_for_click.set_sensitive(false);
+
+        if let Some(release) = pending_release_for_click.borrow_mut().take() {
+            update_button_for_click.set_label("Instalando…");
+            update_status_for_click.set_label(
+                "Baixando o pacote oficial e validando SHA-256 e metadados antes de solicitar autorização.",
+            );
+            let sender = update_sender_for_click.clone();
+            thread::spawn(move || {
+                let result = updater::install_update(&release);
+                let _ = sender.send(UpdateUiEvent::Installed { result, release });
+            });
+        } else {
+            update_button_for_click.set_label("Verificando…");
+            update_status_for_click.set_label(
+                "Consultando a release estável oficial do IAlocal no GitHub.",
+            );
+            let sender = update_sender_for_click.clone();
+            thread::spawn(move || {
+                let result = updater::check_for_update();
+                let _ = sender.send(UpdateUiEvent::Checked(result));
+            });
+        }
     });
 
     let core_for_environment = core.clone();

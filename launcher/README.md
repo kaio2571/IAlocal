@@ -8,15 +8,16 @@ Aplicativo desktop nativo para Linux, escrito em Rust + GTK4. O Launcher é a po
 - verifica separadamente a saúde HTTP do Agent;
 - conecta à Bridge local autenticada por socket Unix para ler hardware, recursos, executores, armazenamento, runtimes e logs;
 - orienta o primeiro acesso de acordo com o estado real do Agent;
+- verifica releases oficiais e atualiza o próprio pacote Arch com SHA-256 e autorização do sistema;
 - consulta o Environment Provisioner por uma operação read-only sob demanda, mostrando requisitos, toolchains e estado da raiz de armazenamento;
 - abre a interface web externa no navegador padrão;
 - executa probes fora da thread principal do GTK.
 
-**O Launcher não instala, inicia, para ou reinicia serviços.** Também não baixa modelos, altera configurações nem encerra processos de inferência. Fechar a janela não interrompe o Agent, Ollama, llama.cpp, ComfyUI ou gerações em andamento.
+**O Launcher não instala, inicia, para ou reinicia serviços do Agent.** Também não baixa modelos, altera configurações nem encerra processos de inferência. A única operação administrativa integrada é atualizar o próprio pacote ialocal-launcher, após ação explícita do usuário e autenticação do sistema. Fechar a janela não interrompe o Agent, Ollama, llama.cpp, ComfyUI ou gerações em andamento.
 
 ## Primeiro acesso
 
-1. **Instale o Agent:** siga o [guia de primeiro acesso](https://github.com/kaio2571/IAlocal/blob/feat/native-gtk4-launcher/docs/native-launcher.md#primeiro-acesso). Enquanto esta branch não estiver integrada em `main`, use o instalador da própria branch para obter Agent 0.31.58+.
+1. **Instale o Agent:** siga o [guia de primeiro acesso](https://github.com/kaio2571/IAlocal/blob/main/docs/native-launcher.md#primeiro-acesso) e use o instalador oficial do Agent para obter uma versão compatível.
 2. **Verifique a conexão:** volte ao Launcher e clique em **Atualizar status**. A aplicação diferencia serviço ausente/inativo, Agent sem resposta, versão incompatível e Bridge conectada.
 3. **Diagnostique o ambiente:** clique em **Diagnosticar ambiente**. O Launcher consulta os grupos de requisitos, a distribuição Linux, o espaço disponível em `IALOCAL_AI_ROOT` e recomendações de pacotes. A consulta não instala nem altera nada.
 4. **Abra o IAlocal:** quando Agent e Bridge estiverem conectados, clique em **Abrir IAlocal** para usar a interface no navegador. Requisitos opcionais ausentes não são tratados como falha do Agent.
@@ -25,11 +26,10 @@ O Launcher não substitui o instalador oficial do Agent. A Bridge requer Agent *
 
 ## Instalação no Arch Linux
 
-O pacote nativo está em `packaging/arch`. Para testar a branch do Launcher:
+O pacote nativo está em `packaging/arch`. Para instalar a versão atual:
 
 ```bash
-git clone --branch feat/native-gtk4-launcher --single-branch \
-  https://github.com/kaio2571/IAlocal.git
+git clone --depth 1 https://github.com/kaio2571/IAlocal.git
 cd IAlocal/packaging/arch
 makepkg -si
 ```
@@ -51,6 +51,25 @@ sudo pacman -Rns ialocal-launcher
 ```
 
 Isso não remove o Agent, o Ollama, modelos, runtimes ou dados do usuário.
+
+
+## Atualizar o Launcher
+
+O botão **Atualizar Launcher** consulta a última release estável em https://github.com/kaio2571/IAlocal/releases. Quando houver uma versão mais recente, o botão passa para a etapa de instalação.
+
+O fluxo é restrito ao pacote ialocal-launcher para Arch Linux x86_64:
+
+1. consulta a versão instalada pelo pacman e a tag da release oficial;
+2. aceita somente tags launcher-vMAJOR.MINOR.PATCH-PKGREL e o asset com nome exato do pacote x86_64;
+3. baixa o pacote e o arquivo .sha256 por HTTPS, com limites de tamanho e tempo;
+4. confere o SHA-256 e os metadados internos com pacman -Qp;
+5. solicita autenticação via pkexec e instala com pacman -U.
+
+A atualização não executa shell, não aceita URLs informadas pela interface, não permite downgrade e não modifica o Agent, serviços systemd, modelos, runtimes ou dados do usuário. Depois da instalação, feche e abra o Launcher novamente. É necessário que curl esteja disponível e que exista um agente polkit funcional; em ambientes sem polkit, a atualização manual pelo PKGBUILD continua disponível.
+
+O hash detecta corrupção ou divergência do arquivo publicado; não substitui uma assinatura criptográfica do mantenedor. A distribuição futura pode acrescentar assinatura GPG e rollback dedicado.
+
+A release só é publicada quando uma tag launcher-vMAJOR.MINOR.PATCH-PKGREL é enviada ao GitHub. A tag precisa corresponder a pkgver-pkgrel no packaging/arch/PKGBUILD; o workflow compila o pacote Arch e anexa o arquivo .sha256.
 
 ## Desenvolvimento
 

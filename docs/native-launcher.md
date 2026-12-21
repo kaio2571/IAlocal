@@ -1,6 +1,6 @@
 # IAlocal Native Launcher
 
-**Estado:** Onboarding e empacotamento Arch em validação  
+**Estado:** Onboarding, empacotamento Arch e canal de atualização integrado  
 **Tecnologia:** Rust + GTK4  
 **Licença do componente Launcher:** GPL-3.0-only (`launcher/LICENSE`)
 
@@ -45,6 +45,8 @@ O PKGBUILD está em `packaging/arch/PKGBUILD`. O pacote `ialocal-launcher`:
 - instala a licença e a documentação do Launcher;
 - declara GTK4/GLib como dependências de execução e Rust/Cargo, Git e pkgconf como dependências de build;
 - não contém nem instala o Agent, Ollama, modelos ou runtimes;
+- declara curl para consultar e baixar releases do atualizador;
+- oferece polkit como dependência opcional para autenticar a atualização integrada;
 - não cria unidades systemd e não executa scripts de pós-instalação.
 
 ### Build e instalação local
@@ -58,8 +60,7 @@ sudo pacman -S --needed base-devel git
 O clone abaixo fornece a receita de empacotamento. O `PKGBUILD` fixa o código-fonte compilado por commit imutável no campo `source`; execute `makepkg` como usuário normal, nunca como root:
 
 ```bash
-git clone --branch feat/native-gtk4-launcher --single-branch \
-  https://github.com/kaio2571/IAlocal.git
+git clone --depth 1 https://github.com/kaio2571/IAlocal.git
 cd IAlocal/packaging/arch
 makepkg -si
 ```
@@ -94,6 +95,27 @@ LauncherCore
 
 A UI não executa comandos arbitrários, não acessa arquivos internos do Agent e não administra runtimes. `LauncherCore` combina as observações de systemd, health HTTP e Bridge; o diagnóstico ambiental é uma operação separada, solicitada pelo usuário e executada fora da thread GTK.
 
+
+## Atualização integrada do Launcher
+
+A UI GTK4 expõe **Atualizar Launcher**. O backend consulta exclusivamente a release estável do repositório kaio2571/IAlocal e reconhece o formato de versão do pacote Arch MAJOR.MINOR.PATCH-PKGREL. O fluxo não utiliza a API do Agent nem a Bridge, pois a atualização pertence ao pacote desktop.
+
+O backend aplica as seguintes verificações antes da instalação:
+
+- versão publicada estritamente superior à instalada; downgrade não é permitido;
+- tag launcher-vMAJOR.MINOR.PATCH-PKGREL e nomes de assets exatos para x86_64;
+- URLs exatas do endpoint de releases deste repositório, sem URL fornecida pela UI;
+- download HTTPS com limite de tamanho, redirects limitados e timeout;
+- SHA-256 do arquivo comparado com o asset .sha256;
+- identidade e versão internas do pacote conferidas por pacman -Qp;
+- instalação por pkexec /usr/bin/pacman -U, com autorização explícita do usuário.
+
+O pacote baixado é mantido em diretório temporário privado e removido ao terminar a transação. Todos os subprocessos recebem argumentos fixos; não há shell, execução de comandos recebidos do GitHub ou elevação silenciosa. A UI comunica o resultado e orienta reabrir o Launcher para carregar o binário novo.
+
+A publicação é feita por .github/workflows/launcher-release.yml, acionado por tags launcher-v*. O workflow valida a correspondência entre tag e pkgver-pkgrel, reconstrói o pacote Arch usando o commit imutável do PKGBUILD e publica o pacote junto do checksum. A primeira release desse canal precisa ser publicada após o merge da implementação. Até existir uma release estável, o botão informa que não há pacote publicado.
+
+**Limite de integridade:** SHA-256 verifica que o download corresponde ao checksum publicado, mas ambos vêm da mesma release do GitHub. Isso detecta corrupção e inconsistência, mas não é uma assinatura independente do mantenedor. Uma etapa posterior pode adicionar assinatura GPG e política de rollback.
+
 ## Bridge local
 
 O Agent `0.31.58` publica `$XDG_RUNTIME_DIR/ialocal-agent/launcher.sock` na mesma unidade `systemd --user`. O runtime directory já é criado pelo systemd com modo `0700`; o socket recebe modo `0600`.
@@ -125,6 +147,6 @@ Há duas fronteiras de distribuição distintas. O binário desktop Rust/GTK4 (`
 1. Executar o primeiro build e a instalação reais em Arch Linux/GTK4 (checklist: `docs/launcher-zyphon-validation.md`).
 2. Validar desktop entry, resolução de ícone e onboarding em sessão gráfica.
 3. Adicionar exportação de diagnóstico sanitizado.
-4. Avaliar tray opcional e atualizador separado com checksum/rollback.
+4. Adicionar assinatura GPG independente ao pacote e política de rollback ao atualizador.
 
 Não duplicar o ciclo de vida de modelos, o controlador de recursos, o instalador de releases do Agent ou os runtime managers.
