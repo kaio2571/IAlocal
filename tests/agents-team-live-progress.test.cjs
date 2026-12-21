@@ -87,6 +87,8 @@ assert.ok(styles.includes(".agents-team-monitor-dock"), "the team monitor must b
 assert.ok(styles.includes("height: 50dvh;"), "the active team monitor must occupy half the viewport height");
 assert.ok(styles.includes("max-height: 50dvh;"), "the team monitor must not be shrunk by the floating resource dock");
 assert.ok(resourceRuntime.includes("--agents-resource-monitor-max-height"), "the floating monitor must receive the remaining vertical lane");
+assert.ok(resourceRuntime.includes("--agents-resource-monitor-width"), "the floating monitor must fit the available team monitor lane width");
+assert.ok(appStyles.includes(".resource-monitor-dock[data-placement=\"side\"][data-agents-progress=\"true\"]"), "the floating monitor must not spill into the conversation column");
 assert.ok(resourceRuntime.includes("window.innerHeight-railRect.bottom-18-16"), "the floating monitor must start below the full-height team dock with a 16px gap");
 assert.ok(!resourceRuntime.includes("setProperty(\"--agents-resource-monitor-rail-max-height\""), "the resource dock must not reduce the team monitor height");
 assert.ok(appStyles.includes(".resource-monitor-dock[data-agents-progress=\"true\"].is-expanded"), "the floating monitor must scroll inside its available lane");
