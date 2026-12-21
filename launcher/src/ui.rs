@@ -17,11 +17,11 @@ use crate::updater::{self, ReleaseInfo, UpdateCheck};
 const WEB_INTERFACE_URL: &str = "https://kaio2571.github.io/IAlocal/";
 const INSTALL_GUIDE_URL: &str =
     "https://github.com/kaio2571/IAlocal/blob/main/docs/native-launcher.md#primeiro-acesso";
-// GTK size requests are content widths. The shared 10px horizontal padding
-// produces the WebUI's 76px compact rail and 250px expanded sidebar.
+// Content width plus 20px of GTK chrome (10px left + 9px right + 1px divider)
+ // produces the WebUI's exact 76px compact rail and 250px expanded sidebar.
 const SIDEBAR_COLLAPSED_WIDTH: i32 = 56;
 const SIDEBAR_EXPANDED_WIDTH: i32 = 230;
-const SIDEBAR_HORIZONTAL_PADDING: i32 = 10;
+const SIDEBAR_LAYOUT_CHROME: i32 = 20;
 const SIDEBAR_ANIMATION_MS: u64 = 220;
 
 #[derive(Debug)]
@@ -1254,7 +1254,7 @@ fn animate_sidebar_width<F>(
 
     let current_width = sidebar.width();
     let start_width = if current_width > 0 {
-        current_width.saturating_sub(SIDEBAR_HORIZONTAL_PADDING * 2)
+        current_width.saturating_sub(SIDEBAR_LAYOUT_CHROME)
     } else {
         SIDEBAR_COLLAPSED_WIDTH
     };
@@ -1350,7 +1350,7 @@ fn sidebar_target_width(expanded: bool) -> i32 {
 }
 
 fn sidebar_outer_width(expanded: bool) -> i32 {
-    sidebar_target_width(expanded) + SIDEBAR_HORIZONTAL_PADDING * 2
+    sidebar_target_width(expanded) + SIDEBAR_LAYOUT_CHROME
 }
 
 fn sync_sidebar_state(
