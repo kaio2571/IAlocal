@@ -129,8 +129,8 @@ install -Dm644 launcher/data/io.github.kaio2571.IAlocalLauncher.svg \
 sudo install -Dm644 launcher/data/ialocal-brand-mark.svg \
   /usr/share/ialocal-launcher/brand-mark.svg
 for icon in activity book-open brain code cpu file-code hard-drive house info layout-dashboard library message-circle monitor panel-left-close panel-left-open settings shopping-bag users; do
-  sudo install -Dm644 "launcher/data/icons/$icon.svg" \
-    "/usr/share/icons/hicolor/scalable/actions/$icon-symbolic.svg"
+  install -Dm644 "launcher/data/icons/$icon.svg" \
+    "$HOME/.local/share/icons/hicolor/scalable/actions/$icon-symbolic.svg"
 done
 ```
 
