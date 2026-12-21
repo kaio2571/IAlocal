@@ -16,11 +16,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
-const RELEASE_API_URL: &str =
-    "https://api.github.com/repos/kaio2571/IAlocal/releases?per_page=100";
+const RELEASE_API_URL: &str = "https://api.github.com/repos/kaio2571/IAlocal/releases?per_page=100";
 const RELEASE_TAG_PREFIX: &str = "launcher-v";
-const RELEASE_DOWNLOAD_PREFIX: &str =
-    "https://github.com/kaio2571/IAlocal/releases/download/";
+const RELEASE_DOWNLOAD_PREFIX: &str = "https://github.com/kaio2571/IAlocal/releases/download/";
 const MAX_RELEASE_JSON_BYTES: usize = 1024 * 1024;
 const MAX_CHECKSUM_BYTES: u64 = 4096;
 const MAX_PACKAGE_BYTES: u64 = 150 * 1024 * 1024;
@@ -91,7 +89,9 @@ fn installed_package_version() -> Result<String, String> {
         .args(["-Q", "ialocal-launcher"])
         .stdin(Stdio::null())
         .output()
-        .map_err(|_| "Não foi possível executar pacman para identificar a versão instalada.".to_string())?;
+        .map_err(|_| {
+            "Não foi possível executar pacman para identificar a versão instalada.".to_string()
+        })?;
 
     if !output.status.success() {
         return Err("O Launcher não está instalado como pacote pacman; a atualização integrada exige a instalação oficial do pacote Arch.".to_string());
@@ -105,11 +105,13 @@ fn current_package_version() -> Result<String, String> {
     match installed_package_version() {
         Ok(version) => Ok(version),
         Err(_) => {
-            let build_version = option_env!("IALOCAL_LAUNCHER_PACKAGE_VERSION")
-                .unwrap_or("0.1.0-0");
+            let build_version =
+                option_env!("IALOCAL_LAUNCHER_PACKAGE_VERSION").unwrap_or("0.1.0-0");
             PackageVersion::parse(build_version)
                 .map(|_| build_version.to_string())
-                .ok_or_else(|| "Não foi possível determinar a versão atual do Launcher.".to_string())
+                .ok_or_else(|| {
+                    "Não foi possível determinar a versão atual do Launcher.".to_string()
+                })
         }
     }
 }
@@ -128,13 +130,15 @@ fn parse_package_query(output: &str) -> Option<String> {
 
 pub fn check_for_update() -> Result<UpdateCheck, String> {
     let current_version = current_package_version()?;
-    let current = PackageVersion::parse(&current_version)
-        .ok_or_else(|| "A versão instalada não segue o formato esperado pelo pacote Arch.".to_string())?;
+    let current = PackageVersion::parse(&current_version).ok_or_else(|| {
+        "A versão instalada não segue o formato esperado pelo pacote Arch.".to_string()
+    })?;
 
     let response = request_release_metadata()?;
     let release = parse_release_list(&response)?;
-    let latest = PackageVersion::parse(&release.latest_version)
-        .ok_or_else(|| "A versão publicada não segue o formato esperado pelo pacote Arch.".to_string())?;
+    let latest = PackageVersion::parse(&release.latest_version).ok_or_else(|| {
+        "A versão publicada não segue o formato esperado pelo pacote Arch.".to_string()
+    })?;
 
     match latest.cmp(&current) {
         Ordering::Greater => Ok(UpdateCheck::Available(release)),
@@ -211,7 +215,10 @@ fn parse_release_list(payload: &Value) -> Result<ReleaseInfo, String> {
         })
         .max_by_key(|(version, _)| *version)
         .map(|(_, release)| release)
-        .ok_or_else(|| "Ainda não existe uma versão estável do Launcher publicada para atualização.".to_string())?;
+        .ok_or_else(|| {
+            "Ainda não existe uma versão estável do Launcher publicada para atualização."
+                .to_string()
+        })?;
 
     parse_release(selected)
 }
@@ -273,7 +280,9 @@ fn validated_asset_url(
         .ok_or_else(|| format!("O GitHub não forneceu a URL de {expected_name}."))?;
     let expected_url = format!("{release_prefix}{expected_name}");
     if url != expected_url {
-        return Err(format!("A URL publicada para {expected_name} não corresponde ao canal oficial."));
+        return Err(format!(
+            "A URL publicada para {expected_name} não corresponde ao canal oficial."
+        ));
     }
     Ok(url.to_string())
 }
@@ -291,7 +300,9 @@ pub fn install_update(release: &ReleaseInfo) -> Result<(), String> {
     validate_package_filename(&release.package_name, &release.latest_version)?;
     let temporary = TemporaryUpdateDirectory::create()?;
     let package_path = temporary.path.join(&release.package_name);
-    let checksum_path = temporary.path.join(format!("{}.sha256", release.package_name));
+    let checksum_path = temporary
+        .path
+        .join(format!("{}.sha256", release.package_name));
 
     download_to_file(
         &release.package_url,
@@ -333,7 +344,9 @@ fn download_to_file(
     maximum_bytes: u64,
     timeout_seconds: &str,
 ) -> Result<(), String> {
-    if !url.starts_with(RELEASE_DOWNLOAD_PREFIX) || url.bytes().any(|byte| byte.is_ascii_whitespace()) {
+    if !url.starts_with(RELEASE_DOWNLOAD_PREFIX)
+        || url.bytes().any(|byte| byte.is_ascii_whitespace())
+    {
         return Err("A origem do download não pertence ao canal oficial.".to_string());
     }
 
@@ -353,13 +366,7 @@ fn download_to_file(
             "--max-filesize",
         ])
         .arg(maximum_size)
-        .args([
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--output",
-        ])
+        .args(["--proto", "=https", "--proto-redir", "=https", "--output"])
         .arg(destination)
         .arg("--")
         .arg(url)
@@ -373,10 +380,7 @@ fn download_to_file(
 
     let metadata = fs::symlink_metadata(destination)
         .map_err(|_| "O arquivo baixado não foi encontrado.".to_string())?;
-    if !metadata.file_type().is_file()
-        || metadata.len() == 0
-        || metadata.len() > maximum_bytes
-    {
+    if !metadata.file_type().is_file() || metadata.len() == 0 || metadata.len() > maximum_bytes {
         return Err("O arquivo baixado está vazio ou excede o limite de tamanho.".to_string());
     }
     Ok(())
@@ -431,7 +435,9 @@ fn verify_package_metadata(package_path: &Path, expected_version: &str) -> Resul
         .arg(package_path)
         .stdin(Stdio::null())
         .output()
-        .map_err(|_| "Não foi possível executar pacman para validar o pacote baixado.".to_string())?;
+        .map_err(|_| {
+            "Não foi possível executar pacman para validar o pacote baixado.".to_string()
+        })?;
     if !output.status.success() {
         return Err("O arquivo baixado não é um pacote Arch válido.".to_string());
     }
@@ -454,7 +460,10 @@ fn install_package(package_path: &Path) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| "pkexec não está disponível. Instale e configure o polkit para autorizar a atualização.".to_string())?;
+        .map_err(|_| {
+            "pkexec não está disponível. Instale e configure o polkit para autorizar a atualização."
+                .to_string()
+        })?;
 
     let started = Instant::now();
     loop {
@@ -498,9 +507,9 @@ impl TemporaryUpdateDirectory {
         let mut builder = DirBuilder::new();
         builder.recursive(false);
         builder.mode(0o700);
-        builder
-            .create(&path)
-            .map_err(|_| "Não foi possível criar o diretório temporário privado da atualização.".to_string())?;
+        builder.create(&path).map_err(|_| {
+            "Não foi possível criar o diretório temporário privado da atualização.".to_string()
+        })?;
 
         Ok(Self { path })
     }
@@ -543,12 +552,15 @@ mod tests {
 
     #[test]
     fn package_version_comparison_uses_numeric_components_and_pkgrel() {
-        assert!(PackageVersion::parse("0.1.0-20").unwrap()
-            > PackageVersion::parse("0.1.0-19").unwrap());
-        assert!(PackageVersion::parse("0.2.0-1").unwrap()
-            > PackageVersion::parse("0.1.9-99").unwrap());
-        assert!(PackageVersion::parse("0.1.0-19").unwrap()
-            < PackageVersion::parse("0.1.1-1").unwrap());
+        assert!(
+            PackageVersion::parse("0.1.0-20").unwrap() > PackageVersion::parse("0.1.0-19").unwrap()
+        );
+        assert!(
+            PackageVersion::parse("0.2.0-1").unwrap() > PackageVersion::parse("0.1.9-99").unwrap()
+        );
+        assert!(
+            PackageVersion::parse("0.1.0-19").unwrap() < PackageVersion::parse("0.1.1-1").unwrap()
+        );
     }
 
     #[test]
@@ -564,10 +576,7 @@ mod tests {
             parse_package_query("ialocal-launcher 0.1.0-19\n"),
             Some("0.1.0-19".to_string())
         );
-        assert_eq!(
-            parse_package_query("another-package 0.1.0-19\n"),
-            None
-        );
+        assert_eq!(parse_package_query("another-package 0.1.0-19\n"), None);
     }
 
     #[test]
@@ -618,7 +627,9 @@ mod tests {
         let entry = format!("{digest}  {package}");
         assert!(checksum_digest(&entry, package).is_some());
         assert!(checksum_digest(&entry, "another-file.pkg.tar.zst").is_none());
-        assert!(checksum_digest("not-a-digest  package.pkg.tar.zst", "package.pkg.tar.zst").is_none());
+        assert!(
+            checksum_digest("not-a-digest  package.pkg.tar.zst", "package.pkg.tar.zst").is_none()
+        );
     }
 }
 
