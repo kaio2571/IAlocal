@@ -79,7 +79,7 @@ assert.ok(page.includes('class="chat-main-column agents-main-column"'), "the Age
 assert.ok(page.includes('class="chat-runtime-dock agents-team-monitor-dock agents-team-progress agents-team-progress-rail" aria-label="Monitor da equipe" hidden'), "the team monitor must start hidden until a real session exists");
 assert.ok(page.includes('id="agentTeamProgressEmpty"'), "the dock must retain its accessible fallback placeholder");
 assert.ok(styles.includes('grid-template-areas: "conversation monitor"'), "desktop Agents must mirror the two-track Chat workbench when monitoring a session");
-assert.ok(styles.includes('grid-template-areas:\\n      "conversation"\\n      "monitor";'), "compact layouts must stack the team monitor below the chat");
+assert.ok(/grid-template-areas:\s*"conversation"\s*"monitor";/.test(styles), "compact layouts must stack the team monitor below the chat");
 assert.ok(styles.includes("grid-template-columns: minmax(0, 1.08fr) minmax(320px, .92fr);"), "desktop Agents must reuse the Chat column proportions");
 assert.ok(styles.includes(".agents-team-monitor-dock"), "the team monitor must be styled as a Chat right dock");
 assert.ok(styles.includes("height: 50dvh;"), "the active team monitor must occupy half the viewport height");
