@@ -403,8 +403,8 @@ assert.match(app, /CHAT_MODEL_SWITCH_URL/, "model selection must use the Agent l
 assert.match(app, /Equipe IAlocal · 5 especialistas/, "the five-specialist pack must appear as one model in Chat");
 assert.match(app, /preference==="agent-pack"/, "Chat must persist selection of the virtual development pack");
 assert.match(app, /agentPackSelected/, "Chat must recognize the pack and disable unsupported attachment flow");
-assert.match(app, /development_pack_file_generation_unsupported|development_pack_attachments_unsupported/,
-  "the Agent must explicitly reject unsupported file-generation and attachment flows for this first pack version");
+assert.match(app, /A equipe de desenvolvimento ainda não recebe anexos/i,
+  "Chat must explain that attachments are not supported by this first pack version");
 assert.match(app, /applyChatModelSelection/, "the new model must become selected only after release confirmation");
 assert.match(app, /modelSwitching/, "the composer must be locked while the previous model is being unloaded");
 assert.match(app, /chat_runtime_generation_busy/, "a failed safe switch must preserve the previous selection");
