@@ -29,8 +29,8 @@ assert.ok(workspace.includes("recovered_after_restart"));
 assert.ok(workspace.includes('"conversation_id": item.get("conversation_id")'));
 assert.ok(runtime.includes("state.activeConversationId = String(session.conversation_id)"));
 assert.ok(runtime.includes('item.disabled = state.busy && item.dataset.deleteTeamConversationId === state.activeConversationId'));
-assert.ok(page.includes("team-chat-workspace-0.12.7"));
-assert.ok(page.includes("agents-responsive-1.11.0"));
+assert.ok(page.includes("team-chat-workspace-0.13.0"));
+assert.ok(page.includes("agents-responsive-1.12.0"));
 
 assert.match(runtime, /MINIMUM_AGENT_VERSION = "[0-9]+\.[0-9]+\.[0-9]+"/);
 assert.ok(runtime.includes("function renderTeamLiveProgress(session)"));
@@ -74,12 +74,21 @@ assert.ok(workspace.includes('session["status"] = "cancelled"'));
 assert.ok(workspace.includes("agent_team_cancelled"));
 
 
-assert.ok(styles.includes('grid-template-areas: "chat progress"'), "desktop progress rail must use a dedicated side column");
-assert.ok(styles.includes('grid-template-areas:\n    "progress"\n    "chat";'), "compact layouts must stack progress above the chat");
-assert.ok(styles.includes("grid-template-columns: minmax(0, 1fr) minmax(260px, clamp(260px, 23vw, 340px));"), "desktop chat must keep the available width beside a bounded progress rail");
-assert.ok(styles.includes("max-height: calc(100dvh - 180px);"), "desktop progress rail must remain bounded to the viewport");
-assert.ok(styles.includes("--agents-chat-workbench-gap"));
-assert.ok(styles.includes("width: 100%;\n  max-width: none;"), "the Agents workbench must not retain the old centered 50% width");
+assert.ok(page.includes('class="chat-workbench agents-chat-workbench has-team-progress"'), "Agents must use the shared Chat workbench and reserve the monitor column from first render");
+assert.ok(page.includes('class="chat-main-column agents-main-column"'), "the Agent conversation must live in the Chat main column");
+assert.ok(page.includes('class="chat-runtime-dock agents-team-monitor-dock agents-team-progress agents-team-progress-rail"'), "the team monitor must use the Chat right-side dock");
+assert.ok(page.includes('id="agentTeamProgressEmpty"'), "the persistent team dock must have a useful idle state");
+assert.ok(!page.includes('id="agentTeamProgress" class="chat-runtime-dock agents-team-monitor-dock agents-team-progress agents-team-progress-rail" hidden'), "the team monitor must not disappear while idle");
+assert.ok(styles.includes('grid-template-areas: "conversation monitor"'), "desktop Agents must mirror the two-track Chat workbench beside the global navigation");
+assert.ok(styles.includes('grid-template-areas:\n      "conversation"\n      "monitor";'), "compact layouts must stack the team monitor below the chat");
+assert.ok(styles.includes("grid-template-columns: minmax(0, 1.08fr) minmax(320px, .92fr);"), "desktop Agents must reuse the Chat column proportions");
+assert.ok(styles.includes(".agents-team-monitor-dock"), "the team monitor must be styled as a persistent right dock");
+assert.ok(styles.includes(".agents-team-progress-empty"), "the right dock must have an intentional empty state");
+assert.ok(styles.includes("width: calc(100% - 48px);"), "Agents must share the Chat content width contract");
+assert.ok(runtime.includes("section.hidden = false;"), "the team monitor must remain present when no task is active");
+assert.ok(runtime.includes("if (emptyState) emptyState.hidden = hasSessionDetails;"), "the monitor switches between idle and live content without removing the dock");
+assert.ok(runtime.includes("chatPanel.hidden = state.historyViewOpen;"), "history replaces only the conversation, not the persistent team monitor");
+assert.ok(runtime.includes("const targetWidth = availableWidth;"), "history fills the Chat main column rather than using a centered half-width");
 assert.ok(styles.includes(".agents-team-live-progress"));
 assert.ok(styles.includes(".agents-team-live-phase"));
 assert.ok(styles.includes("is-cancelled"));
