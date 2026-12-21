@@ -621,7 +621,7 @@ mod tests {
 
         let mut payload = release_payload("0.1.0-20");
         payload["assets"].as_array_mut().unwrap().pop();
-        assert!(parse_release(&payload, "0.1.0-19").is_err());
+        assert!(parse_release(&payload).is_err());
     }
 
     #[test]
