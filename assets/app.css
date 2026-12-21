@@ -850,7 +850,22 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 @keyframes model-pull-indeterminate{0%{transform:translateX(-110%)}100%{transform:translateX(330%)}}
 .model-store-search-wrap{margin-bottom:14px}
 .model-store-search-wrap input{width:100%}
+.development-agent-pack-panel{border-color:#414141}
+.development-agent-pack-kicker{margin:0 0 6px;color:#a8a8a8;font-size:.56rem;font-weight:700;letter-spacing:.12em}
+.development-agent-pack-specialists{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.development-agent-pack-specialists>div{display:grid;gap:4px;min-width:0;padding:10px 12px;border:1px solid #303030;border-radius:5px;background:#0c0c0c}
+.development-agent-pack-specialists strong{color:#eee;font-size:.68rem;font-weight:650}
+.development-agent-pack-specialists span{color:var(--muted);font-size:.6rem;line-height:1.45}
+.development-agent-pack-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:13px;padding-top:12px;border-top:1px solid var(--line-soft)}
+.development-agent-pack-status{margin:0;color:#d7d7d7;font-size:.65rem;line-height:1.5}
+.development-agent-pack-note{margin:4px 0 0;color:var(--dim);font-size:.57rem;line-height:1.5}
+.development-agent-pack-install{min-width:170px;min-height:36px}
 .model-store-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(max-width:720px){
+  .development-agent-pack-specialists{grid-template-columns:minmax(0,1fr)}
+  .development-agent-pack-footer{align-items:stretch;flex-direction:column}
+  .development-agent-pack-install{width:100%}
+}
 .model-store-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;padding:15px;border:1px solid #303030;border-radius:6px;background:#0c0c0c}
 .model-store-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-width:0}
 .model-store-card-top strong{color:#eee;font:.76rem ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}
