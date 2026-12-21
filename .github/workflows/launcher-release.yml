@@ -8,6 +8,10 @@ on:
       - "packaging/arch/PKGBUILD"
       - "packaging/arch/.SRCINFO"
       - ".github/workflows/launcher-release.yml"
+  # Validate workflow changes before they reach the default branch.
+  pull_request:
+    paths:
+      - ".github/workflows/launcher-release.yml"
   # Allows an authorized maintainer to retry publication from main without creating tags locally.
   workflow_dispatch:
 
@@ -19,6 +23,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate-workflow:
+    name: Validate release workflow
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate workflow syntax and expressions
+        run: docker run --rm -v "$PWD:/repo" rhysd/actionlint:latest -color /repo/.github/workflows/launcher-release.yml
+
   build-arch-package:
     name: Build verified Arch package
     if: github.ref == 'refs/heads/main'
