@@ -1412,3 +1412,50 @@ body[data-page="agents"] .agents-team-monitor-footer {
     align-items: stretch;
   }
 }
+
+
+/* Normalize legacy grid-area assignments from app.css. The workbench now has
+   exactly two direct grid children: the conversation and the persistent dock. */
+@media (min-width: 851px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress .agents-main-column {
+    grid-area: conversation;
+    min-width: 0;
+  }
+
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress .agents-team-progress-rail {
+    grid-area: monitor;
+    position: sticky;
+    top: 76px;
+    align-self: start;
+    justify-self: stretch;
+    width: 100%;
+    min-width: 0;
+  }
+
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
+    grid-template-columns: minmax(330px, 1fr) minmax(310px, .9fr);
+    grid-template-areas: "conversation monitor";
+    grid-auto-columns: minmax(0, 0);
+    grid-auto-flow: row;
+  }
+}
+
+@media (min-width: 1240px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
+    grid-template-columns: minmax(0, 1.08fr) minmax(320px, .92fr);
+    grid-template-areas: "conversation monitor";
+  }
+}
+
+@media (max-width: 850px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress .agents-main-column {
+    grid-area: conversation;
+  }
+
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress .agents-team-progress-rail {
+    grid-area: monitor;
+    position: relative;
+    top: auto;
+    width: 100%;
+  }
+}
