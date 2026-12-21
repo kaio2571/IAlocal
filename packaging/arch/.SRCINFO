@@ -12,6 +12,7 @@ pkgbase = ialocal-launcher
 	depends = gtk4
 	depends = glib2
 	depends = hicolor-icon-theme
+	depends = librsvg
 	depends = curl
 	depends = coreutils
 	optdepends = polkit: desktop authentication for the integrated Launcher updater
