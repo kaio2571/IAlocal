@@ -299,9 +299,9 @@ const modelCatalog = new Function(
 
 const addedOllamaNames = [
   "qwen2.5-coder:1.5b","qwen2.5-coder:7b","starcoder2:7b","granite-code:3b",
-  "yi-coder:1.5b","phi4-mini:3.8b","llama3.2:3b","qwen3:8b"
+  "yi-coder:1.5b","phi4-mini:3.8b","llama3.2:3b","qwen3:8b","gpt-oss:20b"
 ];
-assert.equal(modelCatalog.length,51,"quick Ollama catalog must contain 20 existing and 31 additional entries");
+assert.equal(modelCatalog.length,52,"quick Ollama catalog must contain 20 existing and 32 additional entries");
 assert.equal(new Set(modelCatalog.map(item=>item.name)).size,modelCatalog.length,
   "Ollama model identifiers must be unique");
 for(const name of addedOllamaNames){
