@@ -62,6 +62,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     sidebar.set_margin_end(0);
 
     let brand = GtkBox::new(Orientation::Horizontal, 10);
+    brand.add_css_class("launcher-brand");
     brand.set_margin_start(7);
     brand.set_margin_bottom(14);
     let brand_mark = Image::from_icon_name("io.github.kaio2571.IAlocalLauncher");
@@ -80,6 +81,8 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     brand.append(&brand_mark);
     brand.append(&brand_copy);
     sidebar.append(&brand);
+
+    let sidebar_nav_rows = Rc::new(RefCell::new(Vec::<(GtkBox, Label)>::new()));
 
     let navigation_status = Label::new(Some("Navegação para as páginas oficiais do IAlocal."));
     navigation_status.set_xalign(0.0);
@@ -100,6 +103,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         ],
         Some("Início"),
         &navigation_status,
+        &sidebar_nav_rows,
     );
     append_nav_group(
         &sidebar,
@@ -133,6 +137,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         ],
         None,
         &navigation_status,
+        &sidebar_nav_rows,
     );
     append_nav_group(
         &sidebar,
@@ -197,10 +202,14 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     let sidebar_footer = GtkBox::new(Orientation::Vertical, 5);
     sidebar_footer.add_css_class("launcher-sidebar-footer");
-    let about_button = icon_text_button("info", "Sobre e licença");
+    let (about_button, about_row, about_label) =
+        icon_text_button_parts("info", "Sobre e licença");
     about_button.add_css_class("launcher-nav-button");
-    let guide_button = icon_text_button("book-open", "Guia de instalação");
+    sidebar_nav_rows.borrow_mut().push((about_row, about_label));
+    let (guide_button, guide_row, guide_label) =
+        icon_text_button_parts("book-open", "Guia de instalação");
     guide_button.add_css_class("launcher-nav-button");
+    sidebar_nav_rows.borrow_mut().push((guide_row, guide_label));
     sidebar_footer.append(&about_button);
     sidebar_footer.append(&guide_button);
     sidebar.append(&sidebar_footer);
@@ -712,6 +721,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                 &sidebar,
                 &toggle_on_enter,
                 &state_on_enter,
+                &sidebar_nav_rows,
                 &animation_on_enter,
             );
         }
@@ -727,6 +737,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                 &sidebar,
                 &toggle_on_leave,
                 &state_on_leave,
+                &sidebar_nav_rows,
                 &animation_on_leave,
             );
         }
@@ -745,6 +756,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                 &sidebar,
                 &toggle_on_focus,
                 &state_on_focus,
+                &sidebar_nav_rows,
                 &animation_on_focus,
             );
         }
@@ -760,6 +772,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                 &sidebar,
                 &toggle_on_focus_leave,
                 &state_on_focus_leave,
+                &sidebar_nav_rows,
                 &animation_on_focus_leave,
             );
         }
@@ -776,6 +789,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
             &sidebar_on_toggle,
             &toggle_on_toggle,
             &state_on_toggle,
+            &sidebar_nav_rows,
             &animation_on_toggle,
         );
     });
@@ -884,7 +898,8 @@ fn install_launcher_css() {
         border: 1px solid #223245; border-radius: 8px;
         background-color: #0f1824;
     }
-    .launcher-sidebar-connection-icon { color: #8e9db1; }
+    .launcher-sidebar-connection-icon { color: #8e9db1; opacity: 0; }
+    .launcher-sidebar.collapsed .launcher-sidebar-connection-icon { opacity: 1; }
     .launcher-sidebar.collapsed .launcher-sidebar-connection {
         justify-content: center;
         padding: 8px 4px;
@@ -977,6 +992,7 @@ fn append_nav_group(
     entries: &[(&str, &str, &'static str)],
     active: Option<&str>,
     status: &Label,
+    nav_rows: &Rc<RefCell<Vec<(GtkBox, Label)>>>,
 ) {
     let group = GtkBox::new(Orientation::Vertical, 3);
     group.add_css_class("launcher-nav-group");
@@ -990,7 +1006,11 @@ fn append_nav_group(
     group.append(&heading);
 
     for (icon, label, uri) in entries.iter().copied() {
-        let button = icon_text_button(icon, label);
+        let (button, row, label_widget) = icon_text_button_parts(icon, label);
+        row.set_halign(gtk4::Align::Center);
+        row.set_hexpand(false);
+        label_widget.set_visible(false);
+        nav_rows.borrow_mut().push((row, label_widget));
         button.add_css_class("launcher-nav-button");
         button.set_halign(gtk4::Align::Fill);
         button.set_hexpand(true);
@@ -1010,7 +1030,7 @@ fn lucide_icon(name: &str, pixel_size: i32) -> Image {
     icon
 }
 
-fn icon_text_button(icon: &str, label: &str) -> Button {
+fn icon_text_button_parts(icon: &str, label: &str) -> (Button, GtkBox, Label) {
     let button = Button::new();
     let row = GtkBox::new(Orientation::Horizontal, 11);
     row.add_css_class("launcher-nav-row");
@@ -1023,7 +1043,7 @@ fn icon_text_button(icon: &str, label: &str) -> Button {
     row.append(&icon);
     row.append(&label);
     button.set_child(Some(&row));
-    button
+    (button, row, label)
 }
 
 fn animate_sidebar_width(
@@ -1086,9 +1106,19 @@ fn sync_sidebar_state(
     sidebar: &GtkBox,
     toggle: &Button,
     state: &SidebarInteractionState,
+    nav_rows: &Rc<RefCell<Vec<(GtkBox, Label)>>>,
     animation_generation: &Rc<Cell<u64>>,
 ) {
     let expanded = state.is_expanded();
+    for (row, label) in nav_rows.borrow().iter() {
+        row.set_halign(if expanded {
+            gtk4::Align::Fill
+        } else {
+            gtk4::Align::Center
+        });
+        row.set_hexpand(expanded);
+        label.set_visible(expanded);
+    }
     if expanded {
         sidebar.remove_css_class("collapsed");
         toggle.set_child(Some(&lucide_icon("panel-left-close", 18)));
