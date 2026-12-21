@@ -157,7 +157,7 @@ assert.match(app, /item\?\.backend==="rustingstrata"\?"RustingStrata"/, "the mod
 assert.match(app, /rustingstrataSelected&&hasAttachments/, "the Chat must prevent unsupported attachments on RustingStrata");
 assert.match(app, /rustingstrataSelected/, "the Chat must recognize RustingStrata as an independent local backend");
 assert.match(app, /const structuredFileIntent=!imageRequested&&\(artifactEditIntent\|\|isChatFileCreationRequest\(effectiveContent,intentMessages\)\)/, "programming and file-creation intent must be detected separately from structured file assembly");
-assert.match(app, /const fileRequested=structuredFileIntent&&!localModelSelected&&!rustingstrataSelected/, "only backends with structured artifact support may enter the file-assembly endpoint");
+assert.match(app, /const fileRequested=structuredFileIntent&&!localModelSelected&&!rustingstrataSelected&&!agentPackSelected/, "only backends with structured artifact support may enter the file-assembly endpoint");
 assert.match(app, /const codeBlockRequested=structuredFileIntent&&!fileRequested/, "llama.cpp and RustingStrata must receive code-generation requests through normal chat");
 assert.doesNotMatch(app, /if\(\(localModelSelected\|\|rustingstrataSelected\)&&fileRequested\)/, "unsupported structured-file adapters must not reject ordinary programming requests");
 assert.match(app, /selected\.backend!=="rustingstrata"/, "Ollama-only requirements must not block a ready RustingStrata model");
@@ -197,9 +197,9 @@ assert.match(app, /mic: '<rect x="9" y="2" width="6" height="12" rx="3"/, "the m
 assert.match(app, /paperclip: '<path d=/, "the attachment icon must be bundled locally");
 assert.match(app, /function renderChatAttachments\(\)/);
 assert.match(app, /const CHAT_BACKEND_PREFERENCE_KEY = "ialocal\.chat\.backend\.v1"/, "the chat must retain an explicit backend choice");
-assert.match(app, /const chatBackendLabel=item=>item\?\.backend==="llama\.cpp"\?"llama\.cpp":item\?\.backend==="rustingstrata"\?"RustingStrata":"Ollama"/, "model picker must identify Ollama, llama.cpp and RustingStrata");
+assert.match(app, /const chatBackendLabel=item=>item\?\.backend==="agent-pack"\?"Equipe IAlocal · 5 especialistas":item\?\.backend==="llama\.cpp"\?"llama\.cpp":item\?\.backend==="rustingstrata"\?"RustingStrata":"Ollama"/, "model picker must identify the five-specialist pack, Ollama, llama.cpp and RustingStrata");
 assert.match(app, /preference==="rustingstrata"\?item\.backend==="rustingstrata"/, "an explicit RustingStrata backend choice must be retained");
-assert.match(app, /preference==="ollama"\?item\.backend!=="llama\.cpp"&&item\.backend!=="rustingstrata"/, "an explicit Ollama choice must not select another runtime");
+assert.match(app, /preference==="ollama"\?item\.backend!=="llama\.cpp"&&item\.backend!=="rustingstrata"&&item\.backend!=="agent-pack"/, "an explicit Ollama choice must not select llama.cpp, RustingStrata or the agent pack");
 assert.match(app, /selectedBackendLabel=chatBackendLabel\(selected\)/, "first-fragment progress must name the selected executor");
 assert.match(app, /Preparando sua resposta · "\+clock/, "the waiting message must stay user-friendly instead of exposing backend internals");
 assert.match(app, /modelActivityLabel="O modelo está elaborando a resposta"/, "Think activity must not look like an idle model");
@@ -400,6 +400,11 @@ assert.ok(fileCardsCss.includes("@container chat-main (max-width:760px)") &&
   "Chat toolbar groups must stack when the runtime preview narrows the workbench column");
 
 assert.match(app, /CHAT_MODEL_SWITCH_URL/, "model selection must use the Agent lifecycle switch endpoint");
+assert.match(app, /Equipe IAlocal · 5 especialistas/, "the five-specialist pack must appear as one model in Chat");
+assert.match(app, /preference==="agent-pack"/, "Chat must persist selection of the virtual development pack");
+assert.match(app, /agentPackSelected/, "Chat must recognize the pack and disable unsupported attachment flow");
+assert.match(app, /A equipe de desenvolvimento ainda não recebe anexos/i,
+  "Chat must explain that attachments are not supported by this first pack version");
 assert.match(app, /applyChatModelSelection/, "the new model must become selected only after release confirmation");
 assert.match(app, /modelSwitching/, "the composer must be locked while the previous model is being unloaded");
 assert.match(app, /chat_runtime_generation_busy/, "a failed safe switch must preserve the previous selection");

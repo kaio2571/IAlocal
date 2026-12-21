@@ -20,6 +20,10 @@ const installerVersion = installerSource.match(/^EXPECTED_AGENT_VERSION="([^"]+)
 assert.ok(agentVersion, "agent version must be declared");
 assert.ok(installerVersion, "installer expected version must be declared");
 assert.equal(installerVersion, agentVersion, "installer and agent versions must match");
+assert.equal(environmentManifest.agent_version, agentVersion,
+  "environment manifest and Agent versions must match");
+assert.ok(environmentManifest.agent_python_modules.includes("development_agent_pack.py"),
+  "installer manifest must include the five-specialist development pack");
 assert.ok(installerSource.includes('IALOCAL_AI_ROOT'));
 assert.ok(installerSource.includes('Executors/Ollama/models'));
 assert.ok(installerSource.includes('Providers'));

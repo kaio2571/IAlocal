@@ -300,23 +300,25 @@ const modelCatalog = new Function(
 const addedOllamaNames = [
   "qwen2.5-coder:1.5b","qwen2.5-coder:7b","starcoder2:7b","granite-code:3b",
   "yi-coder:1.5b","phi4-mini:3.8b","llama3.2:3b","qwen3:8b","gpt-oss:20b",
-  "nanbeige/Nanbeige4.3-3B:q6_k","nanbeige/Nanbeige4.3-3B:q4_k_m"
+  "nanbeige/Nanbeige4.3-3B:q6_k","nanbeige/Nanbeige4.3-3B:q4_k_m",
+  "gemma4:e4b-it-q4_K_M","granite4.2:8b",
+  "oamazonasgabriel/nemotron-nano-9b-v2:q4-km-16gbGPU","qwen3.5:4b"
 ];
-assert.equal(modelCatalog.length,54,"quick Ollama catalog must contain 20 existing and 34 additional entries");
+assert.equal(modelCatalog.length,58,"quick Ollama catalog must contain 20 existing and 38 additional entries");
 assert.equal(new Set(modelCatalog.map(item=>item.name)).size,modelCatalog.length,
   "Ollama model identifiers must be unique");
 for(const name of addedOllamaNames){
   const item=modelCatalog.find(candidate=>candidate.name===name);
   assert.ok(item,name+" must exist in the quick Ollama catalog");
   assert.ok(item.license,name+" must declare its publisher license");
-  const expectedOllamaPrefix=name.startsWith("nanbeige/")?"https://ollama.com/nanbeige/":"https://ollama.com/library/";
+  const expectedOllamaPrefix=name.startsWith("nanbeige/")?"https://ollama.com/nanbeige/":name.startsWith("oamazonasgabriel/")?"https://ollama.com/oamazonasgabriel/":"https://ollama.com/library/";
   assert.ok(item.source&&item.source.startsWith(expectedOllamaPrefix),
     name+" must point to its verified official Ollama model page");
   assert.ok(item.downloadSizeLabel,name+" must expose its published artifact size");
   assert.ok(item.requirements&&item.requirements.ramGb>0&&item.requirements.vramGb>0,
     name+" must have explicit estimated RAM and VRAM requirements");
   assert.equal(item.requirements.cpuFallback,true,name+" must allow CPU/offload fallback");
-  const expectedInitialContext = name==="gpt-oss:20b" ? 4096 : 8192;
+  const expectedInitialContext = ["gpt-oss:20b","gemma4:e4b-it-q4_K_M","granite4.2:8b","oamazonasgabriel/nemotron-nano-9b-v2:q4-km-16gbGPU","qwen3.5:4b"].includes(name) ? 4096 : 8192;
   assert.equal(item.requirements.contextTokens,expectedInitialContext,name+" must use its conservative initial context");
   assert.ok(item.maxContextTokens>=item.requirements.contextTokens,
     name+" must separate maximum published context from initial context");
@@ -330,6 +332,14 @@ assert.equal(nanbeigeQ6.requirements.ramGb,6.5);
 assert.equal(nanbeigeQ6.requirements.vramGb,4.8);
 assert.equal(nanbeigeQ4.requirements.ramGb,5.0);
 assert.equal(nanbeigeQ4.requirements.vramGb,3.5);
+
+for(const name of ["gemma4:e4b-it-q4_K_M","granite4.2:8b","oamazonasgabriel/nemotron-nano-9b-v2:q4-km-16gbGPU","qwen3.5:4b"]){
+  const entry=modelCatalog.find(item=>item.name===name);
+  assert.equal(entry.requirements.contextTokens,4096,name+" must start with a conservative 4K context");
+  assert.equal(entry.requirements.amdBackendUnverified,true,name+" must not imply validated AMD/Vulkan execution");
+}
+assert.match(modelCatalog.find(item=>item.name==="oamazonasgabriel/nemotron-nano-9b-v2:q4-km-16gbGPU").description,/comunitária/i,
+  "Nemotron community quantization must be identified honestly");
 
 
 const addedModels=modelCatalog.filter(item=>addedOllamaNames.includes(item.name));

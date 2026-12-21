@@ -36,6 +36,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 import dependency_manager
+import development_agent_pack
 import generation_guard
 import artifact_validator
 import artifact_editing
@@ -78,7 +79,7 @@ import model_runtime_lifecycle
 import launcher_bridge
 import openani_runtime
 
-VERSION = "0.31.65"
+VERSION = "0.31.66"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -1197,6 +1198,14 @@ def _validate_chat_switch_target(model: Any) -> tuple[str, str]:
     """
     if not isinstance(model, str) or not model or len(model) > 512:
         raise ValueError("invalid_chat_model")
+    if model == development_agent_pack.PACK_ID:
+        models, online = _ollama_api()
+        if not online:
+            raise ConnectionError("ollama_unavailable")
+        entry = development_agent_pack.model_entry(models, online=online)
+        if entry.get("ready") is not True:
+            raise FileNotFoundError("development_pack_models_missing")
+        return model, "agent-pack"
     if model.startswith(rustingstrata_runtime.MODEL_PREFIX):
         if any(item.get("name") == model and item.get("ready") is True
                for item in rustingstrata_runtime.chat_models()):
@@ -1300,6 +1309,13 @@ def _stop_nonselected_managed_runtimes(
 
 def _chat_kv_cache_policy(backend: str, ai_root: Path) -> dict[str, Any]:
     """Report real backend controls without claiming Ollama can pin KV to host RAM."""
+    if backend == "agent-pack":
+        return {
+            "placement": "backend_managed_sequential",
+            "max_resident_models": 1,
+            "unload": "keep_alive=0",
+            "context_tokens_per_specialist": development_agent_pack.CONTEXT_TOKENS,
+        }
     if backend == "llama.cpp":
         state = llama_cpp_runtime.LlamaCppRuntimeManager(ai_root).status()
         capacity = state.get("capacity_preflight") if isinstance(state.get("capacity_preflight"), dict) else {}
@@ -1666,6 +1682,7 @@ def ollama_chat_models() -> dict[str, Any]:
         )
         rustingstrata_models = []
     models.extend(rustingstrata_models)
+    models.append(development_agent_pack.model_entry(api_models, online=online))
     models = sorted(models, key=lambda item: item["name"].lower())
     return {
         "online": online,
@@ -1681,6 +1698,7 @@ def ollama_chat_models() -> dict[str, Any]:
             "chat_artifact_edits": True,
             "llama_cpp_chat": True,
             "rustingstrata_chat": True,
+            "multi_model_agent_packs": True,
         },
     }
 
@@ -1819,6 +1837,7 @@ def ollama_chat(
     think: bool | None = None,
     on_chunk: Callable[[str, dict[str, Any] | None], None] | None = None,
     tools: list[dict[str, Any]] | None = None,
+    keep_alive: str | int = "5m",
     _empty_retry: bool = False,
 ) -> dict[str, Any]:
     """Generate a local chat response; optionally enable validated Ollama tool calls."""
@@ -1926,6 +1945,11 @@ def ollama_chat(
         raise ValueError("last_tool_turn_message_invalid")
     if not isinstance(_empty_retry, bool):
         raise ValueError("invalid_empty_retry_state")
+    if isinstance(keep_alive, bool) or not (
+        (isinstance(keep_alive, int) and keep_alive == 0)
+        or (isinstance(keep_alive, str) and re.fullmatch(r"-?\d+(?:ms|s|m|h)?", keep_alive))
+    ):
+        raise ValueError("invalid_keep_alive")
 
     available_models, online = _ollama_api()
     if not online:
@@ -1938,7 +1962,7 @@ def ollama_chat(
         "model": model,
         "messages": normalized,
         "stream": on_chunk is not None,
-        "keep_alive": "5m",
+        "keep_alive": keep_alive,
     }
     if think is not None:
         if not isinstance(think, bool):
@@ -2013,6 +2037,7 @@ def ollama_chat(
             think=False,
             on_chunk=on_chunk,
             tools=normalized_tools,
+            keep_alive=keep_alive,
             _empty_retry=True,
         )
         metrics = recovered.get("metrics") if isinstance(recovered.get("metrics"), dict) else {}
@@ -6240,6 +6265,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                 is_rustingstrata = (
                     isinstance(model, str) and model.startswith(rustingstrata_runtime.MODEL_PREFIX)
                 )
+                is_agent_pack = isinstance(model, str) and model == development_agent_pack.PACK_ID
+                if is_agent_pack and is_files:
+                    emit({"type": "error", "error": "development_pack_file_generation_unsupported"})
+                    return
                 if is_llama_cpp and is_files:
                     emit({"type": "error", "error": "llama_file_generation_unsupported"})
                     return
@@ -6254,6 +6283,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                     return
                 if is_rustingstrata and attachment_ids:
                     emit({"type": "error", "error": "rustingstrata_attachments_unsupported"})
+                    return
+                if is_agent_pack and attachment_ids:
+                    emit({"type": "error", "error": "development_pack_attachments_unsupported"})
                     return
                 if is_llama_cpp:
                     llama_model_info = next(
@@ -6326,7 +6358,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     emit({"type": "attachment_context", "context": attachment_context})
                 adaptive_chat_result = None
                 if (
-                    not is_files
+                    not is_files and not is_agent_pack
                     and isinstance(payload.get("conversation_id"), str)
                 ):
                     def adaptive_status(message: str) -> None:
@@ -6351,6 +6383,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                 if is_rustingstrata:
                     emit({"type": "status", "phase": "model_ready",
                           "message": "Servidor RustingStrata conectado. Estou organizando o pedido."})
+                elif is_agent_pack:
+                    emit({"type": "status", "phase": "model_ready",
+                          "message": "Equipe de desenvolvimento selecionada. Cinco especialistas serão carregados sequencialmente."})
+                    avatar_control = False
                 elif not is_llama_cpp:
                     model_loaded = ollama_model_is_loaded(model)
                     if model_loaded is True:
@@ -6401,6 +6437,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     emit({"type": "complete", "result": result})
                 else:
                     backend_label = (
+                        "IAlocal · 5 especialistas" if is_agent_pack else
                         "llama.cpp" if is_llama_cpp else
                         "RustingStrata" if is_rustingstrata else "Ollama"
                     )
@@ -6408,8 +6445,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                         emit({"type": "status", "phase": "generating", "backend": backend_label,
                               "message": "Preparando sua resposta."})
                     guard = generation_guard.GenerationGuard(
-                        max_seconds=float(think_profile["max_seconds"]) if think else 600.0,
-                        idle_seconds=float(think_profile["idle_seconds"]) if think else 90.0,
+                        max_seconds=(max(1800.0, float(think_profile["max_seconds"])) if is_agent_pack
+                                     else float(think_profile["max_seconds"]) if think else 600.0),
+                        idle_seconds=(max(180.0, float(think_profile["idle_seconds"])) if is_agent_pack
+                                      else float(think_profile["idle_seconds"]) if think else 90.0),
                     )
                     def chunk(delta: str, metadata: dict[str, Any] | None) -> None:
                         if metadata and metadata.get("channel") == "thinking":
@@ -6459,6 +6498,39 @@ class AgentHandler(BaseHTTPRequestHandler):
                             "head": adaptive_chat_result.get("head"),
                             "metrics": adaptive_metrics or {},
                         }
+                    elif is_agent_pack:
+                        available_models, ollama_online = _ollama_api()
+                        if not ollama_online:
+                            raise ConnectionError("ollama_unavailable")
+
+                        def specialist_status(stage: dict[str, Any]) -> None:
+                            guard.touch()
+                            emit({
+                                "type": "status",
+                                "phase": "specialist",
+                                "step": int(stage.get("step") or 0),
+                                "total": int(stage.get("total") or 5),
+                                "specialist": str(stage.get("specialist") or "")[:120],
+                                "role": str(stage.get("role") or "")[:160],
+                                "message": str(stage.get("message") or "Executando especialista.")[:240],
+                            })
+
+                        def specialist_activity(_delta: str | None) -> None:
+                            guard.touch()
+
+                        result = development_agent_pack.run_pack(
+                            messages,
+                            available_models,
+                            generate=ollama_chat,
+                            on_status=specialist_status,
+                            on_activity=specialist_activity,
+                            think=think,
+                            timeout_per_model=max(240.0, think_timeout),
+                        )
+                        final_content = str(result.get("content") or "")
+                        if final_content:
+                            chunk(final_content, {"phase": "first_fragment"})
+                            chunk("", None)
                     elif is_llama_cpp:
                         ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                         def queued() -> None:
@@ -6553,6 +6625,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                 emit({"type": "error", "error": exc.code, "details": exc.details})
             except attachment_intelligence.IntelligenceIndexError as exc:
                 emit({"type": "error", "error": exc.code})
+            except development_agent_pack.DevelopmentAgentPackError as exc:
+                event = {"type": "error", "error": exc.code}
+                if exc.details:
+                    event["details"] = exc.details
+                emit(event)
             except RuntimeError as exc:
                 code = str(exc)
                 allowed = {"llama_model_not_validated", "llama_runtime_unavailable", "llama_runtime_busy", "llama_context_configuration_invalid",
