@@ -330,7 +330,13 @@ const zyphonCatalogHost=compatibility.normalizeHardware({
 for(const item of addedModels){
   const requirements={...item.requirements,amdBackendUnverified:item.requirements.vramGb>0};
   const fit=compatibility.evaluateModelFit(requirements,zyphonCatalogHost);
-  assert.notEqual(fit.fit,"red",item.name+" must not be marked physically incompatible on the Zyphon capacity profile");
+  if(item.name==="gpt-oss:20b"){
+    assert.equal(fit.fit,"red","gpt-oss:20b must be marked physically incompatible with Zyphon's 15 GiB RAM / 8 GiB VRAM profile");
+    assert.equal(fit.executionMode,"unavailable","CPU offload must not override insufficient physical system RAM");
+    assert.match(fit.reason,/capacidade física de RAM/i,"the incompatibility must identify the RAM capacity limit");
+  }else{
+    assert.notEqual(fit.fit,"red",item.name+" must not be marked physically incompatible on the Zyphon capacity profile");
+  }
   assert.equal(fit.backendUnverified,true,item.name+" must retain unverified AMD backend status");
 }
 
