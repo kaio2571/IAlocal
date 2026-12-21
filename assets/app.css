@@ -3196,6 +3196,12 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
 .resource-monitor-dock[data-placement="side"].is-expanded{
   width:min(440px,calc(100vw - 36px));
 }
+.resource-monitor-dock[data-placement="side"][data-agents-progress="true"]{
+  width:min(400px,var(--agents-resource-monitor-width,400px));
+}
+.resource-monitor-dock[data-placement="side"].is-expanded[data-agents-progress="true"]{
+  width:min(440px,var(--agents-resource-monitor-width,440px));
+}
 .resource-monitor-dock[data-placement="center"]{
   inset-inline-start:50%;inset-inline-end:auto;
   width:min(500px,calc(100vw - 28px));
