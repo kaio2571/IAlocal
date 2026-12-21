@@ -182,6 +182,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     sidebar_connection.add_css_class("launcher-sidebar-connection");
     let sidebar_connection_icon = lucide_icon("activity", 18);
     sidebar_connection_icon.add_css_class("launcher-sidebar-connection-icon");
+    sidebar_connection_icon.set_halign(gtk4::Align::Center);
     let sidebar_connection_copy = GtkBox::new(Orientation::Vertical, 5);
     sidebar_connection_copy.add_css_class("launcher-sidebar-connection-copy");
     let sidebar_connection_title = Label::new(Some("CONEXÃO LOCAL"));
@@ -886,7 +887,6 @@ fn install_launcher_css() {
         font-size: 12px;
     }
     .launcher-nav-button.active .launcher-nav-icon { color: #62c3ff; }
-    .launcher-sidebar.collapsed .launcher-brand { justify-content: center; padding-left: 0; padding-right: 0; }
     .launcher-sidebar.collapsed .launcher-brand-copy,
     .launcher-sidebar.collapsed .launcher-nav-group-title,
     .launcher-sidebar.collapsed .launcher-nav-label,
@@ -905,8 +905,6 @@ fn install_launcher_css() {
         padding-left: 0;
         padding-right: 0;
     }
-    .launcher-sidebar.collapsed .launcher-nav-row { justify-content: center; gap: 0; }
-    .launcher-sidebar.collapsed .launcher-nav-label { max-width: 0; }
     .launcher-sidebar-connection {
         min-height: 42px;
         padding: 11px;
@@ -916,7 +914,6 @@ fn install_launcher_css() {
     .launcher-sidebar-connection-icon { color: #8e9db1; opacity: 0; }
     .launcher-sidebar.collapsed .launcher-sidebar-connection-icon { opacity: 1; }
     .launcher-sidebar.collapsed .launcher-sidebar-connection {
-        justify-content: center;
         padding: 8px 4px;
         border-color: transparent;
         background-color: transparent;
@@ -1120,6 +1117,7 @@ impl SidebarCompactWidgets {
             gtk4::Align::Center
         });
         self.brand.set_hexpand(expanded);
+        self.brand.set_margin_start(if expanded { 7 } else { 0 });
         self.brand_copy.set_visible(expanded);
         self.connection_icon.set_visible(!expanded);
         self.connection_copy.set_visible(expanded);
