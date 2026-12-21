@@ -10159,9 +10159,10 @@ function setupFloatingResourceMonitor(){
       }
     }
 
-    // The Agent progress rail can share the monitor's horizontal lane. Limit
-    // its rendered height against the dock's actual top after composer avoidance
-    // has repositioned the fixed monitor, not against an estimated panel height.
+    // Keep the team monitor at its own 50vh target. When the floating
+    // resource monitor occupies the same horizontal lane, constrain the
+    // resource monitor to the space below the team rail instead of shrinking
+    // the team rail. Its content remains available through internal scrolling.
     const progressRail=page==="agents"&&hasTeamProgress&&workbench
       ?workbench.querySelector(".agents-team-progress-rail"):null;
     if(progressRail){
@@ -10169,12 +10170,14 @@ function setupFloatingResourceMonitor(){
       const railRect=progressRail.getBoundingClientRect();
       const overlapsHorizontally=dockRect.left<railRect.right&&dockRect.right>railRect.left;
       if(overlapsHorizontally){
-        const availableHeight=Math.max(0,Math.floor(dockRect.top-railRect.top-16));
-        document.body.style.setProperty("--agents-resource-monitor-rail-max-height",availableHeight+"px");
+        const availableHeight=Math.max(0,Math.floor(window.innerHeight-railRect.bottom-18-16));
+        document.body.style.setProperty("--agents-resource-monitor-max-height",availableHeight+"px");
       }else{
-        document.body.style.removeProperty("--agents-resource-monitor-rail-max-height");
+        document.body.style.removeProperty("--agents-resource-monitor-max-height");
       }
+      document.body.style.removeProperty("--agents-resource-monitor-rail-max-height");
     }else if(page==="agents"){
+      document.body.style.removeProperty("--agents-resource-monitor-max-height");
       document.body.style.removeProperty("--agents-resource-monitor-rail-max-height");
     }
   }
