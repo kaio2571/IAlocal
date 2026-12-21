@@ -1459,3 +1459,13 @@ body[data-page="agents"] .agents-team-monitor-footer {
     width: 100%;
   }
 }
+
+
+/* The shared resource widget can expand over the lower part of this lane.
+   Allow the team dock to shrink to the measured safe height; its own stage
+   remains scrollable so the specialist list and details stay reachable. */
+@media (min-width: 851px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress .agents-team-monitor-dock {
+    min-height: 0;
+  }
+}
