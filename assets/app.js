@@ -3355,7 +3355,7 @@ function setupChat(){
   let activeConversation=chatHistory.conversations.find(item=>item.id===chatHistory.activeId)||chatHistory.conversations[0]||createChatConversation(chatHistory.model||"");
   const state={model:activeConversation.model||chatHistory.model||"",messages:activeConversation.messages.slice(-40)};
   let pinnedChatImageReference=window.IAlocalChatImageGeneration?.normalizeImageEditSource(activeConversation.imageEditReference)||null;
-  const chatBackendLabel=item=>item?.backend==="llama.cpp"?"llama.cpp":item?.backend==="rustingstrata"?"RustingStrata":"Ollama";
+  const chatBackendLabel=item=>item?.backend==="agent-pack"?"Equipe IAlocal · 5 especialistas":item?.backend==="llama.cpp"?"llama.cpp":item?.backend==="rustingstrata"?"RustingStrata":"Ollama";
   if(imageEditStrengthSelect){
     const savedStrength=getImageGenerationSettings().chat_edit_strength||safeGet(CHAT_IMAGE_EDIT_STRENGTH_KEY);
     imageEditStrengthSelect.value=["0.30","0.42","0.60"].includes(savedStrength)?savedStrength:"0.30";
@@ -3967,11 +3967,13 @@ function setupChat(){
       name.textContent=item.label||item.name||"Modelo sem nome";
       const detail=document.createElement("small");
       const metadata=[chatBackendLabel(item),item.family,Number(item.size_bytes)>0?bytes(item.size_bytes):""].filter(Boolean);
-      detail.textContent=item.backend==="rustingstrata"&&item.readiness_cached
-        ?"Última confirmação preservada · processo ativo"
-        :item.backend==="rustingstrata"&&!item.ready
-          ?(item.availability_detail||metadata.join(" · ")||"Instalado, mas indisponível")
-          :(metadata.length?metadata.join(" · "):(item.ready?"Disponível localmente":"Instalado, mas indisponível"));
+      detail.textContent=item.backend==="agent-pack"
+        ?(item.availability_detail||"Pacote de cinco especialistas")
+        :item.backend==="rustingstrata"&&item.readiness_cached
+          ?"Última confirmação preservada · processo ativo"
+          :item.backend==="rustingstrata"&&!item.ready
+            ?(item.availability_detail||metadata.join(" · ")||"Instalado, mas indisponível")
+            :(metadata.length?metadata.join(" · "):(item.ready?"Disponível localmente":"Instalado, mas indisponível"));
       info.append(name,detail);
       const status=document.createElement("span");
       status.className="chat-model-option-status";
@@ -3999,7 +4001,7 @@ function setupChat(){
     }
     if(modelPickerButton)modelPickerButton.disabled=busy||modelSwitching;
     const currentModel=availableModels.find(item=>item.name===select.value);
-    const currentIsSpecialized=currentModel?.backend==="llama.cpp"||currentModel?.backend==="rustingstrata";
+    const currentIsSpecialized=currentModel?.backend==="llama.cpp"||currentModel?.backend==="rustingstrata"||currentModel?.backend==="agent-pack";
     if(attachmentButton)attachmentButton.disabled=busy||!ollamaOnline||!agentStreamingReady||currentIsSpecialized;
     if(attachmentInput)attachmentInput.disabled=busy||!ollamaOnline||!agentStreamingReady||currentIsSpecialized;
     if(modelPickerCurrent){
@@ -4743,13 +4745,15 @@ function setupChat(){
     const selected=availableModels.find(item=>item.name===select.value);
     const localModelSelected=selected?.backend==="llama.cpp";
     const rustingstrataSelected=selected?.backend==="rustingstrata";
+    const agentPackSelected=selected?.backend==="agent-pack";
     const chatModelReady=Boolean(selected&&selected.ready&&(localModelSelected||rustingstrataSelected||(ollamaOnline&&agentStreamingReady)));
     const hasAttachments=stagedAttachments.length>0||normalizeChatAttachmentReferences(activeConversation.attachments).length>0;
     const attachmentGateBlocked=hasAttachments&&!attachmentSupportReady;
     const imageRequested=isImageGenerationRequest(input.value,state.messages);
     const localRuntimeRestriction=Boolean(!imageRequested&&(
       (localModelSelected&&(hasAttachments||thinkEnabled))||
-      (rustingstrataSelected&&hasAttachments)
+      (rustingstrataSelected&&hasAttachments)||
+      (agentPackSelected&&hasAttachments)
     ));
     const contentReady=Boolean(input.value.trim()||hasAttachments);
     const imageAttachmentBlocked=imageRequested&&hasAttachments;
@@ -4757,9 +4761,11 @@ function setupChat(){
       (imageRequested?(!(imageGenerationReady||imageRuntimeCanStart||imageCppRuntimeCanStart)||imageAttachmentBlocked):(!chatModelReady||localRuntimeRestriction));
     input.disabled=busy||modelSwitching||(!chatModelReady&&!imageGenerationReady&&!imageRuntimeCanStart&&!imageCppRuntimeCanStart);
     if(attachmentGateBlocked)setNotice("Este IAlocal Agent não anunciou suporte a anexos. Atualize o Agent pela página Configuração antes de enviar arquivos.");
-    else if(localRuntimeRestriction)setNotice(selected?.backend==="rustingstrata"
-      ?"RustingStrata ainda não recebe anexos pelo adaptador do Chat. Remova os anexos ou selecione Ollama."
-      :"O adaptador llama.cpp não oferece anexos nem modo de raciocínio nesta versão. Remova os anexos e desative o modo de raciocínio para continuar.");
+    else if(localRuntimeRestriction)setNotice(selected?.backend==="agent-pack"
+      ?"A equipe de desenvolvimento ainda não recebe anexos nesta versão. Remova os anexos para continuar."
+      :selected?.backend==="rustingstrata"
+        ?"RustingStrata ainda não recebe anexos pelo adaptador do Chat. Remova os anexos ou selecione Ollama."
+        :"O adaptador llama.cpp não oferece anexos nem modo de raciocínio nesta versão. Remova os anexos e desative o modo de raciocínio para continuar.");
     else if(imageAttachmentBlocked)setNotice("A geração de imagens pelo Chat é texto-para-imagem. Remova os anexos ou use o Estúdio para outro fluxo.");
     select.disabled=busy||modelSwitching||availableModels.length===0;
     if(imageModelSelect)imageModelSelect.disabled=busy||!imageGenerationReady;
@@ -5433,7 +5439,8 @@ function setupChat(){
           const preference=safeGet(CHAT_BACKEND_PREFERENCE_KEY);
           const preferred=availableModels.find(item=>item.ready&&(
             preference==="rustingstrata"?item.backend==="rustingstrata":
-            preference==="ollama"?item.backend!=="llama.cpp"&&item.backend!=="rustingstrata":
+            preference==="agent-pack"?item.backend==="agent-pack":
+            preference==="ollama"?item.backend!=="llama.cpp"&&item.backend!=="rustingstrata"&&item.backend!=="agent-pack":
             preference==="llama.cpp"?item.backend==="llama.cpp":
             item.backend==="llama.cpp"
           ))||
@@ -5443,7 +5450,8 @@ function setupChat(){
           const savedMatchesPreference=saved&&(
             preference==="llama.cpp"?saved.backend==="llama.cpp":
             preference==="rustingstrata"?saved.backend==="rustingstrata":
-            preference==="ollama"?saved.backend!=="llama.cpp"&&saved.backend!=="rustingstrata":false
+            preference==="agent-pack"?saved.backend==="agent-pack":
+            preference==="ollama"?saved.backend!=="llama.cpp"&&saved.backend!=="rustingstrata"&&saved.backend!=="agent-pack":false
           );
           // Preserve the selected backend while allowing newly ready runtimes to appear.
           state.model=(savedMatchesPreference?saved:preferred).name;
@@ -5552,7 +5560,7 @@ function setupChat(){
     // Ollama owns structured artifact assembly and validation. Backends without
     // that contract still receive programming requests through normal chat and
     // return complete source code in Markdown code blocks.
-    const fileRequested=structuredFileIntent&&!localModelSelected&&!rustingstrataSelected;
+    const fileRequested=structuredFileIntent&&!localModelSelected&&!rustingstrataSelected&&!agentPackSelected;
     const artifactEditRequested=fileRequested&&artifactEditIntent;
     const codeBlockRequested=structuredFileIntent&&!fileRequested;
     const artifactEditContext=artifactEditRequested
@@ -6603,7 +6611,7 @@ function setupChat(){
       }
       select.value=activeModelName;
       saveChatState(state);
-      safeSet(CHAT_BACKEND_PREFERENCE_KEY,selected.backend==="llama.cpp"?"llama.cpp":selected.backend==="rustingstrata"?"rustingstrata":"ollama");
+      safeSet(CHAT_BACKEND_PREFERENCE_KEY,selected.backend==="agent-pack"?"agent-pack":selected.backend==="llama.cpp"?"llama.cpp":selected.backend==="rustingstrata"?"rustingstrata":"ollama");
       const released=Array.isArray(result.unloaded_ollama_models)?result.unloaded_ollama_models.length:0;
       const stopped=Array.isArray(result.stopped_runtimes)?result.stopped_runtimes:[];
       const started=Array.isArray(result.started_runtimes)?result.started_runtimes:[];
@@ -6621,7 +6629,7 @@ function setupChat(){
       if(Number(afterMemory.ram_available_bytes)>0)memoryReadout.push("RAM livre "+bytes(Number(afterMemory.ram_available_bytes)));
       if(Number(afterMemory.vram_available_bytes)>0)memoryReadout.push("VRAM livre "+bytes(Number(afterMemory.vram_available_bytes)));
       if(memoryReadout.length)memoryNote+=" Memória livre após a troca: "+memoryReadout.join(" · ")+".";
-      setNotice("Modelo selecionado. "+released+" runner(s) Ollama liberado(s)"+
+      setNotice((selected.backend==="agent-pack"?"Equipe de desenvolvimento selecionada. Os cinco especialistas serão carregados sob demanda. ":"Modelo selecionado. ")+released+" runner(s) Ollama liberado(s)"+
         (stopped.length?" · "+stopped.join(" e ")+" encerrado(s)":"")+
         (started.length?" · "+started.join(" e ")+" iniciado(s) e API confirmada":"")+
         ". Recursos anteriores verificados."+memoryNote);
@@ -7720,7 +7728,11 @@ const MODEL_STORE_CATALOG=[
   {name:"hf.co/bartowski/Qwen_Qwen3-4B-GGUF:Q8_0","displayName":"Qwen3-4B · Hybrid · Q8_0","family":"Qwen3 4B Hybrid","familyLabel":"Qwen3 · Híbrido Thinking/Não-Thinking · 4B · GGUF Q8_0","brand":"qwen","developer":"Alibaba · Qwen","reasoningMode":"hybrid","category":"Assistente geral","task":"Instruções · compreensão · matemática · programação · ferramentas","description":"Qwen3-4B oficial, quantizado em GGUF Q8_0 por bartowski. Modelo denso de 4,0B parâmetros. Esta variante funciona com modos thinking e não-thinking selecionáveis; o template permite alternar o raciocínio conforme a tarefa. Arquivo de 4.28 GB. Contexto nativo de 32.768 tokens; até 131.072 com YaRN; o catálogo inicia em 8K para controlar o KV cache.","parameters":"4,0B","architecture":"Qwen3","variant":"Q8_0 · GGUF","downloadSizeLabel":"4,28 GB · GGUF Q8_0","maxContextTokens":131072,"nativeContextTokens":32768,"license":"Apache-2.0","source":"https://huggingface.co/bartowski/Qwen_Qwen3-4B-GGUF","source_url":"https://huggingface.co/Qwen/Qwen3-4B","requirements":{"ramGb":8,"vramGb":5.8,"cpuFallback":true,"amdBackendUnverified":true,"quantization":"GGUF Q8_0 · 4,28 GB","contextTokens":8192}},
   {name:"nanbeige/Nanbeige4.3-3B:q6_k",displayName:"Nanbeige4.3 · 3B · Q6_K",family:"Nanbeige4.3",familyLabel:"Nanbeige4.3 · 3B · GGUF Q6_K",brand:"generic",developer:"Nanbeige LLM Lab",category:"Agentes e raciocínio",task:"Programação · agentes · pesquisa · uso de ferramentas",description:"Modelo agentic compacto baseado em Looped Transformer, com 3B de parâmetros não-embedding. Foi desenvolvido para programação, uso de ferramentas, tarefas profissionais, pesquisa e raciocínio. O template oferece modo Thinking e modo Non-Thinking de menor latência.",parameters:"3B · parâmetros não-embedding",architecture:"Looped Transformer",variant:"GGUF Q6_K · QAD + Online RL-QAT · KV alvo K q8_0 / V q5_1",downloadSizeLabel:"3.47 GiB · GGUF Q6_K",maxContextTokens:524288,nativeContextTokens:524288,license:"Apache-2.0",source:"https://ollama.com/nanbeige/Nanbeige4.3-3B",source_url:"https://huggingface.co/Nanbeige/Nanbeige4.3-3B-GGUF",requirement_notes:"Estimativa interna do IAlocal, não requisito oficial: checkpoint GGUF Q6_K de 3.47 GiB, runtime, ativações e contexto inicial conservador de 8K. O mantenedor recomenda Q6_K para dispositivos de 8–16 GB. A estimativa de VRAM não comprova execução AMD/Vulkan; CPU/offload permanece possível, com desempenho dependente da máquina.",requirements:{ramGb:6.5,vramGb:4.8,cpuFallback:true,amdBackendUnverified:true,quantization:"GGUF Q6_K · 3.47 GiB · KV alvo K q8_0 / V q5_1",contextTokens:8192}},
   {name:"nanbeige/Nanbeige4.3-3B:q4_k_m",displayName:"Nanbeige4.3 · 3B · Q4_K_M",family:"Nanbeige4.3",familyLabel:"Nanbeige4.3 · 3B · GGUF Q4_K_M",brand:"generic",developer:"Nanbeige LLM Lab",category:"Agentes e raciocínio",task:"Programação · agentes · pesquisa · uso de ferramentas",description:"Variante Q4_K_M do Nanbeige4.3-3B, um modelo agentic compacto baseado em Looped Transformer. Usa um checkpoint menor para reduzir a pressão de memória, preservando os recursos de Thinking, Non-Thinking e chamadas de ferramentas do modelo.",parameters:"3B · parâmetros não-embedding",architecture:"Looped Transformer",variant:"GGUF Q4_K_M · mixed precision + QAD · KV alvo K q5_1 / V q5_1",downloadSizeLabel:"2.60 GiB · GGUF Q4_K_M",maxContextTokens:524288,nativeContextTokens:524288,license:"Apache-2.0",source:"https://ollama.com/nanbeige/Nanbeige4.3-3B",source_url:"https://huggingface.co/Nanbeige/Nanbeige4.3-3B-GGUF",requirement_notes:"Estimativa interna do IAlocal, não requisito oficial: checkpoint GGUF Q4_K_M de 2.60 GiB, runtime, ativações e contexto inicial conservador de 8K. O mantenedor indica Q4_K_M para dispositivos de 8 GB ou janelas maiores. A estimativa de VRAM não comprova execução AMD/Vulkan; CPU/offload permanece possível, com desempenho dependente da máquina.",requirements:{ramGb:5,vramGb:3.5,cpuFallback:true,amdBackendUnverified:true,quantization:"GGUF Q4_K_M · 2.60 GiB · KV alvo K q5_1 / V q5_1",contextTokens:8192}}
-
+,
+  {name:"gemma4:e4b-it-q4_K_M",displayName:"Gemma 4 E4B IT · Q4_K_M",family:"Gemma 4",familyLabel:"Gemma 4 · E4B IT · Q4_K_M",brand:"google",developer:"Google DeepMind",category:"Programação e multimodal",task:"HTML · CSS · interfaces · raciocínio · visão",description:"Gemma 4 E4B IT quantizado Q4_K_M, variante multimodal com capacidade de raciocínio, programação e tarefas agênticas. Arquivo Ollama de 6,6 GB. O runtime inicia com contexto conservador para preservar margem de VRAM.",parameters:"7,52B + 478M projector",architecture:"Gemma 4 E4B",variant:"Q4_K_M",downloadSizeLabel:"6,6 GB · Q4_K_M",maxContextTokens:131072,license:"Apache-2.0",source:"https://ollama.com/library/gemma4",source_url:"https://huggingface.co/google/gemma-4-E4B-it",requirement_notes:"Estimativas internas de RAM/VRAM, não benchmark físico do Zyphon. Contexto inicial de 4K; compatibilidade AMD/Vulkan precisa ser medida.",requirements:{ramGb:10,vramGb:5.7,cpuFallback:true,amdBackendUnverified:true,quantization:"Q4_K_M · 6,6 GB",contextTokens:4096}},
+  {name:"granite4.2:8b",displayName:"IBM Granite 4.2 · 8B",family:"Granite 4.2",familyLabel:"IBM Granite 4.2 · 8B · Q4",brand:"ibm",developer:"IBM Granite",category:"Programação",task:"JavaScript · correção · ferramentas · raciocínio",description:"Granite 4.2 8B no tag Ollama padrão, normalmente distribuído em Q4_K_M de aproximadamente 5,3 GB. Modelo denso com suporte a tarefas de código, chamadas de ferramentas e raciocínio estendido.",parameters:"8,79B",architecture:"Granite 4.2",variant:"Tag Ollama padrão · Q4_K_M",downloadSizeLabel:"5,3 GB · Q4_K_M",maxContextTokens:131072,license:"Apache-2.0",source:"https://ollama.com/library/granite4.2",source_url:"https://huggingface.co/ibm-granite/granite-4.2-8b",requirement_notes:"Estimativas internas de RAM/VRAM, não benchmark físico do Zyphon. Contexto inicial de 4K; backend AMD/Vulkan não validado nesta GPU.",requirements:{ramGb:8,vramGb:4.8,cpuFallback:true,amdBackendUnverified:true,quantization:"Tag Ollama padrão · Q4_K_M · ~5,3 GB",contextTokens:4096}},
+  {name:"oamazonasgabriel/nemotron-nano-9b-v2:q4-km-16gbGPU",displayName:"Nemotron Nano 9B v2 · Q4_K_M comunitário",family:"Nemotron Nano 9B v2",familyLabel:"NVIDIA Nemotron Nano 9B v2 · Q4_K_M comunitário",brand:"nvidia",developer:"NVIDIA · conversão Ollama comunitária",category:"Auditoria de código",task:"Revisão · auditoria · raciocínio · segurança",description:"Conversão comunitária Q4_K_M do NVIDIA Nemotron Nano 9B v2. O preset publicado é orientado a GPU de 16 GB; não é uma quantização Ollama oficial da NVIDIA. No pacote IAlocal, a primeira execução será em CPU até validar offload parcial na RX 5700 XT.",parameters:"9B",architecture:"Nemotron Nano 9B v2",variant:"Q4_K_M · tag comunitária 16GBGPU",downloadSizeLabel:"≈6,5 GB · Q4_K_M comunitário",maxContextTokens:32768,license:"NVIDIA Open Model License",source:"https://ollama.com/oamazonasgabriel/nemotron-nano-9b-v2",source_url:"https://huggingface.co/nvidia/NVIDIA-Nemotron-Nano-9B-v2",requirement_notes:"Conversão comunitária com preset de GPU de 16 GB. O pacote IAlocal força execução CPU (num_gpu=0) até validação de um perfil AMD/Vulkan específico. Requisitos de memória são estimativas e devem ser confirmados na máquina.",requirements:{ramGb:10.8,vramGb:2,cpuFallback:true,amdBackendUnverified:true,quantization:"Q4_K_M comunitário · ~6,5 GB",contextTokens:4096}},
+  {name:"qwen3.5:4b",displayName:"Qwen3.5 · 4B",family:"Qwen3.5",familyLabel:"Qwen3.5 · 4B · Q4_K_M",brand:"qwen",developer:"Alibaba · Qwen",category:"Lógica e programação",task:"Lógica · implementação · matemática · ferramentas",description:"Qwen3.5 4B, modelo multimodal compacto com raciocínio, programação, matemática e uso de ferramentas. O tag Ollama de 4B ocupa aproximadamente 3,3–4,0 GB conforme a variante publicada.",parameters:"4,21B",architecture:"Qwen3.5",variant:"Q4_K_M · Ollama",downloadSizeLabel:"3,3–4,0 GB · Q4_K_M",maxContextTokens:262144,license:"Apache-2.0",source:"https://ollama.com/library/qwen3.5",source_url:"https://huggingface.co/Qwen/Qwen3.5-4B",requirement_notes:"Estimativas internas de RAM/VRAM, não benchmark físico do Zyphon. Contexto inicial de 4K; o contexto máximo publicado não é recomendação de execução nesta máquina.",requirements:{ramGb:6,vramGb:3.5,cpuFallback:true,amdBackendUnverified:true,quantization:"Q4_K_M · qwen3.5:4b",contextTokens:4096}},
 ];
 const MODEL_FIT_LABELS=window.IAlocalMediaCompatibility?.FIT_LABELS||{green:"Compatível · estimativa",yellow:"Limitado · estimativa",red:"Incompatível · estimativa",unknown:"Não verificado"};
 const MODEL_BRAND_ICONS={
