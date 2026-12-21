@@ -215,6 +215,15 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     sidebar_footer.append(&guide_button);
     sidebar.append(&sidebar_footer);
 
+    let sidebar_layout = Rc::new(SidebarCompactWidgets {
+        brand: brand.clone(),
+        brand_copy: brand_copy.clone(),
+        connection_icon: sidebar_connection_icon.clone(),
+        connection_copy: sidebar_connection_copy.clone(),
+        nav_rows: sidebar_nav_rows.clone(),
+    });
+    sidebar_layout.apply(false);
+
     let workspace = GtkBox::new(Orientation::Vertical, 0);
     workspace.add_css_class("launcher-workspace");
     workspace.set_hexpand(true);
@@ -712,6 +721,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     let motion = gtk4::EventControllerMotion::new();
     let state_on_enter = sidebar_state.clone();
+    let layout_on_enter = sidebar_layout.clone();
     let nav_rows_on_enter = sidebar_nav_rows.clone();
     let sidebar_on_enter = sidebar.downgrade();
     let toggle_on_enter = sidebar_toggle.clone();
@@ -723,12 +733,13 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                 &sidebar,
                 &toggle_on_enter,
                 &state_on_enter,
-                &nav_rows_on_enter,
+                &layout_on_enter,
                 &animation_on_enter,
             );
         }
     });
     let state_on_leave = sidebar_state.clone();
+    let layout_on_leave = sidebar_layout.clone();
     let nav_rows_on_leave = sidebar_nav_rows.clone();
     let sidebar_on_leave = sidebar.downgrade();
     let toggle_on_leave = sidebar_toggle.clone();
@@ -740,7 +751,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                 &sidebar,
                 &toggle_on_leave,
                 &state_on_leave,
-                &nav_rows_on_leave,
+                &layout_on_leave,
                 &animation_on_leave,
             );
         }
@@ -749,6 +760,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     let focus = gtk4::EventControllerFocus::new();
     let state_on_focus = sidebar_state.clone();
+    let layout_on_focus = sidebar_layout.clone();
     let nav_rows_on_focus = sidebar_nav_rows.clone();
     let sidebar_on_focus = sidebar.downgrade();
     let toggle_on_focus = sidebar_toggle.clone();
@@ -760,12 +772,13 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                 &sidebar,
                 &toggle_on_focus,
                 &state_on_focus,
-                &nav_rows_on_focus,
+                &layout_on_focus,
                 &animation_on_focus,
             );
         }
     });
     let state_on_focus_leave = sidebar_state.clone();
+    let layout_on_focus_leave = sidebar_layout.clone();
     let nav_rows_on_focus_leave = sidebar_nav_rows.clone();
     let sidebar_on_focus_leave = sidebar.downgrade();
     let toggle_on_focus_leave = sidebar_toggle.clone();
@@ -777,7 +790,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                 &sidebar,
                 &toggle_on_focus_leave,
                 &state_on_focus_leave,
-                &nav_rows_on_focus_leave,
+                &layout_on_focus_leave,
                 &animation_on_focus_leave,
             );
         }
@@ -785,6 +798,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     sidebar.add_controller(focus);
 
     let state_on_toggle = sidebar_state.clone();
+    let layout_on_toggle = sidebar_layout.clone();
     let nav_rows_on_toggle = sidebar_nav_rows.clone();
     let sidebar_on_toggle = sidebar.clone();
     let toggle_on_toggle = sidebar_toggle.clone();
@@ -795,7 +809,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
             &sidebar_on_toggle,
             &toggle_on_toggle,
             &state_on_toggle,
-            &nav_rows_on_toggle,
+            &layout_on_toggle,
             &animation_on_toggle,
         );
     });
@@ -1095,6 +1109,37 @@ fn animate_sidebar_width(
     });
 }
 
+struct SidebarCompactWidgets {
+    brand: GtkBox,
+    brand_copy: GtkBox,
+    connection_icon: Image,
+    connection_copy: GtkBox,
+    nav_rows: Rc<RefCell<Vec<(GtkBox, Label)>>>,
+}
+
+impl SidebarCompactWidgets {
+    fn apply(&self, expanded: bool) {
+        self.brand.set_halign(if expanded {
+            gtk4::Align::Fill
+        } else {
+            gtk4::Align::Center
+        });
+        self.brand.set_hexpand(expanded);
+        self.brand_copy.set_visible(expanded);
+        self.connection_icon.set_visible(!expanded);
+        self.connection_copy.set_visible(expanded);
+        for (row, label) in self.nav_rows.borrow().iter() {
+            row.set_halign(if expanded {
+                gtk4::Align::Fill
+            } else {
+                gtk4::Align::Center
+            });
+            row.set_hexpand(expanded);
+            label.set_visible(expanded);
+        }
+    }
+}
+
 #[derive(Default)]
 struct SidebarInteractionState {
     pinned_open: Cell<bool>,
@@ -1112,19 +1157,11 @@ fn sync_sidebar_state(
     sidebar: &GtkBox,
     toggle: &Button,
     state: &SidebarInteractionState,
-    nav_rows: &Rc<RefCell<Vec<(GtkBox, Label)>>>,
+    layout: &SidebarCompactWidgets,
     animation_generation: &Rc<Cell<u64>>,
 ) {
     let expanded = state.is_expanded();
-    for (row, label) in nav_rows.borrow().iter() {
-        row.set_halign(if expanded {
-            gtk4::Align::Fill
-        } else {
-            gtk4::Align::Center
-        });
-        row.set_hexpand(expanded);
-        label.set_visible(expanded);
-    }
+    layout.apply(expanded);
     if expanded {
         sidebar.remove_css_class("collapsed");
         toggle.set_child(Some(&lucide_icon("panel-left-close", 18)));
