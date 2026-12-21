@@ -87,6 +87,7 @@ assert.ok(styles.includes(".agents-chat-workbench:not(.has-team-progress)"), "id
 assert.ok(styles.includes("width: calc(100% - 48px);"), "Agents must share the Chat content width contract");
 assert.ok(runtime.includes("function setTeamMonitorVisible(visible)"), "team monitor visibility must be controlled by session state");
 assert.ok(runtime.includes("setTeamMonitorVisible(hasSessionDetails);"), "a real team session must activate the monitor");
+assert.ok(runtime.includes("teamSessionIsActive(latest.last_status)"), "finished history must not open its monitor until the user selects that conversation");
 assert.ok(runtime.includes('section.hidden = !shouldShow;'), "the monitor must remain hidden without a session");
 assert.ok(runtime.includes("chatPanel.hidden = state.historyViewOpen;"), "history replaces only the conversation while a session monitor is available");
 assert.ok(runtime.includes("const targetWidth = availableWidth;"), "history fills the Chat main column rather than using a centered half-width");
