@@ -5543,6 +5543,11 @@ function setupChat(){
     }
     const localModelSelected=selected?.backend==="llama.cpp";
     const rustingstrataSelected=selected?.backend==="rustingstrata";
+    const agentPackSelected=selected?.backend==="agent-pack";
+    if(!imageRequested&&agentPackSelected&&(pendingFiles.length||existingAttachments.length)){
+      setNotice("A equipe de desenvolvimento ainda não recebe anexos nesta versão. Remova os anexos ou selecione um modelo Ollama individual.");
+      return;
+    }
     if(!imageRequested&&rustingstrataSelected&&(pendingFiles.length||existingAttachments.length)){
       setNotice("RustingStrata ainda não recebe anexos pelo adaptador do Chat. Selecione Ollama para analisar arquivos.");
       return;
