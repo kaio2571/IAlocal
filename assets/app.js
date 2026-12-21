@@ -10136,7 +10136,11 @@ function setupFloatingResourceMonitor(){
     );
     const composerInView=Boolean(rect&&rect.top>120&&rect.top<window.innerHeight-60);
     const shouldAvoid=composerInView&&(!sidePlacement||sideDockOverlapsComposer);
-    let bottom=shouldAvoid?Math.max(18,window.innerHeight-rect.top+12):18;
+    // Agents uses a wider, full-row composer. Reserve extra vertical room
+    // for browser-zoom and resize-observer reflow, while preserving a 12px
+    // minimum visible gap after the final layout settles.
+    const composerClearance=page==="agents"?52:12;
+    let bottom=shouldAvoid?Math.max(18,window.innerHeight-rect.top+composerClearance):18;
     const applyDockBottom=()=>{
       root.style.insetBlockEnd="calc("+bottom+"px + env(safe-area-inset-bottom,0px))";
     };
