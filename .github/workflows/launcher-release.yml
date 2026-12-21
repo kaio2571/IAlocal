@@ -1,17 +1,44 @@
 name: Publish IAlocal Launcher release
 
 on:
+  # A merge that bumps the Arch package version publishes the release automatically.
   push:
-    tags:
-      - "launcher-v*"
+    branches: ["main"]
+    paths:
+      - "packaging/arch/PKGBUILD"
+      - "packaging/arch/.SRCINFO"
+      - ".github/workflows/launcher-release.yml"
+  # Validate workflow changes before they reach the default branch.
+  pull_request:
+    paths:
+      - ".github/workflows/launcher-release.yml"
+  # Allows an authorized maintainer to retry publication from main without creating tags locally.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ialocal-launcher-stable-release
+  cancel-in-progress: false
+
 jobs:
+  validate-workflow:
+    name: Validate release workflow
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate workflow syntax and expressions
+        run: docker run --rm -v "$PWD:/repo" rhysd/actionlint:latest -color /repo/.github/workflows/launcher-release.yml
+
   build-arch-package:
     name: Build verified Arch package
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.release_metadata.outputs.version }}
+      tag: ${{ steps.release_metadata.outputs.tag }}
     container:
       image: archlinux:base-devel
     steps:
@@ -24,27 +51,33 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Validate release tag and immutable source pin
+      - name: Validate package version and immutable source pin
+        id: release_metadata
         shell: bash
         run: |
           set -euo pipefail
-          expected_version="$(printf '%s' "$GITHUB_REF_NAME" | sed 's/^launcher-v//')"
           pkgver="$(sed -nE 's/^pkgver=([^[:space:]]+).*$/\1/p' packaging/arch/PKGBUILD)"
           pkgrel="$(sed -nE 's/^pkgrel=([^[:space:]]+).*$/\1/p' packaging/arch/PKGBUILD)"
           test -n "$pkgver"
           test -n "$pkgrel"
-          test "$expected_version" = "$pkgver-$pkgrel"
+          expected_version="$pkgver-$pkgrel"
+          tag="launcher-v$expected_version"
 
           source_commit="$(sed -nE 's/.*#commit=([0-9a-f]{40}).*/\1/p' packaging/arch/PKGBUILD)"
           test -n "$source_commit"
           git cat-file -e "$source_commit^{commit}"
           git diff --exit-code "$source_commit" "$GITHUB_SHA" -- launcher/ docs/native-launcher.md docs/launcher-zyphon-validation.md
 
+          echo "version=$expected_version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Building IAlocal Launcher $expected_version from pinned source $source_commit"
+
       - name: Build package as an unprivileged user
         run: |
           set -euo pipefail
           useradd --create-home builder
           chown -R builder:builder "$GITHUB_WORKSPACE"
+          # shellcheck disable=SC2016
           runuser --user builder -- env HOME=/home/builder GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bash -lc '
             set -euo pipefail
             cd "$GITHUB_WORKSPACE/packaging/arch"
@@ -53,13 +86,14 @@ jobs:
           '
 
       - name: Verify package and create SHA-256 manifest
+        env:
+          EXPECTED_VERSION: ${{ steps.release_metadata.outputs.version }}
         run: |
           set -euo pipefail
           package="$(find "$GITHUB_WORKSPACE/packaging/arch" -maxdepth 1 -name 'ialocal-launcher-[0-9]*.pkg.tar.zst' -print -quit)"
           test -n "$package"
           package_version="$(pacman -Qp "$package" | awk '{print $2}')"
-          expected_version="$(printf '%s' "$GITHUB_REF_NAME" | sed 's/^launcher-v//')"
-          test "$package_version" = "$expected_version"
+          test "$package_version" = "$EXPECTED_VERSION"
           package_name="$(pacman -Qp "$package" | awk '{print $1}')"
           test "$package_name" = "ialocal-launcher"
           (cd "$(dirname "$package")" && sha256sum "$(basename "$package")" > "$(basename "$package").sha256")
@@ -77,6 +111,7 @@ jobs:
   publish-github-release:
     name: Publish package and checksum
     needs: build-arch-package
+    if: needs.build-arch-package.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -86,11 +121,12 @@ jobs:
           name: launcher-release-arch-x86_64
           path: release-assets
 
-      - name: Publish stable release assets
+      - name: Publish stable release and create tag automatically
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: IAlocal Launcher ${{ github.ref_name }}
+          tag_name: ${{ needs.build-arch-package.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: IAlocal Launcher ${{ needs.build-arch-package.outputs.version }}
           generate_release_notes: true
           prerelease: false
           files: |
