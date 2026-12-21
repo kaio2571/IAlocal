@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#080808"><meta name="description" content="Agentes locais especializados, conversa colaborativa e coordenação de tarefas no IAlocal.">
 <title>IAlocal — Agentes</title>
 <link rel="stylesheet" href="../assets/app.css?v=agents-chat-workspace-0.6.7&resourceMonitor=1.0.2&sidebarBrand=geometric-logo-centered-0.3.0&chatRuntimePreview=0.1.1&chatCodeCards=0.1.1">
-<link rel="stylesheet" href="../assets/agents-responsive.css?v=agents-responsive-1.11.0">
+<link rel="stylesheet" href="../assets/agents-responsive.css?v=agents-responsive-1.12.0">
 </head>
 <body data-page="agents">
 <div class="app-shell">
@@ -20,81 +20,136 @@
 <div class="workspace">
 <header class="topbar"><div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">Agentes</span></div></div><div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div></header>
 <main class="content chat-content agents-runtime-page agents-chat-content">
-  <section id="agentTeamConsole" class="agents-chat-workbench" aria-label="Espaço de trabalho da equipe de agentes">
-    <section class="chat-panel agents-chat-panel" aria-label="Monitor e prompt da equipe de agentes">
-      <header class="chat-toolbar agents-chat-toolbar">
-        <div class="agents-chat-health">
-          <span class="agents-chat-health-icon" data-lucide="network" aria-hidden="true"></span>
-          <div class="agents-chat-health-copy">
-            <span class="agents-chat-kicker">AGENTES LOCAIS</span>
-            <span id="agentsNotice" class="agents-chat-notice" role="status" aria-live="polite"><span id="agentsNoticeText">Conectando ao IAlocal Agent…</span></span>
-          </div>
+  <div id="agentTeamConsole" class="chat-workbench agents-chat-workbench has-team-progress" aria-label="Espaço de trabalho da equipe de agentes">
+    <div class="chat-main-column agents-main-column">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">COORDENAÇÃO LOCAL</div>
+          <h1>Agentes</h1>
+          <p class="page-description">Delegue uma tarefa ao Coordenador. A equipe planeja, executa, revisa e consolida o resultado usando os recursos locais.</p>
         </div>
-        <div class="agents-chat-toolbar-actions">
-          <span id="agentTeamAvailability" class="agents-chat-availability">Preparando equipe…</span>
-          <button id="agentTeamNewConversation" class="text-button agents-chat-new-conversation" type="button" title="Iniciar uma nova conversa">
-            <span data-lucide="plus" aria-hidden="true"></span>Nova conversa
+        <div class="page-action chat-page-actions" role="group" aria-label="Ações da conversa da equipe">
+          <button id="agentTeamHistoryToggle" class="text-button chat-history-tab chat-header-action chat-header-action-history agents-chat-history-toggle" type="button" aria-pressed="false" aria-controls="agentTeamHistoryView">
+            <span>Histórico</span><span id="agentTeamHistoryCount" class="chat-history-count">0</span>
           </button>
-          <button id="agentTeamHistoryToggle" class="text-button chat-history-tab agents-chat-history-toggle" type="button" aria-pressed="false" aria-controls="agentTeamHistoryView">
-            <span data-lucide="history" aria-hidden="true"></span>Histórico <span id="agentTeamHistoryCount" class="chat-history-count">0</span>
+          <button id="agentTeamNewConversation" class="text-button chat-header-action chat-header-action-new agents-chat-new-conversation" type="button" title="Iniciar uma nova conversa">
+            <span class="chat-header-action-icon" data-lucide="plus" aria-hidden="true"></span><span>Nova conversa</span>
           </button>
         </div>
-      </header>
-
-      <div id="agentTeamMonitor" class="chat-messages agents-chat-monitor" aria-live="polite" aria-relevant="additions text">
-        <div id="agentTeamWelcome" class="chat-welcome">
-          <span class="chat-welcome-icon" data-lucide="network" aria-hidden="true"></span>
-          <h2>Aguardando uma tarefa</h2>
-          <p>Descreva o objetivo. O Coordenador organiza os especialistas, acompanha a revisão cruzada e reúne os resultados neste monitor.</p>
-        </div>
-
-        <div id="agentTeamConversationHistory" class="agents-team-conversation-history" aria-label="Mensagens anteriores da conversa" hidden></div>
-
-        <article id="agentTeamUserMessage" class="chat-message user agents-chat-user-message" hidden>
-          <div class="chat-message-meta">Você</div>
-          <div id="agentTeamUserPrompt" class="chat-bubble"></div>
-        </article>
-
-        <section id="agentTeamResult" class="agents-chat-result" hidden>
-          
-          <article class="chat-message assistant agents-chat-assistant-message">
-            <div class="chat-message-meta"><span id="agentTeamResultTitle">Resultado da equipe</span><span id="agentTeamMeta" class="agents-chat-result-meta"></span></div>
-            <div class="chat-bubble agents-team-assistant-bubble">
-              <div id="agentTeamLiveProgress" class="agents-team-live-progress" role="status" aria-live="polite" hidden></div>
-              <div id="agentTeamOutput" class="agents-team-output" aria-live="polite">Os resultados aparecerão aqui.</div>
-              <section id="agentTeamArtifacts" class="agents-team-artifacts" hidden aria-label="Arquivos anexados pela equipe">
-                <div id="agentTeamArtifactList" class="agents-team-artifact-list"></div>
-              </section>
-            </div>
-          </article>
-
-        </section>
       </div>
 
-      <form id="agentTeamRunForm" class="chat-composer agents-chat-composer">
-        <label class="agents-chat-sr-only" for="agentTeamTask">Descreva a tarefa para a equipe</label>
-        <textarea id="agentTeamTask" rows="1" maxlength="24000" required placeholder="Peça algo à equipe de agentes… O Coordenador irá dividir o trabalho e consolidar os resultados." aria-label="Mensagem para a equipe de agentes"></textarea>
-        <div class="chat-composer-actions agents-chat-composer-actions">
-          <div class="agents-chat-composer-meta">
-            <span class="agents-chat-composer-icon" data-lucide="workflow" aria-hidden="true"></span>
-            <div><strong>Equipe autônoma</strong><small id="agentTeamStatus" role="status" aria-live="polite">Verificando modelos locais e recursos disponíveis…</small></div>
+      <div id="agentsNotice" class="page-status agents-page-status" role="status" aria-live="polite">
+        <span id="agentsNoticeText">Conectando ao IAlocal Agent…</span>
+      </div>
+
+      <section id="agentTeamChatPanel" class="chat-panel agents-chat-panel" aria-label="Conversa com a equipe de agentes">
+        <div class="chat-toolbar agents-chat-toolbar">
+          <div class="chat-model-control agents-chat-toolbar-status">
+            <span class="agents-chat-health-icon" data-lucide="network" aria-hidden="true"></span>
+            <span id="agentTeamAvailability" class="status">Preparando equipe…</span>
           </div>
-          <div class="chat-composer-response-tools">
-            <button id="agentTeamRunButton" class="chat-send agents-chat-send" type="submit" disabled>
-              <span data-lucide="arrow-up" aria-hidden="true"></span><span>Enviar</span>
-            </button>
-          </div>
+          <span class="agents-chat-toolbar-label">Orquestração adaptativa · execução local</span>
         </div>
-      </form>
-    </section>
-    <aside id="agentTeamProgress" class="agents-team-progress agents-team-progress-rail" hidden aria-label="Andamento dos agentes">
-      <div class="agents-team-progress-heading"><strong>Andamento da equipe</strong><span id="agentTeamProgressSummary">Preparando execução…</span></div>
-      <div id="agentTeamProgressList" class="agents-team-progress-list" role="list"></div>
-      <button id="agentTeamDetailsToggle" class="agents-team-details-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="agentTeamDetailsDialog" hidden>
-        <span data-lucide="list-checks" aria-hidden="true"></span>
-        <span>Detalhes da geração</span>
-        <span class="agents-team-details-toggle-icon" aria-hidden="true">↗</span>
-      </button>
+
+        <div id="agentTeamMonitor" class="chat-messages agents-chat-monitor" aria-live="polite" aria-relevant="additions text">
+          <div id="agentTeamWelcome" class="chat-welcome">
+            <span class="chat-welcome-icon" data-lucide="network" aria-hidden="true"></span>
+            <h2>Aguardando uma tarefa</h2>
+            <p>Descreva o objetivo. O Coordenador organiza os especialistas, acompanha a revisão cruzada e reúne os resultados nesta conversa.</p>
+          </div>
+
+          <div id="agentTeamConversationHistory" class="agents-team-conversation-history" aria-label="Mensagens anteriores da conversa" hidden></div>
+
+          <article id="agentTeamUserMessage" class="chat-message user agents-chat-user-message" hidden>
+            <div class="chat-message-meta">Você</div>
+            <div id="agentTeamUserPrompt" class="chat-bubble"></div>
+          </article>
+
+          <section id="agentTeamResult" class="agents-chat-result" hidden>
+            <article class="chat-message assistant agents-chat-assistant-message">
+              <div class="chat-message-meta">
+                <span id="agentTeamResultTitle">Resultado da equipe</span>
+                <span id="agentTeamMeta" class="agents-chat-result-meta"></span>
+              </div>
+              <div class="chat-bubble agents-team-assistant-bubble">
+                <div id="agentTeamLiveProgress" class="agents-team-live-progress" role="status" aria-live="polite" hidden></div>
+                <div id="agentTeamOutput" class="agents-team-output" aria-live="polite">Os resultados aparecerão aqui.</div>
+                <section id="agentTeamArtifacts" class="agents-team-artifacts" hidden aria-label="Arquivos anexados pela equipe">
+                  <div id="agentTeamArtifactList" class="agents-team-artifact-list"></div>
+                </section>
+              </div>
+            </article>
+          </section>
+        </div>
+
+        <form id="agentTeamRunForm" class="chat-composer agents-chat-composer">
+          <label class="agents-chat-sr-only" for="agentTeamTask">Descreva a tarefa para a equipe</label>
+          <textarea id="agentTeamTask" rows="1" maxlength="24000" required placeholder="Peça algo à equipe de agentes… O Coordenador irá dividir o trabalho e consolidar os resultados." aria-label="Mensagem para a equipe de agentes"></textarea>
+          <div class="chat-composer-actions agents-chat-composer-actions">
+            <div class="chat-composer-primary-tools">
+              <div class="agents-chat-composer-meta">
+                <span class="agents-chat-composer-icon" data-lucide="workflow" aria-hidden="true"></span>
+                <div>
+                  <strong>Equipe autônoma</strong>
+                  <small id="agentTeamStatus" role="status" aria-live="polite">Verificando modelos locais e recursos disponíveis…</small>
+                </div>
+              </div>
+            </div>
+            <div class="chat-composer-response-tools">
+              <button id="agentTeamRunButton" class="chat-send agents-chat-send" type="submit" disabled>
+                <span data-lucide="arrow-up" aria-hidden="true"></span><span>Enviar</span>
+              </button>
+            </div>
+          </div>
+        </form>
+        <div class="chat-footnote agents-chat-footnote">O Coordenador distribui o trabalho entre especialistas locais e preserva o histórico e os artefatos no armazenamento do usuário.</div>
+      </section>
+
+      <section id="agentTeamHistoryView" class="panel chat-history-view agents-team-history-view" aria-label="Histórico de conversas da equipe" hidden>
+        <div class="chat-history-toolbar">
+          <div>
+            <h2>Histórico de conversas <span id="agentTeamHistoryViewCount" class="chat-history-count">0</span></h2>
+            <p class="panel-description">Retome uma produção anterior ou remova somente os registros que não precisa mais.</p>
+          </div>
+          <label class="chat-history-search-label" for="agentTeamHistorySearch">Buscar</label>
+          <input id="agentTeamHistorySearch" class="chat-history-search" type="search" placeholder="Buscar no histórico…" autocomplete="off">
+        </div>
+        <div class="agents-team-history-actions">
+          <button id="agentTeamHistoryBack" class="text-button" type="button">
+            <span data-lucide="arrow-left" aria-hidden="true"></span>Voltar à conversa
+          </button>
+        </div>
+        <p id="agentTeamHistoryNotice" class="agents-team-history-notice" role="status" aria-live="polite" hidden></p>
+        <div id="agentTeamHistory" class="chat-history-list" aria-live="polite"></div>
+      </section>
+    </div>
+
+    <aside id="agentTeamProgress" class="chat-runtime-dock agents-team-monitor-dock agents-team-progress agents-team-progress-rail" aria-label="Monitor da equipe">
+      <header class="chat-runtime-dock-header agents-team-monitor-header">
+        <div>
+          <span class="runtime-kicker">ORQUESTRAÇÃO LOCAL</span>
+          <h2>Monitor da equipe</h2>
+        </div>
+        <span id="agentTeamProgressSummary" class="runtime-status agents-team-progress-summary">Aguardando uma tarefa</span>
+      </header>
+      <div class="chat-runtime-stage agents-team-monitor-stage">
+        <div id="agentTeamProgressEmpty" class="chat-runtime-placeholder agents-team-progress-empty">
+          <span class="runtime-placeholder-icon" data-lucide="network" aria-hidden="true"></span>
+          <strong>Equipe aguardando tarefa</strong>
+          <p>Quando você enviar uma solicitação, o Coordenador mostrará aqui os especialistas, a revisão cruzada e o estado de cada etapa.</p>
+          <span class="runtime-support">COORDENADOR · ESPECIALISTAS · AUDITORIA</span>
+        </div>
+        <div id="agentTeamProgressList" class="agents-team-progress-list" role="list" hidden></div>
+        <button id="agentTeamDetailsToggle" class="agents-team-details-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="agentTeamDetailsDialog" hidden>
+          <span data-lucide="list-checks" aria-hidden="true"></span>
+          <span>Detalhes da geração</span>
+          <span class="agents-team-details-toggle-icon" aria-hidden="true">↗</span>
+        </button>
+      </div>
+      <footer class="chat-runtime-footer agents-team-monitor-footer">
+        <span>Planejamento, execução e síntese</span>
+        <span>Sem API externa</span>
+      </footer>
       <dialog id="agentTeamDetailsDialog" class="agents-team-details-dialog" aria-labelledby="agentTeamDetailsTitle">
         <header class="agents-team-details-header">
           <div>
@@ -113,30 +168,13 @@
         </div>
       </dialog>
     </aside>
-  </section>
-  <section id="agentTeamHistoryView" class="panel chat-history-view agents-team-history-view" aria-label="Histórico de conversas da equipe" hidden>
-    <div class="chat-history-toolbar">
-      <div>
-        <h2>Histórico de conversas <span id="agentTeamHistoryViewCount" class="chat-history-count">0</span></h2>
-        <p class="panel-description">Retome uma produção anterior ou remova somente os registros que não precisa mais.</p>
-      </div>
-      <label class="chat-history-search-label" for="agentTeamHistorySearch">Buscar</label>
-      <input id="agentTeamHistorySearch" class="chat-history-search" type="search" placeholder="Buscar no histórico…" autocomplete="off">
-    </div>
-    <div class="agents-team-history-actions">
-      <button id="agentTeamHistoryBack" class="text-button" type="button">
-        <span data-lucide="arrow-left" aria-hidden="true"></span>Voltar à conversa
-      </button>
-    </div>
-    <p id="agentTeamHistoryNotice" class="agents-team-history-notice" role="status" aria-live="polite" hidden></p>
-    <div id="agentTeamHistory" class="chat-history-list" aria-live="polite"></div>
-  </section>
+  </div>
 </main>
 </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.3.3/dist/markdown-it.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" defer></script>
-<script src="../assets/agents-runtime.js?v=team-chat-workspace-0.12.7" defer></script>
+<script src="../assets/agents-runtime.js?v=team-chat-workspace-0.13.0" defer></script>
 <script src="../assets/app.js?v=specialized-coding-catalog-0.1.0&resourceMonitor=1.0.0&modelCatalog=ollama-code-text-0.1.0&rustingStrataChat=0.1.6&chatMarkdownPreview=0.1.2&chatGeneratedLibrary=0.1.0&chatLucideFileActions=0.1.0&chatModelLifecycle=0.1.0" defer></script>
 </body>
 </html>
