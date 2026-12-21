@@ -3,7 +3,7 @@
 
 pkgname=ialocal-launcher
 pkgver=0.1.0
-pkgrel=22
+pkgrel=23
 pkgdesc="Native GTK4 desktop launcher for IAlocal"
 arch=('x86_64')
 url="https://github.com/kaio2571/IAlocal"
@@ -12,7 +12,7 @@ depends=('gtk4' 'glib2' 'hicolor-icon-theme' 'librsvg' 'curl' 'coreutils')
 optdepends=('polkit: desktop authentication for the integrated Launcher updater')
 makedepends=('cargo' 'git' 'pkgconf')
 checkdepends=('desktop-file-utils')
-source=("IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=a765f8bfcc3f0d54000b4159d0dea69870ad2a93")
+source=("IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=ca4b9e9d5a4b1ca2d403631c5c9405137952da9e")
 sha256sums=('SKIP')
 
 build() {
@@ -49,7 +49,7 @@ package() {
     "$pkgdir/usr/share/doc/$pkgname/THIRD_PARTY_NOTICES.md"
   for icon in activity book-open brain code cpu file-code hard-drive house info layout-dashboard library message-circle monitor panel-left-close panel-left-open settings shopping-bag users; do
     install -Dm644 "$srcdir/IAlocal/launcher/data/icons/$icon.svg" \
-      "$pkgdir/usr/share/icons/hicolor/scalable/actions/ialocal-lucide-$icon-symbolic.svg"
+      "$pkgdir/usr/share/ialocal-launcher/icons/$icon.svg"
   done
   install -Dm644 "$srcdir/IAlocal/launcher/README.md" \
     "$pkgdir/usr/share/doc/$pkgname/README.md"
