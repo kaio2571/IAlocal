@@ -750,9 +750,34 @@ def main() -> int:
                 assert not progress_dock_layout["overlapsRail"], (
                     f"Collapsed resource dock must not cover the Agent progress rail: {progress_dock_layout}"
                 )
-                page.locator("#resourceMonitorToggle").click()
+                # The resource dock expands on hover and relocates its close
+                # button. Move into the collapsed pill, wait for the new geometry,
+                # then click the button at its expanded position.
+                page.mouse.move(0, 0)
+                page.wait_for_function(
+                    "document.querySelector('#resourceMonitorToggle')?.getAttribute('aria-expanded') === 'false'",
+                    timeout=5000,
+                )
+                collapsed_toggle = page.locator("#resourceMonitorToggle").bounding_box()
+                assert collapsed_toggle, "Collapsed resource monitor toggle must be measurable"
+                page.mouse.move(
+                    collapsed_toggle["x"] + collapsed_toggle["width"] / 2,
+                    collapsed_toggle["y"] + collapsed_toggle["height"] / 2,
+                )
                 page.wait_for_function(
                     "document.querySelector('#ialocalResourceMonitor')?.classList.contains('is-expanded')",
+                    timeout=5000,
+                )
+                expanded_toggle = page.locator("#resourceMonitorToggle").bounding_box()
+                assert expanded_toggle, "Expanded resource monitor toggle must be measurable"
+                expanded_toggle_center = (
+                    expanded_toggle["x"] + expanded_toggle["width"] / 2,
+                    expanded_toggle["y"] + expanded_toggle["height"] / 2,
+                )
+                page.mouse.move(*expanded_toggle_center)
+                page.mouse.click(*expanded_toggle_center)
+                page.wait_for_function(
+                    "document.querySelector('#resourceMonitorToggle')?.getAttribute('aria-expanded') === 'true'",
                     timeout=5000,
                 )
                 page.wait_for_function("""() => {
@@ -794,7 +819,12 @@ def main() -> int:
                 assert expanded_progress_layout["resourceContentPointerEvents"] == "none", (
                     f"Read-only resource content must not intercept the expand/collapse control: {expanded_progress_layout}"
                 )
-                page.locator("#resourceMonitorToggle").click()
+                close_toggle = page.locator("#resourceMonitorToggle").bounding_box()
+                assert close_toggle, "Expanded resource monitor toggle must remain measurable"
+                page.mouse.click(
+                    close_toggle["x"] + close_toggle["width"] / 2,
+                    close_toggle["y"] + close_toggle["height"] / 2,
+                )
                 page.wait_for_function(
                     "document.querySelector('#ialocalResourceMonitor')?.classList.contains('is-expanded') === false",
                     timeout=5000,
