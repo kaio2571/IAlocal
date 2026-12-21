@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+import model_runtime_lifecycle
+
 PACK_ID = "ialocal-pack:development-five"
 PACK_LABEL = "Equipe de Desenvolvimento · 5 especialistas"
 PACK_FAMILY = "Desenvolvimento cooperativo · 5 modelos locais"
@@ -109,6 +111,7 @@ def _prompt(stage: str, instructions: str, context: str,
     ]
 
 
+@model_runtime_lifecycle.generation_leased
 def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *,
              generate: Callable[..., dict[str, Any]],
              on_status: Callable[[dict[str, Any]], None] | None = None,
