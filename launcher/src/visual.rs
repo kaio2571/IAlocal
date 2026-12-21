@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Shared, canonical IAlocal brand asset used by the native Launcher surfaces.
+use std::path::Path;
+
 use gtk4::prelude::*;
 use gtk4::{Align, Image};
 
 pub const BRAND_ASSET_PATH: &str = "/usr/share/ialocal-launcher/brand-mark.svg";
+pub const SOURCE_BRAND_ASSET_PATH: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/data/ialocal-brand-mark.svg");
 pub const BRAND_MARK_WIDTH: i32 = 56;
 pub const BRAND_MARK_HEIGHT: i32 = 30;
 
@@ -31,7 +35,12 @@ pub fn compose_stylesheet(component_css: &str) -> String {
 /// The SVG has the same 56:30 crop as the website's .brand-mark viewport, so the
 /// image never contributes its source PNG's natural 1238px width to GTK layout.
 pub fn brand_mark(width: i32, height: i32) -> Image {
-    let image = Image::from_file(BRAND_ASSET_PATH);
+    let asset_path = if Path::new(BRAND_ASSET_PATH).is_file() {
+        BRAND_ASSET_PATH
+    } else {
+        SOURCE_BRAND_ASSET_PATH
+    };
+    let image = Image::from_file(asset_path);
     image.set_pixel_size(width);
     image.set_size_request(width, height);
     image.set_halign(Align::Center);
