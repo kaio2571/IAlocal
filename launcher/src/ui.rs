@@ -65,7 +65,10 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     let brand = GtkBox::new(Orientation::Horizontal, 10);
     brand.add_css_class("launcher-brand");
     brand.set_margin_bottom(14);
-    let brand_mark = crate::visual::brand_mark(56, 30);
+    let brand_mark = crate::visual::brand_mark(
+        crate::visual::BRAND_MARK_WIDTH,
+        crate::visual::BRAND_MARK_HEIGHT,
+    );
     brand_mark.add_css_class("launcher-brand-mark");
     let brand_copy = GtkBox::new(Orientation::Vertical, 2);
     brand_copy.add_css_class("launcher-brand-copy");
@@ -1173,7 +1176,7 @@ fn install_launcher_css() {
     button:disabled {
         opacity: 0.5;
     }
-    "#;;
+    "#;
 
     let provider = gtk4::CssProvider::new();
     provider.load_from_data(&crate::visual::compose_stylesheet(LAUNCHER_CSS));
@@ -1319,7 +1322,6 @@ impl SidebarCompactWidgets {
             gtk4::Align::Center
         });
         self.brand.set_hexpand(expanded);
-        self.brand.set_margin_start(if expanded { 0 } else { 0 });
         self.brand_copy.set_visible(expanded);
         self.connection_icon.set_visible(true);
         self.connection_copy.set_visible(expanded);
@@ -1359,6 +1361,7 @@ fn sidebar_target_width(expanded: bool) -> i32 {
     }
 }
 
+#[cfg(test)]
 fn sidebar_outer_width(expanded: bool) -> i32 {
     sidebar_target_width(expanded) + SIDEBAR_LAYOUT_CHROME
 }
