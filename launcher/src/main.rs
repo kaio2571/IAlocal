@@ -5,6 +5,7 @@ mod core;
 mod splash;
 mod systemd;
 mod ui;
+mod visual;
 mod updater;
 
 use gtk4::gio::prelude::*;
