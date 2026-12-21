@@ -392,6 +392,7 @@
     const target = $("agentTeamProgressList");
     const summary = $("agentTeamProgressSummary");
     const detailsButton = $("agentTeamDetailsToggle");
+    const emptyState = $("agentTeamProgressEmpty");
     const workbench = $("agentTeamConsole");
     if (!section || !target) return;
 
@@ -404,9 +405,14 @@
       session.plan?.assignments?.length || session.messages?.length ||
       session.errors?.length || session.recovered_errors?.length || session.artifacts?.length
     );
-    section.hidden = !hasSessionDetails;
+
+    // The team monitor is a persistent Chat-style right dock. Only its content
+    // switches between the idle placeholder and live execution state.
+    section.hidden = false;
+    target.hidden = !hasSessionDetails;
+    if (emptyState) emptyState.hidden = hasSessionDetails;
     if (detailsButton) detailsButton.hidden = !hasSessionDetails;
-    if (workbench) workbench.classList.toggle("has-team-progress", !section.hidden);
+    if (workbench) workbench.classList.add("has-team-progress");
     target.replaceChildren();
     if (summary) summary.textContent = teamProgressText(session);
     renderTeamLiveProgress(session);
@@ -1326,31 +1332,28 @@
       (Number.parseFloat(containerStyle.paddingLeft) || 0)
       + (Number.parseFloat(containerStyle.paddingRight) || 0);
     const availableWidth = Math.max(0, containerRect.width - horizontalPadding);
-    const targetWidth = compact
-      ? Math.min(availableWidth, 820)
-      : Math.min(availableWidth * 0.5, 1100);
+    const targetWidth = availableWidth;
 
-    // A width transition can expose an intermediate used width to layout
-    // checks (and to the user) after a viewport breakpoint. This panel should
-    // snap to its measured workspace width, not animate through a half-width.
+    // History lives in the Chat main column, beside the persistent team dock.
+    // It uses the full main-column track at every viewport size.
     view.style.setProperty("transition", "none", "important");
     view.style.setProperty("width", targetWidth.toFixed(2) + "px", "important");
     view.style.setProperty("max-width", "none", "important");
     view.style.setProperty("flex", "0 0 auto", "important");
     view.style.setProperty("min-width", "0", "important");
-    view.style.setProperty("align-self", "center", "important");
+    view.style.setProperty("align-self", "stretch", "important");
     view.style.setProperty("box-sizing", "border-box", "important");
-    view.style.setProperty("margin-inline", "auto", "important");
+    view.style.setProperty("margin-inline", "0", "important");
   }
 
   function setHistoryView(open) {
     syncHistoryLayout();
-    const workbench = $("agentTeamConsole");
+    const chatPanel = $("agentTeamChatPanel");
     const view = $("agentTeamHistoryView");
     const button = $("agentTeamHistoryToggle");
-    if (!workbench || !view || !button) return;
+    if (!chatPanel || !view || !button) return;
     state.historyViewOpen = Boolean(open);
-    workbench.hidden = state.historyViewOpen;
+    chatPanel.hidden = state.historyViewOpen;
     view.hidden = !state.historyViewOpen;
     button.setAttribute("aria-pressed", String(state.historyViewOpen));
     button.classList.toggle("is-active", state.historyViewOpen);
