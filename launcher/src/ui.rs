@@ -1114,6 +1114,7 @@ fn animate_sidebar_width<F>(
     });
 }
 
+#[derive(Clone)]
 struct SidebarCompactWidgets {
     brand: GtkBox,
     brand_copy: GtkBox,
