@@ -10127,18 +10127,26 @@ function setupFloatingResourceMonitor(){
     root.dataset.placement=sidePlacement?"side":"center";
     root.dataset.agentsMode=String(page==="agents");
     root.dataset.agentsProgress=String(hasTeamProgress);
+
+    // On active Agent sessions, fit the floating resource dock inside the
+    // monitor's right-hand lane so it never spills over the conversation.
+    const progressRail=page==="agents"&&hasTeamProgress&&workbench
+      ?workbench.querySelector(".agents-team-progress-rail"):null;
+    if(progressRail){
+      const railWidth=progressRail.getBoundingClientRect().width;
+      const resourceWidth=Math.max(280,Math.floor(railWidth-16));
+      document.body.style.setProperty("--agents-resource-monitor-width",resourceWidth+"px");
+    }else if(page==="agents"){
+      document.body.style.removeProperty("--agents-resource-monitor-width");
+    }
+
     const rect=composer&&composer.getBoundingClientRect();
-    const dockWidth=root.getBoundingClientRect().width||400;
-    const sideDockLeft=window.innerWidth-dockWidth-24;
-    const sideDockRight=window.innerWidth-24;
+    const dockRect=root.getBoundingClientRect();
     const sideDockOverlapsComposer=Boolean(
-      page==="agents"&&rect&&sideDockLeft<rect.right&&sideDockRight>rect.left
+      page==="agents"&&rect&&dockRect.left<rect.right&&dockRect.right>rect.left
     );
     const composerInView=Boolean(rect&&rect.top>120&&rect.top<window.innerHeight-60);
     const shouldAvoid=composerInView&&(!sidePlacement||sideDockOverlapsComposer);
-    // Agents uses a wider, full-row composer. Reserve extra vertical room
-    // for browser-zoom and resize-observer reflow, while preserving a 12px
-    // minimum visible gap after the final layout settles.
     const composerClearance=page==="agents"?52:12;
     let bottom=shouldAvoid?Math.max(18,window.innerHeight-rect.top+composerClearance):18;
     const applyDockBottom=()=>{
@@ -10146,9 +10154,6 @@ function setupFloatingResourceMonitor(){
     };
     applyDockBottom();
 
-    // A full-width Agents composer can extend beneath the side dock at
-    // browser-zoomed desktop widths. Re-measure the actual fixed dock after
-    // applying its first position, then guarantee a visible clearance.
     if(shouldAvoid&&page==="agents"){
       const placedDockBottom=root.getBoundingClientRect().bottom;
       const currentComposerTop=composer.getBoundingClientRect().top;
@@ -10159,16 +10164,12 @@ function setupFloatingResourceMonitor(){
       }
     }
 
-    // Keep the team monitor at its own 50vh target. When the floating
-    // resource monitor occupies the same horizontal lane, constrain the
-    // resource monitor to the space below the team rail instead of shrinking
-    // the team rail. Its content remains available through internal scrolling.
-    const progressRail=page==="agents"&&hasTeamProgress&&workbench
-      ?workbench.querySelector(".agents-team-progress-rail"):null;
+    // Preserve the team's 50vh upper lane. The floating resource monitor
+    // yields the lower lane and scrolls internally if its content is taller.
     if(progressRail){
-      const dockRect=root.getBoundingClientRect();
+      const dockAfterPlacement=root.getBoundingClientRect();
       const railRect=progressRail.getBoundingClientRect();
-      const overlapsHorizontally=dockRect.left<railRect.right&&dockRect.right>railRect.left;
+      const overlapsHorizontally=dockAfterPlacement.left<railRect.right&&dockAfterPlacement.right>railRect.left;
       if(overlapsHorizontally){
         const availableHeight=Math.max(0,Math.floor(window.innerHeight-railRect.bottom-18-16));
         document.body.style.setProperty("--agents-resource-monitor-max-height",availableHeight+"px");
@@ -10177,6 +10178,7 @@ function setupFloatingResourceMonitor(){
       }
       document.body.style.removeProperty("--agents-resource-monitor-rail-max-height");
     }else if(page==="agents"){
+      document.body.style.removeProperty("--agents-resource-monitor-width");
       document.body.style.removeProperty("--agents-resource-monitor-max-height");
       document.body.style.removeProperty("--agents-resource-monitor-rail-max-height");
     }
