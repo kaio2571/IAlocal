@@ -1349,7 +1349,7 @@ def main() -> int:
                 assert all(item["statusOnly"] for item in contracts), f"{label} must show one compact compatibility indicator"
                 assert not any(item["hasLongInlineCopy"] for item in contracts), f"{label} must not repeat diagnostic paragraphs inside cards"
 
-            gpt_oss_card = page.locator("#modelStoreList .store-model-card").filter(has_text="gpt-oss:20b")
+            gpt_oss_card = page.locator("#modelStoreList .store-model-card").filter(has_text="OpenAI gpt-oss · 20B")
             gpt_oss_card.wait_for(state="visible", timeout=10000)
             assert "OpenAI gpt-oss" in gpt_oss_card.inner_text(), "GPT-OSS must appear with its OpenAI identity"
             gpt_oss_details_href = gpt_oss_card.locator(".model-store-card-details").get_attribute("href")
