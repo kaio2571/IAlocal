@@ -1160,6 +1160,14 @@ impl SidebarInteractionState {
     }
 }
 
+fn sidebar_target_width(expanded: bool) -> i32 {
+    if expanded {
+        SIDEBAR_EXPANDED_WIDTH
+    } else {
+        SIDEBAR_COLLAPSED_WIDTH
+    }
+}
+
 fn sync_sidebar_state(
     sidebar: &GtkBox,
     toggle: &Button,
@@ -1182,11 +1190,7 @@ fn sync_sidebar_state(
         toggle.set_tooltip_text(Some("Fixar barra lateral aberta"));
     }
 
-    let target_width = if expanded {
-        SIDEBAR_EXPANDED_WIDTH
-    } else {
-        SIDEBAR_COLLAPSED_WIDTH
-    };
+    let target_width = sidebar_target_width(expanded);
     let expanded_layout = layout.clone();
     animate_sidebar_width(
         sidebar,
@@ -2082,6 +2086,12 @@ mod onboarding_tests {
         assert!(detail.contains("raiz não identificada"));
         assert!(detail.contains("Grupos de requisitos: indisponíveis"));
         assert!(!title.contains("0/0"));
+    }
+
+    #[test]
+    fn sidebar_uses_a_compact_66px_rail_and_240px_expanded_content_width() {
+        assert_eq!(sidebar_target_width(false), 66);
+        assert_eq!(sidebar_target_width(true), 240);
     }
 
     #[test]
