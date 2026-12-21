@@ -24,7 +24,7 @@ pub const GTK_VISUAL_TOKENS: &str = r#"
 
 /// Prepends the WebUI color system to a component-specific GTK stylesheet.
 pub fn compose_stylesheet(component_css: &str) -> String {
-    format!("{GTK_VISUAL_TOKENS}\\n{component_css}")
+    format!("{GTK_VISUAL_TOKENS}\n{component_css}")
 }
 
 /// Loads the exact geometric mark used by the IAlocal WebUI at its requested size.
