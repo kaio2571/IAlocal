@@ -387,6 +387,12 @@ A instalação atualiza o serviço dedicado, mas não ativa o controle automatic
 
 Telemetria e estado são obtidos por `GET /v1/settings/gpu-fan`; ativação, desativação e troca de perfil são solicitadas por `POST /v1/settings/gpu-fan`. Perfis são validados e o estado `enabled` é falso por padrão. A interface usa as leituras reais do driver; não simula controle quando o hwmon não disponibiliza a interface.
 
+## Perfis globais de raciocínio Think
+
+A página Configuração oferece três perfis globais persistidos em `preferences.json`: Normal (2.048 tokens / 10 min), Deep (4.096 tokens / 15 min) e Extended (6.144 tokens / 20 min). O perfil só amplia o orçamento quando Think está ativo. Esses valores são tetos: o Agent cruza cada pedido com o contexto nativo do modelo, a memória disponível, a política AMCS e o limite do backend; a saída permanece limitada a no máximo metade da janela de contexto. Normal é o fallback para instalações antigas ou configurações inválidas.
+
+O watchdog aplica o limite total e de inatividade do perfil. Fragmentos do canal de raciocínio atualizam a atividade sem consumir o orçamento de caracteres da resposta visível. Ollama recebe `think=true` e `num_predict`; llama.cpp recebe `chat_template_kwargs.enable_thinking` e repassa `reasoning_content` quando o template/runtime fornece esse canal; RustingStrata recebe `enable_thinking` e o teto `max_tokens`. O suporte efetivo depende do template de cada modelo; o contexto e a memória podem reduzir o orçamento real.
+
 ## GPU power cap and Think mode — Agent 0.14.0
 
 The setup page exposes the AMDGPU hardware power cap when Linux exports the standard hwmon `power1_cap`, `power1_cap_min`, and `power1_cap_max` files. The slider sets a percentage of the driver's maximum supported board-power cap, clamped to the driver's minimum. This is a power-consumption ceiling, not a guaranteed GPU-utilization percentage; a workload can still keep the GPU at 100% utilization under a lower power ceiling.

@@ -508,3 +508,20 @@ body[data-page="setup"] #gpuFanPanel #gpuFanMaxRpm:disabled{cursor:not-allowed;o
 body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-scale{display:flex;justify-content:space-between;gap:12px;color:#8f8f8f;font-size:.64rem;font-variant-numeric:tabular-nums}
 body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-limit .setup-note{margin:0;font-size:.68rem;line-height:1.5}
 @media(max-width:420px){body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-scale{font-size:.58rem}}
+
+
+/* Global Think profile selector */
+body[data-page="setup"] .settings-think-select{
+  width:100%;
+  min-height:42px;
+  padding:9px 12px;
+  border:1px solid #3a3a3a;
+  border-radius:9px;
+  background:#111;
+  color:#eee;
+  font:inherit;
+}
+body[data-page="setup"] .settings-think-select:focus-visible{
+  outline:2px solid #4a88df;
+  outline-offset:2px;
+}

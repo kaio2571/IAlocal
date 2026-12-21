@@ -1006,6 +1006,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "last_smoke_test": {"status": "passed", "model_relative_path": "tiny.gguf", "model_id": model_id},
         }
         events = [
+            b'data: {"choices":[{"delta":{"reasoning_content":"Analisando."}}]}\n',
             b'data: {"choices":[{"delta":{"content":"Ol\xc3\xa1"}}]}\n',
             b'data: {"choices":[{"delta":{"content":" mundo"}}]}\n',
             b'data: {"choices":[],"usage":{"prompt_tokens":4,"completion_tokens":2}}\n',
@@ -1018,17 +1019,34 @@ class LlamaCppRuntimeTests(unittest.TestCase):
                 return None
             def readline(self, _limit):
                 return events.pop(0) if events else b""
-        manager._opener = type("Opener", (), {"open": lambda *_args, **_kwargs: Response()})()
+        captured = {}
+        class Opener:
+            def open(self, request, **_kwargs):
+                captured["payload"] = json.loads(request.data.decode("utf-8"))
+                return Response()
+        manager._opener = Opener()
         chunks = []
         result = manager.chat_completion(
             model_id, [{"role": "user", "content": "oi"}],
+            think=True, max_tokens=6144,
             on_chunk=lambda chunk, metadata: chunks.append((chunk, metadata)),
         )
+        self.assertEqual(captured["payload"]["chat_template_kwargs"], {"enable_thinking": True})
+        self.assertEqual(result["thinking"], "Analisando.")
         self.assertEqual(result["content"], "Olá mundo")
-        self.assertEqual([item[0] for item in chunks if item[0]], ["Olá", " mundo"])
+        self.assertEqual(
+            [item[0] for item in chunks if item[0] and not (item[1] and item[1].get("channel") == "thinking")],
+            ["Olá", " mundo"],
+        )
+        self.assertEqual(
+            "".join(item[0] for item in chunks if item[0] and item[1] and item[1].get("channel") == "thinking"),
+            "Analisando.",
+        )
         self.assertEqual(result["prompt_eval_count"], 4)
         self.assertEqual(result["eval_count"], 2)
-        self.assertEqual(chunks[0][1]["phase"], "first_fragment")
+        self.assertEqual(chunks[0][1]["channel"], "thinking")
+        self.assertEqual(chunks[0][1]["phase"], "first_activity")
+        self.assertEqual(chunks[1][1]["phase"], "first_fragment")
         self.assertEqual(chunks[-1][1]["phase"], "complete")
         self.assertGreaterEqual(result["queue_wait_ms"], 0.0)
         self.assertGreaterEqual(result["first_fragment_ms"], 0.0)
@@ -1127,7 +1145,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
                 "model_id": model_id,
             },
         }
-        for value in (True, 0, -1, 4097, "2048"):
+        for value in (True, 0, -1, 6145, "2048"):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, "llama_invalid_output_budget"):
                     manager.chat_completion(

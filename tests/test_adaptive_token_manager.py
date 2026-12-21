@@ -15,7 +15,7 @@ class AdaptiveTokenManagerTests(unittest.TestCase):
             adaptive_token_manager.build_generation_options(
                 context_tokens=100000, output_tokens=9000
             ),
-            {"num_ctx": 16384, "num_predict": 4096},
+            {"num_ctx": 16384, "num_predict": 6144},
         )
 
     def test_output_is_bounded_by_half_context(self):
@@ -24,6 +24,31 @@ class AdaptiveTokenManagerTests(unittest.TestCase):
                 context_tokens=2048, output_tokens=4096
             ),
             {"num_ctx": 2048, "num_predict": 1024},
+        )
+
+    def test_think_profiles_define_bounded_token_and_time_budgets(self):
+        expected = {
+            "normal": (2048, 600, 90),
+            "deep": (4096, 900, 120),
+            "extended": (6144, 1200, 180),
+        }
+        for mode, (tokens, seconds, idle) in expected.items():
+            with self.subTest(mode=mode):
+                profile = adaptive_token_manager.resolve_think_profile(mode)
+                self.assertEqual(profile["output_tokens"], tokens)
+                self.assertEqual(profile["max_seconds"], seconds)
+                self.assertEqual(profile["idle_seconds"], idle)
+        self.assertEqual(adaptive_token_manager.resolve_think_profile("unknown")["output_tokens"], 2048)
+
+    def test_extended_profile_selects_context_for_full_output_budget(self):
+        self.assertEqual(
+            adaptive_token_manager.select_context_window(
+                max_context_tokens=16384,
+                estimated_prompt_tokens=900,
+                output_tokens=6144,
+                margin_tokens=256,
+            ),
+            16384,
         )
 
     def test_output_is_reclamped_after_context_override(self):
