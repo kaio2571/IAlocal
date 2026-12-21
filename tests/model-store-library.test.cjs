@@ -47,7 +47,8 @@ const additionalOllamaModels = [
   "hf.co/bartowski/Qwen_Qwen3-4B-GGUF:Q6_K_L",
   "hf.co/bartowski/Qwen_Qwen3-4B-GGUF:Q8_0",
   "sqlcoder:7b","codegemma:2b","stable-code:3b","codeqwen:7b","deepcoder:1.5b","magicoder:7b",
-  "gpt-oss:20b"
+  "gpt-oss:20b",
+  "nanbeige/Nanbeige4.3-3B:q6_k","nanbeige/Nanbeige4.3-3B:q4_k_m"
 ];
 for (const name of additionalOllamaModels) {
   assert.ok(app.includes('name:"' + name + '"'), name + " must be available in the local Ollama catalog");
@@ -68,6 +69,31 @@ for (const [field, label] of [
 }
 assert.ok(gptOssEntry.includes("https://ollama.com/library/gpt-oss"), "the entry must link to the official Ollama tag");
 assert.ok(gptOssEntry.includes("parâmetros ativos não representa"), "the description must distinguish active parameters from total weight footprint");
+
+for (const [id, quantization, size, ram, vram, kv] of [
+  ["nanbeige/Nanbeige4.3-3B:q6_k","Q6_K","3.47 GiB",6.5,4.8,"K q8_0 / V q5_1"],
+  ["nanbeige/Nanbeige4.3-3B:q4_k_m","Q4_K_M","2.60 GiB",5.0,3.5,"K q5_1 / V q5_1"]
+]) {
+  const entry = app.split("\\n").find(line => line.includes('name:"' + id + '"'));
+  assert.ok(entry, id + " must have a dedicated store entry");
+  for (const [field, label] of [
+    ['developer:"Nanbeige LLM Lab"', "publisher"],
+    ['architecture:"Looped Transformer"', "architecture"],
+    ['parameters:"3B · parâmetros não-embedding"', "parameter count"],
+    ['maxContextTokens:524288', "512K published maximum context"],
+    ['license:"Apache-2.0"', "Apache 2.0 license"],
+    ['contextTokens:8192', "conservative catalog context baseline"],
+    ['amdBackendUnverified:true', "explicit unverified AMD backend"],
+    ['ramGb:' + ram + ',vramGb:' + vram, "hardware estimates"]
+  ]) {
+    assert.ok(entry.includes(field), id + " must declare " + label);
+  }
+  assert.ok(entry.includes('variant:"GGUF ' + quantization), id + " must expose its quantization");
+  assert.ok(entry.includes('downloadSizeLabel:"' + size + ' · GGUF ' + quantization), id + " must expose the published file size");
+  assert.ok(entry.includes("https://ollama.com/nanbeige/Nanbeige4.3-3B"), id + " must link to the official Ollama model");
+  assert.ok(entry.includes("https://huggingface.co/Nanbeige/Nanbeige4.3-3B-GGUF"), id + " must link to the official GGUF repository");
+  assert.ok(entry.includes("KV alvo " + kv), id + " must document the published quantized KV target");
+}
 assert.match(app, /item\.maxContextTokens\?/,
   "model details must show the published maximum context separately from the safe initial context");
 assert.match(app, /category:"Programação",task:"Geração e correção de código"/);
