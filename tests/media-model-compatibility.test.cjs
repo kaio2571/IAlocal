@@ -330,18 +330,20 @@ assert.equal(nanbeigeQ6.requirements.ramGb,6.5);
 assert.equal(nanbeigeQ6.requirements.vramGb,4.8);
 assert.equal(nanbeigeQ4.requirements.ramGb,5.0);
 assert.equal(nanbeigeQ4.requirements.vramGb,3.5);
-assert.equal(compatibility.evaluateModelFit(nanbeigeQ6.requirements,zyphonCatalogHost).fit,"green",
-  "Q6_K must fit the Zyphon physical memory estimate at the conservative 8K catalog context");
-assert.equal(compatibility.evaluateModelFit(nanbeigeQ4.requirements,zyphonCatalogHost).fit,"green",
-  "Q4_K_M must fit the Zyphon physical memory estimate at the conservative 8K catalog context");
-assert.equal(nanbeigeQ6.requirements.amdBackendUnverified,true);
-assert.equal(nanbeigeQ4.requirements.amdBackendUnverified,true);
+
 
 const addedModels=modelCatalog.filter(item=>addedOllamaNames.includes(item.name));
 const zyphonCatalogHost=compatibility.normalizeHardware({
   memory:{total_bytes:15*gib,available_bytes:7*gib},
   gpus:[{name:"Radeon RX 5700 XT",vendor:"AMD",vram_bytes:8*gib}]
 });
+
+assert.equal(compatibility.evaluateModelFit(nanbeigeQ6.requirements,zyphonCatalogHost).fit,"green",
+  "Q6_K must fit the Zyphon physical memory estimate at the conservative 8K catalog context");
+assert.equal(compatibility.evaluateModelFit(nanbeigeQ4.requirements,zyphonCatalogHost).fit,"green",
+  "Q4_K_M must fit the Zyphon physical memory estimate at the conservative 8K catalog context");
+assert.equal(nanbeigeQ6.requirements.amdBackendUnverified,true);
+assert.equal(nanbeigeQ4.requirements.amdBackendUnverified,true);
 for(const item of addedModels){
   const requirements={...item.requirements,amdBackendUnverified:item.requirements.vramGb>0};
   const fit=compatibility.evaluateModelFit(requirements,zyphonCatalogHost);
