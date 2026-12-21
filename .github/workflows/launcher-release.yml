@@ -45,7 +45,7 @@ jobs:
       - name: Install build and package tools
         run: |
           pacman -Syu --noconfirm --needed
-          pacman -S --noconfirm --needed cargo git gtk4 pkgconf desktop-file-utils hicolor-icon-theme curl
+          pacman -S --noconfirm --needed cargo git gtk4 pkgconf desktop-file-utils hicolor-icon-theme librsvg curl
 
       - uses: actions/checkout@v4
         with:
@@ -97,10 +97,23 @@ jobs:
           test "$package_version" = "$EXPECTED_VERSION"
           package_name="$(pacman -Qp "$package" | awk '{print $1}')"
           test "$package_name" = "ialocal-launcher"
+          # Verify the canonical brand mark and desktop app icon are present and renderable.
+          brand_path="usr/share/ialocal-launcher/brand-mark.svg"
+          app_icon_path="usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg"
+          pacman -Qlp "$package" | grep -F "$brand_path"
+          pacman -Qlp "$package" | grep -F "$app_icon_path"
+          bsdtar -xOf "$package" "$brand_path" > "$RUNNER_TEMP/ialocal-brand-mark.svg"
+          bsdtar -xOf "$package" "$app_icon_path" > "$RUNNER_TEMP/ialocal-app-icon.svg"
+          rsvg-convert -f png "$RUNNER_TEMP/ialocal-brand-mark.svg" > "$RUNNER_TEMP/ialocal-brand-mark.png"
+          rsvg-convert -f png "$RUNNER_TEMP/ialocal-app-icon.svg" > "$RUNNER_TEMP/ialocal-app-icon.png"
+          # The package installs Lucide assets under GTK's symbolic Hicolor namespace.
           for icon in activity book-open brain code cpu file-code hard-drive house info layout-dashboard library message-circle monitor panel-left-close panel-left-open settings shopping-bag users; do
-            icon_path="usr/share/ialocal-launcher/icons/${icon}.svg"
+            icon_path="usr/share/icons/hicolor/scalable/actions/${icon}-symbolic.svg"
             pacman -Qlp "$package" | grep -F "$icon_path"
-            bsdtar -xOf "$package" "$icon_path" | grep -Fq 'stroke="#9aacc0"'
+            bsdtar -xOf "$package" "$icon_path" | grep -Fq 'stroke="currentColor"'
+            bsdtar -xOf "$package" "$icon_path" | grep -Fq 'stroke-width="1.8"'
+            bsdtar -xOf "$package" "$icon_path" > "$RUNNER_TEMP/ialocal-${icon}.svg"
+            rsvg-convert -f png "$RUNNER_TEMP/ialocal-${icon}.svg" > "$RUNNER_TEMP/ialocal-${icon}.png"
           done
           pacman -Qlp "$package" | grep -F "usr/share/licenses/ialocal-launcher/LUCIDE-LICENSE"
           (cd "$(dirname "$package")" && sha256sum "$(basename "$package")" > "$(basename "$package").sha256")
