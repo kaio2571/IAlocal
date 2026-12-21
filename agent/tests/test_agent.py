@@ -582,7 +582,7 @@ class OllamaChatTests(unittest.TestCase):
         self.assertEqual(result, expected)
         adapter.assert_called_once_with(
             "rustingstrata:test", [{"role": "user", "content": "Olá"}],
-            think=True, on_chunk=callback, timeout=180.0,
+            think=True, on_chunk=callback, timeout=180.0, max_tokens=2048,
         )
 
     def test_chat_rejects_strata_file_generation_through_ollama_adapter(self):

@@ -202,7 +202,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
             self.assertEqual(loaded["gpu_fan"], {"enabled": False, "profile": "balanced", "max_rpm": None})
             store.update({"gpu_fan": {"profile": "quiet"}})
             persisted = json.loads(store.settings_file.read_text(encoding="utf-8"))
-            self.assertEqual(persisted["schema_version"], 3)
+            self.assertEqual(persisted["schema_version"], 4)
             self.assertEqual(persisted["settings"]["chat_font_size"], 18)
             self.assertEqual(persisted["settings"]["gpu_power_percent"], 75)
             self.assertEqual(persisted["settings"]["gpu_fan"], {"enabled": False, "profile": "quiet", "max_rpm": None})

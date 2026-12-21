@@ -1034,7 +1034,14 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertEqual(captured["payload"]["chat_template_kwargs"], {"enable_thinking": True})
         self.assertEqual(result["thinking"], "Analisando.")
         self.assertEqual(result["content"], "Olá mundo")
-        self.assertEqual([item[0] for item in chunks if item[0]], ["Olá", " mundo"])
+        self.assertEqual(
+            [item[0] for item in chunks if item[0] and not (item[1] and item[1].get("channel") == "thinking")],
+            ["Olá", " mundo"],
+        )
+        self.assertEqual(
+            "".join(item[0] for item in chunks if item[0] and item[1] and item[1].get("channel") == "thinking"),
+            "Analisando.",
+        )
         self.assertEqual(result["prompt_eval_count"], 4)
         self.assertEqual(result["eval_count"], 2)
         self.assertEqual(chunks[0][1]["channel"], "thinking")
