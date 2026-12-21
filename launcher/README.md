@@ -10,8 +10,9 @@ Aplicativo desktop nativo para Linux, escrito em Rust + GTK4. O Launcher é a po
 - orienta o primeiro acesso de acordo com o estado real do Agent;
 - verifica releases oficiais e atualiza o próprio pacote Arch com SHA-256 e autorização do sistema;
 - consulta o Environment Provisioner por uma operação read-only sob demanda, mostrando requisitos, toolchains e estado da raiz de armazenamento;
-- apresenta navegação lateral adaptativa alinhada à WebUI: rail fixo de 66 px de conteúdo (76 px incluindo margem), expansão por hover/foco de teclado e opção de fixação durante a sessão;
-- usa os mesmos ícones Lucide da navegação web, com SVGs locais fixados na versão 1.85.0 e licença incluída no pacote;
+- apresenta navegação lateral alinhada à WebUI: 76 px recolhida e 250 px expandida, com expansão por hover/foco de teclado e opção de fixação durante a sessão;
+- reutiliza o mesmo recorte do logotipo geométrico do site na sidebar e na tela de abertura, além de usar a mesma marca no ícone do aplicativo;
+- usa os mesmos nomes Lucide da navegação web como ícones simbólicos Hicolor, com currentColor para herdar as cores de estado do GTK/WebUI;
 - abre a interface web externa no navegador padrão;
 - executa probes fora da thread principal do GTK.
 
@@ -21,13 +22,13 @@ Aplicativo desktop nativo para Linux, escrito em Rust + GTK4. O Launcher é a po
 
 A navegação nativa segue o comportamento e o mapeamento da WebUI do IAlocal:
 
-- começa recolhida em um rail de 66 px de conteúdo (76 px incluindo margem) e expande suavemente para 240 px de conteúdo (250 px incluindo margem) ao entrar com o ponteiro;
+- começa recolhida com 76 px totais e expande suavemente para 250 px totais ao entrar com o ponteiro;
 - também expande quando um descendente recebe foco de teclado, permanecendo aberta enquanto o foco estiver dentro da sidebar;
 - o botão na barra superior fixa a expansão durante a sessão ou devolve o recolhimento automático;
 - no estado compacto, os rótulos e grupos são retirados do layout, mantendo os ícones centralizados e tooltips acessíveis;
 - usa os nomes e desenhos Lucide correspondentes ao mapa `NAV_ICONS` de `assets/app.js`, com SVGs da versão 1.85.0 fixada pelo IA Roadmap.
 
-Os SVGs estão em `launcher/data/icons`, são instalados em `/usr/share/ialocal-launcher/icons` e carregados diretamente por caminho absoluto, sem depender da resolução do tema de ícones GTK. A licença ISC e o aviso MIT para os ícones derivados de Feather ficam em `/usr/share/licenses/ialocal-launcher/LUCIDE-LICENSE`. A navegação abre as rotas oficiais no navegador padrão; a Bridge e os serviços locais permanecem somente leitura.
+Os SVGs estão em `launcher/data/icons` e são instalados em `/usr/share/icons/hicolor/scalable/actions/*-symbolic.svg`. O GTK resolve os nomes Lucide pela família simbólica Hicolor e aplica `currentColor`: ícones inativos em cinza e o item ativo em branco, como na WebUI. O logotipo recortado é instalado em `/usr/share/ialocal-launcher/brand-mark.svg` e compartilhado pela sidebar e splash; o ícone desktop usa a mesma imagem-base. A licença dos ícones fica em `/usr/share/licenses/ialocal-launcher/LUCIDE-LICENSE`. A navegação abre as rotas oficiais no navegador padrão; a Bridge e os serviços locais permanecem somente leitura.
   
 ## Primeiro acesso
 
@@ -125,6 +126,12 @@ install -Dm644 launcher/data/io.github.kaio2571.IAlocalLauncher.desktop \
   "$HOME/.local/share/applications/io.github.kaio2571.IAlocalLauncher.desktop"
 install -Dm644 launcher/data/io.github.kaio2571.IAlocalLauncher.svg \
   "$HOME/.local/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg"
+sudo install -Dm644 launcher/data/ialocal-brand-mark.svg \
+  /usr/share/ialocal-launcher/brand-mark.svg
+for icon in activity book-open brain code cpu file-code hard-drive house info layout-dashboard library message-circle monitor panel-left-close panel-left-open settings shopping-bag users; do
+  sudo install -Dm644 "launcher/data/icons/$icon.svg" \
+    "/usr/share/icons/hicolor/scalable/actions/$icon-symbolic.svg"
+done
 ```
 
 Verifique se `$HOME/.local/bin` está no `PATH` do ambiente gráfico.
