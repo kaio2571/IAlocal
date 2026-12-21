@@ -51,17 +51,16 @@ assert.match(resourceMonitorCss, /\.resource-monitor-dock\[data-placement="side"
 assert.doesNotMatch(resourceMonitorCss, /\.resource-monitor-dock\[data-agents-(?:mode|progress)="true"\]\[data-placement="side"\][^{]*\{[^}]*\bwidth\s*:/s,
   "Agent mode must not override the shared Chat monitor width");
 assert.ok(css.includes('.resource-monitor-dock[data-placement="center"]{'), "the dock must reset side styles when a viewport becomes narrow");
-assert.doesNotMatch(resourceMonitorCss, /\.resource-monitor-dock\[data-agents-(?:mode|progress)="true"\]\[data-placement="side"\][^{]*\{[^}]*\bwidth\s*:/s,
-  "Agent mode and progress state must not override the shared Chat dock width");
+assert.ok(resourceMonitorCss.includes('.resource-monitor-dock[data-placement="side"][data-agents-progress="true"]{'),
+  "only an active Agent progress session may adapt the resource dock to its own column width");
 assert.ok(css.includes('.resource-monitor-dock[data-agents-mode="true"] .resource-monitor-fan-compact{'), "Agent fan preview must not float over conversation content");
-assert.ok(css.includes('body[data-page="agents"]:has(#ialocalResourceMonitor[data-agents-progress="true"]) .agents-team-progress-rail'), "the progress rail must reserve measured space while the Agent monitor is expanded");
+assert.ok(resourceMonitorCss.includes('.resource-monitor-dock[data-agents-progress="true"].is-expanded{'), "the floating resource monitor must use the lower lane while preserving the team rail");
 assert.ok(resourceMonitorCss.includes('@media(max-width:1239px)') && resourceMonitorCss.includes('visibility:hidden;opacity:0;'), "the compact fan preview must leave the conversation area on narrower screens");
 assert.ok(app.includes('const agentsDock=page==="agents"&&window.matchMedia("(min-width: 960px)").matches;'), "Agents must use the right-side dock from the medium-desktop breakpoint");
 assert.ok(app.includes('const sidePlacement=(page==="chat"&&desktopDock)||agentsDock;'), "Chat keeps its original breakpoint while Agents adapts to zoomed desktops");
 assert.ok(app.includes('root.dataset.agentsMode=String(page==="agents");'), "Agent dock sizing and fan behavior must be scoped to Agents");
 assert.ok(app.includes('root.dataset.agentsProgress=String(hasTeamProgress);'), "the shared dock must respond to the Agent progress rail without changing placement");
-assert.ok(app.includes("const availableHeight=Math.max(0,Math.floor(dockRect.top-railRect.top-16));"), "Agent progress clearance must be based on the actual rendered monitor position");
-assert.ok(app.includes("const availableHeight=Math.max(0,Math.floor(dockRect.top-railRect.top-16));"), "Agent progress rail height must follow the real monitor top after composer avoidance");
+assert.ok(app.includes("const availableHeight=Math.max(0,Math.floor(window.innerHeight-railRect.bottom-18-16));"), "the floating resource monitor must fit below the full 50vh team rail with a visible gap");
 assert.ok(app.includes("observer.observe(root);") && app.includes("observer.observe(progressRail);"), "ResizeObserver must track both the monitor and the Agent progress rail");
 assert.ok(app.includes("if(root.classList.contains(\"is-expanded\"))measureExpandedHeight();\n      syncDockPosition();"), "ResizeObserver must measure the expanded panel before recalculating rail geometry");
 assert.ok(app.includes('root.dataset.placement=sidePlacement?"side":"center";'), "side placement must track the page layout");
