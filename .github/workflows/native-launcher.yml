@@ -124,9 +124,9 @@ jobs:
           brand_path="usr/share/ialocal-launcher/brand-mark.svg"
           pacman -Qlp "$package" | grep -F "$brand_path"
           bsdtar -xOf "$package" "$brand_path" > "$RUNNER_TEMP/ialocal-brand-mark.svg"
-          rsvg-convert -o /dev/null "$RUNNER_TEMP/ialocal-brand-mark.svg"
+          rsvg-convert -f png -o /dev/null "$RUNNER_TEMP/ialocal-brand-mark.svg"
           bsdtar -xOf "$package" "usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg" > "$RUNNER_TEMP/ialocal-app-icon.svg"
-          rsvg-convert -o /dev/null "$RUNNER_TEMP/ialocal-app-icon.svg"
+          rsvg-convert -f png -o /dev/null "$RUNNER_TEMP/ialocal-app-icon.svg"
           pacman -Qlp "$package" | grep -F "usr/share/licenses/ialocal-launcher/LICENSE"
           for icon in activity book-open brain code cpu file-code hard-drive house info layout-dashboard library message-circle monitor panel-left-close panel-left-open settings shopping-bag users; do
             icon_path="usr/share/icons/hicolor/scalable/actions/${icon}-symbolic.svg"
