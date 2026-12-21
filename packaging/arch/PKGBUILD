@@ -30,13 +30,13 @@ check() {
   desktop-file-validate "$srcdir/IAlocal/launcher/data/io.github.kaio2571.IAlocalLauncher.desktop"
   test -s "$srcdir/IAlocal/launcher/data/ialocal-brand-mark.svg"
   test -s "$srcdir/IAlocal/launcher/data/io.github.kaio2571.IAlocalLauncher.svg"
-  rsvg-convert -o /dev/null "$srcdir/IAlocal/launcher/data/ialocal-brand-mark.svg"
-  rsvg-convert -o /dev/null "$srcdir/IAlocal/launcher/data/io.github.kaio2571.IAlocalLauncher.svg"
+  rsvg-convert -f png -o /dev/null "$srcdir/IAlocal/launcher/data/ialocal-brand-mark.svg"
+  rsvg-convert -f png -o /dev/null "$srcdir/IAlocal/launcher/data/io.github.kaio2571.IAlocalLauncher.svg"
   for icon in activity book-open brain code cpu file-code hard-drive house info layout-dashboard library message-circle monitor panel-left-close panel-left-open settings shopping-bag users; do
     test -s "$srcdir/IAlocal/launcher/data/icons/$icon.svg"
     grep -Fq 'stroke="currentColor"' "$srcdir/IAlocal/launcher/data/icons/$icon.svg"
     grep -Fq 'stroke-width="1.8"' "$srcdir/IAlocal/launcher/data/icons/$icon.svg"
-    rsvg-convert -o /dev/null "$srcdir/IAlocal/launcher/data/icons/$icon.svg"
+    rsvg-convert -f png -o /dev/null "$srcdir/IAlocal/launcher/data/icons/$icon.svg"
   done
   test -s "$srcdir/IAlocal/launcher/data/icons/LICENSE"
 }
