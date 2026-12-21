@@ -46,11 +46,28 @@ const additionalOllamaModels = [
   "hf.co/bartowski/Qwen_Qwen3-4B-GGUF:Q6_K",
   "hf.co/bartowski/Qwen_Qwen3-4B-GGUF:Q6_K_L",
   "hf.co/bartowski/Qwen_Qwen3-4B-GGUF:Q8_0",
-  "sqlcoder:7b","codegemma:2b","stable-code:3b","codeqwen:7b","deepcoder:1.5b","magicoder:7b"
+  "sqlcoder:7b","codegemma:2b","stable-code:3b","codeqwen:7b","deepcoder:1.5b","magicoder:7b",
+  "gpt-oss:20b"
 ];
 for (const name of additionalOllamaModels) {
   assert.ok(app.includes('name:"' + name + '"'), name + " must be available in the local Ollama catalog");
 }
+const gptOssEntry = app.split("\n").find(line => line.includes('name:"gpt-oss:20b"'));
+assert.ok(gptOssEntry, "gpt-oss:20b must be present in the Ollama store catalog");
+for (const [field, label] of [
+  ['brand:"openai"', "OpenAI brand identity"],
+  ['parameters:"20,9B total · 3,6B ativos/token"', "total and active parameter counts"],
+  ['architecture:"Transformer MoE · 24 camadas"', "MoE architecture"],
+  ['downloadSizeLabel:"14 GB · MXFP4"', "official Ollama artifact size"],
+  ['maxContextTokens:131072', "128K context"],
+  ['license:"Apache License 2.0"', "Apache 2.0 license"],
+  ['ramGb:12.8,vramGb:12.8,cpuFallback:true', "memory and CPU-offload estimates"],
+  ['contextTokens:4096', "conservative initial context"]
+]) {
+  assert.ok(gptOssEntry.includes(field), "gpt-oss:20b must declare " + label);
+}
+assert.ok(gptOssEntry.includes("https://ollama.com/library/gpt-oss"), "the entry must link to the official Ollama tag");
+assert.ok(gptOssEntry.includes("parâmetros ativos não representa"), "the description must distinguish active parameters from total weight footprint");
 assert.match(app, /item\.maxContextTokens\?/,
   "model details must show the published maximum context separately from the safe initial context");
 assert.match(app, /category:"Programação",task:"Geração e correção de código"/);

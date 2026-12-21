@@ -46,8 +46,8 @@ assert.match(store, /mediaDownloadJobs/);
 assert.match(store, /mediaHardwareProfile/);
 assert.match(store, /compat-engine-0.2.0/);
 assert.match(modelDetailPage, /compat-engine-0.2.0/);
-assert.match(store, /app\.js\?v=specialized-coding-catalog-0\.1\.0/);
-assert.match(modelDetailPage, /app\.js\?v=specialized-coding-catalog-0\.1\.0/);
+assert.match(store, /app\.js\?v=specialized-coding-catalog-0\.2\.0/);
+assert.match(modelDetailPage, /app\.js\?v=specialized-coding-catalog-0\.2\.0/);
 assert.match(store, /app\.css\?v=store-download-history-responsive-0\.1\.0/);
 assert.match(modelDetailPage, /app\.css\?v=store-unified-cards-0\.2\.0/);
 assert.match(store, /13 opções/);
@@ -299,9 +299,9 @@ const modelCatalog = new Function(
 
 const addedOllamaNames = [
   "qwen2.5-coder:1.5b","qwen2.5-coder:7b","starcoder2:7b","granite-code:3b",
-  "yi-coder:1.5b","phi4-mini:3.8b","llama3.2:3b","qwen3:8b"
+  "yi-coder:1.5b","phi4-mini:3.8b","llama3.2:3b","qwen3:8b","gpt-oss:20b"
 ];
-assert.equal(modelCatalog.length,51,"quick Ollama catalog must contain 20 existing and 31 additional entries");
+assert.equal(modelCatalog.length,52,"quick Ollama catalog must contain 20 existing and 32 additional entries");
 assert.equal(new Set(modelCatalog.map(item=>item.name)).size,modelCatalog.length,
   "Ollama model identifiers must be unique");
 for(const name of addedOllamaNames){
@@ -314,7 +314,8 @@ for(const name of addedOllamaNames){
   assert.ok(item.requirements&&item.requirements.ramGb>0&&item.requirements.vramGb>0,
     name+" must have explicit estimated RAM and VRAM requirements");
   assert.equal(item.requirements.cpuFallback,true,name+" must allow CPU/offload fallback");
-  assert.equal(item.requirements.contextTokens,8192,name+" must use a conservative 8K initial context");
+  const expectedInitialContext = name==="gpt-oss:20b" ? 4096 : 8192;
+  assert.equal(item.requirements.contextTokens,expectedInitialContext,name+" must use its conservative initial context");
   assert.ok(item.maxContextTokens>=item.requirements.contextTokens,
     name+" must separate maximum published context from initial context");
 }
@@ -329,7 +330,13 @@ const zyphonCatalogHost=compatibility.normalizeHardware({
 for(const item of addedModels){
   const requirements={...item.requirements,amdBackendUnverified:item.requirements.vramGb>0};
   const fit=compatibility.evaluateModelFit(requirements,zyphonCatalogHost);
-  assert.notEqual(fit.fit,"red",item.name+" must not be marked physically incompatible on the Zyphon capacity profile");
+  if(item.name==="gpt-oss:20b"){
+    assert.equal(fit.fit,"red","gpt-oss:20b must be marked physically incompatible with Zyphon's 15 GiB RAM / 8 GiB VRAM profile");
+    assert.equal(fit.executionMode,"unavailable","CPU offload must not override insufficient physical system RAM");
+    assert.match(fit.reason,/capacidade física de RAM/i,"the incompatibility must identify the RAM capacity limit");
+  }else{
+    assert.notEqual(fit.fit,"red",item.name+" must not be marked physically incompatible on the Zyphon capacity profile");
+  }
   assert.equal(fit.backendUnverified,true,item.name+" must retain unverified AMD backend status");
 }
 

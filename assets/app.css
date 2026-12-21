@@ -3197,10 +3197,16 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
   width:min(440px,calc(100vw - 36px));
 }
 .resource-monitor-dock[data-placement="side"][data-agents-progress="true"]{
-  width:min(400px,var(--agents-resource-monitor-width,400px));
+  width:min(400px,var(--agents-resource-monitor-width,400px)) !important;
+  min-width:0 !important;
+  max-width:var(--agents-resource-monitor-width,400px);
+  box-sizing:border-box;
 }
 .resource-monitor-dock[data-placement="side"].is-expanded[data-agents-progress="true"]{
-  width:min(440px,var(--agents-resource-monitor-width,440px));
+  width:min(440px,var(--agents-resource-monitor-width,440px)) !important;
+  min-width:0 !important;
+  max-width:var(--agents-resource-monitor-width,440px);
+  box-sizing:border-box;
 }
 .resource-monitor-dock[data-placement="center"]{
   inset-inline-start:50%;inset-inline-end:auto;

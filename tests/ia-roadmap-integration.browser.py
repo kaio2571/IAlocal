@@ -1349,6 +1349,13 @@ def main() -> int:
                 assert all(item["statusOnly"] for item in contracts), f"{label} must show one compact compatibility indicator"
                 assert not any(item["hasLongInlineCopy"] for item in contracts), f"{label} must not repeat diagnostic paragraphs inside cards"
 
+            gpt_oss_card = page.locator("#modelStoreList .store-model-card").filter(has_text="OpenAI gpt-oss · 20B")
+            gpt_oss_card.wait_for(state="visible", timeout=10000)
+            assert "OpenAI gpt-oss" in gpt_oss_card.inner_text(), "GPT-OSS must appear with its OpenAI identity"
+            gpt_oss_details_href = gpt_oss_card.locator(".model-store-card-details").get_attribute("href")
+            assert gpt_oss_details_href == "model.html?kind=ollama&id=gpt-oss%3A20b", (
+                f"GPT-OSS must open its Ollama detail route: {gpt_oss_details_href}"
+            )
             assert_shared_card_contract("#modelStoreList .store-model-card", "Ollama catalog")
             assert_shared_card_contract("#ttsModelList .store-model-card", "TTS catalog")
             assert_shared_card_contract("#imageModelList .store-model-card", "Image catalog")
@@ -1363,6 +1370,17 @@ def main() -> int:
                 }).map(card => ({name: card.querySelector(".model-store-title-wrap strong")?.textContent, width: card.clientWidth, scrollWidth: card.scrollWidth, right: card.getBoundingClientRect().right}))""")
                 assert not overflow, f"Store cards must remain contained at {width}px: {overflow}"
             page.set_viewport_size({"width": 1440, "height": 900})
+            gpt_oss_card.locator(".model-store-card-details").click()
+            page.wait_for_function(
+                "() => document.querySelector('#modelDetailName')?.textContent.trim() === 'OpenAI gpt-oss · 20B'",
+                timeout=10000,
+            )
+            assert "20,9B total" in page.locator("#modelDetailMetadata").inner_text()
+            assert "3,6B ativos/token" in page.locator("#modelDetailMetadata").inner_text()
+            assert "14 GB · MXFP4" in page.locator("#modelDetailFeatures").inner_text()
+            assert "131.072 tokens" in page.locator("#modelDetailFeatures").inner_text()
+            assert "Apache License 2.0" in page.locator("#modelDetailLicense").inner_text()
+            assert page.locator("#modelDetailDownload").inner_text().strip() == "Instalar no Ollama"
 
             # The model details page still exposes the full reason behind a blocked download.
             response = page.goto(
