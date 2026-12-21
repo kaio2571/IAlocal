@@ -7,6 +7,7 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
+const developmentAgentPack = fs.readFileSync(path.join(root, "agent", "development_agent_pack.py"), "utf8");
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
 const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
@@ -463,5 +464,43 @@ assert.match(css,/\.model-reasoning-indicator\{[^}]*color:var\(--brand/,
   "Thinking and hybrid brain indicators must retain the Qwen brand blue");
 assert.match(css,/\.model-reasoning-indicator\.is-non-thinking\{color:#9299a2\}/,
   "non-thinking brain with a diagonal slash must use a neutral gray");
+
+const developmentPackModels = [
+  "gemma4:e4b-it-q4_K_M",
+  "granite4.2:8b",
+  "oamazonasgabriel/nemotron-nano-9b-v2:q4-km-16gbGPU",
+  "qwen3.5:4b",
+  "nanbeige/Nanbeige4.3-3B:q6_k"
+];
+assert.match(store, /Equipe de Desenvolvimento · 5 especialistas/,
+  "the Store must render the five-specialist pack as a distinct package");
+assert.match(store, /id="developmentAgentPackInstall"/,
+  "the Store package must have an explicit install action");
+assert.match(store, /id="developmentAgentPackStatus"/,
+  "the Store package must expose installation status");
+assert.ok(store.includes("developmentAgentPackStore=0.1.0"),
+  "the Store must refresh the shared app bundle for the package installer");
+assert.ok(app.includes("const DEVELOPMENT_AGENT_PACK_MODELS=["),
+  "the Store must own one explicit ordered list of package model IDs");
+assert.ok(app.includes("async function installDevelopmentAgentPack()"),
+  "the Store package install action must have a real installation workflow");
+assert.ok(app.includes("const completed=await pullModel(model.name)"),
+  "package installation must await each model pull before starting the next");
+assert.ok(app.includes('if(!completed){\n          setNotice("Instalação do pacote pausada'),
+  "a failed model pull must pause the package and preserve completed downloads");
+assert.ok(app.includes("return installed.has(name);"),
+  "individual download success must be reconciled against Ollama's installed inventory");
+for (const name of developmentPackModels) {
+  assert.ok(app.includes('name:"' + name + '"'),
+    name + " must be included in the Store pack installer");
+  assert.ok(developmentAgentPack.includes(name),
+    name + " must exactly match the Agent pack's canonical specialist list");
+}
+assert.ok(app.includes("Pacote completo · os cinco modelos foram confirmados pelo inventário do Ollama"),
+  "the package may be marked ready only after all five model IDs are installed");
+assert.ok(app.includes("developmentPackInstall.disabled=developmentPackInstalling||pulling||ready||!pullSupported||!ollamaOnline"),
+  "the package action must be disabled while unavailable, downloading, or already installed");
+assert.ok(css.includes(".development-agent-pack-panel"));
+assert.ok(css.includes(".development-agent-pack-specialists"));
 
 console.log("Model store and generated-file library tests passed.");
