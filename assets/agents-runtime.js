@@ -1377,7 +1377,12 @@
       const data = await request("/v1/agents/team/conversations");
       state.teamConversations = Array.isArray(data.conversations) ? data.conversations : [];
       renderTeamHistory(state.teamConversations);
-      if (openLatest && state.teamConversations.length) await openTeamConversation(state.teamConversations[0].id);
+      const latest = state.teamConversations[0];
+      // Resume automatically only an execution that is still running. A finished
+      // historical conversation must wait for explicit selection from History.
+      if (openLatest && latest && teamSessionIsActive(latest.last_status)) {
+        await openTeamConversation(latest.id);
+      }
       if (data.storage?.fallback_active) {
         setNotice("O armazenamento principal está somente para leitura. As conversas e execuções da equipe estão sendo salvas automaticamente no armazenamento local do usuário.", "warn");
       }
