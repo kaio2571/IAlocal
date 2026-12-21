@@ -28,11 +28,13 @@ enum UpdateUiEvent {
 }
 
 pub fn build(application: &Application, core: Arc<LauncherCore>) {
+    install_launcher_css();
+
     let window = ApplicationWindow::builder()
         .application(application)
         .title("IAlocal Launcher")
-        .default_width(940)
-        .default_height(720)
+        .default_width(1280)
+        .default_height(840)
         .build();
 
     let splash_screen = crate::splash::SplashScreen::new();
@@ -41,32 +43,303 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     stack.set_transition_duration(720);
     stack.add_named(&splash_screen.widget, Some("splash"));
 
-    let root = GtkBox::new(Orientation::Vertical, 18);
-    root.set_margin_top(28);
-    root.set_margin_bottom(24);
-    root.set_margin_start(28);
-    root.set_margin_end(28);
+    let root = GtkBox::new(Orientation::Horizontal, 0);
+    root.add_css_class("launcher-shell");
+    root.set_hexpand(true);
+    root.set_vexpand(true);
 
-    let title = Label::new(Some("IAlocal Launcher"));
-    title.set_xalign(0.0);
-    title.add_css_class("title-1");
+    // Steam-inspired information architecture, populated with real IAlocal pages.
+    let sidebar = GtkBox::new(Orientation::Vertical, 12);
+    sidebar.add_css_class("launcher-sidebar");
+    sidebar.set_size_request(228, -1);
+    sidebar.set_margin_top(20);
+    sidebar.set_margin_bottom(18);
+    sidebar.set_margin_start(14);
+    sidebar.set_margin_end(12);
 
-    let subtitle = Label::new(Some("Acesso nativo ao seu ambiente local"));
-    subtitle.set_xalign(0.0);
-    subtitle.add_css_class("dim-label");
+    let brand = GtkBox::new(Orientation::Horizontal, 10);
+    brand.set_margin_start(7);
+    brand.set_margin_bottom(14);
+    let brand_mark = Label::new(Some("◇"));
+    brand_mark.add_css_class("launcher-brand-mark");
+    let brand_copy = GtkBox::new(Orientation::Vertical, 2);
+    let brand_name = Label::new(Some("IAlocal"));
+    brand_name.add_css_class("launcher-brand-name");
+    brand_name.set_xalign(0.0);
+    let brand_caption = Label::new(Some("AMBIENTE LOCAL DE IA"));
+    brand_caption.add_css_class("launcher-brand-caption");
+    brand_caption.set_xalign(0.0);
+    brand_copy.append(&brand_name);
+    brand_copy.append(&brand_caption);
+    brand.append(&brand_mark);
+    brand.append(&brand_copy);
+    sidebar.append(&brand);
+
+    let navigation_status = Label::new(Some("Navegação para as páginas oficiais do IAlocal."));
+    navigation_status.set_xalign(0.0);
+    navigation_status.set_wrap(true);
+    navigation_status.add_css_class("launcher-muted");
+    navigation_status.set_margin_top(5);
+
+    append_nav_group(
+        &sidebar,
+        "PRINCIPAL",
+        &[
+            ("⌂", "Início", WEB_INTERFACE_URL),
+            (
+                "▦",
+                "Visão geral",
+                "https://kaio2571.github.io/IAlocal/pages/overview.html",
+            ),
+        ],
+        Some("Início"),
+        &navigation_status,
+    );
+    append_nav_group(
+        &sidebar,
+        "GERENCIAMENTO",
+        &[
+            (
+                "◇",
+                "Modelos",
+                "https://kaio2571.github.io/IAlocal/pages/models.html",
+            ),
+            (
+                "▣",
+                "Loja de modelos",
+                "https://kaio2571.github.io/IAlocal/pages/store.html",
+            ),
+            (
+                "◈",
+                "Agentes",
+                "https://kaio2571.github.io/IAlocal/pages/agents.html",
+            ),
+            (
+                "◌",
+                "Chat",
+                "https://kaio2571.github.io/IAlocal/pages/chat.html",
+            ),
+            (
+                "↗",
+                "Executores",
+                "https://kaio2571.github.io/IAlocal/pages/executors.html",
+            ),
+        ],
+        None,
+        &navigation_status,
+    );
+    append_nav_group(
+        &sidebar,
+        "RECURSOS",
+        &[
+            (
+                "▣",
+                "Hardware",
+                "https://kaio2571.github.io/IAlocal/pages/hardware.html",
+            ),
+            (
+                "▱",
+                "Armazenamento",
+                "https://kaio2571.github.io/IAlocal/pages/storage.html",
+            ),
+            (
+                "▤",
+                "Biblioteca",
+                "https://kaio2571.github.io/IAlocal/pages/library.html",
+            ),
+            (
+                "⌘",
+                "Software",
+                "https://kaio2571.github.io/IAlocal/pages/software.html",
+            ),
+            (
+                "⚙",
+                "Configuração",
+                "https://kaio2571.github.io/IAlocal/pages/setup.html",
+            ),
+        ],
+        None,
+        &navigation_status,
+    );
+
+    let sidebar_spacer = GtkBox::new(Orientation::Vertical, 0);
+    sidebar_spacer.set_vexpand(true);
+    sidebar.append(&sidebar_spacer);
+
+    let sidebar_connection = GtkBox::new(Orientation::Vertical, 6);
+    sidebar_connection.add_css_class("launcher-sidebar-connection");
+    let sidebar_connection_title = Label::new(Some("CONEXÃO LOCAL"));
+    sidebar_connection_title.add_css_class("launcher-eyebrow");
+    sidebar_connection_title.set_xalign(0.0);
+    let sidebar_connection_name = Label::new(Some("IAlocal Agent"));
+    sidebar_connection_name.add_css_class("launcher-sidebar-agent");
+    sidebar_connection_name.set_xalign(0.0);
+    let sidebar_connection_detail = Label::new(Some("Estado observado no painel principal"));
+    sidebar_connection_detail.add_css_class("launcher-muted");
+    sidebar_connection_detail.set_xalign(0.0);
+    sidebar_connection_detail.set_wrap(true);
+    sidebar_connection.append(&sidebar_connection_title);
+    sidebar_connection.append(&sidebar_connection_name);
+    sidebar_connection.append(&sidebar_connection_detail);
+    sidebar.append(&sidebar_connection);
+
+    let sidebar_footer = GtkBox::new(Orientation::Vertical, 5);
+    let about_button = Button::with_label("ⓘ   Sobre e licença");
+    about_button.add_css_class("launcher-nav-button");
+    let guide_button = Button::with_label("↗   Guia de instalação");
+    guide_button.add_css_class("launcher-nav-button");
+    sidebar_footer.append(&about_button);
+    sidebar_footer.append(&guide_button);
+    sidebar.append(&sidebar_footer);
+
+    let workspace = GtkBox::new(Orientation::Vertical, 0);
+    workspace.add_css_class("launcher-workspace");
+    workspace.set_hexpand(true);
+    workspace.set_vexpand(true);
+
+    let topbar = GtkBox::new(Orientation::Horizontal, 12);
+    topbar.add_css_class("launcher-topbar");
+    topbar.set_margin_start(26);
+    topbar.set_margin_end(26);
+    let breadcrumb = Label::new(Some("IAlocal   /   Início"));
+    breadcrumb.add_css_class("launcher-breadcrumb");
+    breadcrumb.set_xalign(0.0);
+    breadcrumb.set_hexpand(true);
+    let privacy_label = Label::new(Some("●  DADOS NO DISPOSITIVO"));
+    privacy_label.add_css_class("launcher-privacy");
+    let topbar_open_button = Button::with_label("Abrir IAlocal");
+    topbar_open_button.add_css_class("launcher-secondary-button");
+    topbar.append(&breadcrumb);
+    topbar.append(&privacy_label);
+    topbar.append(&topbar_open_button);
+    workspace.append(&topbar);
+
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    scroll.set_hexpand(true);
+    scroll.set_vexpand(true);
+
+    let content = GtkBox::new(Orientation::Vertical, 22);
+    content.add_css_class("launcher-content");
+    content.set_margin_top(24);
+    content.set_margin_bottom(28);
+    content.set_margin_start(26);
+    content.set_margin_end(26);
+
+    // Featured hero: visual hierarchy inspired by Steam, with the IAlocal wording.
+    let hero = GtkBox::new(Orientation::Vertical, 13);
+    hero.add_css_class("launcher-hero");
+    let hero_eyebrow = Label::new(Some(
+        "PLATAFORMA DE INTELIGÊNCIA LOCAL  /  SOB SEU CONTROLE",
+    ));
+    hero_eyebrow.add_css_class("launcher-hero-eyebrow");
+    hero_eyebrow.set_xalign(0.0);
+    let hero_title = Label::new(Some("IA local.\nSob seu controle."));
+    hero_title.add_css_class("launcher-hero-title");
+    hero_title.set_xalign(0.0);
+    hero_title.set_wrap(true);
+    hero_title.set_max_width_chars(42);
+    let hero_description = Label::new(Some(
+        "Explore modelos, organize seu ambiente e execute inteligência localmente — com seus recursos e dados sob seu controle.",
+    ));
+    hero_description.add_css_class("launcher-hero-description");
+    hero_description.set_xalign(0.0);
+    hero_description.set_wrap(true);
+    hero_description.set_max_width_chars(88);
+
+    let open_button = Button::with_label("Abrir IAlocal  →");
+    open_button.add_css_class("launcher-primary-button");
+    open_button.add_css_class("suggested-action");
+    open_button.set_sensitive(false);
+    let explore_button = Button::with_label("Explorar modelos");
+    explore_button.add_css_class("launcher-secondary-button");
+    let hero_actions = GtkBox::new(Orientation::Horizontal, 10);
+    hero_actions.set_margin_top(4);
+    hero_actions.append(&open_button);
+    hero_actions.append(&explore_button);
+    hero.append(&hero_eyebrow);
+    hero.append(&hero_title);
+    hero.append(&hero_description);
+    hero.append(&hero_actions);
+
+    let featured_heading = section_heading(
+        "Explore o IAlocal",
+        "Acesse diretamente as áreas centrais da plataforma.",
+    );
+    let featured_grid = Grid::new();
+    featured_grid.set_column_spacing(12);
+    featured_grid.set_row_spacing(12);
+    featured_grid.set_column_homogeneous(true);
+
+    let shortcut_cards = [
+        feature_card(
+            "Loja de modelos",
+            "Descubra modelos e encontre opções para seu hardware.",
+            "Explorar loja  →",
+            "https://kaio2571.github.io/IAlocal/pages/store.html",
+            &navigation_status,
+        ),
+        feature_card(
+            "Modelos",
+            "Consulte e gerencie o inventário de modelos locais.",
+            "Abrir modelos  →",
+            "https://kaio2571.github.io/IAlocal/pages/models.html",
+            &navigation_status,
+        ),
+        feature_card(
+            "Chat",
+            "Converse com os modelos disponíveis no seu ambiente.",
+            "Abrir chat  →",
+            "https://kaio2571.github.io/IAlocal/pages/chat.html",
+            &navigation_status,
+        ),
+        feature_card(
+            "Agentes",
+            "Acesse os agentes e os fluxos especializados.",
+            "Ver agentes  →",
+            "https://kaio2571.github.io/IAlocal/pages/agents.html",
+            &navigation_status,
+        ),
+        feature_card(
+            "Executores",
+            "Consulte os runtimes e os backends de execução.",
+            "Ver executores  →",
+            "https://kaio2571.github.io/IAlocal/pages/executors.html",
+            &navigation_status,
+        ),
+        feature_card(
+            "Hardware",
+            "Acompanhe CPU, memória, GPUs e recursos do sistema.",
+            "Ver hardware  →",
+            "https://kaio2571.github.io/IAlocal/pages/hardware.html",
+            &navigation_status,
+        ),
+    ];
+    for (index, card) in shortcut_cards.iter().enumerate() {
+        let column = (index % 3) as i32;
+        let row = (index / 3) as i32;
+        featured_grid.attach(card, column, row, 1, 1);
+    }
+
+    let environment_heading = section_heading(
+        "Estado do ambiente",
+        "Informações lidas da sessão local e da Bridge nativa.",
+    );
 
     let onboarding_value = Label::new(Some("Aguardando verificação do Agent…"));
-    let onboarding_detail = Label::new(Some(
-        "1. Instale o Agent pelo guia oficial. 2. Atualize o status. 3. Abra a interface quando o ambiente estiver pronto.",
-    ));
     onboarding_value.set_xalign(0.0);
+    onboarding_value.add_css_class("launcher-status-value");
+    let onboarding_detail = Label::new(Some(
+        "Instale o Agent pelo guia oficial, atualize o status e abra a interface quando o ambiente estiver pronto.",
+    ));
     onboarding_detail.set_xalign(0.0);
     onboarding_detail.set_wrap(true);
+    onboarding_detail.add_css_class("launcher-status-detail");
     let onboarding_card = status_card("Primeiros passos", &onboarding_value, &onboarding_detail);
 
     let status_grid = Grid::new();
-    status_grid.set_column_spacing(14);
-    status_grid.set_row_spacing(14);
+    status_grid.set_column_spacing(12);
+    status_grid.set_row_spacing(12);
     status_grid.set_column_homogeneous(true);
 
     let service_value = Label::new(Some("Verificando serviço…"));
@@ -82,88 +355,104 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         label.set_xalign(0.0);
         label.set_wrap(true);
     }
-
     let service_card = status_card("Serviço do usuário", &service_value, &service_detail);
     let health_card = status_card("Saúde do Agent", &health_value, &health_detail);
     status_grid.attach(&service_card, 0, 0, 1, 1);
     status_grid.attach(&health_card, 1, 0, 1, 1);
 
     let bridge_value = Label::new(Some("Conectando à Bridge local…"));
+    bridge_value.set_xalign(0.0);
+    bridge_value.set_wrap(true);
     let bridge_detail = Label::new(Some(
         "Hardware · recursos · executores · armazenamento · runtimes · logs",
     ));
-    bridge_value.set_xalign(0.0);
     bridge_detail.set_xalign(0.0);
-    bridge_value.set_wrap(true);
     bridge_detail.set_wrap(true);
     bridge_detail.set_selectable(true);
-    let bridge_card = status_card("Painel do ambiente local", &bridge_value, &bridge_detail);
+    let bridge_card = status_card(
+        "Painel do ambiente local · leitura somente",
+        &bridge_value,
+        &bridge_detail,
+    );
     status_grid.attach(&bridge_card, 0, 1, 2, 1);
 
     let environment_value = Label::new(Some("Diagnóstico ainda não executado."));
+    environment_value.set_xalign(0.0);
+    environment_value.add_css_class("launcher-status-value");
     let environment_detail = Label::new(Some(
         "Analisa dependências obrigatórias e opcionais, distribuição Linux e a raiz de armazenamento do IAlocal. A análise é somente leitura.",
     ));
-    environment_value.set_xalign(0.0);
     environment_detail.set_xalign(0.0);
     environment_detail.set_wrap(true);
     environment_detail.set_selectable(true);
+    environment_detail.add_css_class("launcher-status-detail");
     let environment_card = status_card(
         "Preparação do ambiente",
         &environment_value,
         &environment_detail,
     );
-    status_grid.attach(&environment_card, 0, 2, 2, 1);
 
     let last_updated = Label::new(Some("Aguardando primeira coleta."));
     last_updated.set_xalign(0.0);
-    last_updated.add_css_class("dim-label");
+    last_updated.add_css_class("launcher-muted");
 
     let refresh_button = Button::with_label("Atualizar status");
+    refresh_button.add_css_class("launcher-secondary-button");
     let diagnose_environment_button = Button::with_label("Diagnosticar ambiente");
-    let guide_button = Button::with_label("Guia de instalação");
-    let open_button = Button::with_label("Abrir IAlocal");
-    let about_button = Button::with_label("Sobre e licença");
-    let update_button = Button::with_label("Atualizar Launcher");
+    diagnose_environment_button.add_css_class("launcher-secondary-button");
+    diagnose_environment_button.set_sensitive(false);
+
+    let environment_actions = GtkBox::new(Orientation::Horizontal, 10);
+    environment_actions.append(&refresh_button);
+    environment_actions.append(&diagnose_environment_button);
+
+    let environment_panel = GtkBox::new(Orientation::Vertical, 12);
+    environment_panel.add_css_class("launcher-panel");
+    environment_panel.append(&environment_card);
+    environment_panel.append(&environment_actions);
+
+    let update_heading = section_heading(
+        "Atualizações do Launcher",
+        "Acompanhe a release estável e instale a atualização após validação.",
+    );
     let update_status = Label::new(Some(
         "Consulte a versão estável publicada para verificar se há uma atualização.",
     ));
     update_status.set_xalign(0.0);
     update_status.set_wrap(true);
     update_status.set_hexpand(true);
-    update_status.add_css_class("dim-label");
-    update_button.add_css_class("suggested-action");
-    open_button.set_sensitive(false);
-    diagnose_environment_button.set_sensitive(false);
-    open_button.add_css_class("suggested-action");
-
-    let action_row = GtkBox::new(Orientation::Horizontal, 10);
-    action_row.append(&refresh_button);
-    action_row.append(&diagnose_environment_button);
-    action_row.append(&guide_button);
-    action_row.append(&open_button);
-    action_row.append(&about_button);
-
-    let update_row = GtkBox::new(Orientation::Horizontal, 10);
+    update_status.add_css_class("launcher-status-detail");
+    let update_button = Button::with_label("Verificar atualizações");
+    update_button.add_css_class("launcher-primary-button");
+    let update_row = GtkBox::new(Orientation::Horizontal, 12);
+    update_row.add_css_class("launcher-update-row");
     update_row.append(&update_status);
     update_row.append(&update_button);
 
     let policy_note = Label::new(Some(
-        "O Launcher observa o ambiente por uma Bridge local somente leitura. Fechar esta janela não para o Agent, \
-         não descarrega modelos e não interrompe inferências.",
+        "O Launcher observa o ambiente por uma Bridge local somente leitura. Fechar esta janela não para o Agent, não descarrega modelos e não interrompe inferências.",
     ));
     policy_note.set_xalign(0.0);
     policy_note.set_wrap(true);
-    policy_note.add_css_class("dim-label");
+    policy_note.add_css_class("launcher-muted");
 
-    root.append(&title);
-    root.append(&subtitle);
-    root.append(&onboarding_card);
-    root.append(&status_grid);
-    root.append(&last_updated);
-    root.append(&update_row);
-    root.append(&action_row);
-    root.append(&policy_note);
+    content.append(&hero);
+    content.append(&featured_heading);
+    content.append(&featured_grid);
+    content.append(&environment_heading);
+    content.append(&status_grid);
+    content.append(&onboarding_card);
+    content.append(&environment_panel);
+    content.append(&last_updated);
+    content.append(&update_heading);
+    content.append(&update_row);
+    content.append(&navigation_status);
+    content.append(&policy_note);
+
+    scroll.set_child(Some(&content));
+    workspace.append(&scroll);
+    root.append(&sidebar);
+    root.append(&workspace);
 
     stack.add_named(&root, Some("dashboard"));
     stack.set_visible_child_name("splash");
@@ -219,7 +508,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                     update_status_for_results.set_label(&format!(
                         "Launcher atualizado · versão instalada: {current_version}."
                     ));
-                    update_button_for_results.set_label("Atualizar Launcher");
+                    update_button_for_results.set_label("Verificar atualizações");
                     update_button_for_results.set_sensitive(true);
                     update_running_for_results.set(false);
                 }
@@ -238,7 +527,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                     update_status_for_results.set_label(&format!(
                         "Não foi possível verificar atualizações: {reason}"
                     ));
-                    update_button_for_results.set_label("Atualizar Launcher");
+                    update_button_for_results.set_label("Verificar atualizações");
                     update_button_for_results.set_sensitive(true);
                     update_running_for_results.set(false);
                 }
@@ -251,7 +540,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                         "Versão {} instalada. Feche e abra o Launcher novamente para carregar o binário atualizado.",
                         release.latest_version
                     ));
-                    update_button_for_results.set_label("Atualizar Launcher");
+                    update_button_for_results.set_label("Verificar atualizações");
                     update_button_for_results.set_sensitive(true);
                     update_running_for_results.set(false);
                 }
@@ -301,7 +590,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                 let _ = sender.send(UpdateUiEvent::Installed { result, release });
             });
         } else {
-            update_button_for_click.set_label("Verificando…");
+            update_button_for_click.set_label("Consultando…");
             update_status_for_click.set_label(
                 "Consultando a release estável oficial do IAlocal no GitHub.",
             );
@@ -335,13 +624,13 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         );
     });
 
-    let onboarding_detail_for_guide = onboarding_detail.clone();
+    let navigation_status_for_guide = navigation_status.clone();
     guide_button.connect_clicked(move |_| {
         if let Err(error) = gtk4::gio::AppInfo::launch_default_for_uri(
             INSTALL_GUIDE_URL,
             None::<&gtk4::gio::AppLaunchContext>,
         ) {
-            onboarding_detail_for_guide.set_label(&format!(
+            navigation_status_for_guide.set_label(&format!(
                 "Não foi possível abrir o guia no navegador padrão: {error}"
             ));
         }
@@ -365,6 +654,30 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         }
     });
 
+    let topbar_status = navigation_status.clone();
+    topbar_open_button.connect_clicked(move |_| {
+        if let Err(error) = gtk4::gio::AppInfo::launch_default_for_uri(
+            WEB_INTERFACE_URL,
+            None::<&gtk4::gio::AppLaunchContext>,
+        ) {
+            topbar_status.set_label(&format!(
+                "Não foi possível abrir o IAlocal no navegador padrão: {error}"
+            ));
+        }
+    });
+
+    let explore_status = navigation_status.clone();
+    explore_button.connect_clicked(move |_| {
+        if let Err(error) = gtk4::gio::AppInfo::launch_default_for_uri(
+            "https://kaio2571.github.io/IAlocal/pages/store.html",
+            None::<&gtk4::gio::AppLaunchContext>,
+        ) {
+            explore_status.set_label(&format!(
+                "Não foi possível abrir a Loja de modelos no navegador padrão: {error}"
+            ));
+        }
+    });
+
     window.present();
 
     let skip_intro = std::env::var_os("IALOCAL_LAUNCHER_SKIP_INTRO").is_some();
@@ -382,6 +695,206 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     refresh_button.set_sensitive(false);
     spawn_refresh(core, snapshot_tx);
+}
+
+fn install_launcher_css() {
+    const LAUNCHER_CSS: &str = r#"
+    window { background-color: #070a10; color: #e8edf5; }
+    .launcher-shell { background-color: #070a10; color: #e8edf5; }
+    .launcher-sidebar {
+        background-color: #0b1019;
+        border-right: 1px solid #202b3a;
+        min-width: 228px;
+    }
+    .launcher-brand-mark {
+        min-width: 38px; min-height: 38px; padding: 2px;
+        border: 1px solid #17476a; border-radius: 9px;
+        background-color: #0b1d2e; color: #43bfff;
+        font-size: 29px; font-weight: 700;
+    }
+    .launcher-brand-name { color: #f4f7fb; font-size: 19px; font-weight: 800; letter-spacing: .3px; }
+    .launcher-brand-caption { color: #72869e; font-size: 8px; font-weight: 700; letter-spacing: 1.5px; }
+    .launcher-eyebrow { color: #6f8aa6; font-size: 9px; font-weight: 800; letter-spacing: 1.4px; }
+    .launcher-nav-button {
+        min-height: 36px; padding: 0 10px;
+        border: 1px solid transparent; border-radius: 6px;
+        background-color: transparent; color: #a7b2c1;
+        font-size: 12px; font-weight: 550;
+    }
+    .launcher-nav-button:hover { background-color: #151e2b; color: #f4f7fb; }
+    .launcher-nav-button.active {
+        border-color: #21415c; background-color: #12283b; color: #d9f1ff;
+    }
+    .launcher-sidebar-connection {
+        padding: 13px; border: 1px solid #223245; border-radius: 8px;
+        background-color: #0f1824;
+    }
+    .launcher-sidebar-agent { color: #e6edf5; font-size: 12px; font-weight: 700; }
+    .launcher-muted { color: #77869a; font-size: 10px; line-height: 1.5; }
+    .launcher-workspace { background-color: #070a10; }
+    .launcher-topbar {
+        min-height: 62px; border-bottom: 1px solid #1d2734;
+        background-color: #090e16;
+    }
+    .launcher-breadcrumb { color: #c6d0dc; font-size: 11px; font-weight: 600; }
+    .launcher-privacy { color: #91a5b9; font-size: 9px; font-weight: 800; letter-spacing: 1px; }
+    .launcher-content { background-color: #070a10; }
+    .launcher-hero {
+        padding: 28px; border: 1px solid #214563; border-radius: 13px;
+        background-image: linear-gradient(115deg, #102338 0%, #0d1724 52%, #0a101a 100%);
+    }
+    .launcher-hero-eyebrow { color: #5ab9f4; font-size: 9px; font-weight: 800; letter-spacing: 1.6px; }
+    .launcher-hero-title { color: #f5f8fc; font-size: 34px; font-weight: 850; letter-spacing: -.8px; }
+    .launcher-hero-description { color: #a4b3c5; font-size: 12px; line-height: 1.6; }
+    .launcher-primary-button {
+        min-height: 38px; padding: 0 15px; border: 1px solid #42a9e6;
+        border-radius: 6px; background-color: #1577b7; color: #fff;
+        font-size: 11px; font-weight: 750;
+    }
+    .launcher-primary-button:hover { background-color: #218bce; }
+    .launcher-primary-button:disabled { background-color: #1a2b3a; border-color: #2c4052; color: #6f8092; }
+    .launcher-secondary-button {
+        min-height: 36px; padding: 0 13px; border: 1px solid #34465a;
+        border-radius: 6px; background-color: #121b27; color: #d4deea;
+        font-size: 10px; font-weight: 650;
+    }
+    .launcher-secondary-button:hover { background-color: #1a2a3a; border-color: #45627e; }
+    .launcher-section-title { color: #edf3fa; font-size: 17px; font-weight: 750; }
+    .launcher-section-description { color: #78899c; font-size: 10px; }
+    .launcher-feature-card {
+        min-height: 132px; padding: 16px; border: 1px solid #202d3d;
+        border-radius: 9px; background-color: #0d1420; color: #e8edf5;
+    }
+    .launcher-feature-card:hover {
+        border-color: #2677a8; background-color: #111f2e;
+    }
+    .launcher-card-kicker { color: #55aee4; font-size: 8px; font-weight: 800; letter-spacing: 1.3px; }
+    .launcher-card-title { color: #edf4fb; font-size: 14px; font-weight: 750; }
+    .launcher-card-description { color: #8999ac; font-size: 10px; line-height: 1.5; }
+    .launcher-card-action { color: #8dcbf2; font-size: 9px; font-weight: 750; }
+    .launcher-status-card {
+        padding: 8px; border: 1px solid #202d3d; border-radius: 9px;
+        background-color: #0d1420; color: #e8edf5;
+    }
+    .launcher-status-card > label { color: #90a2b6; font-size: 10px; font-weight: 700; }
+    .launcher-status-value { color: #edf4fb; font-size: 13px; font-weight: 750; }
+    .launcher-status-detail { color: #8797aa; font-size: 10px; line-height: 1.55; }
+    .launcher-panel {
+        padding: 15px; border: 1px solid #202d3d; border-radius: 9px;
+        background-color: #0a111b;
+    }
+    .launcher-update-row {
+        padding: 15px; border: 1px solid #202d3d; border-radius: 9px;
+        background-color: #0d1420;
+    }
+    button:disabled { opacity: .58; }
+    "#;
+
+    let provider = gtk4::CssProvider::new();
+    provider.load_from_data(LAUNCHER_CSS);
+    if let Some(display) = gtk4::gdk::Display::default() {
+        gtk4::style_context_add_provider_for_display(
+            &display,
+            &provider,
+            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+}
+
+fn append_nav_group(
+    sidebar: &GtkBox,
+    title: &str,
+    entries: &[(&str, &str, &'static str)],
+    active: Option<&str>,
+    status: &Label,
+) {
+    let group = GtkBox::new(Orientation::Vertical, 3);
+    group.set_margin_top(5);
+    let heading = Label::new(Some(title));
+    heading.add_css_class("launcher-eyebrow");
+    heading.set_xalign(0.0);
+    heading.set_margin_start(10);
+    heading.set_margin_bottom(4);
+    group.append(&heading);
+
+    for (icon, label, uri) in entries.iter().copied() {
+        let button = Button::with_label(&format!("{icon}   {label}"));
+        button.add_css_class("launcher-nav-button");
+        button.set_halign(gtk4::Align::Fill);
+        button.set_hexpand(true);
+        if active == Some(label) {
+            button.add_css_class("active");
+        }
+        connect_uri_button(&button, uri, status);
+        group.append(&button);
+    }
+    sidebar.append(&group);
+}
+
+fn connect_uri_button(button: &Button, uri: &'static str, status: &Label) {
+    let status_for_click = status.clone();
+    button.connect_clicked(move |_| {
+        if let Err(error) =
+            gtk4::gio::AppInfo::launch_default_for_uri(uri, None::<&gtk4::gio::AppLaunchContext>)
+        {
+            status_for_click.set_label(&format!(
+                "Não foi possível abrir a página solicitada no navegador padrão: {error}"
+            ));
+        }
+    });
+}
+
+fn section_heading(title: &str, description: &str) -> GtkBox {
+    let heading = GtkBox::new(Orientation::Vertical, 4);
+    let title_label = Label::new(Some(title));
+    title_label.add_css_class("launcher-section-title");
+    title_label.set_xalign(0.0);
+    let description_label = Label::new(Some(description));
+    description_label.add_css_class("launcher-section-description");
+    description_label.set_xalign(0.0);
+    description_label.set_wrap(true);
+    heading.append(&title_label);
+    heading.append(&description_label);
+    heading
+}
+
+fn feature_card(
+    title: &str,
+    description: &str,
+    action: &str,
+    uri: &'static str,
+    status: &Label,
+) -> Button {
+    let button = Button::new();
+    button.add_css_class("launcher-feature-card");
+    button.set_hexpand(true);
+    button.set_halign(gtk4::Align::Fill);
+
+    let card = GtkBox::new(Orientation::Vertical, 8);
+    card.set_halign(gtk4::Align::Fill);
+    card.set_valign(gtk4::Align::Center);
+    let kicker = Label::new(Some("I A L O C A L"));
+    kicker.add_css_class("launcher-card-kicker");
+    kicker.set_xalign(0.0);
+    let title_label = Label::new(Some(title));
+    title_label.add_css_class("launcher-card-title");
+    title_label.set_xalign(0.0);
+    let description_label = Label::new(Some(description));
+    description_label.add_css_class("launcher-card-description");
+    description_label.set_xalign(0.0);
+    description_label.set_wrap(true);
+    description_label.set_max_width_chars(35);
+    let action_label = Label::new(Some(action));
+    action_label.add_css_class("launcher-card-action");
+    action_label.set_xalign(0.0);
+    card.append(&kicker);
+    card.append(&title_label);
+    card.append(&description_label);
+    card.append(&action_label);
+    button.set_child(Some(&card));
+
+    connect_uri_button(&button, uri, status);
+    button
 }
 
 fn show_about_dialog(application: &Application, parent: &ApplicationWindow) {
@@ -459,12 +972,15 @@ fn show_about_dialog(application: &Application, parent: &ApplicationWindow) {
 
 fn status_card(title: &str, value: &Label, detail: &Label) -> Frame {
     let frame = Frame::new(Some(title));
+    frame.add_css_class("launcher-status-card");
     let content = GtkBox::new(Orientation::Vertical, 8);
     content.set_margin_top(14);
     content.set_margin_bottom(14);
     content.set_margin_start(14);
     content.set_margin_end(14);
     value.add_css_class("heading");
+    value.add_css_class("launcher-status-value");
+    detail.add_css_class("launcher-status-detail");
     content.append(value);
     content.append(detail);
     frame.set_child(Some(&content));
