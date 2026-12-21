@@ -97,6 +97,12 @@ jobs:
           test "$package_version" = "$EXPECTED_VERSION"
           package_name="$(pacman -Qp "$package" | awk '{print $1}')"
           test "$package_name" = "ialocal-launcher"
+          for icon in activity book-open brain code cpu file-code hard-drive house info layout-dashboard library message-circle monitor panel-left-close panel-left-open settings shopping-bag users; do
+            icon_path="usr/share/ialocal-launcher/icons/${icon}.svg"
+            pacman -Qlp "$package" | grep -F "$icon_path"
+            bsdtar -xOf "$package" "$icon_path" | grep -Fq 'stroke="#9aacc0"'
+          done
+          pacman -Qlp "$package" | grep -F "usr/share/licenses/ialocal-launcher/LUCIDE-LICENSE"
           (cd "$(dirname "$package")" && sha256sum "$(basename "$package")" > "$(basename "$package").sha256")
           mkdir -p "$GITHUB_WORKSPACE/release-assets"
           cp "$package" "$package.sha256" "$GITHUB_WORKSPACE/release-assets/"
