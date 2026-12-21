@@ -776,6 +776,7 @@ def main() -> int:
                     overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
                       &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
                     railMaxHeight:getComputedStyle(document.querySelector(".agents-team-progress-rail")).maxHeight,
+                    resourceContentPointerEvents:getComputedStyle(document.querySelector("#resourceMonitorContent")).pointerEvents,
                   };
                 }""")
                 assert abs(expanded_progress_layout["width"] - 440) <= 1, (
@@ -789,6 +790,9 @@ def main() -> int:
                 )
                 assert expanded_progress_layout["railMaxHeight"].endswith("px"), (
                     f"Agent rail must use a measured pixel clearance while the resource monitor is expanded: {expanded_progress_layout}"
+                )
+                assert expanded_progress_layout["resourceContentPointerEvents"] == "none", (
+                    f"Read-only resource content must not intercept the expand/collapse control: {expanded_progress_layout}"
                 )
                 page.locator("#resourceMonitorToggle").click()
                 page.wait_for_function(
