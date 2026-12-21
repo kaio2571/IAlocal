@@ -53,7 +53,6 @@ pub fn brand_mark(width: i32, height: i32) -> Image {
     image
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -63,8 +62,7 @@ mod tests {
         assert_eq!(BRAND_MARK_WIDTH, 56);
         assert_eq!(BRAND_MARK_HEIGHT, 30);
         assert!(
-            (BRAND_MARK_WIDTH as f32 / BRAND_MARK_HEIGHT as f32 - 56.0 / 30.0).abs()
-                < f32::EPSILON
+            (BRAND_MARK_WIDTH as f32 / BRAND_MARK_HEIGHT as f32 - 56.0 / 30.0).abs() < f32::EPSILON
         );
     }
 
@@ -82,7 +80,10 @@ mod tests {
             "@define-color ialocal-muted #999999;",
             "@define-color ialocal-dim #686868;",
         ] {
-            assert!(GTK_VISUAL_TOKENS.contains(token), "missing visual token: {token}");
+            assert!(
+                GTK_VISUAL_TOKENS.contains(token),
+                "missing visual token: {token}"
+            );
         }
     }
 
