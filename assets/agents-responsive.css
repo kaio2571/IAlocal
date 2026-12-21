@@ -1382,3 +1382,33 @@ body[data-page="agents"] .agents-team-monitor-footer {
     text-align: left;
   }
 }
+
+
+/* Higher-specificity contract: the previous progress-only grid is retained
+   for compatibility with older pages, but Agents now always reserves the
+   Chat-style conversation + monitor tracks, including the idle state. */
+@media (min-width: 851px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
+    grid-template-columns: minmax(330px, 1fr) minmax(310px, .9fr);
+    grid-template-areas: "conversation monitor";
+    align-items: start;
+    justify-content: stretch;
+  }
+}
+
+@media (min-width: 1240px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
+    grid-template-columns: minmax(0, 1.08fr) minmax(320px, .92fr);
+    grid-template-areas: "conversation monitor";
+  }
+}
+
+@media (max-width: 850px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "conversation"
+      "monitor";
+    align-items: stretch;
+  }
+}
