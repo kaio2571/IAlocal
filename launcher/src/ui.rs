@@ -847,26 +847,50 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
 fn install_launcher_css() {
     const LAUNCHER_CSS: &str = r#"
-    window { background-color: #070a10; color: #e8edf5; }
-    .launcher-shell { background-color: #070a10; color: #e8edf5; }
+    window {
+        background-color: #080808;
+        color: #f4f4f4;
+        font-family: Inter, Cantarell, sans-serif;
+    }
+    .launcher-shell,
+    .launcher-workspace,
+    .launcher-content {
+        background-color: #080808;
+        color: #f4f4f4;
+    }
     .launcher-sidebar {
         min-width: 0;
-        padding: 18px 10px 14px;
-        background-color: #0b1019;
-        border-right: 1px solid #202b3a;
+        padding: 22px 10px 15px;
+        background-color: #0c0c0c;
+        border-right: 1px solid #2b2b2b;
         overflow: hidden;
     }
-    .launcher-sidebar.collapsed { padding-left: 7px; padding-right: 7px; }
-    .launcher-brand {
-        min-height: 52px;
-        margin-bottom: 10px;
-        padding: 0 5px 13px;
-        border-bottom: 1px solid #202b3a;
+    .launcher-sidebar.collapsed {
+        padding-left: 10px;
+        padding-right: 10px;
     }
-    .launcher-brand-mark {
-        min-width: 38px; min-height: 38px;
-        padding: 2px; border: 1px solid #17476a; border-radius: 9px;
-        background-color: #0b1d2e;
+    .launcher-brand {
+        min-height: 49px;
+        margin-bottom: 22px;
+        padding: 0 9px 17px;
+        border-bottom: 1px solid #202020;
+    }
+    .launcher-brand-mark,
+    .ialocal-brand-mark-frame,
+    .ialocal-brand-mark-background {
+        background-color: #000000;
+    }
+    .launcher-brand-name {
+        color: #f4f4f4;
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 1.5px;
+    }
+    .launcher-brand-caption {
+        color: #686868;
+        font-size: 8px;
+        font-weight: 700;
+        letter-spacing: 1px;
     }
     .launcher-brand-copy,
     .launcher-nav-label,
@@ -874,134 +898,254 @@ fn install_launcher_css() {
     .launcher-sidebar-connection-copy {
         transition: opacity 150ms ease, margin 180ms ease;
     }
-    .launcher-brand-name { color: #f4f7fb; font-size: 18px; font-weight: 800; letter-spacing: .3px; }
-    .launcher-brand-caption { color: #72869e; font-size: 8px; font-weight: 700; letter-spacing: 1.5px; }
-    .launcher-eyebrow { color: #6f8aa6; font-size: 9px; font-weight: 800; letter-spacing: 1.4px; }
-    .launcher-nav-group { margin-top: 12px; }
-    .launcher-nav-group-title { margin: 0 0 5px 8px; }
-    .launcher-nav-button {
-        min-height: 39px; padding: 0 10px;
-        border: 1px solid transparent; border-radius: 6px;
-        background-color: transparent; color: #a7b2c1;
-        font-size: 12px; font-weight: 550;
-        transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease;
+    .launcher-eyebrow,
+    .launcher-nav-group-title {
+        color: #686868;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 1.3px;
     }
-    .launcher-nav-button:hover { background-color: #151e2b; color: #f4f7fb; }
+    .launcher-nav-group {
+        margin-top: 22px;
+    }
+    .launcher-nav-group-title {
+        margin: 0 0 8px 11px;
+    }
+    .launcher-nav-button {
+        min-height: 41px;
+        padding: 0 11px;
+        border: 1px solid transparent;
+        border-radius: 5px;
+        background-color: transparent;
+        color: #999999;
+        font-size: 12px;
+        font-weight: 600;
+        transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+    .launcher-nav-button:hover {
+        background-color: #151515;
+        color: #ffffff;
+    }
     .launcher-nav-button.active {
-        border-color: #21415c; background-color: #12283b; color: #d9f1ff;
+        border-color: #303030;
+        background-color: #191919;
+        color: #ffffff;
     }
     .launcher-nav-button:focus-visible,
     .launcher-sidebar-toggle:focus-visible {
-        outline: 2px solid #43bfff;
+        outline: 2px solid #f4f4f4;
         outline-offset: 2px;
     }
-    .launcher-nav-row { min-width: 0; }
-    .launcher-nav-icon { min-width: 20px; color: #8e9db1; }
+    .launcher-nav-row {
+        min-width: 0;
+    }
+    .launcher-nav-icon {
+        min-width: 22px;
+    }
     .launcher-nav-label {
         min-width: 0;
         color: inherit;
         font-size: 12px;
     }
-    .launcher-nav-button.active .launcher-nav-icon { color: #62c3ff; }
-    .launcher-sidebar.collapsed .launcher-brand-copy,
-    .launcher-sidebar.collapsed .launcher-nav-group-title,
-    .launcher-sidebar.collapsed .launcher-nav-label,
-    .launcher-sidebar.collapsed .launcher-sidebar-connection-copy {
-        opacity: 0;
-        margin: 0;
-    }
-    .launcher-sidebar.collapsed .launcher-nav-group-title {
-        min-height: 0;
-        max-height: 0;
-        margin: 0;
-    }
-    .launcher-sidebar.collapsed .launcher-nav-group { margin-top: 10px; }
     .launcher-sidebar.collapsed .launcher-nav-button {
-        justify-content: center;
         padding-left: 0;
         padding-right: 0;
     }
     .launcher-sidebar-connection {
         min-height: 42px;
-        padding: 11px;
-        border: 1px solid #223245; border-radius: 8px;
-        background-color: #0f1824;
+        padding: 12px 11px;
+        border: 1px solid #2b2b2b;
+        border-radius: 6px;
+        background-color: #111111;
     }
-    .launcher-sidebar-connection-icon { color: #8e9db1; opacity: 0; }
-    .launcher-sidebar.collapsed .launcher-sidebar-connection-icon { opacity: 1; }
-    .launcher-sidebar.collapsed .launcher-sidebar-connection {
-        padding: 8px 4px;
-        border-color: transparent;
-        background-color: transparent;
+    .launcher-sidebar-connection-icon {
+        color: #999999;
+        font-size: 14px;
     }
-    .launcher-sidebar.collapsed .launcher-sidebar-connection-icon { opacity: 1; }
-    .launcher-sidebar-agent { color: #e6edf5; font-size: 12px; font-weight: 700; }
-    .launcher-sidebar-footer { margin-top: 8px; }
+    .launcher-sidebar-agent {
+        color: #f4f4f4;
+        font-size: 12px;
+        font-weight: 650;
+    }
+    .launcher-sidebar-footer {
+        margin-top: 8px;
+    }
     .launcher-sidebar-toggle {
-        min-width: 34px; min-height: 34px;
-        padding: 0 8px; border: 1px solid #26384c;
-        border-radius: 6px; background-color: #0d1622; color: #a9b8ca;
+        min-width: 34px;
+        min-height: 34px;
+        padding: 0 8px;
+        border: 1px solid #2b2b2b;
+        border-radius: 4px;
+        background-color: transparent;
+        color: #eeeeee;
     }
-    .launcher-sidebar-toggle:hover { background-color: #152438; color: #e8f5ff; border-color: #315c7b; }
-    .launcher-muted { color: #77869a; font-size: 10px; line-height: 1.5; }
-    .launcher-workspace { background-color: #070a10; }
+    .launcher-sidebar-toggle:hover {
+        background-color: #151515;
+        border-color: #444444;
+    }
+    .launcher-muted {
+        color: #686868;
+        font-size: 10px;
+        line-height: 1.5;
+    }
     .launcher-topbar {
-        min-height: 62px; border-bottom: 1px solid #1d2734;
-        background-color: #090e16;
+        min-height: 60px;
+        border-bottom: 1px solid #202020;
+        background-color: #080808;
     }
-    .launcher-breadcrumb { color: #c6d0dc; font-size: 11px; font-weight: 600; }
-    .launcher-privacy { color: #91a5b9; font-size: 9px; font-weight: 800; letter-spacing: 1px; }
-    .launcher-content { background-color: #070a10; }
+    .launcher-breadcrumb {
+        color: #999999;
+        font-size: 11px;
+        font-weight: 600;
+    }
+    .launcher-privacy {
+        color: #686868;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 1px;
+    }
     .launcher-hero {
-        padding: 28px; border: 1px solid #214563; border-radius: 13px;
-        background-image: linear-gradient(115deg, #102338 0%, #0d1724 52%, #0a101a 100%);
+        padding: 24px;
+        border: 1px solid #2b2b2b;
+        border-radius: 7px;
+        background-color: #111111;
     }
-    .launcher-hero-eyebrow { color: #5ab9f4; font-size: 9px; font-weight: 800; letter-spacing: 1.6px; }
-    .launcher-hero-title { color: #f5f8fc; font-size: 34px; font-weight: 850; letter-spacing: -.8px; }
-    .launcher-hero-description { color: #a4b3c5; font-size: 12px; line-height: 1.6; }
+    .launcher-hero-eyebrow {
+        color: #999999;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 1.4px;
+    }
+    .launcher-hero-title {
+        color: #f4f4f4;
+        font-size: 34px;
+        font-weight: 650;
+        letter-spacing: -0.5px;
+    }
+    .launcher-hero-description {
+        color: #999999;
+        font-size: 12px;
+        line-height: 1.6;
+    }
     .launcher-primary-button {
-        min-height: 38px; padding: 0 15px; border: 1px solid #42a9e6;
-        border-radius: 6px; background-color: #1577b7; color: #fff;
-        font-size: 11px; font-weight: 750;
+        min-height: 40px;
+        padding: 0 15px;
+        border: 1px solid #ffffff;
+        border-radius: 3px;
+        background-color: #ffffff;
+        color: #080808;
+        font-size: 11px;
+        font-weight: 750;
     }
-    .launcher-primary-button:hover { background-color: #218bce; }
-    .launcher-primary-button:disabled { background-color: #1a2b3a; border-color: #2c4052; color: #6f8092; }
+    .launcher-primary-button:hover {
+        border-color: #dddddd;
+        background-color: #dddddd;
+    }
+    .launcher-primary-button:disabled {
+        border-color: #777777;
+        background-color: #777777;
+        color: #080808;
+    }
     .launcher-secondary-button {
-        min-height: 36px; padding: 0 13px; border: 1px solid #34465a;
-        border-radius: 6px; background-color: #121b27; color: #d4deea;
-        font-size: 10px; font-weight: 650;
+        min-height: 36px;
+        padding: 0 13px;
+        border: 1px solid #2b2b2b;
+        border-radius: 4px;
+        background-color: transparent;
+        color: #f4f4f4;
+        font-size: 10px;
+        font-weight: 650;
     }
-    .launcher-secondary-button:hover { background-color: #1a2a3a; border-color: #45627e; }
-    .launcher-section-title { color: #edf3fa; font-size: 17px; font-weight: 750; }
-    .launcher-section-description { color: #78899c; font-size: 10px; }
+    .launcher-secondary-button:hover {
+        border-color: #444444;
+        background-color: #151515;
+    }
+    .launcher-section-title {
+        color: #f4f4f4;
+        font-size: 16px;
+        font-weight: 650;
+    }
+    .launcher-section-description {
+        color: #999999;
+        font-size: 10px;
+    }
     .launcher-feature-card {
-        min-height: 132px; padding: 16px; border: 1px solid #202d3d;
-        border-radius: 9px; background-color: #0d1420; color: #e8edf5;
+        min-height: 132px;
+        padding: 16px;
+        border: 1px solid #2b2b2b;
+        border-radius: 5px;
+        background-color: #111111;
+        color: #f4f4f4;
     }
     .launcher-feature-card:hover {
-        border-color: #2677a8; background-color: #111f2e;
+        border-color: #444444;
+        background-color: #151515;
     }
-    .launcher-card-kicker { color: #55aee4; font-size: 8px; font-weight: 800; letter-spacing: 1.3px; }
-    .launcher-card-title { color: #edf4fb; font-size: 14px; font-weight: 750; }
-    .launcher-card-description { color: #8999ac; font-size: 10px; line-height: 1.5; }
-    .launcher-card-action { color: #8dcbf2; font-size: 9px; font-weight: 750; }
+    .launcher-card-heading {
+        min-height: 22px;
+    }
+    .launcher-card-icon {
+        color: #aaaaaa;
+    }
+    .launcher-card-kicker {
+        color: #686868;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 1.5px;
+    }
+    .launcher-card-title {
+        color: #f4f4f4;
+        font-size: 14px;
+        font-weight: 650;
+    }
+    .launcher-card-description {
+        color: #999999;
+        font-size: 10px;
+        line-height: 1.5;
+    }
+    .launcher-card-action {
+        color: #f4f4f4;
+        font-size: 9px;
+        font-weight: 650;
+    }
     .launcher-status-card {
-        padding: 8px; border: 1px solid #202d3d; border-radius: 9px;
-        background-color: #0d1420; color: #e8edf5;
+        padding: 8px;
+        border: 1px solid #2b2b2b;
+        border-radius: 5px;
+        background-color: #111111;
+        color: #f4f4f4;
     }
-    .launcher-status-card > label { color: #90a2b6; font-size: 10px; font-weight: 700; }
-    .launcher-status-value { color: #edf4fb; font-size: 13px; font-weight: 750; }
-    .launcher-status-detail { color: #8797aa; font-size: 10px; line-height: 1.55; }
+    .launcher-status-card > label {
+        color: #999999;
+        font-size: 10px;
+        font-weight: 650;
+    }
+    .launcher-status-value {
+        color: #f4f4f4;
+        font-size: 13px;
+        font-weight: 700;
+    }
+    .launcher-status-detail {
+        color: #999999;
+        font-size: 10px;
+        line-height: 1.55;
+    }
     .launcher-panel {
-        padding: 15px; border: 1px solid #202d3d; border-radius: 9px;
-        background-color: #0a111b;
+        padding: 15px;
+        border: 1px solid #2b2b2b;
+        border-radius: 5px;
+        background-color: #111111;
     }
     .launcher-update-row {
-        padding: 15px; border: 1px solid #202d3d; border-radius: 9px;
-        background-color: #0d1420;
+        padding: 15px;
+        border: 1px solid #2b2b2b;
+        border-radius: 5px;
+        background-color: #111111;
     }
-    button:disabled { opacity: .58; }
-    "#;
+    button:disabled {
+        opacity: 0.5;
+    }
+    "#;;
 
     let provider = gtk4::CssProvider::new();
     provider.load_from_data(LAUNCHER_CSS);
