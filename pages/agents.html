@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#080808"><meta name="description" content="Agentes locais especializados, conversa colaborativa e coordenação de tarefas no IAlocal.">
 <title>IAlocal — Agentes</title>
 <link rel="stylesheet" href="../assets/app.css?v=agents-chat-workspace-0.6.7&resourceMonitor=1.0.2&sidebarBrand=geometric-logo-centered-0.3.0&chatRuntimePreview=0.1.1&chatCodeCards=0.1.1">
-<link rel="stylesheet" href="../assets/agents-responsive.css?v=agents-responsive-1.14.0">
+<link rel="stylesheet" href="../assets/agents-responsive.css?v=agents-responsive-1.15.0">
 </head>
 <body data-page="agents">
 <div class="app-shell">
@@ -20,7 +20,7 @@
 <div class="workspace">
 <header class="topbar"><div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">Agentes</span></div></div><div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div></header>
 <main class="content chat-content agents-runtime-page agents-chat-content">
-  <div id="agentTeamConsole" class="chat-workbench agents-chat-workbench has-team-progress" aria-label="Espaço de trabalho da equipe de agentes">
+  <div id="agentTeamConsole" class="chat-workbench agents-chat-workbench" aria-label="Espaço de trabalho da equipe de agentes">
     <div class="chat-main-column agents-main-column">
       <div class="page-head">
         <div>
@@ -124,7 +124,7 @@
       </section>
     </div>
 
-    <aside id="agentTeamProgress" class="chat-runtime-dock agents-team-monitor-dock agents-team-progress agents-team-progress-rail" aria-label="Monitor da equipe">
+    <aside id="agentTeamProgress" class="chat-runtime-dock agents-team-monitor-dock agents-team-progress agents-team-progress-rail" aria-label="Monitor da equipe" hidden>
       <header class="chat-runtime-dock-header agents-team-monitor-header">
         <div>
           <span class="runtime-kicker">ORQUESTRAÇÃO LOCAL</span>
@@ -174,7 +174,7 @@
 </div>
 <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.3.3/dist/markdown-it.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" defer></script>
-<script src="../assets/agents-runtime.js?v=team-chat-workspace-0.13.0" defer></script>
+<script src="../assets/agents-runtime.js?v=team-chat-workspace-0.14.0" defer></script>
 <script src="../assets/app.js?v=specialized-coding-catalog-0.1.0&resourceMonitor=1.0.0&modelCatalog=ollama-code-text-0.1.0&rustingStrataChat=0.1.6&chatMarkdownPreview=0.1.2&chatGeneratedLibrary=0.1.0&chatLucideFileActions=0.1.0&chatModelLifecycle=0.1.0" defer></script>
 </body>
 </html>

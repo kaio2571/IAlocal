@@ -501,6 +501,8 @@ def main() -> int:
             assert page.locator("#agentTeamHistoryView").is_hidden(), "Team history should stay hidden until requested"
             assert page.locator('[data-page-link="agents"]').count() == 1, "Agents page must expose one nav entry"
             assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
+            assert page.locator("#agentTeamProgress").is_hidden(), "The team monitor must stay closed before a task/session exists"
+            assert "has-team-progress" not in page.locator(".agents-chat-workbench").get_attribute("class"), "Idle Agents must not reserve the monitor column"
             page.locator("#ialocalResourceMonitor").wait_for(state="visible", timeout=10000)
             page.locator('[data-resource-value="cpu"]').wait_for(state="visible", timeout=10000)
             assert page.locator('[data-resource-value="cpu"]').inner_text() == "38%"
@@ -567,7 +569,7 @@ def main() -> int:
                 assert page.locator(legacy_selector).count() == 0, f"Legacy agent control still present: {legacy_selector}"
             page.locator("#agentTeamRunButton").wait_for(state="visible", timeout=10000)
             assert not page.locator("#agentTeamRunButton").is_disabled(), "Shared chat should enable after automatic bootstrap"
-            def assert_agents_chat_layout() -> None:
+            def assert_agents_chat_layout(expect_monitor: bool = False) -> None:
                 layout = page.locator(".agents-chat-workbench").evaluate(
                     """workbench => {
                       const rect = element => {
@@ -578,6 +580,7 @@ def main() -> int:
                       const main = rect(workbench.querySelector(".agents-main-column"));
                       const chat = rect(workbench.querySelector(".agents-chat-panel"));
                       const railElement = workbench.querySelector(".agents-team-progress-rail");
+                      const emptyElement = document.querySelector("#agentTeamProgressEmpty");
                       const rail = rect(railElement);
                       return {
                         workbench: rect(workbench),
@@ -585,40 +588,55 @@ def main() -> int:
                         chat,
                         rail,
                         progressVisible: !railElement.hidden && getComputedStyle(railElement).display !== "none",
-                        emptyVisible: !document.querySelector("#agentTeamProgressEmpty").hidden,
+                        emptyVisible: !railElement.hidden && !emptyElement.hidden,
+                        hasProgressClass: workbench.classList.contains("has-team-progress"),
                         columns: getComputedStyle(workbench).gridTemplateColumns
                       };
                     }"""
                 )
-                assert layout["progressVisible"], (
-                    f"The Agent monitor must remain visible even while idle: {layout}"
+                assert layout["progressVisible"] is expect_monitor, (
+                    f"Team monitor visibility must follow actual session state: {layout}"
+                )
+                assert layout["hasProgressClass"] is expect_monitor, (
+                    f"Grid must reserve the monitor column only for an actual session: {layout}"
                 )
                 viewport_width = page.evaluate("window.innerWidth")
                 main_ratio = layout["main"]["width"] / layout["workbench"]["width"]
-                if viewport_width > 850:
+                if expect_monitor and viewport_width > 850:
                     assert 0.48 <= main_ratio <= 0.70, (
-                        f"Desktop Agents must keep the Chat main column and right monitor side by side: {layout}"
+                        f"Desktop Agents must keep conversation and monitor side by side: {layout}"
                     )
                     assert layout["main"]["right"] <= layout["rail"]["left"] + 1, (
-                        f"Desktop monitor must occupy the third visual column, to the right of the conversation: {layout}"
+                        f"Desktop monitor must sit to the right of the conversation: {layout}"
                     )
                     assert abs(layout["rail"]["right"] - layout["workbench"]["right"]) < 2, (
                         f"Desktop monitor must remain right-aligned: {layout}"
                     )
+                    expected_height = page.evaluate("window.innerHeight * 0.5")
+                    assert abs(layout["rail"]["height"] - expected_height) <= 2, (
+                        f"Active team monitor must use 50% of viewport height: {layout}"
+                    )
                 else:
+                    assert main_ratio >= 0.94, (
+                        f"Without an active monitor, conversation must use the full workbench width: {layout}"
+                    )
                     assert abs(layout["main"]["left"] - layout["workbench"]["left"]) < 2, (
-                        f"Compact conversation must align to the workbench: {layout}"
+                        f"Conversation must align with the workbench: {layout}"
                     )
-                    assert layout["rail"]["top"] >= layout["main"]["bottom"] - 1, (
-                        f"Compact monitor must stack below the conversation, as in Chat: {layout}"
-                    )
-                    assert layout["rail"]["width"] / layout["workbench"]["width"] >= 0.94, (
-                        f"Compact monitor must use the available width: {layout}"
-                    )
-                if layout["emptyVisible"]:
-                    assert page.locator("#agentTeamProgressList").is_hidden(), (
-                        "The idle dock must show its placeholder instead of an empty progress list"
-                    )
+                    if expect_monitor:
+                        assert layout["rail"]["top"] >= layout["main"]["bottom"] - 1, (
+                            f"Compact monitor must stack below the conversation, as in Chat: {layout}"
+                        )
+                        assert layout["rail"]["width"] / layout["workbench"]["width"] >= 0.94, (
+                            f"Compact monitor must use the available width: {layout}"
+                        )
+                        expected_height = page.evaluate("window.innerHeight * 0.5")
+                        assert abs(layout["rail"]["height"] - expected_height) <= 2, (
+                            f"Compact team monitor must use 50% of viewport height: {layout}"
+                        )
+                assert not layout["emptyVisible"], (
+                    "The empty placeholder must never look like an active team monitor."
+                )
 
             assert_agents_chat_layout()
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/bootstrap" for call in calls)
@@ -668,8 +686,8 @@ def main() -> int:
                     "workbench => workbench.querySelector('.agents-chat-panel').getBoundingClientRect().width / workbench.getBoundingClientRect().width"
                 )
                 if width > 850:
-                    assert 0.48 <= chat_width_ratio <= 0.70, (
-                        f"Desktop Agents conversation must occupy the Chat main column beside the monitor at {width}px: ratio={chat_width_ratio}"
+                    assert chat_width_ratio >= 0.94, (
+                        f"Idle desktop Agents conversation must use the full workbench width at {width}px: ratio={chat_width_ratio}"
                     )
                 else:
                     assert chat_width_ratio >= 0.94, (
@@ -698,7 +716,31 @@ def main() -> int:
             assert "consenso da equipe" not in final_text.casefold()
             assert "VRAM" not in final_text
             assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
-            assert_agents_chat_layout()
+            assert page.locator("#agentTeamProgress").is_visible(), "A real execution must activate the team monitor"
+            assert_agents_chat_layout(expect_monitor=True)
+            def wait_for_resource_toggle_stable() -> None:
+                page.wait_for_function(
+                    """() => new Promise(resolve => {
+                      const button = document.querySelector("#resourceMonitorToggle");
+                      if (!button) return resolve(false);
+                      let previous = null;
+                      let stableFrames = 0;
+                      const sample = () => {
+                        const box = button.getBoundingClientRect();
+                        const current = [box.x, box.y, box.width, box.height];
+                        if (previous && current.every((value, index) =>
+                          Math.abs(value - previous[index]) < 0.5
+                        )) stableFrames += 1;
+                        else stableFrames = 0;
+                        previous = current;
+                        if (stableFrames >= 4) resolve(true);
+                        else requestAnimationFrame(sample);
+                      };
+                      sample();
+                    })""",
+                    timeout=5000,
+                )
+
             for progress_width in (1440, 1024, 960):
                 page.set_viewport_size({"width": progress_width, "height": 900})
                 page.wait_for_function(
@@ -708,14 +750,17 @@ def main() -> int:
                 page.wait_for_function("""() => {
                   const dock=document.querySelector("#ialocalResourceMonitor");
                   if(!dock)return false;
-                  const expected=dock.classList.contains("is-expanded")?440:400;
+                  const configured = Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-width")) || 440;
+                  const expected = Math.min(dock.classList.contains("is-expanded") ? 440 : 400, configured);
                   return Math.abs(dock.getBoundingClientRect().width-expected)<=1;
                 }""", timeout=3000)
+                assert_agents_chat_layout(expect_monitor=True)
                 progress_dock_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
                   const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
                   return {
                     width:dockBox.width,
+                    expectedWidth:Math.min(440,Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-width"))||440),
                     overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
                       &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
                     agentsProgress:dock.dataset.agentsProgress,
@@ -723,31 +768,58 @@ def main() -> int:
                   };
                 }""")
                 assert progress_dock_layout["agentsProgress"] == "true", progress_dock_layout
-                expected_progress_width = 440 if progress_dock_layout["expanded"] else 400
+                configured_progress_width = page.locator("body").evaluate(
+                    "element => Number.parseFloat(getComputedStyle(element).getPropertyValue('--agents-resource-monitor-width')) || 440"
+                )
+                expected_progress_width = min(440 if progress_dock_layout["expanded"] else 400, configured_progress_width)
                 assert abs(progress_dock_layout["width"] - expected_progress_width) <= 1, (
                     f"Progress mode must retain the shared dock width for its current state: {progress_dock_layout}"
                 )
                 assert not progress_dock_layout["overlapsRail"], (
                     f"Collapsed resource dock must not cover the Agent progress rail: {progress_dock_layout}"
                 )
-                page.locator("#resourceMonitorToggle").click()
+                # The resource dock expands on hover and relocates its close
+                # button. Move into the collapsed pill, wait for the new geometry,
+                # then click the button at its expanded position.
+                page.mouse.move(0, 0)
+                page.wait_for_function(
+                    "document.querySelector('#resourceMonitorToggle')?.getAttribute('aria-expanded') === 'false'",
+                    timeout=5000,
+                )
+                collapsed_toggle = page.locator("#resourceMonitorToggle").bounding_box()
+                assert collapsed_toggle, "Collapsed resource monitor toggle must be measurable"
+                page.mouse.move(
+                    collapsed_toggle["x"] + collapsed_toggle["width"] / 2,
+                    collapsed_toggle["y"] + collapsed_toggle["height"] / 2,
+                )
                 page.wait_for_function(
                     "document.querySelector('#ialocalResourceMonitor')?.classList.contains('is-expanded')",
                     timeout=5000,
                 )
+                expanded_toggle = page.locator("#resourceMonitorToggle").bounding_box()
+                assert expanded_toggle, "Expanded resource monitor toggle must be measurable"
+                expanded_toggle_center = (
+                    expanded_toggle["x"] + expanded_toggle["width"] / 2,
+                    expanded_toggle["y"] + expanded_toggle["height"] / 2,
+                )
+                page.mouse.move(*expanded_toggle_center)
+                wait_for_resource_toggle_stable()
                 page.wait_for_function("""() => {
                   const dock=document.querySelector("#ialocalResourceMonitor");
                   const rail=document.querySelector(".agents-team-progress-rail");
                   if(!dock||!rail)return false;
                   const dockBox=dock.getBoundingClientRect();
                   const railBox=rail.getBoundingClientRect();
-                  return dockBox.width>=439 && dockBox.height>100 && railBox.bottom<=dockBox.top-12;
+                  const configured = Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-width")) || 440;
+                  const expectedWidth = Math.min(440, configured);
+                  return dockBox.width>=expectedWidth-1 && dockBox.height>100 && railBox.bottom<=dockBox.top-12;
                 }""", timeout=5000)
                 expanded_progress_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
                   const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
                   return {
                     width:dockBox.width,
+                    expectedWidth:Math.min(440,Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-width"))||440),
                     dockTop:dockBox.top,
                     dockBottom:dockBox.bottom,
                     railTop:railBox.top,
@@ -755,11 +827,17 @@ def main() -> int:
                     verticalGap:dockBox.top-railBox.bottom,
                     overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
                       &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
-                    railMaxHeight:getComputedStyle(document.querySelector(".agents-team-progress-rail")).maxHeight,
+                    resourceDockMaxHeight:getComputedStyle(dock).maxHeight,
+                    toggleReceivesPointer:(() => {
+                      const toggle=document.querySelector("#resourceMonitorToggle");
+                      const box=toggle.getBoundingClientRect();
+                      const target=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+                      return Boolean(toggle && target && (target===toggle || toggle.contains(target)));
+                    })(),
                   };
                 }""")
-                assert abs(expanded_progress_layout["width"] - 440) <= 1, (
-                    f"Expanded progress mode must retain the shared 440px width: {expanded_progress_layout}"
+                assert abs(expanded_progress_layout["width"] - expanded_progress_layout["expectedWidth"]) <= 1, (
+                    f"Expanded resource monitor must fit the available team-monitor lane width: {expanded_progress_layout}"
                 )
                 assert not expanded_progress_layout["overlapsRail"], (
                     f"Expanded resource monitor must not cover the Agent progress rail: {expanded_progress_layout}"
@@ -767,14 +845,20 @@ def main() -> int:
                 assert expanded_progress_layout["verticalGap"] >= 12, (
                     f"Expanded resource monitor must keep at least 12px clearance below the Agent progress rail: {expanded_progress_layout}"
                 )
-                assert expanded_progress_layout["railMaxHeight"].endswith("px"), (
-                    f"Agent rail must use a measured pixel clearance while the resource monitor is expanded: {expanded_progress_layout}"
+                assert expanded_progress_layout["resourceDockMaxHeight"].endswith("px"), (
+                    f"Expanded resource monitor must be bounded to its remaining lane: {expanded_progress_layout}"
                 )
-                page.locator("#resourceMonitorToggle").click()
+                assert expanded_progress_layout["toggleReceivesPointer"], (
+                    f"Expanded close control must remain the top hit target: {expanded_progress_layout}"
+                )
+                # This test covers the real hover-expanded state. Leaving the dock
+                # must collapse it and restore the team's full 50vh monitor height.
+                page.mouse.move(0, 0)
                 page.wait_for_function(
                     "document.querySelector('#ialocalResourceMonitor')?.classList.contains('is-expanded') === false",
                     timeout=5000,
                 )
+                assert_agents_chat_layout(expect_monitor=True)
             page.set_viewport_size({"width": 1440, "height": 900})
             page.wait_for_function(
                 """() => {

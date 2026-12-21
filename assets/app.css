@@ -3196,6 +3196,12 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
 .resource-monitor-dock[data-placement="side"].is-expanded{
   width:min(440px,calc(100vw - 36px));
 }
+.resource-monitor-dock[data-placement="side"][data-agents-progress="true"]{
+  width:min(400px,var(--agents-resource-monitor-width,400px));
+}
+.resource-monitor-dock[data-placement="side"].is-expanded[data-agents-progress="true"]{
+  width:min(440px,var(--agents-resource-monitor-width,440px));
+}
 .resource-monitor-dock[data-placement="center"]{
   inset-inline-start:50%;inset-inline-end:auto;
   width:min(500px,calc(100vw - 28px));
@@ -3212,9 +3218,13 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
   transform:translateX(-50%) translateY(5px);
   pointer-events:none;
 }
-body[data-page="agents"]:has(#ialocalResourceMonitor[data-agents-progress="true"]) .agents-team-progress-rail{
-  max-height:var(--agents-resource-monitor-rail-max-height,calc(100dvh - 76px - 180px));
+/* During an active team run, preserve the team's 50vh monitor and
+   allocate the remaining lower lane to the floating resource monitor. */
+.resource-monitor-dock[data-agents-progress="true"].is-expanded{
+  max-height:min(620px,var(--agents-resource-monitor-max-height,calc(100dvh - 36px - env(safe-area-inset-bottom,0px))));
+  overflow-x:hidden;
   overflow-y:auto;
+  overscroll-behavior:contain;
 }
 
 /* 960-1239 CSS px: keep the Agent conversation centered and reserve
