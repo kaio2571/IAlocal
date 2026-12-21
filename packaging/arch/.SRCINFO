@@ -16,7 +16,7 @@ pkgbase = ialocal-launcher
 	depends = curl
 	depends = coreutils
 	optdepends = polkit: desktop authentication for the integrated Launcher updater
-	source = IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=7e81720fa1c0b2474ee36e21953a6de6a18a8a2b
+	source = IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=d41686eb8b87245f3444348a951b36b026fa3d91
 	sha256sums = SKIP
 
 pkgname = ialocal-launcher
