@@ -65,7 +65,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     let brand = GtkBox::new(Orientation::Horizontal, 10);
     brand.add_css_class("launcher-brand");
     brand.set_margin_bottom(14);
-    let brand_mark = crate::visual::brand_mark(56, 30, 174);
+    let brand_mark = crate::visual::brand_mark(56, 30);
     brand_mark.add_css_class("launcher-brand-mark");
     let brand_copy = GtkBox::new(Orientation::Vertical, 2);
     brand_copy.add_css_class("launcher-brand-copy");
@@ -104,7 +104,6 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         Some("Início"),
         &navigation_status,
         &sidebar_nav_rows,
-        &sidebar_group_titles,
         &sidebar_group_titles,
     );
     append_nav_group(
@@ -245,6 +244,10 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     topbar.set_margin_end(26);
     let sidebar_toggle = Button::new();
     sidebar_toggle.add_css_class("launcher-sidebar-toggle");
+    sidebar_toggle.set_size_request(34, 34);
+    sidebar_toggle.set_hexpand(false);
+    sidebar_toggle.set_halign(gtk4::Align::Start);
+    sidebar_toggle.set_valign(gtk4::Align::Center);
     sidebar_toggle.set_child(Some(&lucide_icon("panel-left-open", 18)));
     sidebar_toggle.set_tooltip_text(Some("Fixar barra lateral aberta"));
     let breadcrumb = Label::new(Some("IAlocal   /   Início"));
@@ -941,6 +944,20 @@ fn install_launcher_css() {
     }
     .launcher-nav-icon {
         min-width: 22px;
+        color: #aaaaaa;
+    }
+    .launcher-nav-button.active .launcher-nav-icon {
+        color: #ffffff;
+    }
+    .launcher-sidebar-toggle image {
+        color: #eeeeee;
+    }
+    .launcher-card-icon {
+        color: #aaaaaa;
+    }
+    .ialocal-brand-mark-image {
+        min-width: 0;
+        min-height: 0;
     }
     .launcher-nav-label {
         min-width: 0;
@@ -1180,11 +1197,6 @@ fn append_nav_group(
     group.append(&heading);
 
     for (icon, label, uri) in entries.iter().copied() {
-        let icon = if active == Some(label) && label == "Início" {
-            "house-active"
-        } else {
-            icon
-        };
         let (button, row, label_widget) = icon_text_button_parts(icon, label);
         row.set_halign(gtk4::Align::Center);
         row.set_hexpand(false);
@@ -1203,11 +1215,11 @@ fn append_nav_group(
     sidebar.append(&group);
 }
 
-const LUCIDE_ICON_DIRECTORY: &str = "/usr/share/ialocal-launcher/icons";
-
 fn lucide_icon(name: &str, pixel_size: i32) -> Image {
-    let icon_path = format!("{LUCIDE_ICON_DIRECTORY}/{name}.svg");
-    let icon = Image::from_file(icon_path);
+    // Hicolor symbolic actions inherit the same foreground color as the WebUI's
+    // currentColor Lucide SVGs, including the white active-navigation state.
+    let icon_name = format!("{name}-symbolic");
+    let icon = Image::from_icon_name(&icon_name);
     icon.set_pixel_size(pixel_size);
     icon
 }
@@ -1334,6 +1346,10 @@ fn sidebar_target_width(expanded: bool) -> i32 {
     } else {
         SIDEBAR_COLLAPSED_WIDTH
     }
+}
+
+fn sidebar_outer_width(expanded: bool) -> i32 {
+    sidebar_target_width(expanded) + SIDEBAR_HORIZONTAL_PADDING * 2
 }
 
 fn sync_sidebar_state(
@@ -2261,9 +2277,11 @@ mod onboarding_tests {
     }
 
     #[test]
-    fn sidebar_uses_a_compact_66px_rail_and_240px_expanded_content_width() {
-        assert_eq!(sidebar_target_width(false), 66);
-        assert_eq!(sidebar_target_width(true), 240);
+    fn sidebar_matches_the_webui_76px_rail_and_250px_expanded_width() {
+        assert_eq!(sidebar_target_width(false), 56);
+        assert_eq!(sidebar_target_width(true), 230);
+        assert_eq!(sidebar_outer_width(false), 76);
+        assert_eq!(sidebar_outer_width(true), 250);
     }
 
     #[test]
