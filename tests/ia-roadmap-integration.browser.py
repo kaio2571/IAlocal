@@ -593,7 +593,7 @@ def main() -> int:
                 assert layout["progressVisible"], (
                     f"The Agent monitor must remain visible even while idle: {layout}"
                 )
-                viewport_width = page.viewport_size["width"]
+                viewport_width = page.evaluate("window.innerWidth")
                 main_ratio = layout["main"]["width"] / layout["workbench"]["width"]
                 if viewport_width > 850:
                     assert 0.48 <= main_ratio <= 0.70, (
