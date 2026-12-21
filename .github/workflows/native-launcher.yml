@@ -122,6 +122,11 @@ jobs:
           pacman -Qlp "$package" | grep -F "usr/share/applications/io.github.kaio2571.IAlocalLauncher.desktop"
           pacman -Qlp "$package" | grep -F "usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg"
           pacman -Qlp "$package" | grep -F "usr/share/licenses/ialocal-launcher/LICENSE"
+          for icon in activity book-open brain code cpu file-code hard-drive house info layout-dashboard library message-circle monitor panel-left-close panel-left-open settings shopping-bag users; do
+            pacman -Qlp "$package" | grep -F "usr/share/icons/hicolor/scalable/actions/ialocal-lucide-${icon}-symbolic.svg"
+          done
+          pacman -Qlp "$package" | grep -F "usr/share/licenses/ialocal-launcher/LUCIDE-LICENSE"
+          pacman -Qlp "$package" | grep -F "usr/share/doc/ialocal-launcher/THIRD_PARTY_NOTICES.md"
           pacman -Qlp "$package" | grep -F "usr/share/doc/ialocal-launcher/native-launcher.md"
           pacman -Qlp "$package" | grep -F "usr/share/doc/ialocal-launcher/launcher-zyphon-validation.md"
           (cd "$(dirname "$package")" && sha256sum "$(basename "$package")" > "$(basename "$package").sha256")
