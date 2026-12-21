@@ -18,7 +18,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 const RELEASE_API_URL: &str =
-    "https://api.github.com/repos/kaio2571/IAlocal/releases/latest";
+    "https://api.github.com/repos/kaio2571/IAlocal/releases?per_page=100";
 const RELEASE_TAG_PREFIX: &str = "launcher-v";
 const RELEASE_DOWNLOAD_PREFIX: &str =
     "https://github.com/kaio2571/IAlocal/releases/download/";
@@ -133,16 +133,13 @@ pub fn check_for_update() -> Result<UpdateCheck, String> {
         .ok_or_else(|| "A versão instalada não segue o formato esperado pelo pacote Arch.".to_string())?;
 
     let response = request_release_metadata()?;
-    let release = parse_release(&response)?;
-
+    let release = parse_release_list(&response)?;
     let latest = PackageVersion::parse(&release.latest_version)
         .ok_or_else(|| "A versão publicada não segue o formato esperado pelo pacote Arch.".to_string())?;
 
     match latest.cmp(&current) {
         Ordering::Greater => Ok(UpdateCheck::Available(release)),
-        Ordering::Equal | Ordering::Less => {
-            Ok(UpdateCheck::UpToDate { current_version })
-        }
+        Ordering::Equal | Ordering::Less => Ok(UpdateCheck::UpToDate { current_version }),
     }
 }
 
@@ -191,9 +188,33 @@ fn request_release_metadata() -> Result<Value, String> {
     match status.trim() {
         "200" => serde_json::from_str(body)
             .map_err(|_| "O GitHub retornou JSON de release inválido.".to_string()),
-        "404" => Err("Ainda não existe uma versão estável do Launcher publicada para atualização.".to_string()),
+        "404" => Err("O GitHub não retornou a lista de releases do repositório.".to_string()),
         other => Err(format!("A consulta de atualização retornou HTTP {other}.")),
     }
+}
+
+fn parse_release_list(payload: &Value) -> Result<ReleaseInfo, String> {
+    let releases = payload
+        .as_array()
+        .ok_or_else(|| "O GitHub retornou uma lista de releases inválida.".to_string())?;
+
+    let selected = releases
+        .iter()
+        .filter(|release| {
+            release.get("prerelease").and_then(Value::as_bool) != Some(true)
+                && release.get("draft").and_then(Value::as_bool) != Some(true)
+        })
+        .filter_map(|release| {
+            let tag = release.get("tag_name")?.as_str()?;
+            let version = tag.strip_prefix(RELEASE_TAG_PREFIX)?;
+            let parsed = PackageVersion::parse(version)?;
+            Some((parsed, release))
+        })
+        .max_by_key(|(version, _)| *version)
+        .map(|(_, release)| release)
+        .ok_or_else(|| "Ainda não existe uma versão estável do Launcher publicada para atualização.".to_string())?;
+
+    parse_release(selected)
 }
 
 fn parse_release(payload: &Value) -> Result<ReleaseInfo, String> {
@@ -555,6 +576,25 @@ mod tests {
             release.package_name,
             "ialocal-launcher-0.1.0-20-x86_64.pkg.tar.zst"
         );
+    }
+
+    #[test]
+    fn release_selection_filters_agent_tags_and_chooses_highest_stable_launcher_version() {
+        let mut newer_agent_release = release_payload("0.9.0-1");
+        newer_agent_release["tag_name"] = json!("v0.99.0");
+        let stable_launcher = release_payload("0.1.0-21");
+        let older_launcher = release_payload("0.1.0-20");
+        let mut prerelease_launcher = release_payload("0.2.0-1");
+        prerelease_launcher["prerelease"] = json!(true);
+
+        let list = json!([
+            newer_agent_release,
+            older_launcher,
+            prerelease_launcher,
+            stable_launcher
+        ]);
+        let selected = parse_release_list(&list).unwrap();
+        assert_eq!(selected.latest_version, "0.1.0-21");
     }
 
     #[test]
