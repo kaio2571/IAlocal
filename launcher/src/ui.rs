@@ -94,7 +94,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         &sidebar,
         "PRINCIPAL",
         &[
-            ("house", "Início, WEB_INTERFACE_URL),
+            ("house", "Início", WEB_INTERFACE_URL),
             (
                 "layout-dashboard",
                 "Visão geral",
@@ -171,6 +171,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         ],
         None,
         &navigation_status,
+        &sidebar_nav_rows,
     );
 
     let sidebar_spacer = GtkBox::new(Orientation::Vertical, 0);
@@ -711,6 +712,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     let motion = gtk4::EventControllerMotion::new();
     let state_on_enter = sidebar_state.clone();
+    let nav_rows_on_enter = sidebar_nav_rows.clone();
     let sidebar_on_enter = sidebar.downgrade();
     let toggle_on_enter = sidebar_toggle.clone();
     let animation_on_enter = sidebar_animation.clone();
@@ -721,12 +723,13 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                 &sidebar,
                 &toggle_on_enter,
                 &state_on_enter,
-                &sidebar_nav_rows,
+                &nav_rows_on_enter,
                 &animation_on_enter,
             );
         }
     });
     let state_on_leave = sidebar_state.clone();
+    let nav_rows_on_leave = sidebar_nav_rows.clone();
     let sidebar_on_leave = sidebar.downgrade();
     let toggle_on_leave = sidebar_toggle.clone();
     let animation_on_leave = sidebar_animation.clone();
@@ -737,7 +740,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                 &sidebar,
                 &toggle_on_leave,
                 &state_on_leave,
-                &sidebar_nav_rows,
+                &nav_rows_on_leave,
                 &animation_on_leave,
             );
         }
@@ -746,6 +749,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     let focus = gtk4::EventControllerFocus::new();
     let state_on_focus = sidebar_state.clone();
+    let nav_rows_on_focus = sidebar_nav_rows.clone();
     let sidebar_on_focus = sidebar.downgrade();
     let toggle_on_focus = sidebar_toggle.clone();
     let animation_on_focus = sidebar_animation.clone();
@@ -756,12 +760,13 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                 &sidebar,
                 &toggle_on_focus,
                 &state_on_focus,
-                &sidebar_nav_rows,
+                &nav_rows_on_focus,
                 &animation_on_focus,
             );
         }
     });
     let state_on_focus_leave = sidebar_state.clone();
+    let nav_rows_on_focus_leave = sidebar_nav_rows.clone();
     let sidebar_on_focus_leave = sidebar.downgrade();
     let toggle_on_focus_leave = sidebar_toggle.clone();
     let animation_on_focus_leave = sidebar_animation.clone();
@@ -772,7 +777,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
                 &sidebar,
                 &toggle_on_focus_leave,
                 &state_on_focus_leave,
-                &sidebar_nav_rows,
+                &nav_rows_on_focus_leave,
                 &animation_on_focus_leave,
             );
         }
@@ -780,6 +785,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     sidebar.add_controller(focus);
 
     let state_on_toggle = sidebar_state.clone();
+    let nav_rows_on_toggle = sidebar_nav_rows.clone();
     let sidebar_on_toggle = sidebar.clone();
     let toggle_on_toggle = sidebar_toggle.clone();
     let animation_on_toggle = sidebar_animation.clone();
@@ -789,7 +795,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
             &sidebar_on_toggle,
             &toggle_on_toggle,
             &state_on_toggle,
-            &sidebar_nav_rows,
+            &nav_rows_on_toggle,
             &animation_on_toggle,
         );
     });
