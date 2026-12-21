@@ -17,8 +17,8 @@ Verifique a identidade visual empacotada:
 
 ```bash
 pacman -Ql ialocal-launcher | grep -E 'brand-mark.svg|actions/.*-symbolic.svg|io.github.kaio2571.IAlocalLauncher.svg'
-rsvg-convert -f png -o /dev/null /usr/share/ialocal-launcher/brand-mark.svg
-rsvg-convert -f png -o /dev/null /usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg
+rsvg-convert -f png /usr/share/ialocal-launcher/brand-mark.svg > /tmp/ialocal-brand-mark.png
+rsvg-convert -f png /usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg > /tmp/ialocal-app-icon.png
 ```
 
 Critério: a marca renderiza sem erro e os ícones simbólicos estão disponíveis no tema Hicolor.
