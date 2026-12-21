@@ -8,7 +8,6 @@
 
 use std::cmp::Ordering;
 use std::fs::{self, DirBuilder};
-use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -338,6 +337,7 @@ fn download_to_file(
         return Err("A origem do download não pertence ao canal oficial.".to_string());
     }
 
+    let maximum_size = maximum_bytes.to_string();
     let output = Command::new("curl")
         .args([
             "--silent",
@@ -351,7 +351,9 @@ fn download_to_file(
             "--max-time",
             timeout_seconds,
             "--max-filesize",
-            &maximum_bytes.to_string(),
+        ])
+        .arg(maximum_size)
+        .args([
             "--proto",
             "=https",
             "--proto-redir",
