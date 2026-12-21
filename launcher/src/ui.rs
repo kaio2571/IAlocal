@@ -851,21 +851,21 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 fn install_launcher_css() {
     const LAUNCHER_CSS: &str = r#"
     window {
-        background-color: #080808;
-        color: #f4f4f4;
+        background-color: @ialocal-bg;
+        color: @ialocal-text;
         font-family: Inter, Cantarell, sans-serif;
     }
     .launcher-shell,
     .launcher-workspace,
     .launcher-content {
-        background-color: #080808;
-        color: #f4f4f4;
+        background-color: @ialocal-bg;
+        color: @ialocal-text;
     }
     .launcher-sidebar {
         min-width: 0;
         padding: 22px 10px 15px;
-        background-color: #0c0c0c;
-        border-right: 1px solid #2b2b2b;
+        background-color: @ialocal-sidebar;
+        border-right: 1px solid @ialocal-border;
         overflow: hidden;
     }
     .launcher-sidebar.collapsed {
@@ -876,7 +876,7 @@ fn install_launcher_css() {
         min-height: 49px;
         margin-bottom: 22px;
         padding: 0 9px 17px;
-        border-bottom: 1px solid #202020;
+        border-bottom: 1px solid @ialocal-border-soft;
     }
     .launcher-brand-mark,
     .ialocal-brand-mark-frame,
@@ -884,13 +884,13 @@ fn install_launcher_css() {
         background-color: #000000;
     }
     .launcher-brand-name {
-        color: #f4f4f4;
+        color: @ialocal-text;
         font-size: 13px;
         font-weight: 800;
         letter-spacing: 1.5px;
     }
     .launcher-brand-caption {
-        color: #686868;
+        color: @ialocal-dim;
         font-size: 8px;
         font-weight: 700;
         letter-spacing: 1px;
@@ -903,7 +903,7 @@ fn install_launcher_css() {
     }
     .launcher-eyebrow,
     .launcher-nav-group-title {
-        color: #686868;
+        color: @ialocal-dim;
         font-size: 9px;
         font-weight: 700;
         letter-spacing: 1.3px;
@@ -920,23 +920,23 @@ fn install_launcher_css() {
         border: 1px solid transparent;
         border-radius: 5px;
         background-color: transparent;
-        color: #999999;
+        color: @ialocal-muted;
         font-size: 12px;
         font-weight: 600;
         transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
     }
     .launcher-nav-button:hover {
-        background-color: #151515;
-        color: #ffffff;
+        background-color: @ialocal-surface-hover;
+        color: @ialocal-text;
     }
     .launcher-nav-button.active {
         border-color: #303030;
         background-color: #191919;
-        color: #ffffff;
+        color: @ialocal-text;
     }
     .launcher-nav-button:focus-visible,
     .launcher-sidebar-toggle:focus-visible {
-        outline: 2px solid #f4f4f4;
+        outline: 2px solid @ialocal-text;
         outline-offset: 2px;
     }
     .launcher-nav-row {
@@ -944,16 +944,16 @@ fn install_launcher_css() {
     }
     .launcher-nav-icon {
         min-width: 22px;
-        color: #aaaaaa;
+        color: @ialocal-icon;
     }
     .launcher-nav-button.active .launcher-nav-icon {
-        color: #ffffff;
+        color: @ialocal-text;
     }
     .launcher-sidebar-toggle image {
-        color: #eeeeee;
+        color: @ialocal-text;
     }
     .launcher-card-icon {
-        color: #aaaaaa;
+        color: @ialocal-icon;
     }
     .ialocal-brand-mark-image {
         min-width: 0;
@@ -971,16 +971,16 @@ fn install_launcher_css() {
     .launcher-sidebar-connection {
         min-height: 42px;
         padding: 12px 11px;
-        border: 1px solid #2b2b2b;
+        border: 1px solid @ialocal-border;
         border-radius: 6px;
-        background-color: #111111;
+        background-color: @ialocal-surface;
     }
     .launcher-sidebar-connection-icon {
-        color: #999999;
+        color: @ialocal-muted;
         font-size: 14px;
     }
     .launcher-sidebar-agent {
-        color: #f4f4f4;
+        color: @ialocal-text;
         font-size: 12px;
         font-weight: 650;
     }
@@ -991,173 +991,173 @@ fn install_launcher_css() {
         min-width: 34px;
         min-height: 34px;
         padding: 0 8px;
-        border: 1px solid #2b2b2b;
+        border: 1px solid @ialocal-border;
         border-radius: 4px;
         background-color: transparent;
-        color: #eeeeee;
+        color: @ialocal-text;
     }
     .launcher-sidebar-toggle:hover {
-        background-color: #151515;
-        border-color: #444444;
+        background-color: @ialocal-surface-hover;
+        border-color: @ialocal-border-strong;
     }
     .launcher-muted {
-        color: #686868;
+        color: @ialocal-dim;
         font-size: 10px;
         line-height: 1.5;
     }
     .launcher-topbar {
         min-height: 60px;
-        border-bottom: 1px solid #202020;
-        background-color: #080808;
+        border-bottom: 1px solid @ialocal-border-soft;
+        background-color: @ialocal-bg;
     }
     .launcher-breadcrumb {
-        color: #999999;
+        color: @ialocal-muted;
         font-size: 11px;
         font-weight: 600;
     }
     .launcher-privacy {
-        color: #686868;
+        color: @ialocal-dim;
         font-size: 9px;
         font-weight: 700;
         letter-spacing: 1px;
     }
     .launcher-hero {
         padding: 24px;
-        border: 1px solid #2b2b2b;
+        border: 1px solid @ialocal-border;
         border-radius: 7px;
-        background-color: #111111;
+        background-color: @ialocal-surface;
     }
     .launcher-hero-eyebrow {
-        color: #999999;
+        color: @ialocal-muted;
         font-size: 9px;
         font-weight: 700;
         letter-spacing: 1.4px;
     }
     .launcher-hero-title {
-        color: #f4f4f4;
+        color: @ialocal-text;
         font-size: 34px;
         font-weight: 650;
         letter-spacing: -0.5px;
     }
     .launcher-hero-description {
-        color: #999999;
+        color: @ialocal-muted;
         font-size: 12px;
         line-height: 1.6;
     }
     .launcher-primary-button {
         min-height: 40px;
         padding: 0 15px;
-        border: 1px solid #ffffff;
+        border: 1px solid @ialocal-text;
         border-radius: 3px;
-        background-color: #ffffff;
-        color: #080808;
+        background-color: @ialocal-text;
+        color: @ialocal-bg;
         font-size: 11px;
         font-weight: 750;
     }
     .launcher-primary-button:hover {
-        border-color: #dddddd;
-        background-color: #dddddd;
+        border-color: @ialocal-text-hover;
+        background-color: @ialocal-text-hover;
     }
     .launcher-primary-button:disabled {
         border-color: #777777;
         background-color: #777777;
-        color: #080808;
+        color: @ialocal-bg;
     }
     .launcher-secondary-button {
         min-height: 36px;
         padding: 0 13px;
-        border: 1px solid #2b2b2b;
+        border: 1px solid @ialocal-border;
         border-radius: 4px;
         background-color: transparent;
-        color: #f4f4f4;
+        color: @ialocal-text;
         font-size: 10px;
         font-weight: 650;
     }
     .launcher-secondary-button:hover {
-        border-color: #444444;
-        background-color: #151515;
+        border-color: @ialocal-border-strong;
+        background-color: @ialocal-surface-hover;
     }
     .launcher-section-title {
-        color: #f4f4f4;
+        color: @ialocal-text;
         font-size: 16px;
         font-weight: 650;
     }
     .launcher-section-description {
-        color: #999999;
+        color: @ialocal-muted;
         font-size: 10px;
     }
     .launcher-feature-card {
         min-height: 132px;
         padding: 16px;
-        border: 1px solid #2b2b2b;
+        border: 1px solid @ialocal-border;
         border-radius: 5px;
-        background-color: #111111;
-        color: #f4f4f4;
+        background-color: @ialocal-surface;
+        color: @ialocal-text;
     }
     .launcher-feature-card:hover {
-        border-color: #444444;
-        background-color: #151515;
+        border-color: @ialocal-border-strong;
+        background-color: @ialocal-surface-hover;
     }
     .launcher-card-heading {
         min-height: 22px;
     }
     .launcher-card-icon {
-        color: #aaaaaa;
+        color: @ialocal-icon;
     }
     .launcher-card-kicker {
-        color: #686868;
+        color: @ialocal-dim;
         font-size: 9px;
         font-weight: 700;
         letter-spacing: 1.5px;
     }
     .launcher-card-title {
-        color: #f4f4f4;
+        color: @ialocal-text;
         font-size: 14px;
         font-weight: 650;
     }
     .launcher-card-description {
-        color: #999999;
+        color: @ialocal-muted;
         font-size: 10px;
         line-height: 1.5;
     }
     .launcher-card-action {
-        color: #f4f4f4;
+        color: @ialocal-text;
         font-size: 9px;
         font-weight: 650;
     }
     .launcher-status-card {
         padding: 8px;
-        border: 1px solid #2b2b2b;
+        border: 1px solid @ialocal-border;
         border-radius: 5px;
-        background-color: #111111;
-        color: #f4f4f4;
+        background-color: @ialocal-surface;
+        color: @ialocal-text;
     }
     .launcher-status-card > label {
-        color: #999999;
+        color: @ialocal-muted;
         font-size: 10px;
         font-weight: 650;
     }
     .launcher-status-value {
-        color: #f4f4f4;
+        color: @ialocal-text;
         font-size: 13px;
         font-weight: 700;
     }
     .launcher-status-detail {
-        color: #999999;
+        color: @ialocal-muted;
         font-size: 10px;
         line-height: 1.55;
     }
     .launcher-panel {
         padding: 15px;
-        border: 1px solid #2b2b2b;
+        border: 1px solid @ialocal-border;
         border-radius: 5px;
-        background-color: #111111;
+        background-color: @ialocal-surface;
     }
     .launcher-update-row {
         padding: 15px;
-        border: 1px solid #2b2b2b;
+        border: 1px solid @ialocal-border;
         border-radius: 5px;
-        background-color: #111111;
+        background-color: @ialocal-surface;
     }
     button:disabled {
         opacity: 0.5;
@@ -1165,7 +1165,7 @@ fn install_launcher_css() {
     "#;;
 
     let provider = gtk4::CssProvider::new();
-    provider.load_from_data(LAUNCHER_CSS);
+    provider.load_from_data(&crate::visual::compose_stylesheet(LAUNCHER_CSS));
     if let Some(display) = gtk4::gdk::Display::default() {
         gtk4::style_context_add_provider_for_display(
             &display,
