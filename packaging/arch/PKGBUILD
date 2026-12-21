@@ -12,7 +12,7 @@ depends=('gtk4' 'glib2' 'hicolor-icon-theme' 'librsvg' 'curl' 'coreutils')
 optdepends=('polkit: desktop authentication for the integrated Launcher updater')
 makedepends=('cargo' 'git' 'pkgconf')
 checkdepends=('desktop-file-utils')
-source=("IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=20cc515346c84008eeb6c02f4dfb885668d7cf62")
+source=("IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=846c2f2f6445ca922e30d00bbc7892fb41f77780")
 sha256sums=('SKIP')
 
 build() {
