@@ -19,6 +19,8 @@ pub const GTK_VISUAL_TOKENS: &str = r#"
 @define-color ialocal-border #2b2b2b;
 @define-color ialocal-border-soft #202020;
 @define-color ialocal-border-strong #444444;
+@define-color ialocal-selected-surface #191919;
+@define-color ialocal-selected-border #303030;
 @define-color ialocal-text #f4f4f4;
 @define-color ialocal-text-hover #dddddd;
 @define-color ialocal-muted #999999;
@@ -74,6 +76,8 @@ mod tests {
             "@define-color ialocal-surface #111111;",
             "@define-color ialocal-surface-hover #151515;",
             "@define-color ialocal-border #2b2b2b;",
+            "@define-color ialocal-selected-surface #191919;",
+            "@define-color ialocal-selected-border #303030;",
             "@define-color ialocal-text #f4f4f4;",
             "@define-color ialocal-muted #999999;",
             "@define-color ialocal-dim #686868;",
