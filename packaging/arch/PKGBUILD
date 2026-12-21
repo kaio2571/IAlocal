@@ -30,6 +30,7 @@ check() {
   desktop-file-validate "$srcdir/IAlocal/launcher/data/io.github.kaio2571.IAlocalLauncher.desktop"
   for icon in activity book-open brain code cpu file-code hard-drive house info layout-dashboard library message-circle monitor panel-left-close panel-left-open settings shopping-bag users; do
     test -s "$srcdir/IAlocal/launcher/data/icons/$icon.svg"
+    grep -Fq 'stroke="#9aacc0"' "$srcdir/IAlocal/launcher/data/icons/$icon.svg"
   done
   test -s "$srcdir/IAlocal/launcher/data/icons/LICENSE"
 }
