@@ -10,11 +10,25 @@ Aplicativo desktop nativo para Linux, escrito em Rust + GTK4. O Launcher é a po
 - orienta o primeiro acesso de acordo com o estado real do Agent;
 - verifica releases oficiais e atualiza o próprio pacote Arch com SHA-256 e autorização do sistema;
 - consulta o Environment Provisioner por uma operação read-only sob demanda, mostrando requisitos, toolchains e estado da raiz de armazenamento;
+- apresenta navegação lateral adaptativa alinhada à WebUI: rail compacto de 76 px, expansão por hover/foco de teclado e opção de fixação durante a sessão;
+- usa os mesmos ícones Lucide da navegação web, com SVGs locais fixados na versão 1.85.0 e licença incluída no pacote;
 - abre a interface web externa no navegador padrão;
 - executa probes fora da thread principal do GTK.
 
 **O Launcher não instala, inicia, para ou reinicia serviços do Agent.** Também não baixa modelos, altera configurações nem encerra processos de inferência. A única operação administrativa integrada é atualizar o próprio pacote ialocal-launcher, após ação explícita do usuário e autenticação do sistema. Fechar a janela não interrompe o Agent, Ollama, llama.cpp, ComfyUI ou gerações em andamento.
 
+## Navegação lateral
+
+A navegação nativa segue o comportamento e o mapeamento da WebUI do IAlocal:
+
+- começa recolhida em um rail compacto de 76 px e expande suavemente para aproximadamente 250 px ao entrar com o ponteiro;
+- também expande quando um descendente recebe foco de teclado, permanecendo aberta enquanto o foco estiver dentro da sidebar;
+- o botão na barra superior fixa a expansão durante a sessão ou devolve o recolhimento automático;
+- no estado compacto, os rótulos e grupos são retirados do layout, mantendo os ícones centralizados e tooltips acessíveis;
+- usa os nomes e desenhos Lucide correspondentes ao mapa `NAV_ICONS` de `assets/app.js`, com SVGs da versão 1.85.0 fixada pelo IA Roadmap.
+
+Os SVGs estão em `launcher/data/icons` e são instalados no tema Hicolor local. A licença ISC e o aviso MIT para os ícones derivados de Feather ficam em `/usr/share/licenses/ialocal-launcher/LUCIDE-LICENSE`. A navegação abre as rotas oficiais no navegador padrão; a Bridge e os serviços locais permanecem somente leitura.
+  
 ## Primeiro acesso
 
 1. **Instale o Agent:** siga o [guia de primeiro acesso](https://github.com/kaio2571/IAlocal/blob/main/docs/native-launcher.md#primeiro-acesso) e use o instalador oficial do Agent para obter uma versão compatível.
