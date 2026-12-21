@@ -55,8 +55,7 @@ def assert_no_horizontal_overflow(page: Any, width: int) -> dict[str, int]:
           const available = rect.width
             - parseFloat(style.paddingLeft || "0")
             - parseFloat(style.paddingRight || "0");
-          const compact = matchMedia("(max-width: 1100px)").matches;
-          const expected = compact ? Math.min(available, 820) : Math.min(available * 0.5, 1100);
+          const expected = available;
           const activeTransitions = document.querySelector(".app-shell")
             ?.getAnimations({subtree: true})
             .some(animation => typeof animation.transitionProperty === "string"
@@ -568,46 +567,60 @@ def main() -> int:
                 assert page.locator(legacy_selector).count() == 0, f"Legacy agent control still present: {legacy_selector}"
             page.locator("#agentTeamRunButton").wait_for(state="visible", timeout=10000)
             assert not page.locator("#agentTeamRunButton").is_disabled(), "Shared chat should enable after automatic bootstrap"
-            def assert_agents_chat_layout(expected_progress: bool) -> None:
+            def assert_agents_chat_layout() -> None:
                 layout = page.locator(".agents-chat-workbench").evaluate(
                     """workbench => {
                       const rect = element => {
                         const box = element.getBoundingClientRect();
-                        return { left: box.left, right: box.right, width: box.width,
-                          center: box.left + box.width / 2 };
+                        return { left: box.left, right: box.right, top: box.top,
+                          bottom: box.bottom, width: box.width, height: box.height };
                       };
+                      const main = rect(workbench.querySelector(".agents-main-column"));
                       const chat = rect(workbench.querySelector(".agents-chat-panel"));
                       const railElement = workbench.querySelector(".agents-team-progress-rail");
                       const rail = rect(railElement);
                       return {
                         workbench: rect(workbench),
+                        main,
                         chat,
                         rail,
-                        progressVisible: !railElement.hidden && getComputedStyle(railElement).display !== "none"
+                        progressVisible: !railElement.hidden && getComputedStyle(railElement).display !== "none",
+                        emptyVisible: !document.querySelector("#agentTeamProgressEmpty").hidden,
+                        columns: getComputedStyle(workbench).gridTemplateColumns
                       };
                     }"""
                 )
-                chat_ratio = layout["chat"]["width"] / layout["workbench"]["width"]
-                if expected_progress:
-                    assert chat_ratio >= 0.62, (
-                        f"Desktop Agents chat must retain at least 62% of the workbench beside progress: {layout}"
-                    )
-                else:
-                    assert chat_ratio >= 0.94, (
-                        f"Agents chat must use the available workbench width when progress is hidden: {layout}"
-                    )
-                assert layout["progressVisible"] is expected_progress, (
-                    f"Team progress visibility did not match the expected layout state: {layout}"
+                assert layout["progressVisible"], (
+                    f"The Agent monitor must remain visible even while idle: {layout}"
                 )
-                if expected_progress:
-                    assert layout["rail"]["left"] >= layout["chat"]["right"], (
-                        f"Team progress rail must remain to the right of the chat: {layout}"
+                viewport_width = page.viewport_size["width"]
+                main_ratio = layout["main"]["width"] / layout["workbench"]["width"]
+                if viewport_width > 850:
+                    assert 0.48 <= main_ratio <= 0.70, (
+                        f"Desktop Agents must keep the Chat main column and right monitor side by side: {layout}"
+                    )
+                    assert layout["main"]["right"] <= layout["rail"]["left"] + 1, (
+                        f"Desktop monitor must occupy the third visual column, to the right of the conversation: {layout}"
                     )
                     assert abs(layout["rail"]["right"] - layout["workbench"]["right"]) < 2, (
-                        f"Team progress rail must remain right-aligned: {layout}"
+                        f"Desktop monitor must remain right-aligned: {layout}"
+                    )
+                else:
+                    assert abs(layout["main"]["left"] - layout["workbench"]["left"]) < 2, (
+                        f"Compact conversation must align to the workbench: {layout}"
+                    )
+                    assert layout["rail"]["top"] >= layout["main"]["bottom"] - 1, (
+                        f"Compact monitor must stack below the conversation, as in Chat: {layout}"
+                    )
+                    assert layout["rail"]["width"] / layout["workbench"]["width"] >= 0.94, (
+                        f"Compact monitor must use the available width: {layout}"
+                    )
+                if layout["emptyVisible"]:
+                    assert page.locator("#agentTeamProgressList").is_hidden(), (
+                        "The idle dock must show its placeholder instead of an empty progress list"
                     )
 
-            assert_agents_chat_layout(expected_progress=False)
+            assert_agents_chat_layout()
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/bootstrap" for call in calls)
             agents_metrics = []
             agents_chat_width_ratios = []
@@ -654,12 +667,17 @@ def main() -> int:
                 chat_width_ratio = page.locator(".agents-chat-workbench").evaluate(
                     "workbench => workbench.querySelector('.agents-chat-panel').getBoundingClientRect().width / workbench.getBoundingClientRect().width"
                 )
-                assert chat_width_ratio >= 0.94, (
-                    f"Agents chat must use the available workbench width at {width}px: ratio={chat_width_ratio}"
-                )
+                if width > 850:
+                    assert 0.48 <= chat_width_ratio <= 0.70, (
+                        f"Desktop Agents conversation must occupy the Chat main column beside the monitor at {width}px: ratio={chat_width_ratio}"
+                    )
+                else:
+                    assert chat_width_ratio >= 0.94, (
+                        f"Compact Agents conversation must use the full workbench width at {width}px: ratio={chat_width_ratio}"
+                    )
                 agents_chat_width_ratios.append({
                     "viewport": width,
-                    "ratio": round(chat_width_ratio, 3),
+                    "conversation_column_ratio": round(chat_width_ratio, 3),
                 })
                 agents_metrics.append(assert_no_horizontal_overflow(page, width))
             agents_history_metrics = []
@@ -680,7 +698,7 @@ def main() -> int:
             assert "consenso da equipe" not in final_text.casefold()
             assert "VRAM" not in final_text
             assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
-            assert_agents_chat_layout(expected_progress=True)
+            assert_agents_chat_layout()
             for progress_width in (1440, 1024, 960):
                 page.set_viewport_size({"width": progress_width, "height": 900})
                 page.wait_for_function(
@@ -795,7 +813,9 @@ def main() -> int:
 
             page.locator("#agentTeamHistoryToggle").click()
             page.locator("#agentTeamHistoryView").wait_for(state="visible", timeout=3000)
-            assert page.locator("#agentTeamConsole").is_hidden(), "The history must replace the conversation workbench."
+            assert page.locator("#agentTeamChatPanel").is_hidden(), "The history must replace only the conversation panel."
+            assert page.locator("#agentTeamConsole").is_visible(), "The Chat workbench must remain mounted while history is open."
+            assert page.locator("#agentTeamProgress").is_visible(), "The right-side team monitor must remain available in history view."
             assert page.locator("#agentTeamHistory .chat-history-entry").count() == 2
             page.set_viewport_size({"width": 1440, "height": 900})
             desktop_history_layout = page.locator("#agentTeamHistoryView").evaluate(
@@ -815,11 +835,11 @@ def main() -> int:
                   };
                 }"""
             )
-            assert abs(desktop_history_layout["width"] / desktop_history_layout["contentWidth"] - 0.5) < 0.02, (
-                f"Desktop Agents history must occupy 50% of its content width: {desktop_history_layout}"
+            assert abs(desktop_history_layout["width"] / desktop_history_layout["contentWidth"] - 1) < 0.02, (
+                f"Desktop Agents history must fill the Chat main column: {desktop_history_layout}"
             )
-            assert abs(desktop_history_layout["center"] - desktop_history_layout["parentCenter"]) < 2, (
-                f"Desktop Agents history must be centered: {desktop_history_layout}"
+            assert abs(desktop_history_layout["left"] - (desktop_history_layout["parentCenter"] - desktop_history_layout["contentWidth"] / 2)) < 2, (
+                f"Desktop Agents history must align with the Chat main column: {desktop_history_layout}"
             )
             page.set_viewport_size({"width": 768, "height": 900})
             # Playwright changes the emulated viewport before the page's resize
@@ -835,7 +855,7 @@ def main() -> int:
                   const available = rect.width
                     - parseFloat(style.paddingLeft || "0")
                     - parseFloat(style.paddingRight || "0");
-                  const expected = Math.min(available, 820);
+                  const expected = available;
                   const runningLayoutTransitions = document.querySelector(".app-shell")
                     ?.getAnimations({subtree: true})
                     .some(animation => animation.playState === "running") || false;
@@ -878,7 +898,7 @@ def main() -> int:
                 f"History should use available width at tablet sizes: {tablet_history_layout}"
             )
             assert abs(
-                tablet_history_layout["inlineWidthPx"] - min(tablet_history_layout["contentWidth"], 820)
+                tablet_history_layout["inlineWidthPx"] - tablet_history_layout["contentWidth"]
             ) < 1, (
                 f"Tablet history target width must match the container geometry: {tablet_history_layout}"
             )
