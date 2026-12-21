@@ -7,6 +7,7 @@ on:
     paths:
       - "packaging/arch/PKGBUILD"
       - "packaging/arch/.SRCINFO"
+      - ".github/workflows/launcher-release.yml"
   # Allows an authorized maintainer to retry publication from main without creating tags locally.
   workflow_dispatch:
 
