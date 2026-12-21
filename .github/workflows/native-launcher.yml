@@ -98,7 +98,7 @@ jobs:
       - name: Install package build dependencies
         run: |
           pacman -Syu --noconfirm --needed
-          pacman -S --noconfirm --needed cargo git gtk4 pkgconf desktop-file-utils hicolor-icon-theme
+          pacman -S --noconfirm --needed cargo git gtk4 pkgconf desktop-file-utils hicolor-icon-theme librsvg
 
       - name: Build package as an unprivileged user
         run: |
@@ -123,7 +123,9 @@ jobs:
           pacman -Qlp "$package" | grep -F "usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg"
           pacman -Qlp "$package" | grep -F "usr/share/licenses/ialocal-launcher/LICENSE"
           for icon in activity book-open brain code cpu file-code hard-drive house info layout-dashboard library message-circle monitor panel-left-close panel-left-open settings shopping-bag users; do
-            pacman -Qlp "$package" | grep -F "usr/share/icons/hicolor/scalable/actions/ialocal-lucide-${icon}-symbolic.svg"
+            icon_path="usr/share/ialocal-launcher/icons/${icon}.svg"
+            pacman -Qlp "$package" | grep -F "$icon_path"
+            bsdtar -xOf "$package" "$icon_path" | grep -Fq 'stroke="#9aacc0"'
           done
           pacman -Qlp "$package" | grep -F "usr/share/licenses/ialocal-launcher/LUCIDE-LICENSE"
           pacman -Qlp "$package" | grep -F "usr/share/doc/ialocal-launcher/THIRD_PARTY_NOTICES.md"
