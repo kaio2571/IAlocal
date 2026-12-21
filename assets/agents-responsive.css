@@ -830,3 +830,85 @@ body[data-page="agents"] .agents-team-history-notice[data-state="warn"] {
 body[data-page="agents"] .agents-team-history-notice[data-state="error"] {
   color: #e3a09b;
 }
+
+
+/* Final responsive layout contract.
+ * The shared app.css has older 50%/60% centered tracks for Agents. Keep this
+ * page-specific workbench fluid so unused grid tracks never squeeze the chat.
+ */
+body[data-page="agents"] .agents-chat-content .agents-chat-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "chat";
+  align-items: stretch;
+  justify-content: stretch;
+  gap: clamp(12px, 1.4vw, 20px);
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+body[data-page="agents"] .agents-chat-content .agents-chat-workbench:not(.has-team-progress) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "chat";
+}
+
+body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "progress"
+    "chat";
+}
+
+body[data-page="agents"] .agents-chat-content .agents-chat-workbench .agents-chat-panel {
+  grid-area: chat;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  justify-self: stretch;
+}
+
+body[data-page="agents"] .agents-chat-content .agents-chat-workbench .agents-team-progress-rail {
+  grid-area: progress;
+  position: static;
+  align-self: stretch;
+  justify-self: stretch;
+  width: 100%;
+  min-width: 0;
+  max-height: none;
+  overflow: visible;
+}
+
+@media (min-width: 1240px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
+    grid-template-columns: minmax(0, 1fr) minmax(260px, clamp(260px, 23vw, 340px));
+    grid-template-areas: "chat progress";
+    align-items: start;
+  }
+
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress .agents-team-progress-rail {
+    position: sticky;
+    top: 76px;
+    align-self: start;
+    max-height: calc(100vh - 180px);
+    max-height: calc(100dvh - 180px);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 1239px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "progress"
+      "chat";
+  }
+
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench .agents-team-progress-rail {
+    position: static;
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+  }
+}
