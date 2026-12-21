@@ -10134,7 +10134,7 @@ function setupFloatingResourceMonitor(){
       ?workbench.querySelector(".agents-team-progress-rail"):null;
     if(progressRail){
       const railWidth=progressRail.getBoundingClientRect().width;
-      const resourceWidth=Math.max(280,Math.floor(railWidth-16));
+      const resourceWidth=Math.max(180,Math.floor(railWidth-16));
       document.body.style.setProperty("--agents-resource-monitor-width",resourceWidth+"px");
     }else if(page==="agents"){
       document.body.style.removeProperty("--agents-resource-monitor-width");
