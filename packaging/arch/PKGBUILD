@@ -3,26 +3,29 @@
 
 pkgname=ialocal-launcher
 pkgver=0.1.0
-pkgrel=19
+pkgrel=20
 pkgdesc="Native GTK4 desktop launcher for IAlocal"
 arch=('x86_64')
 url="https://github.com/kaio2571/IAlocal"
 license=('GPL-3.0-only')
-depends=('gtk4' 'glib2' 'hicolor-icon-theme')
+depends=('gtk4' 'glib2' 'hicolor-icon-theme' 'curl')
+optdepends=('polkit: desktop authentication for the integrated Launcher updater')
 makedepends=('cargo' 'git' 'pkgconf')
 checkdepends=('desktop-file-utils')
-source=("IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=2f4ac563051b43e2b7a50b498e9d2a3908c132ca")
+source=("IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=309946100106b75bf17386b80b1abced1154d63e")
 sha256sums=('SKIP')
 
 build() {
   cd "$srcdir/IAlocal/launcher"
   export CARGO_HOME="$srcdir/cargo-home"
+  export IALOCAL_LAUNCHER_PACKAGE_VERSION="$pkgver-$pkgrel"
   cargo build --release --locked
 }
 
 check() {
   cd "$srcdir/IAlocal/launcher"
   export CARGO_HOME="$srcdir/cargo-home"
+  export IALOCAL_LAUNCHER_PACKAGE_VERSION="$pkgver-$pkgrel"
   cargo test --locked
   desktop-file-validate "$srcdir/IAlocal/launcher/data/io.github.kaio2571.IAlocalLauncher.desktop"
 }
