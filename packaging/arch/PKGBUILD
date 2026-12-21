@@ -3,7 +3,7 @@
 
 pkgname=ialocal-launcher
 pkgver=0.1.0
-pkgrel=23
+pkgrel=24
 pkgdesc="Native GTK4 desktop launcher for IAlocal"
 arch=('x86_64')
 url="https://github.com/kaio2571/IAlocal"
@@ -12,7 +12,7 @@ depends=('gtk4' 'glib2' 'hicolor-icon-theme' 'librsvg' 'curl' 'coreutils')
 optdepends=('polkit: desktop authentication for the integrated Launcher updater')
 makedepends=('cargo' 'git' 'pkgconf')
 checkdepends=('desktop-file-utils')
-source=("IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=fd88a5bc7e786980c4bd8d645872f4b8be6a8c5f")
+source=("IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=6c16298031d94c4a79cb6225855b97e7cd682ca3")
 sha256sums=('SKIP')
 
 build() {
@@ -28,9 +28,15 @@ check() {
   export IALOCAL_LAUNCHER_PACKAGE_VERSION="$pkgver-$pkgrel"
   cargo test --locked
   desktop-file-validate "$srcdir/IAlocal/launcher/data/io.github.kaio2571.IAlocalLauncher.desktop"
+  test -s "$srcdir/IAlocal/launcher/data/ialocal-brand-mark.svg"
+  test -s "$srcdir/IAlocal/launcher/data/io.github.kaio2571.IAlocalLauncher.svg"
+  rsvg-convert -o /dev/null "$srcdir/IAlocal/launcher/data/ialocal-brand-mark.svg"
+  rsvg-convert -o /dev/null "$srcdir/IAlocal/launcher/data/io.github.kaio2571.IAlocalLauncher.svg"
   for icon in activity book-open brain code cpu file-code hard-drive house info layout-dashboard library message-circle monitor panel-left-close panel-left-open settings shopping-bag users; do
     test -s "$srcdir/IAlocal/launcher/data/icons/$icon.svg"
-    grep -Fq 'stroke="#9aacc0"' "$srcdir/IAlocal/launcher/data/icons/$icon.svg"
+    grep -Fq 'stroke="currentColor"' "$srcdir/IAlocal/launcher/data/icons/$icon.svg"
+    grep -Fq 'stroke-width="1.8"' "$srcdir/IAlocal/launcher/data/icons/$icon.svg"
+    rsvg-convert -o /dev/null "$srcdir/IAlocal/launcher/data/icons/$icon.svg"
   done
   test -s "$srcdir/IAlocal/launcher/data/icons/LICENSE"
 }
@@ -42,6 +48,8 @@ package() {
     "$pkgdir/usr/share/applications/io.github.kaio2571.IAlocalLauncher.desktop"
   install -Dm644 "$srcdir/IAlocal/launcher/data/io.github.kaio2571.IAlocalLauncher.svg" \
     "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg"
+  install -Dm644 "$srcdir/IAlocal/launcher/data/ialocal-brand-mark.svg" \
+    "$pkgdir/usr/share/ialocal-launcher/brand-mark.svg"
   install -Dm644 "$srcdir/IAlocal/launcher/LICENSE" \
     "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 "$srcdir/IAlocal/launcher/data/icons/LICENSE" \
@@ -50,7 +58,7 @@ package() {
     "$pkgdir/usr/share/doc/$pkgname/THIRD_PARTY_NOTICES.md"
   for icon in activity book-open brain code cpu file-code hard-drive house info layout-dashboard library message-circle monitor panel-left-close panel-left-open settings shopping-bag users; do
     install -Dm644 "$srcdir/IAlocal/launcher/data/icons/$icon.svg" \
-      "$pkgdir/usr/share/ialocal-launcher/icons/$icon.svg"
+      "$pkgdir/usr/share/icons/hicolor/scalable/actions/$icon-symbolic.svg"
   done
   install -Dm644 "$srcdir/IAlocal/launcher/README.md" \
     "$pkgdir/usr/share/doc/$pkgname/README.md"
