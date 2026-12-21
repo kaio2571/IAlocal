@@ -86,7 +86,11 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         "PRINCIPAL",
         &[
             ("⌂", "Início", WEB_INTERFACE_URL),
-            ("▦", "Visão geral", "https://kaio2571.github.io/IAlocal/pages/overview.html"),
+            (
+                "▦",
+                "Visão geral",
+                "https://kaio2571.github.io/IAlocal/pages/overview.html",
+            ),
         ],
         Some("Início"),
         &navigation_status,
@@ -95,11 +99,31 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         &sidebar,
         "GERENCIAMENTO",
         &[
-            ("◇", "Modelos", "https://kaio2571.github.io/IAlocal/pages/models.html"),
-            ("▣", "Loja de modelos", "https://kaio2571.github.io/IAlocal/pages/store.html"),
-            ("◈", "Agentes", "https://kaio2571.github.io/IAlocal/pages/agents.html"),
-            ("◌", "Chat", "https://kaio2571.github.io/IAlocal/pages/chat.html"),
-            ("↗", "Executores", "https://kaio2571.github.io/IAlocal/pages/executors.html"),
+            (
+                "◇",
+                "Modelos",
+                "https://kaio2571.github.io/IAlocal/pages/models.html",
+            ),
+            (
+                "▣",
+                "Loja de modelos",
+                "https://kaio2571.github.io/IAlocal/pages/store.html",
+            ),
+            (
+                "◈",
+                "Agentes",
+                "https://kaio2571.github.io/IAlocal/pages/agents.html",
+            ),
+            (
+                "◌",
+                "Chat",
+                "https://kaio2571.github.io/IAlocal/pages/chat.html",
+            ),
+            (
+                "↗",
+                "Executores",
+                "https://kaio2571.github.io/IAlocal/pages/executors.html",
+            ),
         ],
         None,
         &navigation_status,
@@ -108,11 +132,31 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         &sidebar,
         "RECURSOS",
         &[
-            ("▣", "Hardware", "https://kaio2571.github.io/IAlocal/pages/hardware.html"),
-            ("▱", "Armazenamento", "https://kaio2571.github.io/IAlocal/pages/storage.html"),
-            ("▤", "Biblioteca", "https://kaio2571.github.io/IAlocal/pages/library.html"),
-            ("⌘", "Software", "https://kaio2571.github.io/IAlocal/pages/software.html"),
-            ("⚙", "Configuração", "https://kaio2571.github.io/IAlocal/pages/setup.html"),
+            (
+                "▣",
+                "Hardware",
+                "https://kaio2571.github.io/IAlocal/pages/hardware.html",
+            ),
+            (
+                "▱",
+                "Armazenamento",
+                "https://kaio2571.github.io/IAlocal/pages/storage.html",
+            ),
+            (
+                "▤",
+                "Biblioteca",
+                "https://kaio2571.github.io/IAlocal/pages/library.html",
+            ),
+            (
+                "⌘",
+                "Software",
+                "https://kaio2571.github.io/IAlocal/pages/software.html",
+            ),
+            (
+                "⚙",
+                "Configuração",
+                "https://kaio2571.github.io/IAlocal/pages/setup.html",
+            ),
         ],
         None,
         &navigation_status,
@@ -185,7 +229,9 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     // Featured hero: visual hierarchy inspired by Steam, with the IAlocal wording.
     let hero = GtkBox::new(Orientation::Vertical, 13);
     hero.add_css_class("launcher-hero");
-    let hero_eyebrow = Label::new(Some("PLATAFORMA DE INTELIGÊNCIA LOCAL  /  SOB SEU CONTROLE"));
+    let hero_eyebrow = Label::new(Some(
+        "PLATAFORMA DE INTELIGÊNCIA LOCAL  /  SOB SEU CONTROLE",
+    ));
     hero_eyebrow.add_css_class("launcher-hero-eyebrow");
     hero_eyebrow.set_xalign(0.0);
     let hero_title = Label::new(Some("IA local.\nSob seu controle."));
@@ -323,7 +369,11 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     bridge_detail.set_xalign(0.0);
     bridge_detail.set_wrap(true);
     bridge_detail.set_selectable(true);
-    let bridge_card = status_card("Painel do ambiente local · leitura somente", &bridge_value, &bridge_detail);
+    let bridge_card = status_card(
+        "Painel do ambiente local · leitura somente",
+        &bridge_value,
+        &bridge_detail,
+    );
     status_grid.attach(&bridge_card, 0, 1, 2, 1);
 
     let environment_value = Label::new(Some("Diagnóstico ainda não executado."));
@@ -580,8 +630,9 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
             INSTALL_GUIDE_URL,
             None::<&gtk4::gio::AppLaunchContext>,
         ) {
-            navigation_status_for_guide
-                .set_label(&format!("Não foi possível abrir o guia no navegador padrão: {error}"));
+            navigation_status_for_guide.set_label(&format!(
+                "Não foi possível abrir o guia no navegador padrão: {error}"
+            ));
         }
     });
 
@@ -645,8 +696,6 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     refresh_button.set_sensitive(false);
     spawn_refresh(core, snapshot_tx);
 }
-
-
 
 fn install_launcher_css() {
     const LAUNCHER_CSS: &str = r#"
@@ -785,10 +834,9 @@ fn append_nav_group(
 fn connect_uri_button(button: &Button, uri: &'static str, status: &Label) {
     let status_for_click = status.clone();
     button.connect_clicked(move |_| {
-        if let Err(error) = gtk4::gio::AppInfo::launch_default_for_uri(
-            uri,
-            None::<&gtk4::gio::AppLaunchContext>,
-        ) {
+        if let Err(error) =
+            gtk4::gio::AppInfo::launch_default_for_uri(uri, None::<&gtk4::gio::AppLaunchContext>)
+        {
             status_for_click.set_label(&format!(
                 "Não foi possível abrir a página solicitada no navegador padrão: {error}"
             ));
@@ -848,7 +896,6 @@ fn feature_card(
     connect_uri_button(&button, uri, status);
     button
 }
-
 
 fn show_about_dialog(application: &Application, parent: &ApplicationWindow) {
     let dialog = ApplicationWindow::builder()
