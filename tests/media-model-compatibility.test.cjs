@@ -299,17 +299,19 @@ const modelCatalog = new Function(
 
 const addedOllamaNames = [
   "qwen2.5-coder:1.5b","qwen2.5-coder:7b","starcoder2:7b","granite-code:3b",
-  "yi-coder:1.5b","phi4-mini:3.8b","llama3.2:3b","qwen3:8b","gpt-oss:20b"
+  "yi-coder:1.5b","phi4-mini:3.8b","llama3.2:3b","qwen3:8b","gpt-oss:20b",
+  "nanbeige/Nanbeige4.3-3B:q6_k","nanbeige/Nanbeige4.3-3B:q4_k_m"
 ];
-assert.equal(modelCatalog.length,52,"quick Ollama catalog must contain 20 existing and 32 additional entries");
+assert.equal(modelCatalog.length,54,"quick Ollama catalog must contain 20 existing and 34 additional entries");
 assert.equal(new Set(modelCatalog.map(item=>item.name)).size,modelCatalog.length,
   "Ollama model identifiers must be unique");
 for(const name of addedOllamaNames){
   const item=modelCatalog.find(candidate=>candidate.name===name);
   assert.ok(item,name+" must exist in the quick Ollama catalog");
   assert.ok(item.license,name+" must declare its publisher license");
-  assert.ok(item.source&&item.source.startsWith("https://ollama.com/library/"),
-    name+" must point to a verified Ollama Library page");
+  const expectedOllamaPrefix=name.startsWith("nanbeige/")?"https://ollama.com/nanbeige/":"https://ollama.com/library/";
+  assert.ok(item.source&&item.source.startsWith(expectedOllamaPrefix),
+    name+" must point to its verified official Ollama model page");
   assert.ok(item.downloadSizeLabel,name+" must expose its published artifact size");
   assert.ok(item.requirements&&item.requirements.ramGb>0&&item.requirements.vramGb>0,
     name+" must have explicit estimated RAM and VRAM requirements");
@@ -321,6 +323,19 @@ for(const name of addedOllamaNames){
 }
 assert.match(app,/item\.maxContextTokens\?/,
   "model details must render the maximum published context separately");
+
+const nanbeigeQ6=modelCatalog.find(item=>item.name==="nanbeige/Nanbeige4.3-3B:q6_k");
+const nanbeigeQ4=modelCatalog.find(item=>item.name==="nanbeige/Nanbeige4.3-3B:q4_k_m");
+assert.equal(nanbeigeQ6.requirements.ramGb,6.5);
+assert.equal(nanbeigeQ6.requirements.vramGb,4.8);
+assert.equal(nanbeigeQ4.requirements.ramGb,5.0);
+assert.equal(nanbeigeQ4.requirements.vramGb,3.5);
+assert.equal(compatibility.evaluateModelFit(nanbeigeQ6.requirements,zyphonCatalogHost).fit,"green",
+  "Q6_K must fit the Zyphon physical memory estimate at the conservative 8K catalog context");
+assert.equal(compatibility.evaluateModelFit(nanbeigeQ4.requirements,zyphonCatalogHost).fit,"green",
+  "Q4_K_M must fit the Zyphon physical memory estimate at the conservative 8K catalog context");
+assert.equal(nanbeigeQ6.requirements.amdBackendUnverified,true);
+assert.equal(nanbeigeQ4.requirements.amdBackendUnverified,true);
 
 const addedModels=modelCatalog.filter(item=>addedOllamaNames.includes(item.name));
 const zyphonCatalogHost=compatibility.normalizeHardware({
