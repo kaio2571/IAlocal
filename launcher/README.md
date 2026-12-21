@@ -8,6 +8,7 @@ Aplicativo desktop nativo para Linux, escrito em Rust + GTK4. O Launcher é a po
 - verifica separadamente a saúde HTTP do Agent;
 - conecta à Bridge local autenticada por socket Unix para ler hardware, recursos, executores, armazenamento, runtimes e logs;
 - orienta o primeiro acesso de acordo com o estado real do Agent;
+- verifica releases oficiais e atualiza o próprio pacote Arch com SHA-256 e autorização do sistema;
 - consulta o Environment Provisioner por uma operação read-only sob demanda, mostrando requisitos, toolchains e estado da raiz de armazenamento;
 - abre a interface web externa no navegador padrão;
 - executa probes fora da thread principal do GTK.
@@ -25,7 +26,7 @@ O Launcher não substitui o instalador oficial do Agent. A Bridge requer Agent *
 
 ## Instalação no Arch Linux
 
-O pacote nativo está em `packaging/arch`. Para testar a branch do Launcher:
+O pacote nativo está em `packaging/arch`. Para instalar a versão atual:
 
 ```bash
 git clone --depth 1 https://github.com/kaio2571/IAlocal.git
