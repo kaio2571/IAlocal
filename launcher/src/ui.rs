@@ -722,7 +722,6 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     let motion = gtk4::EventControllerMotion::new();
     let state_on_enter = sidebar_state.clone();
     let layout_on_enter = sidebar_layout.clone();
-    let nav_rows_on_enter = sidebar_nav_rows.clone();
     let sidebar_on_enter = sidebar.downgrade();
     let toggle_on_enter = sidebar_toggle.clone();
     let animation_on_enter = sidebar_animation.clone();
@@ -740,7 +739,6 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     });
     let state_on_leave = sidebar_state.clone();
     let layout_on_leave = sidebar_layout.clone();
-    let nav_rows_on_leave = sidebar_nav_rows.clone();
     let sidebar_on_leave = sidebar.downgrade();
     let toggle_on_leave = sidebar_toggle.clone();
     let animation_on_leave = sidebar_animation.clone();
@@ -761,7 +759,6 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     let focus = gtk4::EventControllerFocus::new();
     let state_on_focus = sidebar_state.clone();
     let layout_on_focus = sidebar_layout.clone();
-    let nav_rows_on_focus = sidebar_nav_rows.clone();
     let sidebar_on_focus = sidebar.downgrade();
     let toggle_on_focus = sidebar_toggle.clone();
     let animation_on_focus = sidebar_animation.clone();
@@ -779,7 +776,6 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     });
     let state_on_focus_leave = sidebar_state.clone();
     let layout_on_focus_leave = sidebar_layout.clone();
-    let nav_rows_on_focus_leave = sidebar_nav_rows.clone();
     let sidebar_on_focus_leave = sidebar.downgrade();
     let toggle_on_focus_leave = sidebar_toggle.clone();
     let animation_on_focus_leave = sidebar_animation.clone();
@@ -799,7 +795,6 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     let state_on_toggle = sidebar_state.clone();
     let layout_on_toggle = sidebar_layout.clone();
-    let nav_rows_on_toggle = sidebar_nav_rows.clone();
     let sidebar_on_toggle = sidebar.clone();
     let toggle_on_toggle = sidebar_toggle.clone();
     let animation_on_toggle = sidebar_animation.clone();
