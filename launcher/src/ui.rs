@@ -204,8 +204,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     let sidebar_footer = GtkBox::new(Orientation::Vertical, 5);
     sidebar_footer.add_css_class("launcher-sidebar-footer");
-    let (about_button, about_row, about_label) =
-        icon_text_button_parts("info", "Sobre e licença");
+    let (about_button, about_row, about_label) = icon_text_button_parts("info", "Sobre e licença");
     about_button.add_css_class("launcher-nav-button");
     sidebar_nav_rows.borrow_mut().push((about_row, about_label));
     let (guide_button, guide_row, guide_label) =
@@ -800,7 +799,9 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     let toggle_on_toggle = sidebar_toggle.clone();
     let animation_on_toggle = sidebar_animation.clone();
     sidebar_toggle.connect_clicked(move |_| {
-        state_on_toggle.pinned_open.set(!state_on_toggle.pinned_open.get());
+        state_on_toggle
+            .pinned_open
+            .set(!state_on_toggle.pinned_open.get());
         sync_sidebar_state(
             &sidebar_on_toggle,
             &toggle_on_toggle,
@@ -1085,9 +1086,8 @@ fn animate_sidebar_width(
             return glib::ControlFlow::Break;
         }
 
-        let progress =
-            (started.elapsed().as_secs_f64() / (SIDEBAR_ANIMATION_MS as f64 / 1000.0))
-                .clamp(0.0, 1.0);
+        let progress = (started.elapsed().as_secs_f64() / (SIDEBAR_ANIMATION_MS as f64 / 1000.0))
+            .clamp(0.0, 1.0);
         let eased = progress * progress * (3.0 - 2.0 * progress);
         let width = start_width as f64 + (target_width - start_width) as f64 * eased;
         sidebar.set_size_request(width.round() as i32, -1);
