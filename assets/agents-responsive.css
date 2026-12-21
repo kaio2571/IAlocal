@@ -1469,3 +1469,44 @@ body[data-page="agents"] .agents-team-monitor-footer {
     min-height: 0;
   }
 }
+
+
+/* The team dock is conditional: do not reserve a blank monitor column before
+   the first execution or when opening a conversation without a saved run. */
+body[data-page="agents"] .agents-chat-content .agents-chat-workbench:not(.has-team-progress) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "conversation";
+  grid-auto-columns: minmax(0, 0);
+}
+
+body[data-page="agents"] .agents-chat-content .agents-chat-workbench:not(.has-team-progress) .agents-main-column {
+  grid-area: conversation;
+  min-width: 0;
+}
+
+body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock[hidden] {
+  display: none !important;
+}
+
+/* The active team monitor occupies half of the viewport height. The max-height
+   remains responsive to the floating resource monitor's measured clearance. */
+body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock {
+  height: 50vh;
+  height: 50dvh;
+  min-height: 0;
+  max-height: min(50vh, var(--agents-resource-monitor-rail-max-height, calc(100vh - 256px)));
+  max-height: min(50dvh, var(--agents-resource-monitor-rail-max-height, calc(100dvh - 256px)));
+  box-sizing: border-box;
+}
+
+@media (max-width: 850px) {
+  body[data-page="agents"] .agents-chat-content .agents-team-chat-workbench:not(.has-team-progress) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "conversation";
+  }
+
+  body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock {
+    position: static;
+    top: auto;
+  }
+}
