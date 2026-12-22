@@ -478,7 +478,7 @@ def single_file_output_requested(messages: list[dict[str, Any]]) -> bool:
     normalized = unicodedata.normalize("NFKD", latest).casefold()
     normalized = "".join(char for char in normalized if not unicodedata.combining(char))
     explicit_multiple = bool(re.search(
-        r"\b(?:tres|3|varios|multiplos)\s+arquivos?\\b"
+        r"\b(?:tres|3|varios|multiplos)\s+arquivos?\b"
         r"|\barquivos?\s+separados\b|\bmultiple\s+files\b|\bseparate\s+files\b",
         normalized,
     ))
