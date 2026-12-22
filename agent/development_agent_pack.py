@@ -210,6 +210,134 @@ def _prompt(
     ) from last_budget_error
 
 
+def _prefer_single_html_output(messages: list[dict[str, Any]]) -> bool:
+    """Use one self-contained HTML for small browser tools unless split is explicit."""
+    latest, _ = _conversation_parts(messages)
+    text = latest.casefold()
+    explicit_multi = any(term in text for term in (
+        "múltiplos arquivos", "varios arquivos", "vários arquivos",
+        "arquivos separados", "separate files", "multiple files",
+    ))
+    browser_tool = any(term in text for term in (
+        "calculadora", "calculator", "conversor", "cronômetro", "timer", "contador",
+    ))
+    html_request = any(term in text for term in ("html", "página web", "pagina web", "site simples"))
+    return browser_tool and html_request and not explicit_multi
+
+
+def _artifact_schema(single_file: bool) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {
+            "summary": {"type": "string"},
+            "files": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1 if single_file else 12,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "filename": {"type": "string"},
+                        "language": {"type": "string"},
+                        "content": {"type": "string"},
+                    },
+                    "required": ["filename", "language", "content"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        "required": ["summary", "files"],
+        "additionalProperties": False,
+    }
+
+
+def _normalize_artifact_files(raw_files: Any, single_file: bool) -> list[dict[str, str]]:
+    if not isinstance(raw_files, list) or not 1 <= len(raw_files) <= 12:
+        raise DevelopmentAgentPackError("development_pack_artifact_payload_invalid")
+    if single_file and len(raw_files) != 1:
+        raise DevelopmentAgentPackError("development_pack_single_file_contract_failed")
+    extensions = {
+        "html": ".html", "htm": ".html", "css": ".css",
+        "js": ".js", "javascript": ".js", "mjs": ".mjs",
+        "json": ".json", "python": ".py", "py": ".py",
+        "typescript": ".ts", "ts": ".ts", "markdown": ".md", "md": ".md",
+        "svg": ".svg", "xml": ".xml", "text": ".txt",
+    }
+    files: list[dict[str, str]] = []
+    seen: set[str] = set()
+    total_bytes = 0
+    for index, item in enumerate(raw_files):
+        if not isinstance(item, dict):
+            raise DevelopmentAgentPackError("development_pack_artifact_payload_invalid")
+        filename = item.get("filename")
+        language = item.get("language")
+        content = item.get("content")
+        if not all(isinstance(value, str) for value in (filename, language, content)):
+            raise DevelopmentAgentPackError("development_pack_artifact_payload_invalid")
+        name = filename.replace("\\\\", "/").split("/")[-1]
+        allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
+        name = "".join(char if char in allowed else "_" for char in name).strip("._")[:100]
+        if not name:
+            name = "artifact-" + str(index + 1)
+        clean_language = "".join(
+            char for char in language.lower()
+            if char.isalnum() or char in "_+#.-"
+        )[:24] or "text"
+        if "." not in name.rsplit("/", 1)[-1]:
+            name += extensions.get(clean_language, ".txt")
+        if not content.strip():
+            raise DevelopmentAgentPackError(
+                "development_pack_artifact_empty",
+                details={"filename": name},
+            )
+        size = len(content.encode("utf-8", errors="strict"))
+        total_bytes += size
+        if size > 1_500_000 or total_bytes > 6_000_000:
+            raise DevelopmentAgentPackError("development_pack_artifacts_too_large")
+        if name.casefold() in seen:
+            raise DevelopmentAgentPackError("development_pack_artifact_duplicate_name")
+        seen.add(name.casefold())
+        files.append({"filename": name, "language": clean_language, "content": content})
+    if single_file and not files[0]["filename"].lower().endswith((".html", ".htm")):
+        raise DevelopmentAgentPackError("development_pack_single_file_must_be_html")
+    return files
+
+
+def run_pack_files(
+    messages: list[dict[str, Any]],
+    api_models: list[dict[str, Any]],
+    *,
+    generate: Callable[..., dict[str, Any]],
+    on_status: Callable[[dict[str, Any]], None] | None = None,
+    on_activity: Callable[[str | None], None] | None = None,
+    think: bool = False,
+    timeout_per_model: float = 240.0,
+    context_window_for_model: Callable[[str], int] | None = None,
+    think_output_tokens: int = 2048,
+    gpu_snapshot_provider: Callable[[], dict[str, Any]] | None = None,
+    after_generate: Callable[[str], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Run the five specialists and return a structured, validated file bundle."""
+    single_file = _prefer_single_html_output(messages)
+    return run_pack(
+        messages,
+        api_models,
+        generate=generate,
+        on_status=on_status,
+        on_activity=on_activity,
+        think=think,
+        timeout_per_model=timeout_per_model,
+        context_window_for_model=context_window_for_model,
+        think_output_tokens=think_output_tokens,
+        gpu_snapshot_provider=gpu_snapshot_provider,
+        after_generate=after_generate,
+        structured_output_schema=_artifact_schema(single_file),
+        structured_output_validator=artifact_validator.validate_artifact_bundle,
+        structured_output_tokens=2048,
+        single_file_output=single_file,
+    )
+
+
 @model_runtime_lifecycle.generation_leased
 def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *,
              generate: Callable[..., dict[str, Any]],
