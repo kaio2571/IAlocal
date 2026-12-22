@@ -4175,6 +4175,30 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         self.assertFalse(result["available"])
         self.assertEqual(result["reason"], "model_not_resident")
 
+    def test_ollama_chat_preserves_gpu_layer_offload_option(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({"message": {
+                    "role": "assistant", "thinking": "", "content": "ok"
+                }}).encode()
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "gemma4:e4b-it-q4_K_M"}], True)), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            agent.ollama_chat(
+                "gemma4:e4b-it-q4_K_M",
+                [{"role": "user", "content": "Crie uma página."}],
+                options={
+                    "num_ctx": 4096, "num_predict": 512,
+                    "temperature": 0.2, "num_gpu": -1,
+                },
+            )
+        sent = json.loads(opener.open.call_args.args[0].data.decode("utf-8"))
+        self.assertEqual(sent["options"]["num_gpu"], -1)
+        self.assertGreaterEqual(sent["options"]["num_ctx"], 2048)
+
     def test_ollama_think_parameter_resolves_boolean_capabilities(self):
         metadata = {"thinking": {"values": [False, True], "default": False}}
         self.assertIs(agent._resolve_ollama_think_parameter(metadata, True), True)
