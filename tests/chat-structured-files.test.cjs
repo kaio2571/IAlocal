@@ -346,6 +346,8 @@ assert.ok(developmentPackSource.includes("development_pack_artifact_validation_f
   "failed artifact validation must block delivery");
 assert.ok(artifactValidatorSource.includes('--input-type=module'),
   "browser JavaScript must be parsed as an ES module");
+assert.ok(artifactValidatorSource.includes('module=not (lang == "cjs" or suffix == ".cjs")'),
+  "CommonJS artifacts must retain CommonJS syntax validation");
 assert.ok(artifactValidatorSource.includes("javascript_dom_id_missing"));
 assert.ok(artifactValidatorSource.includes("bundle_stylesheet_not_linked"));
 assert.ok(artifactValidatorSource.includes("css_syntax_or_structure_invalid"));
