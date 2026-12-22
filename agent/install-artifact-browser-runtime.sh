@@ -6,6 +6,11 @@ RUNTIME_ROOT="$AI_ROOT/Agents/ialocal-agent/browser-verifier"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 BROWSER_PATH="$RUNTIME_ROOT/browsers"
 
+if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+  printf '[IAlocal] Execute este instalador com o mesmo usuário não-root que executa o IAlocal Agent.\\n' >&2
+  exit 1
+fi
+
 if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
   printf '[IAlocal] Python 3 não encontrado: %s\n' "$PYTHON_BIN" >&2
   exit 1
@@ -26,7 +31,7 @@ with sync_playwright() as playwright:
 print("Chromium runtime ready")
 PY
 then
-  printf '[IAlocal] Chromium foi baixado, mas não conseguiu iniciar. Verifique as bibliotecas do sistema exigidas pelo Playwright.\n' >&2
+  printf '[IAlocal] Chromium foi baixado, mas não conseguiu iniciar. Verifique as bibliotecas do Chromium e o suporte do kernel a user namespaces/sandbox.\n' >&2
   exit 1
 fi
 
