@@ -4135,6 +4135,28 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         self.assertEqual(sent["options"]["num_predict"], 4096)
         self.assertIs(sent["think"], True)
 
+    def test_specialist_placement_is_measured_before_runner_unload(self):
+        model = "gemma4:e4b-it-q4_K_M"
+        payload = {"models": [{
+            "name": model, "size": 8 * 1024**3, "size_vram": 6 * 1024**3,
+        }]}
+        with mock.patch.object(agent, "_local_json_api", return_value=payload) as ps:
+            with mock.patch.object(agent, "_unload_ollama_model") as unload:
+                result = agent._ollama_model_placement_and_unload(model)
+        ps.assert_called_once_with("http://127.0.0.1:11434/api/ps", timeout=1.0)
+        unload.assert_called_once_with(model)
+        self.assertEqual(result["gpu_offload_percent"], 75.0)
+        self.assertEqual(result["host_resident_percent"], 25.0)
+
+    def test_specialist_cleanup_does_not_reload_model_when_runner_never_became_resident(self):
+        model = "gemma4:e4b-it-q4_K_M"
+        with mock.patch.object(agent, "_local_json_api", return_value={"models": []}):
+            with mock.patch.object(agent, "_unload_ollama_model") as unload:
+                result = agent._ollama_model_placement_and_unload(model)
+        unload.assert_not_called()
+        self.assertFalse(result["available"])
+        self.assertEqual(result["reason"], "model_not_resident")
+
     def test_ollama_think_parameter_resolves_boolean_capabilities(self):
         metadata = {"thinking": {"values": [False, True], "default": False}}
         self.assertIs(agent._resolve_ollama_think_parameter(metadata, True), True)
