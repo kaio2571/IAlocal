@@ -37,7 +37,7 @@ document.getElementById("digit").addEventListener("click", () => {
                 return {"content": json.dumps({
                     "summary": "Calculadora pronta.",
                     "files": [{
-                        "filename": "index.html",
+                        "filename": "calculadora.html",
                         "language": "html",
                         "content": self.valid_html(),
                     }],
@@ -55,6 +55,10 @@ document.getElementById("digit").addEventListener("click", () => {
         self.assertNotIn("format_schema", calls[0])
         self.assertIn("format_schema", calls[-1])
         self.assertEqual(calls[-1]["options"]["num_predict"], 2048)
+        self.assertEqual(
+            calls[-1]["format_schema"]["properties"]["files"]["items"]["properties"]["filename"]["const"],
+            "index.html",
+        )
         self.assertEqual(result["file_count"], 1)
         self.assertTrue(result["single_file"])
         self.assertEqual(result["files"][0]["filename"], "index.html")
