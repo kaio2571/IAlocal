@@ -274,7 +274,7 @@ def _normalize_artifact_files(raw_files: Any, single_file: bool) -> list[dict[st
         content = item.get("content")
         if not all(isinstance(value, str) for value in (filename, language, content)):
             raise DevelopmentAgentPackError("development_pack_artifact_payload_invalid")
-        name = filename.replace("\\\\", "/").split("/")[-1]
+        name = filename.replace("\\", "/").split("/")[-1]
         allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
         name = "".join(char if char in allowed else "_" for char in name).strip("._")[:100]
         if not name:
