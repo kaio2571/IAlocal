@@ -4072,6 +4072,7 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         opener = mock.Mock()
         opener.open.return_value = FakeResponse()
         with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent, "_ollama_think_parameter", return_value=True), \\
              mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat("qwen3.5:9b", [{"role": "user", "content": "test"}], think=True)
         sent = json.loads(opener.open.call_args.args[0].data.decode())
@@ -4093,6 +4094,7 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
              mock.patch.object(agent, "ollama_attachment_context_window", return_value=16384), \
              mock.patch.object(agent.settings_store.IAlocalSettingsStore, "read", return_value=preferences), \
+             mock.patch.object(agent, "_ollama_think_parameter", return_value=True), \\
              mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat(
                 "qwen3.5:9b", [{"role": "user", "content": "Analise com profundidade."}], think=True
@@ -4102,6 +4104,56 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         self.assertEqual(sent["options"]["num_predict"], 4096)
         self.assertEqual(sent["options"]["num_ctx"], 8192)
         self.assertEqual(result["thinking"], "análise profunda")
+
+    def test_ollama_think_parameter_resolves_boolean_capabilities(self):
+        metadata = {"thinking": {"values": [False, True], "default": False}}
+        self.assertIs(agent._resolve_ollama_think_parameter(metadata, True), True)
+        self.assertIs(agent._resolve_ollama_think_parameter(metadata, False), False)
+
+    def test_ollama_think_parameter_resolves_named_effort_levels(self):
+        metadata = {"thinking": {"values": ["low", "medium", "high"], "default": "medium"}}
+        self.assertEqual(agent._resolve_ollama_think_parameter(metadata, True), "medium")
+        self.assertEqual(agent._resolve_ollama_think_parameter(metadata, False), "low")
+
+    def test_ollama_think_parameter_omits_unsupported_or_missing_metadata(self):
+        self.assertIsNone(agent._resolve_ollama_think_parameter(None, True))
+        self.assertIsNone(agent._resolve_ollama_think_parameter({}, True))
+        self.assertIsNone(agent._resolve_ollama_think_parameter(
+            {"thinking": {"values": [False], "default": False}}, True
+        ))
+        self.assertIsNone(agent._resolve_ollama_think_parameter(
+            {"thinking": {"values": []}}, False
+        ))
+
+    def test_ollama_chat_sends_model_specific_named_think_effort(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({"message": {"role": "assistant", "thinking": "reason", "content": "ok"}}).encode()
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "granite4.2:8b"}], True)), \
+             mock.patch.object(agent, "_ollama_think_parameter", return_value="high"), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            agent.ollama_chat("granite4.2:8b", [{"role": "user", "content": "test"}], think=True)
+        sent = json.loads(opener.open.call_args.args[0].data.decode("utf-8"))
+        self.assertEqual(sent["think"], "high")
+
+    def test_ollama_chat_omits_think_when_model_does_not_advertise_support(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({"message": {"role": "assistant", "content": "ok"}}).encode()
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "legacy:latest"}], True)), \
+             mock.patch.object(agent, "_ollama_think_parameter", return_value=None), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            agent.ollama_chat("legacy:latest", [{"role": "user", "content": "test"}], think=True)
+        sent = json.loads(opener.open.call_args.args[0].data.decode("utf-8"))
+        self.assertNotIn("think", sent)
 
     def test_ollama_chat_stream_keeps_thinking_separate_from_content(self):
         events = [
@@ -4120,6 +4172,7 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         chunks = []
         with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
              mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
+             mock.patch.object(agent, "_ollama_think_parameter", return_value=True), \\
              mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat(
                 "qwen3.5:9b", [{"role": "user", "content": "test"}], think=True,
