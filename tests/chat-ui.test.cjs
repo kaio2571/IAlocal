@@ -146,9 +146,9 @@ assert.match(html, /rustingStrataChat=0\.1\.6/, "the Chat page must load the cur
 assert.match(agentsHtml, /rustingStrataChat=0\.1\.6/, "the shared application bundle must stay cache-coherent on Agents");
 assert.match(html, /chatMarkdownPreview=0\.1\.2/, "the Chat page must load the Markdown preview behavior");
 assert.match(agentsHtml, /chatMarkdownPreview=0\.1\.2/, "the shared app bundle preview behavior must remain cache-coherent on Agents");
-assert.match(html, /developmentAgentPack=0\.2\.0/,
+assert.match(html, /developmentAgentPack=0\.3\.0/,
   "Chat must load the bundle with specialist runtime diagnostics");
-assert.match(agentsHtml, /developmentAgentPack=0\.2\.0/,
+assert.match(agentsHtml, /developmentAgentPack=0\.3\.0/,
   "Agents must load the same updated specialist pack bundle");
 assert.match(html, /chatGeneratedLibrary=0\.1\.0/, "Chat must load unified generated-artifact persistence");
 assert.ok(html.includes("chat-file-cards.css?v=0.3.0"), "Chat must load the refreshed attachment and Lucide file-card styles after cache invalidation");
@@ -407,6 +407,10 @@ assert.match(app, /CHAT_MODEL_SWITCH_URL/, "model selection must use the Agent l
 assert.match(app, /event\.error==="development_pack_specialist_failed"&&event\.details/,
   "the five-specialist pack must expose structured failure diagnostics");
 assert.match(app, /details\.cause\|\|details\.cause_type/, "the Chat error must show the model/runtime cause instead of only a generic pack error");
+assert.match(app, /event\.error==="development_pack_prompt_exceeds_context"&&event\.details/,
+  "the Chat must explain when a specialist prompt cannot fit the AMCS context window");
+assert.match(app, /estimated_prompt_tokens/,
+  "the Chat context-overflow diagnostic must show the measured prompt budget");
 
 assert.match(app, /Equipe IAlocal · 5 especialistas/, "the five-specialist pack must appear as one model in Chat");
 assert.match(app, /preference==="agent-pack"/, "Chat must persist selection of the virtual development pack");
