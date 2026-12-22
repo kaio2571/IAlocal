@@ -6581,7 +6581,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                             guard.touch()
                             if delta:
                                 progress(len(delta))
-                            elif not thinking_started:
+                            elif think and not thinking_started:
                                 thinking_progress("")
 
                         emit({
