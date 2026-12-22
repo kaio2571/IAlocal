@@ -42,6 +42,7 @@ import artifact_validator
 import artifact_editing
 import gpu_power
 import gpu_fan
+import gpu_resource_manager
 import model_organization
 import media_model_manager
 import voice_install_manager
@@ -1167,6 +1168,14 @@ def _ollama_running_models() -> list[str] | None:
         if isinstance(name, str) and name and name not in names:
             names.append(name)
     return names
+
+
+def _ollama_model_placement_and_unload(model: str) -> dict[str, Any]:
+    """Measure actual VRAM residency from /api/ps, then release the sole runner."""
+    payload = _local_json_api("http://127.0.0.1:11434/api/ps", timeout=1.0)
+    placement = gpu_resource_manager.model_placement(payload, model)
+    _unload_ollama_model(model)
+    return placement
 
 
 def _ollama_server_memory_settings() -> dict[str, Any]:
@@ -6597,6 +6606,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                             timeout_per_model=max(240.0, think_timeout),
                             context_window_for_model=ollama_attachment_context_window,
                             think_output_tokens=int(_active_think_profile(think)["output_tokens"]),
+                            gpu_snapshot_provider=gpu_resource_manager.read_snapshot,
+                            after_generate=_ollama_model_placement_and_unload,
                         )
                         final_content = str(result.get("content") or "")
                         if final_content:
