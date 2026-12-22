@@ -347,7 +347,11 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
              context_window_for_model: Callable[[str], int] | None = None,
              think_output_tokens: int = 2048,
              gpu_snapshot_provider: Callable[[], dict[str, Any]] | None = None,
-             after_generate: Callable[[str], dict[str, Any]] | None = None) -> dict[str, Any]:
+             after_generate: Callable[[str], dict[str, Any]] | None = None,
+             structured_output_schema: dict[str, Any] | None = None,
+             structured_output_validator: Callable[[list[dict[str, str]]], dict[str, Any]] | None = None,
+             structured_output_tokens: int = 2048,
+             single_file_output: bool = False) -> dict[str, Any]:
     """Run the five agents serially; all Ollama calls request immediate unload."""
     if not isinstance(messages, list) or not messages or type(think) is not bool:
         raise DevelopmentAgentPackError("development_pack_invalid_conversation")
@@ -369,6 +373,18 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
         raise DevelopmentAgentPackError("development_pack_invalid_gpu_snapshot_provider")
     if after_generate is not None and not callable(after_generate):
         raise DevelopmentAgentPackError("development_pack_invalid_after_generate")
+    if structured_output_schema is not None and not isinstance(structured_output_schema, dict):
+        raise DevelopmentAgentPackError("development_pack_invalid_output_schema")
+    if structured_output_schema is not None and not callable(structured_output_validator):
+        raise DevelopmentAgentPackError("development_pack_invalid_output_validator")
+    if (
+        isinstance(structured_output_tokens, bool)
+        or not isinstance(structured_output_tokens, int)
+        or not 512 <= structured_output_tokens <= chat_context_budget.MAX_OUTPUT_TOKENS
+    ):
+        raise DevelopmentAgentPackError("development_pack_invalid_structured_output_budget")
+    if structured_output_schema is None and (structured_output_validator is not None or single_file_output):
+        raise DevelopmentAgentPackError("development_pack_invalid_structured_output_contract")
 
     instructions = {
         1: ("Atue como coordenador técnico. Defina objetivo, escopo solicitado, "
@@ -388,6 +404,20 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
             "Corrija inconsistências e entregue resposta consolidada, com código completo quando "
             "solicitado. Separe produzido de não testado. Nunca alegue que executou testes."),
     }
+    if structured_output_schema is not None:
+        instructions[5] = (
+            "Gere a entrega final como JSON no schema fornecido, com summary e files. "
+            "Cada arquivo deve conter o código-fonte integral e utilizável, nunca trechos, TODO, "
+            "reticências, pseudocódigo ou comentários mandando adicionar código. Integre os contratos "
+            "entre HTML, CSS e JavaScript; confira todos os IDs, classes, eventos e dependências locais. "
+            + (
+                "Entregue EXATAMENTE UM index.html autocontido, com CSS em <style> e JavaScript em <script>; "
+                "não crie arquivos .css ou .js separados. "
+                if single_file_output else
+                "Quando houver vários arquivos, conecte todos por src/href e não deixe dependências órfãs. "
+            )
+            + instructions[5]
+        )
     previous: list[tuple[str, str]] = []
     completed: list[dict[str, Any]] = []
     for step, (spec_index, stage, output_tokens, prior_limit) in enumerate(_PIPELINE, 1):
