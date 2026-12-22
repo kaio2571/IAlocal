@@ -333,9 +333,25 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
             gpu_telemetry = sampler.summary()
 
         except Exception as exc:
+            # A failed generation can still leave an Ollama runner resident.
+            # Release it before aborting the pipeline so the next Chat task is
+            # not forced to compete with a stale specialist allocation.
+            if after_generate is not None:
+                try:
+                    after_generate(spec["id"])
+                except Exception as unload_exc:
+                    cause = (
+                        " ".join(str(exc).split())[:160]
+                        + " · cleanup: "
+                        + " ".join(str(unload_exc).split())[:80]
+                    )
+                else:
+                    cause = " ".join(str(exc).split())[:240]
+            else:
+                cause = " ".join(str(exc).split())[:240]
             if isinstance(exc, DevelopmentAgentPackError):
                 raise
-            cause = " ".join(str(exc).split())[:240] or type(exc).__name__
+            cause = cause or type(exc).__name__
             raise DevelopmentAgentPackError(
                 "development_pack_specialist_failed",
                 details={
