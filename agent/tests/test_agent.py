@@ -792,6 +792,41 @@ class OllamaChatTests(unittest.TestCase):
         self.assertTrue(agent._single_file_requested(request))
         self.assertFalse(agent._prefers_single_html_file(request))
 
+    def test_chat_artifact_release_gate_enforces_generic_single_file_contract(self):
+        messages = [{
+            "role": "user",
+            "content": "Crie um único arquivo Python utilitario.py.",
+        }]
+        one_file = {
+            "summary": "Script pronto.",
+            "files": [{
+                "filename": "utilitario.py",
+                "language": "python",
+                "content": "def add(a, b):\n    return a + b\n",
+            }],
+        }
+        released = agent._validate_chat_file_release(
+            one_file, messages, pipeline="single_model_ollama", route="/v1/chat/files/stream"
+        )
+        self.assertEqual(released["generation_trace"]["artifact_contract"], "single_file")
+        self.assertEqual(released["validation"]["runtime"]["status"], "not_required")
+
+        two_files = {
+            "summary": "Pacote indevido.",
+            "files": [
+                {"filename": "utilitario.py", "language": "python", "content": "print('a')\n"},
+                {"filename": "extra.py", "language": "python", "content": "print('b')\n"},
+            ],
+        }
+        with self.assertRaises(RuntimeError) as caught:
+            agent._validate_chat_file_release(
+                two_files, messages, pipeline="single_model_ollama", route="/v1/chat/files/stream"
+            )
+        self.assertEqual(
+            str(caught.exception),
+            "chat_artifact_single_file_contract_violated",
+        )
+
     def test_chat_artifact_release_gate_blocks_missing_browser_runtime(self):
         messages = [{"role": "user", "content": "Crie uma ferramenta interativa em HTML."}]
         result = {
