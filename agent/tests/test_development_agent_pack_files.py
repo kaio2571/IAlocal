@@ -229,6 +229,114 @@ document.getElementById("digit").addEventListener("click", () => {
         self.assertEqual(final_calls, 1)
         self.assertEqual(caught.exception.code, "development_pack_browser_verifier_unavailable")
 
+    def test_malformed_structured_output_is_repaired_once(self):
+        final_calls = 0
+
+        def fake_generate(model, messages, **kwargs):
+            nonlocal final_calls
+            if "format_schema" not in kwargs:
+                return {"content": "handoff"}
+            final_calls += 1
+            if final_calls == 1:
+                return {"content": "{invalid-json"}
+            return {"content": json.dumps({
+                "summary": "Corrigido.",
+                "files": [{
+                    "filename": "index.html",
+                    "language": "html",
+                    "content": self.valid_html(),
+                }],
+            })}
+
+        result = pack.run_pack_files(
+            [{"role": "user", "content": "Crie uma calculadora simples em HTML."}],
+            self.models(),
+            generate=fake_generate,
+            gpu_snapshot_provider=lambda: {"detected": False},
+            runtime_verifier=lambda files, messages=None: {
+                "status": "passed",
+                "required": True,
+                "browser": "Chromium",
+                "checks": {"calculator_addition_7_plus_8": "passed"},
+                "findings": [],
+            },
+        )
+        self.assertEqual(final_calls, 2)
+        self.assertTrue(result["repair_attempted"])
+        self.assertEqual(result["validation"]["status"], "passed")
+
+    def test_invalid_single_file_count_is_repaired_before_delivery(self):
+        final_calls = 0
+
+        def fake_generate(model, messages, **kwargs):
+            nonlocal final_calls
+            if "format_schema" not in kwargs:
+                return {"content": "handoff"}
+            final_calls += 1
+            if final_calls == 1:
+                return {"content": json.dumps({
+                    "summary": "Pacote errado.",
+                    "files": [
+                        {"filename": "index.html", "language": "html", "content": self.valid_html()},
+                        {"filename": "extra.txt", "language": "text", "content": "unexpected"},
+                    ],
+                })}
+            return {"content": json.dumps({
+                "summary": "Corrigido.",
+                "files": [{
+                    "filename": "index.html",
+                    "language": "html",
+                    "content": self.valid_html(),
+                }],
+            })}
+
+        result = pack.run_pack_files(
+            [{"role": "user", "content": "Crie uma calculadora simples em HTML."}],
+            self.models(),
+            generate=fake_generate,
+            gpu_snapshot_provider=lambda: {"detected": False},
+            runtime_verifier=lambda files, messages=None: {
+                "status": "passed",
+                "required": True,
+                "browser": "Chromium",
+                "checks": {},
+                "findings": [],
+            },
+        )
+        self.assertEqual(final_calls, 2)
+        self.assertTrue(result["repair_attempted"])
+        self.assertEqual(result["file_count"], 1)
+        self.assertEqual(result["files"][0]["filename"], "index.html")
+        self.assertEqual(result["validation"]["status"], "passed")
+
+    def test_malformed_repair_response_is_blocked(self):
+        final_calls = 0
+
+        def fake_generate(model, messages, **kwargs):
+            nonlocal final_calls
+            if "format_schema" not in kwargs:
+                return {"content": "handoff"}
+            final_calls += 1
+            return {"content": "{still-not-json"}
+
+        with self.assertRaises(pack.DevelopmentAgentPackError) as caught:
+            pack.run_pack_files(
+                [{"role": "user", "content": "Crie uma calculadora simples em HTML."}],
+                self.models(),
+                generate=fake_generate,
+                gpu_snapshot_provider=lambda: {"detected": False},
+                runtime_verifier=lambda files, messages=None: {
+                    "status": "passed", "required": True, "checks": {}, "findings": []
+                },
+            )
+        self.assertEqual(final_calls, 2)
+        self.assertEqual(caught.exception.code, "development_pack_artifact_validation_failed")
+        self.assertTrue(caught.exception.details["repair_attempted"])
+        self.assertIn(
+            "artifact_output_contract_invalid",
+            {item["code"] for item in caught.exception.details["validation"]["findings"]},
+        )
+
     def test_invalid_bundle_is_not_delivered_after_failed_repair(self):
         def fake_generate(model, messages, **kwargs):
             if "format_schema" not in kwargs:
