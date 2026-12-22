@@ -770,7 +770,7 @@ class OllamaChatTests(unittest.TestCase):
             "summary": "Jogo pronto.",
             "files": [
                 {"filename": "../index.html", "language": "html",
-                 "content": "<!doctype html><html><body>Jogo</body></html>"},
+                 "content": "<!doctype html><html><head><title>Jogo</title></head><body>Jogo</body></html>"},
             ],
         }
 
