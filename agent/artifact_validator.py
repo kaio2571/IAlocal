@@ -283,6 +283,7 @@ def validate_artifacts(files: list[dict[str, str]]) -> dict[str, Any]:
 
 class _BundleHTMLInspector(html.parser.HTMLParser):
     """Collect DOM and local asset references for bundle-level checks."""
+
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.ids: set[str] = set()
@@ -332,17 +333,56 @@ class _BundleHTMLInspector(html.parser.HTMLParser):
             self._style.append(data)
 
 
+def _strip_css_comments_and_strings(source: str) -> str:
+    """Remove comments and quoted contents before checking CSS delimiters."""
+    output: list[str] = []
+    index = 0
+    quote: str | None = None
+    while index < len(source):
+        if quote is not None:
+            if source[index] == "\\":
+                index += 2
+                continue
+            if source[index] == quote:
+                quote = None
+            index += 1
+            continue
+        if source.startswith("/*", index):
+            end = source.find("*/", index + 2)
+            if end < 0:
+                return ""
+            output.append(" ")
+            index = end + 2
+            continue
+        char = source[index]
+        if char in {"'", '"'}:
+            quote = char
+            output.append('""')
+            index += 1
+            continue
+        output.append(char)
+        index += 1
+    if quote is not None:
+        return ""
+    return "".join(output)
+
+
 def _css_syntax_check(source: str) -> dict[str, Any]:
-    """Check CSS structure without executing source or fetching resources."""
+    """Perform bounded structural CSS checks without executing or fetching code."""
     if not isinstance(source, str) or not source.strip():
         return {"status": "failed", "reason": "css_empty"}
-    cleaned = re.sub(r"/\\*.*?\\*/", " ", source, flags=re.S)
-    cleaned = re.sub(r'"(?:\\\\.|[^"\\\\])*"|\\'(?:\\\\.|[^\\'\\\\])*\\'', '""', cleaned)
+    cleaned = _strip_css_comments_and_strings(source)
+    if not cleaned.strip():
+        return {"status": "failed", "reason": "css_empty_or_unterminated_comment"}
+
     stack: list[str] = []
     pairs = {")": "(", "]": "["}
+    opened_brace = False
     for char in cleaned:
         if char in "{([":
             stack.append(char)
+            if char == "{":
+                opened_brace = True
         elif char == "}":
             if not stack or stack[-1] != "{":
                 return {"status": "failed", "reason": "css_unmatched_closing_brace"}
@@ -353,10 +393,12 @@ def _css_syntax_check(source: str) -> dict[str, Any]:
             stack.pop()
     if stack:
         return {"status": "failed", "reason": "css_unclosed_delimiter"}
-    if "{" not in cleaned or "}" not in cleaned:
+    if not opened_brace:
         return {"status": "failed", "reason": "css_rule_missing"}
-    for match in re.finditer(r"([^{}]+)\\{([^{}]*)\\}", cleaned):
-        selector, body = match.group(1).strip(), match.group(2).strip()
+
+    for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", cleaned):
+        selector = match.group(1).strip()
+        body = match.group(2).strip()
         if not selector or not body:
             return {"status": "failed", "reason": "css_empty_rule"}
         if not selector.startswith("@"):
@@ -368,36 +410,48 @@ def _css_syntax_check(source: str) -> dict[str, Any]:
 
 def _safe_local_asset_name(value: str) -> str | None:
     raw = value.split("#", 1)[0].split("?", 1)[0].strip()
-    if not raw or raw.startswith(("#", "//")) or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", raw):
+    if not raw or raw.startswith(("#", "//")):
         return None
-    name = raw.replace("\\\\", "/").split("/")[-1]
+    if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", raw):
+        return None
+    name = raw.replace("\\", "/").split("/")[-1]
     return name.casefold() if name else None
 
 
 def validate_artifact_bundle(files: list[dict[str, str]]) -> dict[str, Any]:
     """Validate generated files as one deliverable, including cross-file contracts."""
     if not isinstance(files, list) or not files:
-        return {"status": "failed", "files": [], "findings": [
-            {"severity": "error", "code": "artifact_bundle_empty"}],
-            "error_count": 1, "warning_count": 0}
+        return {
+            "status": "failed", "files": [],
+            "findings": [{"severity": "error", "code": "artifact_bundle_empty"}],
+            "error_count": 1, "warning_count": 0,
+        }
 
     normalized: list[dict[str, str]] = []
     names: set[str] = set()
     for item in files:
         if not isinstance(item, dict):
-            return {"status": "failed", "files": [], "findings": [
-                {"severity": "error", "code": "artifact_bundle_invalid_file"}],
-                "error_count": 1, "warning_count": 0}
-        filename, language, content = item.get("filename"), item.get("language"), item.get("content")
+            return {
+                "status": "failed", "files": [],
+                "findings": [{"severity": "error", "code": "artifact_bundle_invalid_file"}],
+                "error_count": 1, "warning_count": 0,
+            }
+        filename = item.get("filename")
+        language = item.get("language")
+        content = item.get("content")
         if not all(isinstance(value, str) for value in (filename, language, content)):
-            return {"status": "failed", "files": [], "findings": [
-                {"severity": "error", "code": "artifact_bundle_invalid_file"}],
-                "error_count": 1, "warning_count": 0}
-        key = filename.replace("\\\\", "/").split("/")[-1].casefold()
+            return {
+                "status": "failed", "files": [],
+                "findings": [{"severity": "error", "code": "artifact_bundle_invalid_file"}],
+                "error_count": 1, "warning_count": 0,
+            }
+        key = filename.replace("\\", "/").split("/")[-1].casefold()
         if not key or key in names:
-            return {"status": "failed", "files": [], "findings": [
-                {"severity": "error", "code": "artifact_bundle_duplicate_filename"}],
-                "error_count": 1, "warning_count": 0}
+            return {
+                "status": "failed", "files": [],
+                "findings": [{"severity": "error", "code": "artifact_bundle_duplicate_filename"}],
+                "error_count": 1, "warning_count": 0,
+            }
         names.add(key)
         normalized.append({"filename": filename, "language": language, "content": content})
 
@@ -409,17 +463,20 @@ def validate_artifact_bundle(files: list[dict[str, str]]) -> dict[str, Any]:
     css_files: list[tuple[str, str]] = []
 
     placeholder_patterns = (
-        r"(?is)<!--\\s*(?:\\.\\.\\.|…|todo\\b|fixme\\b|adicionar\\b|implementar\\b|outros\\b)",
-        r"(?is)/\\*\\s*(?:\\.\\.\\.|…|todo\\b|fixme\\b|adicionar\\b|implementar\\b|outros\\b)",
-        r"(?im)^\\s*//\\s*(?:\\.\\.\\.|…|todo\\b|fixme\\b|adicionar\\b|implementar\\b|outros\\b)",
-        r"(?i)(?:\\.\\.\\.|…)\\s*(?:outros\\s+(?:botoes|elementos|itens|arquivos)|more\\s+items|remaining\\s+code)",
+        r"(?is)<!--\s*(?:\.\.\.|…|todo\b|fixme\b|adicionar\b|implementar\b|outros\b)",
+        r"(?is)/\*\s*(?:\.\.\.|…|todo\b|fixme\b|adicionar\b|implementar\b|outros\b)",
+        r"(?im)^\s*//\s*(?:\.\.\.|…|todo\b|fixme\b|adicionar\b|implementar\b|outros\b)",
+        r"(?i)(?:\.\.\.|…)\s*(?:outros\s+(?:botoes|elementos|itens|arquivos)|more\s+items|remaining\s+code)",
     )
 
     for item in normalized:
-        filename, language, content = item["filename"], item["language"].lower(), item["content"]
+        filename = item["filename"]
+        language = item["language"].lower()
+        content = item["content"]
         suffix = Path(filename).suffix.lower()
         result = validate_artifact(filename, language, content)
         findings = list(result.get("findings") or [])
+
         if any(re.search(pattern, content) for pattern in placeholder_patterns):
             findings.append({"severity": "error", "code": "artifact_placeholder_or_instruction"})
 
@@ -427,8 +484,11 @@ def validate_artifact_bundle(files: list[dict[str, str]]) -> dict[str, Any]:
             css_result = _css_syntax_check(content)
             result.setdefault("checks", {})["css_structure"] = css_result
             if css_result["status"] == "failed":
-                findings.append({"severity": "error", "code": "css_syntax_or_structure_invalid",
-                                 "detail": css_result["reason"]})
+                findings.append({
+                    "severity": "error",
+                    "code": "css_syntax_or_structure_invalid",
+                    "detail": css_result["reason"],
+                })
             css_files.append((filename, content))
 
         if language in {"html", "htm"} or suffix in {".html", ".htm"}:
@@ -439,37 +499,49 @@ def validate_artifact_bundle(files: list[dict[str, str]]) -> dict[str, Any]:
                 html_inspectors.append(inspector)
             except Exception:
                 findings.append({"severity": "error", "code": "html_bundle_parse_failed"})
+
             lower = content.lower()
-            if not all(token in lower for token in ("<!doctype html", "<html", "<head", "<body")):
+            required_document_tags = ("<!doctype html", "<html", "<head", "<body")
+            if not all(token in lower for token in required_document_tags):
                 findings.append({"severity": "error", "code": "html_document_incomplete"})
             else:
                 result.setdefault("checks", {})["complete_document"] = "passed"
+
             for script in inspector.inline_scripts:
                 js_result = _js_syntax_check(script)
                 result.setdefault("checks", {}).setdefault("inline_javascript", []).append(js_result)
                 if js_result["status"] == "failed":
-                    findings.append({"severity": "error", "code": "javascript_syntax_error",
-                                     "detail": str(js_result.get("message") or "")[:400]})
+                    findings.append({
+                        "severity": "error",
+                        "code": "javascript_syntax_error",
+                        "detail": str(js_result.get("message") or "")[:400],
+                    })
             for style in inspector.inline_styles:
                 css_result = _css_syntax_check(style)
                 result.setdefault("checks", {}).setdefault("inline_css", []).append(css_result)
                 if css_result["status"] == "failed":
-                    findings.append({"severity": "error", "code": "css_syntax_or_structure_invalid",
-                                     "detail": css_result.get("reason", "")})
+                    findings.append({
+                        "severity": "error",
+                        "code": "css_syntax_or_structure_invalid",
+                        "detail": css_result.get("reason", ""),
+                    })
             for _, asset in inspector.assets:
                 local_name = _safe_local_asset_name(asset)
                 if local_name:
                     referenced_assets.add(local_name)
                     if local_name not in names:
-                        findings.append({"severity": "error", "code": "bundle_dependency_missing",
-                                         "detail": asset[:180]})
+                        findings.append({
+                            "severity": "error",
+                            "code": "bundle_dependency_missing",
+                            "detail": asset[:180],
+                        })
 
         if language in {"javascript", "js", "mjs", "cjs"} or suffix in {".js", ".mjs", ".cjs"}:
             js_files.append((filename, content))
 
         result["findings"] = findings
         result["status"] = (
-            "failed" if any(x.get("severity") == "error" for x in findings)
+            "failed" if any(item.get("severity") == "error" for item in findings)
             else "passed_with_warnings" if findings else "passed"
         )
         per_file.append({"filename": filename, **result})
@@ -477,50 +549,71 @@ def validate_artifact_bundle(files: list[dict[str, str]]) -> dict[str, Any]:
     if html_inspectors:
         all_ids = set().union(*(item.ids for item in html_inspectors))
         all_classes = set().union(*(item.classes for item in html_inspectors))
+
         for filename, _ in js_files:
             if Path(filename).name.casefold() not in referenced_assets:
-                bundle_findings.append({"severity": "error", "code": "bundle_javascript_not_linked",
-                                        "detail": filename[:180]})
+                bundle_findings.append({
+                    "severity": "error", "code": "bundle_javascript_not_linked",
+                    "detail": filename[:180],
+                })
         for filename, _ in css_files:
             if Path(filename).name.casefold() not in referenced_assets:
-                bundle_findings.append({"severity": "error", "code": "bundle_stylesheet_not_linked",
-                                        "detail": filename[:180]})
+                bundle_findings.append({
+                    "severity": "error", "code": "bundle_stylesheet_not_linked",
+                    "detail": filename[:180],
+                })
+
         for filename, content in js_files:
-            refs = re.finditer(
-                r"(?:getElementById\\s*\\(\\s*['\\\"]([^'\\\"]+)['\\\"]|querySelector(?:All)?\\s*\\(\\s*['\\\"]#([A-Za-z_][\\w:-]*)['\\\"])",
-                content,
+            id_pattern = (
+                r"""(?:getElementById\s*\(\s*['"]([^'"]+)['"]|"""
+                r"""querySelector(?:All)?\s*\(\s*['"]#([A-Za-z_][\w:-]*)['"])"""
             )
-            for match in refs:
+            for match in re.finditer(id_pattern, content):
                 identifier = match.group(1) or match.group(2)
                 if identifier not in all_ids:
-                    bundle_findings.append({"severity": "error", "code": "javascript_dom_id_missing",
-                                            "detail": f"{filename}: #{identifier}"[:180]})
-            for match in re.finditer(r"getElementsByClassName\\s*\\(\\s*['\\\"]([^'\\\"]+)['\\\"]", content):
+                    bundle_findings.append({
+                        "severity": "error",
+                        "code": "javascript_dom_id_missing",
+                        "detail": f"{filename}: #{identifier}"[:180],
+                    })
+            class_pattern = r"""getElementsByClassName\s*\(\s*['"]([^'"]+)['"]"""
+            for match in re.finditer(class_pattern, content):
                 for class_name in match.group(1).split():
                     if class_name not in all_classes:
-                        bundle_findings.append({"severity": "error", "code": "javascript_dom_class_missing",
-                                                "detail": f"{filename}: .{class_name}"[:180]})
+                        bundle_findings.append({
+                            "severity": "error",
+                            "code": "javascript_dom_class_missing",
+                            "detail": f"{filename}: .{class_name}"[:180],
+                        })
+
         for filename, content in css_files:
-            selector_text = re.sub(r"/\\*.*?\\*/", " ", content, flags=re.S)
-            for match in re.finditer(r"([^{}]+)\\{", selector_text):
+            selector_text = re.sub(r"/\*.*?\*/", " ", content, flags=re.S)
+            for match in re.finditer(r"([^{}]+)\{", selector_text):
                 selector = match.group(1).strip()
                 if selector.startswith("@"):
                     continue
-                for class_name in re.findall(r"\\.([A-Za-z_][\\w-]*)", selector):
+                for class_name in re.findall(r"\.([A-Za-z_][\w-]*)", selector):
                     if class_name not in all_classes:
-                        bundle_findings.append({"severity": "warning",
-                                                "code": "stylesheet_class_not_present_in_html",
-                                                "detail": f"{filename}: .{class_name}"[:180]})
-                for identifier in re.findall(r"#([A-Za-z_][\\w:-]*)", selector):
+                        bundle_findings.append({
+                            "severity": "warning",
+                            "code": "stylesheet_class_not_present_in_html",
+                            "detail": f"{filename}: .{class_name}"[:180],
+                        })
+                for identifier in re.findall(r"#([A-Za-z_][\w:-]*)", selector):
                     if identifier not in all_ids:
-                        bundle_findings.append({"severity": "warning",
-                                                "code": "stylesheet_id_not_present_in_html",
-                                                "detail": f"{filename}: #{identifier}"[:180]})
+                        bundle_findings.append({
+                            "severity": "warning",
+                            "code": "stylesheet_id_not_present_in_html",
+                            "detail": f"{filename}: #{identifier}"[:180],
+                        })
 
     all_findings = bundle_findings + [
-        {"severity": finding["severity"], "code": finding["code"],
-         **({"detail": finding["detail"]} if finding.get("detail") else {}),
-         "filename": item["filename"]}
+        {
+            "severity": finding["severity"],
+            "code": finding["code"],
+            **({"detail": finding["detail"]} if finding.get("detail") else {}),
+            "filename": item["filename"],
+        }
         for item in per_file for finding in item.get("findings", [])
     ]
     errors = sum(1 for item in all_findings if item["severity"] == "error")
@@ -531,7 +624,10 @@ def validate_artifact_bundle(files: list[dict[str, str]]) -> dict[str, Any]:
         "findings": all_findings,
         "error_count": errors,
         "warning_count": warnings,
-        "checks": {"cross_file_contracts": "failed" if errors else "passed",
-                   "html_documents": len(html_inspectors),
-                   "javascript_files": len(js_files), "css_files": len(css_files)},
+        "checks": {
+            "cross_file_contracts": "failed" if errors else "passed",
+            "html_documents": len(html_inspectors),
+            "javascript_files": len(js_files),
+            "css_files": len(css_files),
+        },
     }
