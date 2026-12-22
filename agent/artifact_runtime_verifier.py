@@ -376,7 +376,7 @@ def _run_playwright_probe(
             raise ValueError("artifact_entry_missing")
         entry_source = entry_path.read_text(encoding="utf-8")
         has_explicit_favicon = bool(re.search(
-            r"<link\\b[^>]*rel=[\\\"'](?:shortcut\\s+)?icon[\\\"'][^>]*>",
+            r"""<link\b[^>]*rel=["'](?:shortcut\s+)?icon["'][^>]*>""",
             entry_source,
             re.IGNORECASE,
         ))
