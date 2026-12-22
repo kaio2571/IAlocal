@@ -83,6 +83,23 @@ class DevelopmentAgentPackTests(unittest.TestCase):
         self.assertTrue(all(value == 1 for value in observed_leases))
         self.assertEqual(state_snapshot()["active_generations"], 0)
 
+    def test_specialist_failure_reports_stage_model_and_original_cause(self):
+        def failing_generate(model, messages, **kwargs):
+            raise RuntimeError("ollama_http_error: model does not support this request option")
+
+        with self.assertRaises(pack.DevelopmentAgentPackError) as caught:
+            pack.run_pack(
+                [{"role": "user", "content": "Crie uma calculadora em HTML."}],
+                self.models(),
+                generate=failing_generate,
+            )
+        self.assertEqual(caught.exception.code, "development_pack_specialist_failed")
+        self.assertEqual(caught.exception.details["step"], 1)
+        self.assertEqual(caught.exception.details["model"], pack.MODEL_SPECS[4]["id"])
+        self.assertEqual(caught.exception.details["specialist"], pack.MODEL_SPECS[4]["label"])
+        self.assertIn("ollama_http_error", caught.exception.details["cause"])
+        self.assertEqual(caught.exception.details["cause_type"], "RuntimeError")
+
     def test_missing_model_stops_before_generation(self):
         calls = []
         def fake_generate(*args, **kwargs):

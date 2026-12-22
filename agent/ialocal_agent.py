@@ -79,7 +79,7 @@ import model_runtime_lifecycle
 import launcher_bridge
 import openani_runtime
 
-VERSION = "0.31.66"
+VERSION = "0.31.67"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -1072,6 +1072,66 @@ def _ollama_api() -> tuple[list[dict[str, Any]], bool]:
     return models, True
 
 
+def _ollama_model_show(model: str) -> dict[str, Any] | None:
+    """Read Ollama /api/show metadata without loading the model into memory."""
+    request = urllib.request.Request(
+        "http://127.0.0.1:11434/api/show",
+        data=json.dumps({"model": model}, separators=(",", ":")).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=3.0) as response:
+            raw = response.read(512_001)
+        if len(raw) > 512_000:
+            return None
+        payload = json.loads(raw.decode("utf-8"))
+        return payload if isinstance(payload, dict) else None
+    except (OSError, urllib.error.URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        # Older Ollama versions and some custom registries do not expose
+        # thinking metadata. In that case the caller must omit the think field.
+        return None
+
+
+def _resolve_ollama_think_parameter(metadata: dict[str, Any] | None, requested: bool | None) -> bool | str | None:
+    """Resolve a UI boolean to one of the exact thinking values advertised by Ollama."""
+    if requested is None or not isinstance(metadata, dict):
+        return None
+    capability = metadata.get("thinking")
+    if not isinstance(capability, dict):
+        return None
+    values = capability.get("values")
+    if not isinstance(values, list) or not values:
+        return None
+    supported = [
+        value for value in values
+        if type(value) is bool or (isinstance(value, str) and value and len(value) <= 32)
+    ]
+    if not supported:
+        return None
+    if requested:
+        if True in supported:
+            return True
+        default = capability.get("default")
+        if isinstance(default, str) and default in supported:
+            return default
+        named = [value for value in supported if isinstance(value, str)]
+        return named[-1] if named else None
+    if False in supported:
+        return False
+    # Some reasoning models expose named effort levels but no true off switch.
+    # Use the first advertised level (the model's lowest supported effort).
+    named = [value for value in supported if isinstance(value, str)]
+    return named[0] if named else None
+
+
+def _ollama_think_parameter(model: str, requested: bool | None) -> bool | str | None:
+    if requested is None:
+        return None
+    return _resolve_ollama_think_parameter(_ollama_model_show(model), requested)
+
+
 def ollama_model_is_loaded(model: str) -> bool | None:
     """Return whether Ollama currently has this model resident; None means unknown."""
     try:
@@ -1945,6 +2005,10 @@ def ollama_chat(
         raise ValueError("last_tool_turn_message_invalid")
     if not isinstance(_empty_retry, bool):
         raise ValueError("invalid_empty_retry_state")
+    if not isinstance(_empty_retry, bool):
+        raise ValueError("invalid_empty_retry_state")
+    if think is not None and type(think) is not bool:
+        raise ValueError("invalid_think_mode")
     if isinstance(keep_alive, bool) or not (
         (isinstance(keep_alive, int) and keep_alive == 0)
         or (isinstance(keep_alive, str) and re.fullmatch(r"-?\d+(?:ms|s|m|h)?", keep_alive))
@@ -1965,9 +2029,9 @@ def ollama_chat(
         "keep_alive": keep_alive,
     }
     if think is not None:
-        if not isinstance(think, bool):
-            raise ValueError("invalid_think_mode")
-        request_body["think"] = think
+        effective_think = _ollama_think_parameter(model, think)
+        if effective_think is not None:
+            request_body["think"] = effective_think
     if normalized_tools is not None:
         request_body["tools"] = normalized_tools
     if format_schema is not None:
