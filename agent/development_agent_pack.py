@@ -210,25 +210,8 @@ def _prompt(
 
 
 def _prefer_single_html_output(messages: list[dict[str, Any]]) -> bool:
-    """Prefer one self-contained HTML for small web tools or explicit single-HTML requests."""
-    latest, _ = _conversation_parts(messages)
-    normalized = unicodedata.normalize("NFKD", latest).casefold()
-    normalized = "".join(char for char in normalized if not unicodedata.combining(char))
-    explicit_multiple = any(term in normalized for term in (
-        "tres arquivos", "3 arquivos", "varios arquivos", "multiplos arquivos",
-        "arquivos separados", "multiple files", "separate files",
-    ))
-    browser_tool = any(term in normalized for term in (
-        "calculadora", "calculator", "conversor", "cronometro", "timer", "contador",
-    ))
-    web_context = any(term in normalized for term in (
-        "html", "pagina web", "site simples", "ferramenta web", "web app",
-    ))
-    explicit_single_html = any(term in normalized for term in (
-        "um unico html", "unico arquivo html", "unico ficheiro html",
-        "single html", "one html",
-    ))
-    return (browser_tool and web_context or explicit_single_html) and not explicit_multiple
+    """Use the shared, accent-insensitive intent contract for browser tools."""
+    return artifact_validator.prefers_single_html_output(messages)
 
 
 def _artifact_schema(single_file: bool) -> dict[str, Any]:
@@ -243,7 +226,10 @@ def _artifact_schema(single_file: bool) -> dict[str, Any]:
                 "items": {
                     "type": "object",
                     "properties": {
-                        "filename": {"type": "string"},
+                        "filename": (
+                            {"type": "string", "const": "index.html"}
+                            if single_file else {"type": "string"}
+                        ),
                         "language": {"type": "string"},
                         "content": {"type": "string"},
                     },
@@ -304,8 +290,11 @@ def _normalize_artifact_files(raw_files: Any, single_file: bool) -> list[dict[st
             raise DevelopmentAgentPackError("development_pack_artifact_duplicate_name")
         seen.add(name.casefold())
         files.append({"filename": name, "language": clean_language, "content": content})
-    if single_file and not files[0]["filename"].lower().endswith((".html", ".htm")):
-        raise DevelopmentAgentPackError("development_pack_single_file_must_be_html")
+    if single_file:
+        if not files[0]["filename"].lower().endswith((".html", ".htm")):
+            raise DevelopmentAgentPackError("development_pack_single_file_must_be_html")
+        files[0]["filename"] = "index.html"
+        files[0]["language"] = "html"
     return files
 
 
@@ -338,7 +327,9 @@ def run_pack_files(
         gpu_snapshot_provider=gpu_snapshot_provider,
         after_generate=after_generate,
         structured_output_schema=_artifact_schema(single_file),
-        structured_output_validator=artifact_validator.validate_artifact_bundle,
+        structured_output_validator=lambda files: artifact_validator.validate_artifact_bundle(
+            files, require_single_html=single_file
+        ),
         structured_output_tokens=4096,
         single_file_output=single_file,
     )
@@ -559,7 +550,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
 
             artifact_summary, artifact_files, artifact_validation = parse_artifact_result(result)
             repair_attempted = False
-            if artifact_validation.get("status") == "failed":
+            if not artifact_validator.artifact_validation_is_acceptable(artifact_validation):
                 repair_attempted = True
                 if on_status:
                     on_status({
@@ -633,7 +624,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                 result = repaired
                 artifact_summary, artifact_files, artifact_validation = parse_artifact_result(result)
 
-            if artifact_validation.get("status") == "failed":
+            if not artifact_validator.artifact_validation_is_acceptable(artifact_validation):
                 raise DevelopmentAgentPackError(
                     "development_pack_artifact_validation_failed",
                     details={
