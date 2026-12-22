@@ -4120,9 +4120,9 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         opener = mock.Mock()
         opener.open.return_value = FakeResponse()
         preferences = {"settings": {"think_mode": "deep"}}
-        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "gemma4:e4b-it-q4_K_M"}], True)), \\
-             mock.patch.object(agent.settings_store.IAlocalSettingsStore, "read", return_value=preferences), \\
-             mock.patch.object(agent, "_ollama_think_parameter", return_value=True), \\
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "gemma4:e4b-it-q4_K_M"}], True)), \
+             mock.patch.object(agent.settings_store.IAlocalSettingsStore, "read", return_value=preferences), \
+             mock.patch.object(agent, "_ollama_think_parameter", return_value=True), \
              mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             agent.ollama_chat(
                 "gemma4:e4b-it-q4_K_M",
