@@ -212,7 +212,7 @@ def _prompt(
 
 
 def _prefer_single_html_output(messages: list[dict[str, Any]]) -> bool:
-    """Prefer one self-contained HTML for small browser tools unless a split is explicit."""
+    """Prefer one self-contained HTML for small web tools or explicit single-HTML requests."""
     latest, _ = _conversation_parts(messages)
     normalized = unicodedata.normalize("NFKD", latest).casefold()
     normalized = "".join(char for char in normalized if not unicodedata.combining(char))
@@ -226,11 +226,11 @@ def _prefer_single_html_output(messages: list[dict[str, Any]]) -> bool:
     web_context = any(term in normalized for term in (
         "html", "pagina web", "site simples", "ferramenta web", "web app",
     ))
-    explicit_single = any(term in normalized for term in (
-        "um unico arquivo", "apenas um arquivo", "somente um arquivo",
-        "arquivo unico", "single file", "one file",
+    explicit_single_html = any(term in normalized for term in (
+        "um unico html", "unico arquivo html", "unico ficheiro html",
+        "single html", "one html",
     ))
-    return (browser_tool and web_context or explicit_single) and not explicit_multiple
+    return (browser_tool and web_context or explicit_single_html) and not explicit_multiple
 
 
 def _artifact_schema(single_file: bool) -> dict[str, Any]:
