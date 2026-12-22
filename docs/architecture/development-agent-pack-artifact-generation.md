@@ -62,15 +62,14 @@ Se o runtime for necessário e não estiver disponível, o artefato interativo �
 
 ## Limites explícitos
 
-Esta validação é estática e não executa código gerado. Ela não prova:
-- funcionamento interativo real no navegador;
-- correção semântica de todos os algoritmos;
+A validação estática não executa o programa. Para HTML interativo, o Chromium adiciona uma prova de carregamento, recursos locais, exceções JavaScript e interações específicas de calculadora. Isso não prova:
+- correção semântica de todos os algoritmos ou de todos os fluxos possíveis;
 - acessibilidade WCAG completa;
-- compatibilidade com todos os navegadores;
-- segurança de aplicações com backend, rede ou armazenamento;
-- qualidade visual em diferentes resoluções.
+- compatibilidade com todos os navegadores, GPUs, drivers ou resoluções;
+- segurança de aplicações que dependam de serviços externos ou backends reais;
+- fidelidade visual em dispositivos e configurações diferentes do viewport de teste.
 
-Esses critérios continuam exigindo testes de navegador, testes funcionais específicos e revisão humana. O backend não deve declarar que esses testes ocorreram quando apenas a validação estática foi executada.
+Esses critérios continuam exigindo suites de aceitação específicas, revisão humana e homologação no Zyphon. O backend registra separadamente os checks estáticos e de runtime; não declara testes que não executou.
 
 ## Testes de regressão
 
