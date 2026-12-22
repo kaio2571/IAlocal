@@ -344,6 +344,18 @@ def _run_playwright_probe(
     started = time.monotonic()
     findings: list[dict[str, str]] = []
     checks: dict[str, Any] = {}
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        return {
+            "status": "failed",
+            "browser": "Chromium",
+            "checks": {},
+            "findings": [{
+                "severity": "error",
+                "code": "browser_probe_refuses_root",
+                "detail": "Run the IAlocal Agent as an unprivileged user so Chromium can keep its sandbox enabled.",
+            }],
+            "duration_ms": round((time.monotonic() - started) * 1000, 1),
+        }
     console_errors: list[str] = []
     page_errors: list[str] = []
     failed_requests: list[str] = []
@@ -377,8 +389,6 @@ def _run_playwright_probe(
 
         with sync_playwright() as playwright:
             launch_args = ["--disable-dev-shm-usage"]
-            if hasattr(os, "geteuid") and os.geteuid() == 0:
-                launch_args.append("--no-sandbox")
             browser = playwright.chromium.launch(
                 headless=True,
                 args=launch_args,
@@ -516,10 +526,15 @@ def _run_playwright_probe(
                                         ? String(el.value).trim()
                                         : String(el.innerText || el.textContent || "").trim()
                                 )""")
-                                if not division_value or re.search(
-                                    r"infinity|\bnan\b|\bnot a number\b",
-                                    str(division_value),
-                                    re.IGNORECASE,
+                                division_text = str(division_value or "")
+                                if (
+                                    not division_text
+                                    or re.search(r"infinity|\bnan\b|\bnot a number\b", division_text, re.IGNORECASE)
+                                    or not re.search(
+                                        r"erro|error|invalid|invalido|divis[aã]o por zero|dividir por zero",
+                                        division_text,
+                                        re.IGNORECASE,
+                                    )
                                 ):
                                     findings.append({
                                         "severity": "error",
