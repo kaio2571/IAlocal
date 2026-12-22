@@ -400,6 +400,11 @@ assert.ok(fileCardsCss.includes("@container chat-main (max-width:760px)") &&
   "Chat toolbar groups must stack when the runtime preview narrows the workbench column");
 
 assert.match(app, /CHAT_MODEL_SWITCH_URL/, "model selection must use the Agent lifecycle switch endpoint");
+assert.match(app, /event\.error==="development_pack_specialist_failed"&&event\.details/,
+  "the five-specialist pack must expose structured failure diagnostics");
+assert.match(app, /event\.details\.cause\|\|event\.details\.cause_type/,
+  "the Chat error must show the model/runtime cause instead of only a generic pack error");
+
 assert.match(app, /Equipe IAlocal · 5 especialistas/, "the five-specialist pack must appear as one model in Chat");
 assert.match(app, /preference==="agent-pack"/, "Chat must persist selection of the virtual development pack");
 assert.match(app, /agentPackSelected/, "Chat must recognize the pack and disable unsupported attachment flow");
