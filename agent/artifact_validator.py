@@ -401,8 +401,8 @@ def _css_syntax_check(source: str) -> dict[str, Any]:
     for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", cleaned):
         selector = match.group(1).strip()
         body = match.group(2).strip()
-        if not selector or not body:
-            return {"status": "failed", "reason": "css_empty_rule"}
+        if not selector:
+            return {"status": "failed", "reason": "css_empty_selector"}
         if not selector.startswith("@"):
             declarations = [part.strip() for part in body.split(";") if part.strip()]
             if declarations and any(":" not in part for part in declarations):
