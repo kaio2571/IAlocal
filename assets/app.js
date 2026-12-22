@@ -5742,6 +5742,11 @@ function setupChat(){
             errorMessage="A equipe foi interrompida em "+stage+" ("+specialist+", "+model+"). Motivo informado pelo Ollama: "+cause;
           }else if(event.error==="development_pack_empty_specialist_response"&&event.details){
             errorMessage="O especialista "+String(event.details.specialist||"selecionado")+" encerrou a etapa sem produzir conteúdo. O pacote foi interrompido para não passar uma resposta vazia adiante.";
+          }else if(event.error==="development_pack_prompt_exceeds_context"&&event.details){
+            const stage=String(event.details.stage||"etapa atual");
+            const context=Number(event.details.context_window_tokens)||0;
+            const estimated=Number(event.details.estimated_prompt_tokens)||0;
+            errorMessage="A etapa "+stage+" não cabe na janela segura de contexto do modelo ("+context.toLocaleString("pt-BR")+" tokens; estimativa do pedido: "+estimated.toLocaleString("pt-BR")+"). O pedido original foi preservado. Reduza o material solicitado ou selecione um modo Think com menor reserva de saída.";
           }
           if(event.error==="attachment_context_budget_exceeded"&&event.details){
             const estimated=Number(event.details.estimated_total_with_reserve)||0;
