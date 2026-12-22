@@ -57,8 +57,8 @@ document.getElementById("digit").addEventListener("click", () => {
         self.assertIn("format_schema", calls[-1])
         self.assertEqual(calls[-1]["options"]["num_predict"], 2048)
         self.assertEqual(
-            calls[-1]["format_schema"]["properties"]["files"]["items"]["properties"]["filename"]["const"],
-            "index.html",
+            calls[-1]["format_schema"]["properties"]["files"]["items"]["properties"]["filename"]["enum"],
+            ["index.html"],
         )
         self.assertEqual(result["file_count"], 1)
         self.assertTrue(result["single_file"])
