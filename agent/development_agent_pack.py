@@ -301,15 +301,6 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
             # until an AMD/Vulkan offload profile has passed physical validation.
             if spec_index == 2:
                 opts["num_gpu"] = 0
-            if on_status:
-                on_status({
-                    "step": step, "total": 5, "specialist": spec["label"],
-                    "role": spec["role"], "model": spec["id"], "phase": "context_admitted",
-                    "context_tokens": context_tokens,
-                    "prompt_tokens": chat_context_budget.estimate_prompt_tokens(prompt)["estimated_prompt_tokens"],
-                    "output_tokens": effective_output_tokens,
-                    "message": f"Contexto dimensionado · {context_tokens} tokens · {spec['label']}.",
-                })
             result = generate(
                 spec["id"],
                 prompt,
