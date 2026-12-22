@@ -228,7 +228,7 @@ def _artifact_schema(single_file: bool) -> dict[str, Any]:
                     "type": "object",
                     "properties": {
                         "filename": (
-                            {"type": "string", "const": "index.html"}
+                            {"type": "string", "enum": ["index.html"]}
                             if single_file else {"type": "string"}
                         ),
                         "language": {"type": "string"},
