@@ -586,13 +586,25 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                 findings = artifact_validation.get("findings")
                 if not isinstance(findings, list):
                     findings = []
+                else:
+                    findings = list(findings)
+                runtime_evidence = artifact_validation.get("runtime")
+                if isinstance(runtime_evidence, dict) and runtime_evidence.get("status") == "failed":
+                    findings.append({
+                        "severity": "error",
+                        "code": "browser_runtime_evidence",
+                        "detail": json.dumps({
+                            "checks": runtime_evidence.get("checks", {}),
+                            "findings": runtime_evidence.get("findings", []),
+                        }, ensure_ascii=False)[:2600],
+                    })
                 compact_findings = json.dumps(findings[:24], ensure_ascii=False)[:5000]
                 repair_messages = [
                     *prompt,
                     {
                         "role": "user",
                         "content": (
-                            "O pacote gerado foi reprovado pela validação estática e de integração. "
+                            "O pacote gerado foi reprovado pela validação estática ou pela execução isolada no navegador. "
                             "Gere novamente o PACOTE COMPLETO em JSON conforme o schema, corrigindo "
                             "todos os problemas abaixo. Não devolva patches, explicações ou trechos. "
                             "Preserve o pedido original e todos os requisitos.\nACHADOS:\n"
