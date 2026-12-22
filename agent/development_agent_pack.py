@@ -537,7 +537,99 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                     "cause_type": type(exc).__name__,
                     "cause": cause,
                 }) from exc
-        content = _bounded(result.get("content") if isinstance(result, dict) else "", 12000)
+        if structured_output_schema is not None and step == 5:
+            def parse_artifact_result(raw_result: dict[str, Any]) -> tuple[str, list[dict[str, str]], dict[str, Any]]:
+                try:
+                    payload = json.loads(raw_result.get("content") if isinstance(raw_result, dict) else "")
+                except (TypeError, json.JSONDecodeError) as exc:
+                    raise DevelopmentAgentPackError("development_pack_artifact_json_invalid") from exc
+                if not isinstance(payload, dict) or not isinstance(payload.get("summary"), str):
+                    raise DevelopmentAgentPackError("development_pack_artifact_payload_invalid")
+                files = _normalize_artifact_files(payload.get("files"), single_file_output)
+                report = structured_output_validator(files) if structured_output_validator else {}
+                if not isinstance(report, dict):
+                    raise DevelopmentAgentPackError("development_pack_artifact_validator_invalid")
+                return payload["summary"].strip()[:4000], files, report
+
+            artifact_summary, artifact_files, artifact_validation = parse_artifact_result(result)
+            repair_attempted = False
+            if artifact_validation.get("status") == "failed":
+                repair_attempted = True
+                if on_status:
+                    on_status({
+                        "step": step, "total": 5, "specialist": spec["label"],
+                        "role": spec["role"], "model": spec["id"], "phase": "validating",
+                        "message": "A validação encontrou inconsistências; o auditor está corrigindo o pacote antes da entrega.",
+                    })
+                findings = artifact_validation.get("findings")
+                if not isinstance(findings, list):
+                    findings = []
+                compact_findings = json.dumps(findings[:24], ensure_ascii=False)[:5000]
+                repair_messages = [
+                    *prompt,
+                    {
+                        "role": "user",
+                        "content": (
+                            "O pacote gerado foi reprovado pela validação estática e de integração. "
+                            "Gere novamente o PACOTE COMPLETO em JSON conforme o schema, corrigindo "
+                            "todos os problemas abaixo. Não devolva patches, explicações ou trechos. "
+                            "Preserve o pedido original e todos os requisitos.\\nACHADOS:\\n"
+                            + compact_findings
+                        ),
+                    },
+                ]
+                try:
+                    chat_context_budget.plan_chat_context(
+                        repair_messages,
+                        context_tokens=context_tokens,
+                        output_tokens=effective_output_tokens,
+                    )
+                except chat_context_budget.ChatContextBudgetError as exc:
+                    raise DevelopmentAgentPackError(
+                        "development_pack_artifact_repair_context_exceeded",
+                        details={"validation": artifact_validation},
+                    ) from exc
+                repaired = generate(
+                    spec["id"],
+                    repair_messages,
+                    options=opts,
+                    format_schema=structured_output_schema,
+                    timeout=timeout_per_model,
+                    think=think,
+                    on_chunk=activity,
+                    keep_alive="30s" if after_generate is not None else 0,
+                )
+                if after_generate is not None:
+                    try:
+                        after_generate(spec["id"])
+                    except Exception as exc:
+                        raise DevelopmentAgentPackError(
+                            "development_pack_artifact_repair_unload_failed",
+                            details={"cause_type": type(exc).__name__},
+                        ) from exc
+                sampler.sample(force=True)
+                result = repaired
+                artifact_summary, artifact_files, artifact_validation = parse_artifact_result(result)
+
+            if artifact_validation.get("status") == "failed":
+                raise DevelopmentAgentPackError(
+                    "development_pack_artifact_validation_failed",
+                    details={
+                        "validation": artifact_validation,
+                        "repair_attempted": repair_attempted,
+                    },
+                )
+            structured_result = {
+                "summary": artifact_summary or f"{len(artifact_files)} arquivo(s) gerado(s).",
+                "files": artifact_files,
+                "file_count": len(artifact_files),
+                "validation": artifact_validation,
+                "single_file": single_file_output,
+                "repair_attempted": repair_attempted,
+            }
+            content = structured_result["summary"]
+        else:
+            content = _bounded(result.get("content") if isinstance(result, dict) else "", 12000)
         if not content:
             raise DevelopmentAgentPackError(
                 "development_pack_empty_specialist_response",
@@ -572,7 +664,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                        "role": spec["role"], "model": spec["id"], "phase": "completed",
                        "gpu_placement": placement, "gpu_telemetry": gpu_telemetry,
                        "message": f"Etapa {step}/5 concluída · {spec['label']}{gpu_message}."})
-    return {
+    response = {
         "model": PACK_ID, "content": previous[-1][1],
         "backend": "IAlocal · Equipe de Desenvolvimento",
         "specialists": completed, "sequential_execution": True,
@@ -580,3 +672,6 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
         "gpu_first_policy": True,
         "target_vram_occupancy_percent": gpu_resource_manager.TARGET_VRAM_OCCUPANCY_PERCENT,
     }
+    if structured_result is not None:
+        response.update(structured_result)
+    return response
