@@ -148,7 +148,7 @@ def _prompt(
     )
 
     def render() -> list[dict[str, str]]:
-        compact_history = _bounded_utf8(history, history_budget, from_end=True)
+        compact_history = _bounded_utf8(history, history_budget, from_end=True) if history_budget else ""
         if previous and available_handoff_bytes:
             weights = list(range(1, len(previous) + 1))
             total_weight = sum(weights)
