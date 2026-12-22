@@ -556,7 +556,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                 report = structured_output_validator(files) if structured_output_validator else {}
                 if not isinstance(report, dict):
                     raise DevelopmentAgentPackError("development_pack_artifact_validator_invalid")
-                if runtime_verifier is not None:
+                if runtime_verifier is not None and artifact_validator.artifact_validation_is_acceptable(report):
                     runtime = runtime_verifier(files, messages=messages)
                     if not isinstance(runtime, dict):
                         raise DevelopmentAgentPackError("development_pack_artifact_runtime_verifier_invalid")
@@ -566,6 +566,11 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                             details={"runtime": runtime, "validation": report},
                         )
                     report = artifact_runtime_verifier.merge_runtime_report(report, runtime)
+                elif runtime_verifier is not None:
+                    report["runtime"] = {
+                        "status": "skipped",
+                        "reason": "static_validation_failed",
+                    }
                 return payload["summary"].strip()[:4000], files, report
 
             artifact_summary, artifact_files, artifact_validation = parse_artifact_result(result)
