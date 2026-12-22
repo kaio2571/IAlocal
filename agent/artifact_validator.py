@@ -288,6 +288,7 @@ class _BundleHTMLInspector(html.parser.HTMLParser):
         super().__init__(convert_charrefs=True)
         self.ids: set[str] = set()
         self.classes: set[str] = set()
+        self.tags: set[str] = set()
         self.assets: list[tuple[str, str]] = []
         self.inline_scripts: list[str] = []
         self.inline_styles: list[str] = []
@@ -297,6 +298,7 @@ class _BundleHTMLInspector(html.parser.HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         name = tag.lower()
         values = {str(key).lower(): value for key, value in attrs}
+        self.tags.add(name)
         identifier = values.get("id")
         if isinstance(identifier, str) and identifier:
             self.ids.add(identifier)
@@ -501,8 +503,8 @@ def validate_artifact_bundle(files: list[dict[str, str]]) -> dict[str, Any]:
                 findings.append({"severity": "error", "code": "html_bundle_parse_failed"})
 
             lower = content.lower()
-            required_document_tags = ("<!doctype html", "<html", "<head", "<body")
-            if not all(token in lower for token in required_document_tags):
+            required_document_tags = {"html", "head", "body"}
+            if "<!doctype html" not in lower or not required_document_tags.issubset(inspector.tags):
                 findings.append({"severity": "error", "code": "html_document_incomplete"})
             else:
                 result.setdefault("checks", {})["complete_document"] = "passed"
