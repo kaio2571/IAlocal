@@ -581,7 +581,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                             "O pacote gerado foi reprovado pela validação estática e de integração. "
                             "Gere novamente o PACOTE COMPLETO em JSON conforme o schema, corrigindo "
                             "todos os problemas abaixo. Não devolva patches, explicações ou trechos. "
-                            "Preserve o pedido original e todos os requisitos.\\nACHADOS:\\n"
+                            "Preserve o pedido original e todos os requisitos.\nACHADOS:\n"
                             + compact_findings
                         ),
                     },
