@@ -787,6 +787,11 @@ class OllamaChatTests(unittest.TestCase):
             "unsupported_llama_cpp",
         )
 
+    def test_single_file_request_does_not_imply_single_html(self):
+        request = [{"role": "user", "content": "Crie um único arquivo Python utilitario.py."}]
+        self.assertTrue(agent._single_file_requested(request))
+        self.assertFalse(agent._prefers_single_html_file(request))
+
     def test_chat_artifact_release_gate_blocks_missing_browser_runtime(self):
         messages = [{"role": "user", "content": "Crie uma ferramenta interativa em HTML."}]
         result = {
