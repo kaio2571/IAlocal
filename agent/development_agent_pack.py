@@ -274,6 +274,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                 on_activity(None if channel == "thinking" or not delta else delta)
 
         generation_started = False
+        cleanup_attempted = False
         try:
             context_tokens = (
                 context_window_for_model(spec["id"])
@@ -324,11 +325,11 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
             # Capture Ollama's per-model size_vram while the runner is still
             # resident, then explicitly unload it before the next specialist.
             sampler.sample(force=True)
-            placement = (
-                after_generate(spec["id"])
-                if after_generate is not None else
-                {"available": False, "reason": "placement_probe_not_configured"}
-            )
+            if after_generate is not None:
+                cleanup_attempted = True
+                placement = after_generate(spec["id"])
+            else:
+                placement = {"available": False, "reason": "placement_probe_not_configured"}
             if not isinstance(placement, dict):
                 placement = {"available": False, "reason": "invalid_placement_probe"}
             sampler.sample(force=True)
@@ -338,7 +339,8 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
             # A failed generation can still leave an Ollama runner resident.
             # Release it before aborting the pipeline so the next Chat task is
             # not forced to compete with a stale specialist allocation.
-            if generation_started and after_generate is not None:
+            if generation_started and after_generate is not None and not cleanup_attempted:
+                cleanup_attempted = True
                 try:
                     after_generate(spec["id"])
                 except Exception as unload_exc:
