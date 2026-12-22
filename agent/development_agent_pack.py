@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json
 import re
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -211,18 +212,25 @@ def _prompt(
 
 
 def _prefer_single_html_output(messages: list[dict[str, Any]]) -> bool:
-    """Use one self-contained HTML for small browser tools unless split is explicit."""
+    """Prefer one self-contained HTML for small browser tools unless a split is explicit."""
     latest, _ = _conversation_parts(messages)
-    text = latest.casefold()
-    explicit_multi = any(term in text for term in (
-        "múltiplos arquivos", "varios arquivos", "vários arquivos",
-        "arquivos separados", "separate files", "multiple files",
+    normalized = unicodedata.normalize("NFKD", latest).casefold()
+    normalized = "".join(char for char in normalized if not unicodedata.combining(char))
+    explicit_multiple = any(term in normalized for term in (
+        "tres arquivos", "3 arquivos", "varios arquivos", "multiplos arquivos",
+        "arquivos separados", "multiple files", "separate files",
     ))
-    browser_tool = any(term in text for term in (
-        "calculadora", "calculator", "conversor", "cronômetro", "timer", "contador",
+    browser_tool = any(term in normalized for term in (
+        "calculadora", "calculator", "conversor", "cronometro", "timer", "contador",
     ))
-    html_request = any(term in text for term in ("html", "página web", "pagina web", "site simples"))
-    return browser_tool and html_request and not explicit_multi
+    web_context = any(term in normalized for term in (
+        "html", "pagina web", "site simples", "ferramenta web", "web app",
+    ))
+    explicit_single = any(term in normalized for term in (
+        "um unico arquivo", "apenas um arquivo", "somente um arquivo",
+        "arquivo unico", "single file", "one file",
+    ))
+    return (browser_tool and web_context or explicit_single) and not explicit_multiple
 
 
 def _artifact_schema(single_file: bool) -> dict[str, Any]:
