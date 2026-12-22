@@ -53,9 +53,11 @@ O verificador:
 - procura primeiro o Python dedicado e depois o Python do Agent/ambiente configurado;
 - executa a prova em subprocesso com timeout e limite de tamanho;
 - serve apenas os arquivos do pacote em uma origem loopback temporária;
-- bloqueia requisições externas, desabilita service workers, downloads e permissões;
+- permite somente essa origem e esquemas locais `data:`, `blob:` e `about:`; bloqueia HTTP/HTTPS externos, WebSockets, popups, service workers, downloads e permissões;
+- limita a origem temporária a 200 requisições e encerra o grupo de processos Chromium/Python no timeout;
+- inicia Chromium com sandbox explicitamente habilitado (`chromium_sandbox=True`) e recusa execução do verificador como root;
 - coleta exceções JavaScript, erros de console e recursos locais que falharam;
-- para calculadoras, exige controles acessíveis, confirma `7 + 8 = 15` e impede resultados `NaN`/infinito na divisão por zero;
+- para calculadoras, exige controles acessíveis e testa soma, subtração, multiplicação, divisão normal e divisão por zero;
 - remove o diretório temporário ao terminar.
 
 Se o runtime for necessário e não estiver disponível, o artefato interativo é bloqueado com `browser_verifier_unavailable`. Isso é diferente de uma aplicação aprovada. O verificador genérico comprova carregamento e ausência dos erros observados, mas não substitui uma suíte específica de requisitos para cada tipo de aplicação.
