@@ -413,8 +413,29 @@ def _run_playwright_probe(
             ))
 
         class QuietHandler(http.server.SimpleHTTPRequestHandler):
+            request_count = 0
+            request_lock = threading.Lock()
+            max_requests = 200
+
             def log_message(self, _format: str, *_args: Any) -> None:
                 return
+
+            def _allow_request(self) -> bool:
+                with self.request_lock:
+                    type(self).request_count += 1
+                    return type(self).request_count <= self.max_requests
+
+            def do_GET(self) -> None:
+                if not self._allow_request():
+                    self.send_error(429, "artifact verification request limit exceeded")
+                    return
+                super().do_GET()
+
+            def do_HEAD(self) -> None:
+                if not self._allow_request():
+                    self.send_error(429, "artifact verification request limit exceeded")
+                    return
+                super().do_HEAD()
 
         server = http.server.ThreadingHTTPServer(
             ("127.0.0.1", 0),
@@ -424,227 +445,245 @@ def _run_playwright_probe(
         server_thread = threading.Thread(target=server.serve_forever, daemon=True)
         server_thread.start()
         local_origin = "http://127.0.0.1:" + str(server.server_port)
-
-        with sync_playwright() as playwright:
-            launch_args = ["--disable-dev-shm-usage"]
-            browser = playwright.chromium.launch(
-                headless=True,
-                chromium_sandbox=True,
-                args=launch_args,
-            )
-            try:
-                context = browser.new_context(
-                    viewport={"width": 1280, "height": 900},
-                    service_workers="block",
-                    accept_downloads=False,
-                    java_script_enabled=True,
+        browser = None
+        try:
+            with sync_playwright() as playwright:
+                launch_args = [
+                    "--disable-dev-shm-usage",
+                    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+                ]
+                browser = playwright.chromium.launch(
+                    headless=True,
+                    chromium_sandbox=True,
+                    args=launch_args,
                 )
-                page = context.new_page()
-                page.set_default_timeout(3500)
+                try:
+                    context = browser.new_context(
+                        viewport={"width": 1280, "height": 900},
+                        service_workers="block",
+                        accept_downloads=False,
+                        java_script_enabled=True,
+                    )
+                    page = context.new_page()
+                    context.on("page", lambda popup: popup.close())
+                    page.set_default_timeout(3500)
 
-                def network_guard(route: Any) -> None:
-                    parsed = urlparse(route.request.url)
-                    if parsed.scheme in {"data", "blob", "about"} or (
-                        parsed.scheme == "http" and parsed.netloc == urlparse(local_origin).netloc
-                    ):
-                        route.continue_()
-                    else:
-                        blocked_network.append(route.request.url[:240])
-                        route.abort("blockedbyclient")
-
-                page.route("**/*", network_guard)
-                page.on("pageerror", lambda exc: page_errors.append(str(exc)[:400]))
-                page.on(
-                    "console",
-                    lambda message: console_errors.append(message.text[:400])
-                    if message.type == "error" else None,
-                )
-                page.on(
-                    "requestfailed",
-                    lambda request: failed_requests.append(
-                        request.url[:240] + " · " + str(request.failure or "")
-                    ) if urlparse(request.url).netloc == urlparse(local_origin).netloc else None,
-                )
-                page.on(
-                    "response",
-                    lambda response: failed_requests.append(
-                        response.url[:240] + " · HTTP " + str(response.status)
-                    ) if urlparse(response.url).netloc == urlparse(local_origin).netloc
-                    and response.status >= 400 else None,
-                )
-                page.goto(
-                    local_origin + "/" + entry_path.name,
-                    wait_until="load",
-                    timeout=timeout_seconds * 1000,
-                )
-                page.wait_for_timeout(150)
-                state = page.evaluate("""() => ({
-                    ready: document.readyState,
-                    title: document.title || "",
-                    bodyText: (document.body?.innerText || "").trim(),
-                    buttons: document.querySelectorAll("button").length,
-                    controls: document.querySelectorAll("input,textarea,select,button").length,
-                    canvas: document.querySelectorAll("canvas").length,
-                    doctype: Boolean(document.doctype && document.doctype.name.toLowerCase() === "html")
-                })""")
-                if state.get("ready") != "complete":
-                    findings.append({"severity": "error", "code": "browser_document_not_complete"})
-                if not state.get("doctype"):
-                    findings.append({"severity": "error", "code": "browser_html5_doctype_missing"})
-                if not state.get("bodyText") and not state.get("controls") and not state.get("canvas"):
-                    findings.append({"severity": "error", "code": "browser_page_has_no_visible_content"})
-                checks["document_loaded"] = True
-                checks["visible_content"] = bool(
-                    state.get("bodyText") or state.get("controls") or state.get("canvas")
-                )
-
-                if calculator:
-                    labels = page.locator("button").evaluate_all("""els => els.map(el => ({
-                        text: (el.innerText || el.textContent || "").trim(),
-                        aria: (el.getAttribute("aria-label") || "").trim(),
-                        title: (el.getAttribute("title") || "").trim(),
-                        value: (el.getAttribute("value") || "").trim()
-                    }))""")
-
-                    def norm(value: Any) -> str:
-                        return " ".join(str(value or "").replace("\u00a0", " ").split()).casefold()
-
-                    def click_button(*accepted: str) -> bool:
-                        wanted = {norm(value) for value in accepted}
-                        for index, item in enumerate(labels):
-                            names = {
-                                norm(item.get("text")),
-                                norm(item.get("aria")),
-                                norm(item.get("title")),
-                                norm(item.get("value")),
-                            }
-                            if wanted.intersection(names):
-                                page.locator("button").nth(index).click()
-                                return True
-                        return False
-
-                    display = page.locator(
-                        "#display, #result, #screen, #output, "
-                        "[data-testid='calculator-display'], [data-display], "
-                        ".calculator-display, .display, output, "
-                        "[aria-live='polite'], input[readonly]"
-                    ).first
-
-                    def display_text() -> str:
-                        return str(display.evaluate("""el => (
-                            "value" in el && el.value !== undefined
-                                ? String(el.value).trim()
-                                : String(el.innerText || el.textContent || "").trim()
-                        )"""))
-
-                    def clear_display() -> bool:
-                        return click_button("C", "AC", "clear", "limpar", "limpar tudo")
-
-                    def run_operation(
-                        label: str,
-                        left: str,
-                        operators: tuple[str, ...],
-                        right: str,
-                        expected: str,
-                    ) -> None:
-                        if not clear_display():
-                            findings.append({
-                                "severity": "error",
-                                "code": "calculator_clear_control_missing",
-                            })
-                            return
-                        if not (
-                            click_button(left)
-                            and click_button(*operators)
-                            and click_button(right)
-                            and click_button("=", "igual", "calculate", "calcular")
+                    def network_guard(route: Any) -> None:
+                        parsed = urlparse(route.request.url)
+                        if parsed.scheme in {"data", "blob", "about"} or (
+                            parsed.scheme == "http" and parsed.netloc == urlparse(local_origin).netloc
                         ):
-                            findings.append({
-                                "severity": "error",
-                                "code": "calculator_" + label + "_controls_missing",
-                            })
-                            return
-                        actual = display_text()
-                        try:
-                            numeric = Decimal(actual.replace(" ", "").replace(",", "."))
-                            matches = numeric == Decimal(expected)
-                        except (InvalidOperation, ValueError):
-                            matches = False
-                        checks["calculator_" + label] = "passed" if matches else "failed"
-                        if not matches:
-                            findings.append({
-                                "severity": "error",
-                                "code": "calculator_" + label + "_failed",
-                                "detail": "expected " + expected + ", received " + actual[:120],
-                            })
+                            route.continue_()
+                        else:
+                            blocked_network.append(route.request.url[:240])
+                            route.abort("blockedbyclient")
 
-                    if not display.count():
-                        findings.append({"severity": "error", "code": "calculator_display_missing"})
+                    def websocket_guard(websocket: Any) -> None:
+                        blocked_network.append(str(getattr(websocket, "url", "websocket"))[:240])
+                        websocket.close()
+
+                    context.route("**/*", network_guard)
+                    if hasattr(context, "route_web_socket"):
+                        context.route_web_socket("**/*", websocket_guard)
                     else:
-                        run_operation("addition_7_plus_8", "7", ("+", "＋", "add", "somar"), "8", "15")
-                        run_operation("subtraction_9_minus_4", "9", ("-", "−", "subtract", "subtrair"), "4", "5")
-                        run_operation("multiplication_6_times_7", "6", ("×", "*", "x", "multiply", "multiplicar"), "7", "42")
-                        run_operation("division_8_by_2", "8", ("/", "÷", "divide", "dividir"), "2", "4")
+                        findings.append({
+                            "severity": "error",
+                            "code": "browser_websocket_guard_unavailable",
+                        })
+                    page.on("pageerror", lambda exc: page_errors.append(str(exc)[:400]))
+                    page.on(
+                        "console",
+                        lambda message: console_errors.append(message.text[:400])
+                        if message.type == "error" else None,
+                    )
+                    page.on(
+                        "requestfailed",
+                        lambda request: failed_requests.append(
+                            request.url[:240] + " · " + str(request.failure or "")
+                        ) if urlparse(request.url).netloc == urlparse(local_origin).netloc else None,
+                    )
+                    page.on(
+                        "response",
+                        lambda response: failed_requests.append(
+                            response.url[:240] + " · HTTP " + str(response.status)
+                        ) if urlparse(response.url).netloc == urlparse(local_origin).netloc
+                        and response.status >= 400 else None,
+                    )
+                    page.goto(
+                        local_origin + "/" + entry_path.name,
+                        wait_until="load",
+                        timeout=timeout_seconds * 1000,
+                    )
+                    page.wait_for_timeout(150)
+                    state = page.evaluate("""() => ({
+                        ready: document.readyState,
+                        title: document.title || "",
+                        bodyText: (document.body?.innerText || "").trim(),
+                        buttons: document.querySelectorAll("button").length,
+                        controls: document.querySelectorAll("input,textarea,select,button").length,
+                        canvas: document.querySelectorAll("canvas").length,
+                        doctype: Boolean(document.doctype && document.doctype.name.toLowerCase() === "html")
+                    })""")
+                    if state.get("ready") != "complete":
+                        findings.append({"severity": "error", "code": "browser_document_not_complete"})
+                    if not state.get("doctype"):
+                        findings.append({"severity": "error", "code": "browser_html5_doctype_missing"})
+                    if not state.get("bodyText") and not state.get("controls") and not state.get("canvas"):
+                        findings.append({"severity": "error", "code": "browser_page_has_no_visible_content"})
+                    checks["document_loaded"] = True
+                    checks["visible_content"] = bool(
+                        state.get("bodyText") or state.get("controls") or state.get("canvas")
+                    )
 
-                        if clear_display() and (
-                            click_button("8")
-                            and click_button("/", "÷", "divide", "dividir")
-                            and click_button("0")
-                            and click_button("=", "igual", "calculate", "calcular")
-                        ):
-                            division_text = display_text()
-                            if (
-                                not division_text
-                                or re.search(r"infinity|\bnan\b|\bnot a number\b", division_text, re.IGNORECASE)
-                                or not re.search(
-                                    r"erro|error|invalid|invalido|divis[aã]o por zero|dividir por zero",
-                                    division_text,
-                                    re.IGNORECASE,
-                                )
+                    if calculator:
+                        labels = page.locator("button").evaluate_all("""els => els.map(el => ({
+                            text: (el.innerText || el.textContent || "").trim(),
+                            aria: (el.getAttribute("aria-label") || "").trim(),
+                            title: (el.getAttribute("title") || "").trim(),
+                            value: (el.getAttribute("value") || "").trim()
+                        }))""")
+
+                        def norm(value: Any) -> str:
+                            return " ".join(str(value or "").replace("\u00a0", " ").split()).casefold()
+
+                        def click_button(*accepted: str) -> bool:
+                            wanted = {norm(value) for value in accepted}
+                            for index, item in enumerate(labels):
+                                names = {
+                                    norm(item.get("text")),
+                                    norm(item.get("aria")),
+                                    norm(item.get("title")),
+                                    norm(item.get("value")),
+                                }
+                                if wanted.intersection(names):
+                                    page.locator("button").nth(index).click()
+                                    return True
+                            return False
+
+                        display = page.locator(
+                            "#display, #result, #screen, #output, "
+                            "[data-testid='calculator-display'], [data-display], "
+                            ".calculator-display, .display, output, "
+                            "[aria-live='polite'], input[readonly]"
+                        ).first
+
+                        def display_text() -> str:
+                            return str(display.evaluate("""el => (
+                                "value" in el && el.value !== undefined
+                                    ? String(el.value).trim()
+                                    : String(el.innerText || el.textContent || "").trim()
+                            )"""))
+
+                        def clear_display() -> bool:
+                            return click_button("C", "AC", "clear", "limpar", "limpar tudo")
+
+                        def run_operation(
+                            label: str,
+                            left: str,
+                            operators: tuple[str, ...],
+                            right: str,
+                            expected: str,
+                        ) -> None:
+                            if not clear_display():
+                                findings.append({
+                                    "severity": "error",
+                                    "code": "calculator_clear_control_missing",
+                                })
+                                return
+                            if not (
+                                click_button(left)
+                                and click_button(*operators)
+                                and click_button(right)
+                                and click_button("=", "igual", "calculate", "calcular")
                             ):
                                 findings.append({
                                     "severity": "error",
-                                    "code": "calculator_division_by_zero_unsafe",
-                                    "detail": "the calculator did not display an explicit division-by-zero error",
+                                    "code": "calculator_" + label + "_controls_missing",
                                 })
-                            else:
-                                checks["calculator_division_by_zero"] = "passed"
-                        else:
-                            findings.append({
-                                "severity": "error",
-                                "code": "calculator_division_by_zero_controls_missing",
-                            })
+                                return
+                            actual = display_text()
+                            try:
+                                numeric = Decimal(actual.replace(" ", "").replace(",", "."))
+                                matches = numeric == Decimal(expected)
+                            except (InvalidOperation, ValueError):
+                                matches = False
+                            checks["calculator_" + label] = "passed" if matches else "failed"
+                            if not matches:
+                                findings.append({
+                                    "severity": "error",
+                                    "code": "calculator_" + label + "_failed",
+                                    "detail": "expected " + expected + ", received " + actual[:120],
+                                })
 
-                if blocked_network:
-                    findings.append({
-                        "severity": "error",
-                        "code": "browser_external_network_dependency",
-                        "detail": blocked_network[0][:180],
-                    })
-                if failed_requests:
-                    findings.append({
-                        "severity": "error",
-                        "code": "browser_local_resource_failed",
-                        "detail": failed_requests[0][:180],
-                    })
-                if page_errors:
-                    findings.append({
-                        "severity": "error",
-                        "code": "browser_page_exception",
-                        "detail": page_errors[0][:180],
-                    })
-                if console_errors:
-                    findings.append({
-                        "severity": "error",
-                        "code": "browser_console_error",
-                        "detail": console_errors[0][:180],
-                    })
-                context.close()
-            finally:
-                browser.close()
-                server.shutdown()
-                server.server_close()
-                server_thread.join(timeout=1)
+                        if not display.count():
+                            findings.append({"severity": "error", "code": "calculator_display_missing"})
+                        else:
+                            run_operation("addition_7_plus_8", "7", ("+", "＋", "add", "somar"), "8", "15")
+                            run_operation("subtraction_9_minus_4", "9", ("-", "−", "subtract", "subtrair"), "4", "5")
+                            run_operation("multiplication_6_times_7", "6", ("×", "*", "x", "multiply", "multiplicar"), "7", "42")
+                            run_operation("division_8_by_2", "8", ("/", "÷", "divide", "dividir"), "2", "4")
+
+                            if clear_display() and (
+                                click_button("8")
+                                and click_button("/", "÷", "divide", "dividir")
+                                and click_button("0")
+                                and click_button("=", "igual", "calculate", "calcular")
+                            ):
+                                division_text = display_text()
+                                if (
+                                    not division_text
+                                    or re.search(r"infinity|\bnan\b|\bnot a number\b", division_text, re.IGNORECASE)
+                                    or not re.search(
+                                        r"erro|error|invalid|invalido|divis[aã]o por zero|dividir por zero|division by zero|divide by zero",
+                                        division_text,
+                                        re.IGNORECASE,
+                                    )
+                                ):
+                                    findings.append({
+                                        "severity": "error",
+                                        "code": "calculator_division_by_zero_unsafe",
+                                        "detail": "the calculator did not display an explicit division-by-zero error",
+                                    })
+                                else:
+                                    checks["calculator_division_by_zero"] = "passed"
+                            else:
+                                findings.append({
+                                    "severity": "error",
+                                    "code": "calculator_division_by_zero_controls_missing",
+                                })
+
+                    if blocked_network:
+                        findings.append({
+                            "severity": "error",
+                            "code": "browser_external_network_dependency",
+                            "detail": blocked_network[0][:180],
+                        })
+                    if failed_requests:
+                        findings.append({
+                            "severity": "error",
+                            "code": "browser_local_resource_failed",
+                            "detail": failed_requests[0][:180],
+                        })
+                    if page_errors:
+                        findings.append({
+                            "severity": "error",
+                            "code": "browser_page_exception",
+                            "detail": page_errors[0][:180],
+                        })
+                    if console_errors:
+                        findings.append({
+                            "severity": "error",
+                            "code": "browser_console_error",
+                            "detail": console_errors[0][:180],
+                        })
+                    context.close()
+                finally:
+                    if browser is not None:
+                        browser.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            server_thread.join(timeout=1)
 
     return {
         "status": "failed" if findings else "passed",
