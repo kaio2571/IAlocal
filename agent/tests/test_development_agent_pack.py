@@ -124,13 +124,14 @@ class DevelopmentAgentPackTests(unittest.TestCase):
         def fake_generate(*args, **kwargs):
             raise AssertionError("generation must not start with an invalid context")
 
-        with self.assertRaisesRegex(RuntimeError, "development_pack_invalid_safe_context"):
+        with self.assertRaises(pack.DevelopmentAgentPackError) as caught:
             pack.run_pack(
                 [{"role": "user", "content": "Crie uma calculadora."}],
                 self.models(),
                 generate=fake_generate,
                 context_window_for_model=lambda _model: 65536,
             )
+        self.assertEqual(caught.exception.details["cause"], "development_pack_invalid_safe_context")
 
     def test_specialist_failure_reports_stage_model_and_original_cause(self):
         def failing_generate(model, messages, **kwargs):
