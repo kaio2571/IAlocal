@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import artifact_runtime_verifier as runtime
+
+
+class ArtifactRuntimeVerifierTests(unittest.TestCase):
+    def test_static_html_does_not_require_browser_runtime(self):
+        files = [{
+            "filename": "index.html",
+            "content": "<!doctype html><html><head><title>Readme</title></head><body>Olá</body></html>",
+        }]
+        self.assertFalse(runtime.runtime_verification_required(files))
+        report = runtime.verify_artifact_bundle(files)
+        self.assertEqual(report["status"], "not_required")
+        self.assertFalse(report["required"])
+
+    def test_interactive_html_requires_browser_runtime(self):
+        files = [{
+            "filename": "index.html",
+            "content": (
+                "<!doctype html><html><head><title>Tool</title></head>"
+                "<body><button id='go'>Run</button><script>document.getElementById('go');</script></body></html>"
+            ),
+        }]
+        self.assertTrue(runtime.runtime_verification_required(files))
+
+    def test_unavailable_browser_runtime_is_explicit_and_fail_closed(self):
+        files = [{
+            "filename": "index.html",
+            "content": (
+                "<!doctype html><html><head><title>Tool</title></head>"
+                "<body><button>Run</button></body></html>"
+            ),
+        }]
+        with mock.patch.object(runtime, "_candidate_python_paths", return_value=[]):
+            report = runtime.verify_artifact_bundle(files)
+        self.assertEqual(report["status"], "unavailable")
+        self.assertTrue(report["required"])
+        merged = runtime.merge_runtime_report({
+            "status": "passed",
+            "error_count": 0,
+            "warning_count": 0,
+            "findings": [],
+            "files": [{"filename": "index.html", "status": "passed", "findings": []}],
+            "checks": {},
+        }, report)
+        self.assertEqual(merged["status"], "failed")
+        self.assertIn(
+            "artifact_browser_verification_unavailable",
+            {item["code"] for item in merged["findings"]},
+        )
+
+    def test_runtime_failure_becomes_a_blocking_artifact_finding(self):
+        static = {
+            "status": "passed",
+            "error_count": 0,
+            "warning_count": 0,
+            "findings": [],
+            "files": [{"filename": "index.html", "status": "passed", "findings": []}],
+            "checks": {},
+        }
+        merged = runtime.merge_runtime_report(static, {
+            "status": "failed",
+            "required": True,
+            "checks": {"calculator_addition_7_plus_8": "failed"},
+            "findings": [{"severity": "error", "code": "calculator_addition_failed"}],
+        })
+        self.assertEqual(merged["status"], "failed")
+        self.assertEqual(merged["error_count"], 1)
+        self.assertIn(
+            "artifact_browser_verification_failed",
+            {item["code"] for item in merged["findings"]},
+        )
+
+    def test_probe_rejects_unsafe_filenames(self):
+        files = [{
+            "filename": "../escape.html",
+            "content": "<!doctype html><html><head></head><body><button>Run</button></body></html>",
+        }]
+        report = runtime.verify_artifact_bundle(
+            files, messages=[{"role": "user", "content": "create an interactive html tool"}]
+        )
+        self.assertEqual(report["status"], "failed")
+        self.assertIn(
+            "browser_probe_invalid_file",
+            {item["code"] for item in report["findings"]},
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
