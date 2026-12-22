@@ -6604,6 +6604,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                                 "specialist": str(stage.get("specialist") or "")[:120],
                                 "role": str(stage.get("role") or "")[:160],
                                 "message": str(stage.get("message") or "Executando especialista.")[:240],
+                                "gpu_snapshot_before": (
+                                    dict(stage["gpu_snapshot_before"])
+                                    if isinstance(stage.get("gpu_snapshot_before"), dict) else None
+                                ),
                                 "gpu_placement": (
                                     dict(stage["gpu_placement"])
                                     if isinstance(stage.get("gpu_placement"), dict) else None
