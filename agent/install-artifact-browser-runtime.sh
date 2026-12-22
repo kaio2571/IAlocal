@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-AI_ROOT="${IALOCAL_AI_ROOT:-$HOME/.local/share/ialocal/AI}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+AGENT_ROOT="$(dirname "$SCRIPT_DIR")"
+if [[ -n "${IALOCAL_AI_ROOT:-}" ]]; then
+  AI_ROOT="$IALOCAL_AI_ROOT"
+elif [[ "$(basename "$SCRIPT_DIR")" == "app" && "$(basename "$AGENT_ROOT")" == "ialocal-agent" ]]; then
+  AI_ROOT="$(dirname "$(dirname "$AGENT_ROOT")")"
+else
+  AI_ROOT="$HOME/.local/share/ialocal/AI"
+fi
 RUNTIME_ROOT="$AI_ROOT/Agents/ialocal-agent/browser-verifier"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 BROWSER_PATH="$RUNTIME_ROOT/browsers"
