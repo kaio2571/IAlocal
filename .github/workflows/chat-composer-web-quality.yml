@@ -23,6 +23,13 @@ on:
       - "tests/chat-composer.browser.py"
       - "tests/llama-runtime-adaptive.browser.py"
       - "tests/model-download-queue.browser.py"
+      - "tests/artifact-runtime-verifier.browser.py"
+      - "agent/artifact_runtime_verifier.py"
+      - "agent/artifact_validator.py"
+      - "agent/development_agent_pack.py"
+      - "agent/tests/test_artifact_runtime_verifier.py"
+      - "agent/tests/test_artifact_bundle_validator.py"
+      - "agent/tests/test_development_agent_pack_files.py"
       - ".github/workflows/chat-composer-web-quality.yml"
   pull_request:
     branches: [main]
@@ -44,6 +51,13 @@ on:
       - "tests/chat-composer.browser.py"
       - "tests/llama-runtime-adaptive.browser.py"
       - "tests/model-download-queue.browser.py"
+      - "tests/artifact-runtime-verifier.browser.py"
+      - "agent/artifact_runtime_verifier.py"
+      - "agent/artifact_validator.py"
+      - "agent/development_agent_pack.py"
+      - "agent/tests/test_artifact_runtime_verifier.py"
+      - "agent/tests/test_artifact_bundle_validator.py"
+      - "agent/tests/test_development_agent_pack_files.py"
       - ".github/workflows/chat-composer-web-quality.yml"
 
 permissions:
@@ -77,6 +91,9 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check playwright==1.57.0
           python -m playwright install --with-deps chromium
+
+      - name: Run isolated generated-artifact Chromium acceptance tests
+        run: python tests/artifact-runtime-verifier.browser.py
 
       - name: Run real Chromium composer smoke tests (V2)
         run: python tests/chat-composer.browser.py
