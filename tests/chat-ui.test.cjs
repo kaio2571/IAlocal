@@ -407,7 +407,7 @@ assert.match(app, /CHAT_MODEL_SWITCH_URL/, "model selection must use the Agent l
 assert.match(app, /event\.error==="development_pack_specialist_failed"&&event\.details/,
   "the five-specialist pack must expose structured failure diagnostics");
 assert.match(app, /details\.cause\|\|details\.cause_type/, "the Chat error must show the model/runtime cause instead of only a generic pack error");
-assert.match(app, /event\\.error==="development_pack_prompt_exceeds_context"&&event\\.details/,
+assert.match(app, /event\.error==="development_pack_prompt_exceeds_context"&&event\.details/,
   "the Chat must explain when a specialist prompt cannot fit the AMCS context window");
 assert.match(app, /estimated_prompt_tokens/,
   "the Chat context-overflow diagnostic must show the measured prompt budget");
