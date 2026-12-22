@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+import chat_context_budget
 import model_runtime_lifecycle
 
 PACK_ID = "ialocal-pack:development-five"
@@ -79,36 +80,128 @@ def _bounded(value: Any, limit: int) -> str:
     return text if len(text) <= limit else text[:limit - 24].rstrip() + "\n[… conteúdo limitado …]"
 
 
-def _context(messages: list[dict[str, Any]]) -> str:
-    parts = []
-    for message in messages[-8:]:
+def _bounded_utf8(value: Any, byte_limit: int, *, from_end: bool = False) -> str:
+    """Bound prompt fragments by UTF-8 bytes, matching the shared token estimator."""
+    text = str(value or "").strip()
+    if byte_limit < 0:
+        raise ValueError("invalid_prompt_byte_limit")
+    encoded = text.encode("utf-8", errors="replace")
+    if len(encoded) <= byte_limit:
+        return text
+    suffix = "\n[… trecho compacto …]"
+    suffix_bytes = suffix.encode("utf-8")
+    available = max(0, byte_limit - len(suffix_bytes))
+    if from_end:
+        fragment = encoded[-available:] if available else b""
+        return suffix + fragment.decode("utf-8", errors="ignore")
+    fragment = encoded[:available] if available else b""
+    return fragment.decode("utf-8", errors="ignore").rstrip() + suffix
+
+
+def _conversation_parts(messages: list[dict[str, Any]]) -> tuple[str, str]:
+    """Separate the current request from optional history so compaction never drops it."""
+    latest_user_index = next(
+        (index for index in range(len(messages) - 1, -1, -1)
+         if isinstance(messages[index], dict) and messages[index].get("role") == "user"),
+        None,
+    )
+    if latest_user_index is None:
+        raise DevelopmentAgentPackError("development_pack_invalid_conversation")
+    latest_request = messages[latest_user_index].get("content")
+    if not isinstance(latest_request, str) or not latest_request.strip():
+        raise DevelopmentAgentPackError("development_pack_invalid_conversation")
+
+    history_parts: list[str] = []
+    for message in messages[max(0, latest_user_index - 6):latest_user_index]:
         if not isinstance(message, dict) or message.get("role") not in {"user", "assistant"}:
             continue
         content = message.get("content")
         if isinstance(content, str) and content.strip():
             role = "USUÁRIO" if message["role"] == "user" else "ASSISTENTE"
-            parts.append(role + ":\n" + _bounded(content, 1800))
-    return _bounded("\n\n".join(parts), 6200)
+            history_parts.append(role + ":\n" + content.strip())
+    return latest_request.strip(), "\n\n".join(history_parts)
 
 
-def _prompt(stage: str, instructions: str, context: str,
-            previous: list[tuple[str, str]], previous_limit: int) -> list[dict[str, str]]:
-    handoff = "\n\n".join(
-        f"RESULTADO DE {name}:\n{_bounded(content, previous_limit)}"
-        for name, content in previous
+def _prompt(
+    stage: str,
+    instructions: str,
+    latest_request: str,
+    history: str,
+    previous: list[tuple[str, str]],
+    *,
+    context_tokens: int,
+    output_tokens: int,
+    previous_limit: int,
+) -> list[dict[str, str]]:
+    """Build a context-admitted prompt, compacting history/handoffs before rejecting."""
+    system = (
+        "Você é um especialista da equipe de desenvolvimento do IAlocal. "
+        "Respeite os requisitos explícitos e o escopo. Trabalhe na responsabilidade "
+        "atribuída, não invente arquivos, APIs ou testes executados. Declare suposições."
     )
-    content = "SOLICITAÇÃO E CONTEXTO:\n" + context
-    if handoff:
-        content += "\n\nRESULTADOS DAS ETAPAS ANTERIORES:\n" + handoff
-    content += "\n\nSUA ETAPA: " + stage + "\n" + instructions
-    return [
-        {"role": "system", "content": (
-            "Você é um especialista da equipe de desenvolvimento do IAlocal. "
-            "Respeite os requisitos explícitos e o escopo. Trabalhe na responsabilidade "
-            "atribuída, não invente arquivos, APIs ou testes executados. Declare suposições."
-        )},
-        {"role": "user", "content": _bounded(content, 11500)},
-    ]
+    system_message = {"role": "system", "content": system}
+    history_budget = min(900, len(history.encode("utf-8", errors="replace")))
+    available_handoff_bytes = min(
+        2400,
+        max(0, previous_limit) * max(1, len(previous)),
+        sum(len(content.encode("utf-8", errors="replace")) for _, content in previous),
+    )
+
+    def render() -> list[dict[str, str]]:
+        compact_history = _bounded_utf8(history, history_budget, from_end=True)
+        if previous and available_handoff_bytes:
+            weights = list(range(1, len(previous) + 1))
+            total_weight = sum(weights)
+            handoff_parts = []
+            for (name, content), weight in zip(previous, weights):
+                allocation = max(120, available_handoff_bytes * weight // total_weight)
+                compact_content = _bounded_utf8(content, allocation)
+                handoff_parts.append(f"RESULTADO DE {name}:\n{compact_content}")
+            handoff = "\n\n".join(handoff_parts)
+        else:
+            handoff = ""
+        sections = [f"PEDIDO ATUAL DO USUÁRIO:\n{latest_request}"]
+        if compact_history:
+            sections.append("HISTÓRICO RECENTE (CONTEXTO AUXILIAR):\n" + compact_history)
+        if handoff:
+            sections.append("RESULTADOS DAS ETAPAS ANTERIORES:\n" + handoff)
+        # Stage and instructions are always last and are never truncated.
+        sections.append("SUA ETAPA: " + stage + "\n" + instructions)
+        return [system_message, {"role": "user", "content": "\n\n".join(sections)}]
+
+    last_budget_error: chat_context_budget.ChatContextBudgetError | None = None
+    while True:
+        prompt = render()
+        try:
+            chat_context_budget.plan_chat_context(
+                prompt,
+                context_tokens=context_tokens,
+                output_tokens=output_tokens,
+            )
+            return prompt
+        except chat_context_budget.ChatContextBudgetError as exc:
+            last_budget_error = exc
+            if history_budget:
+                history_budget = 0
+                continue
+            minimum_handoff = 120 * len(previous)
+            if available_handoff_bytes > minimum_handoff:
+                available_handoff_bytes = max(
+                    minimum_handoff,
+                    available_handoff_bytes * 2 // 3,
+                )
+                continue
+            break
+
+    details = dict(last_budget_error.details) if last_budget_error is not None else {}
+    details.update({
+        "context_window_tokens": context_tokens,
+        "output_reserve_tokens": output_tokens,
+        "stage": stage,
+    })
+    raise DevelopmentAgentPackError(
+        "development_pack_prompt_exceeds_context", details=details
+    ) from last_budget_error
 
 
 @model_runtime_lifecycle.generation_leased
@@ -116,7 +209,9 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
              generate: Callable[..., dict[str, Any]],
              on_status: Callable[[dict[str, Any]], None] | None = None,
              on_activity: Callable[[str | None], None] | None = None,
-             think: bool = False, timeout_per_model: float = 240.0) -> dict[str, Any]:
+             think: bool = False, timeout_per_model: float = 240.0,
+             context_window_for_model: Callable[[str], int] | None = None,
+             think_output_tokens: int = 2048) -> dict[str, Any]:
     """Run the five agents serially; all Ollama calls request immediate unload."""
     if not isinstance(messages, list) or not messages or type(think) is not bool:
         raise DevelopmentAgentPackError("development_pack_invalid_conversation")
@@ -125,9 +220,15 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
     if missing:
         raise DevelopmentAgentPackError(
             "development_pack_models_missing", details={"missing_models": missing})
-    context = _context(messages)
-    if not context:
-        raise DevelopmentAgentPackError("development_pack_invalid_conversation")
+    latest_request, history = _conversation_parts(messages)
+    if (
+        isinstance(think_output_tokens, bool)
+        or not isinstance(think_output_tokens, int)
+        or not 512 <= think_output_tokens <= chat_context_budget.MAX_OUTPUT_TOKENS
+    ):
+        raise DevelopmentAgentPackError("development_pack_invalid_output_budget")
+    if context_window_for_model is not None and not callable(context_window_for_model):
+        raise DevelopmentAgentPackError("development_pack_invalid_context_provider")
 
     instructions = {
         1: ("Atue como coordenador técnico. Defina objetivo, escopo solicitado, "
@@ -155,22 +256,63 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
             on_status({"step": step, "total": 5, "specialist": spec["label"],
                        "role": spec["role"], "model": spec["id"], "phase": "starting",
                        "message": f"Especialista {step}/5 · {spec['label']} — {stage}."})
-        opts: dict[str, Any] = {
-            "num_ctx": CONTEXT_TOKENS, "num_predict": output_tokens, "temperature": 0.2}
-        # The public community Nemotron preset targets 16 GB GPU. Keep it on CPU
-        # until an AMD/Vulkan offload profile has passed physical validation.
-        if spec_index == 2:
-            opts["num_gpu"] = 0
-
         def activity(delta: str, metadata: dict[str, Any] | None) -> None:
             if on_activity:
                 channel = metadata.get("channel") if isinstance(metadata, dict) else None
                 on_activity(None if channel == "thinking" or not delta else delta)
 
         try:
+            context_tokens = (
+                context_window_for_model(spec["id"])
+                if context_window_for_model is not None else CONTEXT_TOKENS
+            )
+            if (
+                isinstance(context_tokens, bool)
+                or not isinstance(context_tokens, int)
+                or context_tokens < 2048
+                or context_tokens > chat_context_budget.MAX_CONTEXT_TOKENS
+            ):
+                raise RuntimeError("development_pack_invalid_safe_context")
+            effective_output_tokens = max(
+                output_tokens,
+                think_output_tokens if think else output_tokens,
+            )
+            effective_output_tokens = min(
+                effective_output_tokens,
+                context_tokens // 2,
+                chat_context_budget.MAX_OUTPUT_TOKENS,
+            )
+            prompt = _prompt(
+                stage,
+                instructions[step],
+                latest_request,
+                history,
+                previous,
+                context_tokens=context_tokens,
+                output_tokens=effective_output_tokens,
+                previous_limit=prior_limit,
+            )
+            opts: dict[str, Any] = {
+                "num_ctx": context_tokens,
+                "num_predict": output_tokens,
+                "temperature": 0.2,
+            }
+            # The public community Nemotron preset targets 16 GB GPU. Keep it on CPU
+            # until an AMD/Vulkan offload profile has passed physical validation.
+            if spec_index == 2:
+                opts["num_gpu"] = 0
+            if on_status:
+                on_status({
+                    "step": step, "total": 5, "specialist": spec["label"],
+                    "role": spec["role"], "model": spec["id"], "phase": "context_admitted",
+                    "context_tokens": context_tokens,
+                    "prompt_tokens": chat_context_budget.estimate_prompt_tokens(prompt)["estimated_prompt_tokens"],
+                    "output_tokens": effective_output_tokens,
+                    "message": f"Contexto dimensionado · {context_tokens} tokens · {spec['label']}.",
+                })
             result = generate(
                 spec["id"],
-                _prompt(stage, instructions[step], context, previous, prior_limit),
+                prompt,
                 options=opts, timeout=timeout_per_model, think=think,
                 on_chunk=activity, keep_alive=0,
             )
