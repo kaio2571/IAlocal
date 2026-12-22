@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 import chat_context_budget
+import gpu_resource_manager
 import model_runtime_lifecycle
 
 PACK_ID = "ialocal-pack:development-five"
@@ -211,7 +212,9 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
              on_activity: Callable[[str | None], None] | None = None,
              think: bool = False, timeout_per_model: float = 240.0,
              context_window_for_model: Callable[[str], int] | None = None,
-             think_output_tokens: int = 2048) -> dict[str, Any]:
+             think_output_tokens: int = 2048,
+             gpu_snapshot_provider: Callable[[], dict[str, Any]] | None = None,
+             after_generate: Callable[[str], dict[str, Any]] | None = None) -> dict[str, Any]:
     """Run the five agents serially; all Ollama calls request immediate unload."""
     if not isinstance(messages, list) or not messages or type(think) is not bool:
         raise DevelopmentAgentPackError("development_pack_invalid_conversation")
@@ -229,6 +232,10 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
         raise DevelopmentAgentPackError("development_pack_invalid_output_budget")
     if context_window_for_model is not None and not callable(context_window_for_model):
         raise DevelopmentAgentPackError("development_pack_invalid_context_provider")
+    if gpu_snapshot_provider is not None and not callable(gpu_snapshot_provider):
+        raise DevelopmentAgentPackError("development_pack_invalid_gpu_snapshot_provider")
+    if after_generate is not None and not callable(after_generate):
+        raise DevelopmentAgentPackError("development_pack_invalid_after_generate")
 
     instructions = {
         1: ("Atue como coordenador técnico. Defina objetivo, escopo solicitado, "
@@ -256,11 +263,18 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
             on_status({"step": step, "total": 5, "specialist": spec["label"],
                        "role": spec["role"], "model": spec["id"], "phase": "starting",
                        "message": f"Especialista {step}/5 · {spec['label']} — {stage}."})
+        sampler = gpu_resource_manager.TelemetrySampler(
+            snapshot_reader=gpu_snapshot_provider or gpu_resource_manager.read_snapshot,
+        )
+        gpu_before = sampler.sample(force=True) or {}
         def activity(delta: str, metadata: dict[str, Any] | None) -> None:
+            sampler.sample()
             if on_activity:
                 channel = metadata.get("channel") if isinstance(metadata, dict) else None
                 on_activity(None if channel == "thinking" or not delta else delta)
 
+        generation_started = False
+        cleanup_attempted = False
         try:
             context_tokens = (
                 context_window_for_model(spec["id"])
@@ -297,20 +311,51 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                 "num_predict": output_tokens,
                 "temperature": 0.2,
             }
-            # The public community Nemotron preset targets 16 GB GPU. Keep it on CPU
-            # until an AMD/Vulkan offload profile has passed physical validation.
-            if spec_index == 2:
-                opts["num_gpu"] = 0
+            # GPU-first: -1 delegates per-request layer placement to Ollama's
+            # current VRAM scheduler instead of pinning any specialist to CPU.
+            gpu_options = gpu_resource_manager.ollama_inference_options(gpu_before)
+            opts.update(gpu_options)
+            generation_started = True
             result = generate(
                 spec["id"],
                 prompt,
                 options=opts, timeout=timeout_per_model, think=think,
-                on_chunk=activity, keep_alive=0,
+                on_chunk=activity, keep_alive="30s" if after_generate is not None else 0,
             )
+            # Capture Ollama's per-model size_vram while the runner is still
+            # resident, then explicitly unload it before the next specialist.
+            sampler.sample(force=True)
+            if after_generate is not None:
+                cleanup_attempted = True
+                placement = after_generate(spec["id"])
+            else:
+                placement = {"available": False, "reason": "placement_probe_not_configured"}
+            if not isinstance(placement, dict):
+                placement = {"available": False, "reason": "invalid_placement_probe"}
+            sampler.sample(force=True)
+            gpu_telemetry = sampler.summary()
+
         except Exception as exc:
+            # A failed generation can still leave an Ollama runner resident.
+            # Release it before aborting the pipeline so the next Chat task is
+            # not forced to compete with a stale specialist allocation.
+            if generation_started and after_generate is not None and not cleanup_attempted:
+                cleanup_attempted = True
+                try:
+                    after_generate(spec["id"])
+                except Exception as unload_exc:
+                    cause = (
+                        " ".join(str(exc).split())[:160]
+                        + " · cleanup: "
+                        + " ".join(str(unload_exc).split())[:80]
+                    )
+                else:
+                    cause = " ".join(str(exc).split())[:240]
+            else:
+                cause = " ".join(str(exc).split())[:240]
             if isinstance(exc, DevelopmentAgentPackError):
                 raise
-            cause = " ".join(str(exc).split())[:240] or type(exc).__name__
+            cause = cause or type(exc).__name__
             raise DevelopmentAgentPackError(
                 "development_pack_specialist_failed",
                 details={
@@ -327,15 +372,40 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                 "development_pack_empty_specialist_response",
                 details={"specialist": spec["label"], "model": spec["id"]})
         previous.append((spec["label"], content))
-        completed.append({"step": step, "specialist": spec["label"],
-                          "role": spec["role"], "model": spec["id"], "status": "completed"})
+        completed.append({
+            "step": step, "specialist": spec["label"], "role": spec["role"],
+            "model": spec["id"], "status": "completed",
+            "gpu_options": gpu_options,
+            "gpu_snapshot_before": gpu_before,
+            "gpu_placement": placement,
+            "gpu_telemetry": gpu_telemetry,
+        })
         if on_status:
+            offload = placement.get("gpu_offload_percent") if placement.get("available") is True else None
+            busy_peak = gpu_telemetry.get("gpu_busy_peak_percent")
+            if isinstance(offload, (int, float)):
+                gpu_message = f" · offload do modelo em VRAM: {offload:.0f}%"
+            elif gpu_before.get("detected") is True:
+                gpu_message = " · GPU-first solicitado; offload real não informado pelo Ollama"
+            else:
+                gpu_message = " · GPU não detectada pelo sysfs; seleção automática do Ollama"
+            vram_peak = gpu_telemetry.get("vram_peak_occupancy_percent")
+            if isinstance(vram_peak, (int, float)):
+                gpu_message += f" · VRAM ocupada no pico: {vram_peak:.0f}%"
+            planned_vram = gpu_before.get("planned_additional_vram_bytes")
+            if isinstance(planned_vram, int) and not isinstance(planned_vram, bool):
+                gpu_message += f" · margem inicial até a meta: {planned_vram / (1024 ** 3):.1f} GiB"
+            if isinstance(busy_peak, (int, float)):
+                gpu_message += f" · atividade GPU no pico: {busy_peak:.0f}%"
             on_status({"step": step, "total": 5, "specialist": spec["label"],
                        "role": spec["role"], "model": spec["id"], "phase": "completed",
-                       "message": f"Etapa {step}/5 concluída · {spec['label']}."})
+                       "gpu_placement": placement, "gpu_telemetry": gpu_telemetry,
+                       "message": f"Etapa {step}/5 concluída · {spec['label']}{gpu_message}."})
     return {
         "model": PACK_ID, "content": previous[-1][1],
         "backend": "IAlocal · Equipe de Desenvolvimento",
         "specialists": completed, "sequential_execution": True,
         "resident_model_limit": 1,
+        "gpu_first_policy": True,
+        "target_vram_occupancy_percent": gpu_resource_manager.TARGET_VRAM_OCCUPANCY_PERCENT,
     }

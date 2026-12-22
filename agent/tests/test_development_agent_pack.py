@@ -56,15 +56,68 @@ class DevelopmentAgentPackTests(unittest.TestCase):
         for index, value in enumerate(("plan", "logic", "ui", "js"), start=1):
             self.assertIn(value, calls[index]["messages"][-1]["content"])
 
-    def test_nemotron_is_cpu_only_until_hardware_profile_is_validated(self):
+    def test_all_five_specialists_request_maximum_gpu_layer_offload(self):
         calls = []
         def fake_generate(model, messages, **kwargs):
             calls.append((model, kwargs["options"]))
             return {"content": "ok"}
-        pack.run_pack([{"role": "user", "content": "Revise."}],
-                      self.models(), generate=fake_generate)
-        options = next(opts for model, opts in calls if model == pack.MODEL_SPECS[2]["id"])
-        self.assertEqual(options["num_gpu"], 0)
+        pack.run_pack(
+            [{"role": "user", "content": "Revise."}],
+            self.models(),
+            generate=fake_generate,
+            gpu_snapshot_provider=lambda: {"detected": True},
+        )
+        expected = [pack.MODEL_SPECS[index]["id"] for index in (4, 3, 0, 1, 2)]
+        self.assertEqual([model for model, _ in calls], expected)
+        self.assertTrue(all(options.get("num_gpu") == -1 for _, options in calls))
+
+    def test_gpu_is_not_forced_when_no_device_is_detected(self):
+        calls = []
+        def fake_generate(model, messages, **kwargs):
+            calls.append(kwargs["options"])
+            return {"content": "ok"}
+        pack.run_pack(
+            [{"role": "user", "content": "Revise."}],
+            self.models(),
+            generate=fake_generate,
+            gpu_snapshot_provider=lambda: {"detected": False},
+        )
+        self.assertTrue(all("num_gpu" not in options for options in calls))
+
+    def test_gpu_placement_and_telemetry_are_attached_to_each_specialist(self):
+        calls = []
+        unloaded = []
+        statuses = []
+        def fake_generate(model, messages, **kwargs):
+            calls.append(kwargs)
+            return {"content": "ok"}
+        def placement(model):
+            unloaded.append(model)
+            return {
+                "available": True, "model": model,
+                "gpu_offload_percent": 82.5, "model_vram_bytes": 4,
+                "model_host_bytes": 1,
+            }
+        result = pack.run_pack(
+            [{"role": "user", "content": "Revise."}],
+            self.models(),
+            generate=fake_generate,
+            on_status=statuses.append,
+            gpu_snapshot_provider=lambda: {
+                "detected": True, "gpu_busy_percent": 73,
+                "vram_used_bytes": 6, "vram_total_bytes": 8,
+            },
+            after_generate=placement,
+        )
+        self.assertEqual(len(unloaded), 5)
+        self.assertEqual([call["keep_alive"] for call in calls], ["30s"] * 5)
+        self.assertEqual([item["gpu_placement"]["gpu_offload_percent"] for item in result["specialists"]], [82.5] * 5)
+        self.assertTrue(all(item["gpu_telemetry"]["sample_count"] >= 2 for item in result["specialists"]))
+        self.assertTrue(all(item["gpu_telemetry"]["vram_peak_occupancy_percent"] == 75.0 for item in result["specialists"]))
+        completed_status = [item for item in statuses if item["phase"] == "completed"]
+        self.assertTrue(all("offload do modelo em VRAM: 82%" in item["message"] for item in completed_status))
+        self.assertTrue(result["gpu_first_policy"])
+        self.assertEqual(result["target_vram_occupancy_percent"], 80)
 
     def test_pipeline_holds_one_lifecycle_lease_across_all_five_specialists(self):
         from model_runtime_lifecycle import state_snapshot

@@ -4135,6 +4135,70 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         self.assertEqual(sent["options"]["num_predict"], 4096)
         self.assertIs(sent["think"], True)
 
+    def test_specialist_placement_is_measured_before_runner_unload(self):
+        model = "gemma4:e4b-it-q4_K_M"
+        payload = {"models": [{
+            "name": model, "size": 8 * 1024**3, "size_vram": 6 * 1024**3,
+        }]}
+        with mock.patch.object(agent, "_local_json_api", return_value=payload) as ps:
+            with mock.patch.object(agent, "_unload_ollama_model") as unload:
+                result = agent._ollama_model_placement_and_unload(model)
+        ps.assert_called_once_with("http://127.0.0.1:11434/api/ps", timeout=1.0)
+        unload.assert_called_once_with(model)
+        self.assertEqual(result["gpu_offload_percent"], 75.0)
+        self.assertEqual(result["host_resident_percent"], 25.0)
+
+    def test_specialist_runner_is_unloaded_even_when_ps_omits_vram_metrics(self):
+        model = "gemma4:e4b-it-q4_K_M"
+        payload = {"models": [{"name": model, "size": 100}]}
+        with mock.patch.object(agent, "_local_json_api", return_value=payload):
+            with mock.patch.object(agent, "_unload_ollama_model") as unload:
+                result = agent._ollama_model_placement_and_unload(model)
+        unload.assert_called_once_with(model)
+        self.assertFalse(result["available"])
+        self.assertEqual(result["reason"], "invalid_ollama_placement")
+
+    def test_specialist_switch_is_blocked_when_ollama_residency_is_unknown(self):
+        model = "gemma4:e4b-it-q4_K_M"
+        with mock.patch.object(agent, "_local_json_api", return_value=None):
+            with mock.patch.object(agent, "_unload_ollama_model") as unload:
+                with self.assertRaisesRegex(RuntimeError, "ollama_ps_unavailable_before_specialist_switch"):
+                    agent._ollama_model_placement_and_unload(model)
+        unload.assert_not_called()
+
+    def test_specialist_cleanup_does_not_reload_model_when_runner_never_became_resident(self):
+        model = "gemma4:e4b-it-q4_K_M"
+        with mock.patch.object(agent, "_local_json_api", return_value={"models": []}):
+            with mock.patch.object(agent, "_unload_ollama_model") as unload:
+                result = agent._ollama_model_placement_and_unload(model)
+        unload.assert_not_called()
+        self.assertFalse(result["available"])
+        self.assertEqual(result["reason"], "model_not_resident")
+
+    def test_ollama_chat_preserves_gpu_layer_offload_option(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({"message": {
+                    "role": "assistant", "thinking": "", "content": "ok"
+                }}).encode()
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "gemma4:e4b-it-q4_K_M"}], True)), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            agent.ollama_chat(
+                "gemma4:e4b-it-q4_K_M",
+                [{"role": "user", "content": "Crie uma página."}],
+                options={
+                    "num_ctx": 4096, "num_predict": 512,
+                    "temperature": 0.2, "num_gpu": -1,
+                },
+            )
+        sent = json.loads(opener.open.call_args.args[0].data.decode("utf-8"))
+        self.assertEqual(sent["options"]["num_gpu"], -1)
+        self.assertGreaterEqual(sent["options"]["num_ctx"], 2048)
+
     def test_ollama_think_parameter_resolves_boolean_capabilities(self):
         metadata = {"thinking": {"values": [False, True], "default": False}}
         self.assertIs(agent._resolve_ollama_think_parameter(metadata, True), True)

@@ -27,7 +27,7 @@ assert.ok(environmentManifest.agent_python_modules.includes("development_agent_p
 assert.ok(installerSource.includes('IALOCAL_AI_ROOT'));
 assert.ok(installerSource.includes('Executors/Ollama/models'));
 assert.ok(installerSource.includes('Providers'));
-for (const module of ["adaptive_token_manager.py", "image_generation.py", "image_model_bridge.py", "model_organization.py", "settings_store.py"]) {
+for (const module of ["adaptive_token_manager.py", "gpu_resource_manager.py", "image_generation.py", "image_model_bridge.py", "model_organization.py", "settings_store.py"]) {
   assert.ok(environmentManifest.agent_python_modules.includes(module),
     "environment manifest must declare imported module: " + module);
 }

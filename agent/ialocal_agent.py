@@ -42,6 +42,7 @@ import artifact_validator
 import artifact_editing
 import gpu_power
 import gpu_fan
+import gpu_resource_manager
 import model_organization
 import media_model_manager
 import voice_install_manager
@@ -79,7 +80,7 @@ import model_runtime_lifecycle
 import launcher_bridge
 import openani_runtime
 
-VERSION = "0.31.68"
+VERSION = "0.31.69"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -1167,6 +1168,27 @@ def _ollama_running_models() -> list[str] | None:
         if isinstance(name, str) and name and name not in names:
             names.append(name)
     return names
+
+
+def _ollama_model_placement_and_unload(model: str) -> dict[str, Any]:
+    """Measure actual VRAM residency from /api/ps, then release the sole runner."""
+    payload = _local_json_api("http://127.0.0.1:11434/api/ps", timeout=1.0)
+    placement = gpu_resource_manager.model_placement(payload, model)
+    entries = payload.get("models") if isinstance(payload, dict) else None
+    if not isinstance(entries, list):
+        # Do not start another specialist without knowing whether this runner
+        # is still resident; an unknown state can silently stack VRAM use.
+        raise RuntimeError("ollama_ps_unavailable_before_specialist_switch")
+    resident = any(
+        isinstance(item, dict)
+        and (item.get("name") or item.get("model")) == model
+        for item in entries
+    )
+    # Unload whenever /api/ps confirms residency, even on older servers that
+    # omit size_vram and therefore cannot provide placement telemetry.
+    if resident:
+        _unload_ollama_model(model)
+    return placement
 
 
 def _ollama_server_memory_settings() -> dict[str, Any]:
@@ -6582,6 +6604,18 @@ class AgentHandler(BaseHTTPRequestHandler):
                                 "specialist": str(stage.get("specialist") or "")[:120],
                                 "role": str(stage.get("role") or "")[:160],
                                 "message": str(stage.get("message") or "Executando especialista.")[:240],
+                                "gpu_snapshot_before": (
+                                    dict(stage["gpu_snapshot_before"])
+                                    if isinstance(stage.get("gpu_snapshot_before"), dict) else None
+                                ),
+                                "gpu_placement": (
+                                    dict(stage["gpu_placement"])
+                                    if isinstance(stage.get("gpu_placement"), dict) else None
+                                ),
+                                "gpu_telemetry": (
+                                    dict(stage["gpu_telemetry"])
+                                    if isinstance(stage.get("gpu_telemetry"), dict) else None
+                                ),
                             })
 
                         def specialist_activity(_delta: str | None) -> None:
@@ -6597,6 +6631,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                             timeout_per_model=max(240.0, think_timeout),
                             context_window_for_model=ollama_attachment_context_window,
                             think_output_tokens=int(_active_think_profile(think)["output_tokens"]),
+                            gpu_snapshot_provider=gpu_resource_manager.read_snapshot,
+                            after_generate=_ollama_model_placement_and_unload,
                         )
                         final_content = str(result.get("content") or "")
                         if final_content:
