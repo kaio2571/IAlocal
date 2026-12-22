@@ -381,13 +381,16 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
             offload = placement.get("gpu_offload_percent") if placement.get("available") is True else None
             busy_peak = gpu_telemetry.get("gpu_busy_peak_percent")
             if isinstance(offload, (int, float)):
-                gpu_message = f" · VRAM do modelo: {offload:.0f}%"
+                gpu_message = f" · offload do modelo em VRAM: {offload:.0f}%"
             elif gpu_before.get("detected") is True:
                 gpu_message = " · GPU-first solicitado; offload real não informado pelo Ollama"
             else:
                 gpu_message = " · GPU não detectada pelo sysfs; seleção automática do Ollama"
+            vram_peak = gpu_telemetry.get("vram_peak_occupancy_percent")
+            if isinstance(vram_peak, (int, float)):
+                gpu_message += f" · VRAM ocupada no pico: {vram_peak:.0f}%"
             if isinstance(busy_peak, (int, float)):
-                gpu_message += f" · pico de atividade GPU {busy_peak:.0f}%"
+                gpu_message += f" · atividade GPU no pico: {busy_peak:.0f}%"
             on_status({"step": step, "total": 5, "specialist": spec["label"],
                        "role": spec["role"], "model": spec["id"], "phase": "completed",
                        "gpu_placement": placement, "gpu_telemetry": gpu_telemetry,
