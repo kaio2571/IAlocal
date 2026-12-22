@@ -458,7 +458,8 @@ def prefers_single_html_output(messages: list[dict[str, Any]]) -> bool:
     ))
     explicit_single_html = bool(re.search(
         r"\b(?:um|uma|1)\s+unico\s+(?:html|arquivo\s+html|ficheiro\s+html)\b"
-        r"|\b(?:single|one)[ -]file\s+html\b|\bunico\s+arquivo\s+html\b",
+        r"|\b(?:single|one)[ -]file\s+html\b|\bunico\s+arquivo\s+html\b"
+        r"|\b(?:single|one)\s+(?:index\.)?html\b",
         normalized,
     ))
     return (small_tool and web_request or explicit_single_html) and not explicit_multiple
