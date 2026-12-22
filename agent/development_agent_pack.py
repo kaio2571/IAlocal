@@ -420,6 +420,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
         )
     previous: list[tuple[str, str]] = []
     completed: list[dict[str, Any]] = []
+    structured_result: dict[str, Any] | None = None
     for step, (spec_index, stage, output_tokens, prior_limit) in enumerate(_PIPELINE, 1):
         spec = MODEL_SPECS[spec_index]
         if on_status:
@@ -454,6 +455,8 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                 output_tokens,
                 think_output_tokens if think else output_tokens,
             )
+            if structured_output_schema is not None and step == 5:
+                effective_output_tokens = max(effective_output_tokens, structured_output_tokens)
             effective_output_tokens = min(
                 effective_output_tokens,
                 context_tokens // 2,
@@ -468,10 +471,11 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                 context_tokens=context_tokens,
                 output_tokens=effective_output_tokens,
                 previous_limit=prior_limit,
+                handoff_max_bytes=6500 if structured_output_schema is not None and step == 5 else 2400,
             )
             opts: dict[str, Any] = {
                 "num_ctx": context_tokens,
-                "num_predict": output_tokens,
+                "num_predict": effective_output_tokens,
                 "temperature": 0.2,
             }
             # GPU-first: -1 delegates per-request layer placement to Ollama's
@@ -479,12 +483,16 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
             gpu_options = gpu_resource_manager.ollama_inference_options(gpu_before)
             opts.update(gpu_options)
             generation_started = True
-            result = generate(
-                spec["id"],
-                prompt,
-                options=opts, timeout=timeout_per_model, think=think,
-                on_chunk=activity, keep_alive="30s" if after_generate is not None else 0,
-            )
+            generation_kwargs: dict[str, Any] = {
+                "options": opts,
+                "timeout": timeout_per_model,
+                "think": think,
+                "on_chunk": activity,
+                "keep_alive": "30s" if after_generate is not None else 0,
+            }
+            if structured_output_schema is not None and step == 5:
+                generation_kwargs["format_schema"] = structured_output_schema
+            result = generate(spec["id"], prompt, **generation_kwargs)
             # Capture Ollama's per-model size_vram while the runner is still
             # resident, then explicitly unload it before the next specialist.
             sampler.sample(force=True)
