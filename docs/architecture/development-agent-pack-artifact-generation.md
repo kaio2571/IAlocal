@@ -43,7 +43,8 @@ O relatório distingue erros e avisos. Erros bloqueiam; avisos são apresentados
 HTML com JavaScript ou controles interativos requer o runtime de navegador. O instalador principal não baixa Chromium automaticamente; isso mantém instalação e consumo de armazenamento explícitos. Preparar o ambiente isolado no usuário que executa o Agent:
 
 ```bash
-AI_ROOT="${IALOCAL_AI_ROOT:-$HOME/.local/share/ialocal/AI}"
+# Use o caminho do Workspace de IA mostrado pelo instalador do Agent.
+AI_ROOT="/caminho/do/Workspace-de-IA"
 bash "$AI_ROOT/Agents/ialocal-agent/app/install-artifact-browser-runtime.sh"
 ```
 
