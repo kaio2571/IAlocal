@@ -2640,6 +2640,17 @@ def _validate_chat_file_release(
     if not isinstance(files, list) or not files:
         raise RuntimeError("chat_artifact_release_gate_empty_bundle")
     require_single_html = artifact_validator.prefers_single_html_output(messages)
+    require_single_file = (
+        artifact_validator.single_file_output_requested(messages) or require_single_html
+    )
+    if require_single_file and len(files) != 1:
+        error = RuntimeError("chat_artifact_single_file_contract_violated")
+        error.details = {
+            "expected_file_count": 1,
+            "actual_file_count": len(files),
+            "artifact_contract": "single_index_html" if require_single_html else "single_file",
+        }
+        raise error
     report = artifact_validator.validate_artifact_bundle(
         files, require_single_html=require_single_html
     )
@@ -2661,7 +2672,11 @@ def _validate_chat_file_release(
         "agent_version": VERSION,
         "route": route,
         "pipeline": pipeline,
-        "artifact_contract": "single_index_html" if require_single_html else "bundle",
+        "artifact_contract": (
+            "single_index_html" if require_single_html
+            else "single_file" if require_single_file
+            else "bundle"
+        ),
         "release_gate": "all_required_checks_passed",
     }
     return result
