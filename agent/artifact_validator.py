@@ -429,7 +429,58 @@ def _safe_local_asset_name(value: str) -> str | None:
     return name.casefold() if name else None
 
 
-def validate_artifact_bundle(files: list[dict[str, str]]) -> dict[str, Any]:
+def prefers_single_html_output(messages: list[dict[str, Any]]) -> bool:
+    """Choose one self-contained HTML for small browser tools unless files are explicitly split."""
+    latest = next(
+        (
+            item.get("content", "")
+            for item in reversed(messages)
+            if isinstance(item, dict) and item.get("role") == "user"
+            and isinstance(item.get("content"), str)
+        ),
+        "",
+    )
+    normalized = unicodedata.normalize("NFKD", latest).casefold()
+    normalized = "".join(char for char in normalized if not unicodedata.combining(char))
+    explicit_multiple = bool(re.search(
+        r"\b(?:tres|3|varios|multiplos|separados|multiple|separate)\s+arquivos?\b"
+        r"|\barquivos?\s+separados\b|\bmultiple\s+files\b|\bseparate\s+files\b",
+        normalized,
+    ))
+    small_tool = bool(re.search(
+        r"\b(?:calculadora|calculator|conversor|cronometro|timer|contador)\b",
+        normalized,
+    ))
+    web_request = bool(re.search(
+        r"\b(?:html|pagina\s+web|site\s+simples|ferramenta\s+web|web\s+app)\b",
+        normalized,
+    ))
+    return small_tool and web_request and not explicit_multiple
+
+
+def artifact_validation_is_acceptable(report: Any) -> bool:
+    """Fail closed unless the bundle validator returned a complete, error-free report."""
+    if not isinstance(report, dict):
+        return False
+    if report.get("status") not in {"passed", "passed_with_warnings"}:
+        return False
+    if type(report.get("error_count")) is not int or report["error_count"] != 0:
+        return False
+    findings = report.get("findings")
+    files = report.get("files")
+    if not isinstance(findings, list) or not isinstance(files, list) or not files:
+        return False
+    if any(not isinstance(item, dict) or item.get("severity") == "error" for item in findings):
+        return False
+    for item in files:
+        if not isinstance(item, dict) or item.get("status") not in {"passed", "passed_with_warnings"}:
+            return False
+    return True
+
+
+def validate_artifact_bundle(
+    files: list[dict[str, str]], *, require_single_html: bool = False
+) -> dict[str, Any]:
     """Validate generated files as one deliverable, including cross-file contracts."""
     if not isinstance(files, list) or not files:
         return {
@@ -468,6 +519,22 @@ def validate_artifact_bundle(files: list[dict[str, str]]) -> dict[str, Any]:
 
     per_file: list[dict[str, Any]] = []
     bundle_findings: list[dict[str, str]] = []
+    if require_single_html:
+        if len(normalized) != 1:
+            bundle_findings.append({
+                "severity": "error",
+                "code": "single_html_contract_violated",
+                "detail": "expected_exactly_one_file",
+            })
+        elif (
+            Path(normalized[0]["filename"]).name.casefold() != "index.html"
+            or Path(normalized[0]["filename"]).suffix.casefold() not in {".html", ".htm"}
+        ):
+            bundle_findings.append({
+                "severity": "error",
+                "code": "single_html_contract_violated",
+                "detail": "expected_index_html",
+            })
     html_inspectors: list[_BundleHTMLInspector] = []
     referenced_assets: set[str] = set()
     js_files: list[tuple[str, str]] = []
@@ -477,7 +544,8 @@ def validate_artifact_bundle(files: list[dict[str, str]]) -> dict[str, Any]:
         r"(?is)<!--\s*(?:\.\.\.|…|todo\b|fixme\b|adicionar\b|implementar\b|outros\b)",
         r"(?is)/\*\s*(?:\.\.\.|…|todo\b|fixme\b|adicionar\b|implementar\b|outros\b)",
         r"(?im)^\s*//\s*(?:\.\.\.|…|todo\b|fixme\b|adicionar\b|implementar\b|outros\b)",
-        r"(?i)(?:\.\.\.|…)\s*(?:outros\s+(?:botoes|elementos|itens|arquivos)|more\s+items|remaining\s+code)",
+        r"(?im)^\s*//.*(?:l[oó]gica(?:\s+de)?\s+(?:c[aá]lculo|implementa[cç][aã]o)\s*(?:\.{2,}|…)|(?:implement|adicionar|completar)\s+(?:a\s+)?(?:l[oó]gica|fun[cç][aã]o|c[oó]digo)\s*(?:\.{2,}|…))",
+        r"(?i)(?:\.{3,}|…)\\s*(?:outros\s+(?:botoes|elementos|itens|arquivos)|more\s+items|remaining\s+code)",
     )
 
     for item in normalized:
