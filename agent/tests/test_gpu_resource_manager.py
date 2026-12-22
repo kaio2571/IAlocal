@@ -73,6 +73,15 @@ class GpuResourceManagerTests(unittest.TestCase):
         self.assertFalse(result["available"])
         self.assertEqual(result["reason"], "model_not_resident")
 
+    def test_sampler_treats_telemetry_failure_as_unavailable_without_raising(self):
+        sampler = gpu.TelemetrySampler(
+            snapshot_reader=lambda: (_ for _ in ()).throw(PermissionError("sysfs denied")),
+        )
+        result = sampler.sample(force=True)
+        self.assertFalse(result["detected"])
+        self.assertEqual(result["telemetry_error"], "PermissionError")
+        self.assertEqual(sampler.summary()["sample_count"], 1)
+
     def test_sampler_throttles_reads_and_computes_peak_and_mean(self):
         now = [0.0]
         snapshots = [
