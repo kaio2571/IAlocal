@@ -167,7 +167,7 @@ def inspect_html_preview(content: str) -> dict[str, Any]:
     }
 
 
-def _js_syntax_check(source: str) -> dict[str, Any]:
+def _js_syntax_check(source: str, *, module: bool = True) -> dict[str, Any]:
     node = shutil.which("node")
     if not node:
         return {"status": "skipped", "reason": "node_unavailable"}
@@ -175,13 +175,19 @@ def _js_syntax_check(source: str) -> dict[str, Any]:
         path = Path(temp) / "generated.js"
         path.write_text(source, encoding="utf-8")
         try:
-            # Parse browser code as an ES module, not inside Node's CommonJS wrapper.
-            # This rejects illegal top-level return statements.
-            result = subprocess.run(
-                [node, "--input-type=module", "--check", "-"],
-                input=source, capture_output=True, text=True,
-                timeout=5, check=False,
-            )
+            if module:
+                # Browser JS is parsed as a module to reject illegal top-level returns.
+                result = subprocess.run(
+                    [node, "--input-type=module", "--check", "-"],
+                    input=source, capture_output=True, text=True,
+                    timeout=5, check=False,
+                )
+            else:
+                # Explicit .cjs artifacts retain Node's CommonJS wrapper semantics.
+                result = subprocess.run(
+                    [node, "--check", str(path)],
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
         except (OSError, subprocess.TimeoutExpired):
             return {"status": "skipped", "reason": "validator_timeout"}
     if result.returncode:
@@ -253,7 +259,10 @@ def validate_artifact(filename: str, language: str, content: str) -> dict[str, A
         if re.search(r"(?i)lorem ipsum|coming soon|placeholder content|implement this function", content):
             findings.append({"severity": "warning", "code": "placeholder_content"})
     elif lang in {"javascript", "js", "mjs", "cjs"} or suffix in {".js", ".mjs", ".cjs"}:
-        check = _js_syntax_check(content)
+        check = _js_syntax_check(
+            content,
+            module=not (lang == "cjs" or suffix == ".cjs"),
+        )
         checks["syntax"] = check["status"]
         if check["status"] == "failed":
             findings.append({"severity": "error", "code": "javascript_syntax_error", "detail": check.get("message", "")})
