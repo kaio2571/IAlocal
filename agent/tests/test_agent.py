@@ -787,6 +787,77 @@ class OllamaChatTests(unittest.TestCase):
             "unsupported_llama_cpp",
         )
 
+    def test_chat_artifact_release_gate_blocks_missing_browser_runtime(self):
+        messages = [{"role": "user", "content": "Crie uma ferramenta interativa em HTML."}]
+        result = {
+            "summary": "Ferramenta.",
+            "files": [{
+                "filename": "index.html",
+                "language": "html",
+                "content": """<!doctype html><html><head><title>Tool</title></head>
+<body><button id="go">Run</button>
+<script>document.getElementById("go").addEventListener("click", () => {
+  document.body.dataset.ready = "1";
+});</script></body></html>""",
+            }],
+        }
+        unavailable = {
+            "status": "unavailable",
+            "required": True,
+            "findings": [{"severity": "error", "code": "browser_verifier_unavailable"}],
+        }
+        with mock.patch.object(
+            agent.artifact_runtime_verifier,
+            "verify_artifact_bundle",
+            return_value=unavailable,
+        ):
+            with self.assertRaises(RuntimeError) as caught:
+                agent._validate_chat_file_release(
+                    result, messages, pipeline="development_five", route="/v1/chat/files/stream"
+                )
+        self.assertEqual(str(caught.exception), "chat_artifact_browser_verifier_unavailable")
+        self.assertEqual(caught.exception.details["status"], "failed")
+
+    def test_chat_artifact_release_gate_records_verified_pipeline(self):
+        messages = [{"role": "user", "content": "Crie uma ferramenta interativa em HTML."}]
+        result = {
+            "summary": "Ferramenta.",
+            "files": [{
+                "filename": "index.html",
+                "language": "html",
+                "content": """<!doctype html><html><head><title>Tool</title></head>
+<body><button id="go">Run</button>
+<script>document.getElementById("go").addEventListener("click", () => {
+  document.body.dataset.ready = "1";
+});</script></body></html>""",
+            }],
+        }
+        passed = {
+            "status": "passed",
+            "required": True,
+            "browser": "Chromium",
+            "checks": {"document_loaded": True},
+            "findings": [],
+            "files_sha256": "a" * 64,
+        }
+        with mock.patch.object(
+            agent.artifact_runtime_verifier,
+            "verify_artifact_bundle",
+            return_value=passed,
+        ):
+            released = agent._validate_chat_file_release(
+                result, messages, pipeline="development_five", route="/v1/chat/files/stream"
+            )
+        self.assertEqual(
+            released["generation_trace"]["pipeline"],
+            "development_five",
+        )
+        self.assertEqual(
+            released["generation_trace"]["release_gate"],
+            "all_required_checks_passed",
+        )
+        self.assertEqual(released["validation"]["runtime"]["status"], "passed")
+
     def test_chat_files_enforces_single_file_schema_and_sanitizes_file_names(self):
         generated = {
             "summary": "Jogo pronto.",
