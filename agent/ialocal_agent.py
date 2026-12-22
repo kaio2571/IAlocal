@@ -2639,10 +2639,7 @@ def _validate_chat_file_release(
     files = result.get("files")
     if not isinstance(files, list) or not files:
         raise RuntimeError("chat_artifact_release_gate_empty_bundle")
-    require_single_html = (
-        artifact_validator.prefers_single_html_output(messages)
-        or _single_file_requested(messages)
-    )
+    require_single_html = artifact_validator.prefers_single_html_output(messages)
     report = artifact_validator.validate_artifact_bundle(
         files, require_single_html=require_single_html
     )
@@ -2671,22 +2668,8 @@ def _validate_chat_file_release(
 
 
 def _single_file_requested(messages: list[dict[str, str]]) -> bool:
-    """Detect explicit one-file constraints in the latest user request."""
-    latest = next(
-        (item.get("content", "") for item in reversed(messages)
-         if isinstance(item, dict) and item.get("role") == "user"),
-        "",
-    )
-    normalized = unicodedata.normalize("NFKD", latest).casefold()
-    normalized = "".join(char for char in normalized if not unicodedata.combining(char))
-    patterns = (
-        r"\b(?:um|uma|1)\s+unico\s+(?:arquivo|ficheiro|html|documento|file)\b",
-        r"\b(?:apenas|somente|so)\s+(?:um|uma|1)\s+(?:arquivo|ficheiro|file)\b",
-        r"\b(?:arquivo|ficheiro)\s+unico\b",
-        r"\b(?:single|one)[ -]file\b",
-        r"\bone\s+single\s+file\b",
-    )
-    return any(re.search(pattern, normalized) for pattern in patterns)
+    """Use the shared explicit one-file contract for any requested language."""
+    return artifact_validator.single_file_output_requested(messages)
 
 
 def ollama_chat_files(
@@ -2733,9 +2716,9 @@ def ollama_chat_files(
     if normalized_messages[-1]["role"] != "user":
         raise ValueError("last_message_must_be_user")
 
+    single_html_request = _prefers_single_html_file(normalized_messages)
     single_file_request = (
-        _single_file_requested(normalized_messages)
-        or _prefers_single_html_file(normalized_messages)
+        _single_file_requested(normalized_messages) or single_html_request
     )
     output_schema = FILE_OUTPUT_SCHEMA
     if single_file_request:
@@ -2819,13 +2802,13 @@ def ollama_chat_files(
         clean_language = re.sub(r"[^A-Za-z0-9_+#.-]", "", language.lower())[:24] or "text"
         files.append({"filename": safe_name, "language": clean_language, "content": content})
 
-    if single_file_request:
+    if single_html_request:
         if not files[0]["filename"].lower().endswith((".html", ".htm")):
             raise RuntimeError("ollama_single_file_must_be_html")
         files[0]["filename"] = "index.html"
         files[0]["language"] = "html"
     validation = artifact_validator.validate_artifact_bundle(
-        files, require_single_html=single_file_request
+        files, require_single_html=single_html_request
     )
     if not artifact_validator.artifact_validation_is_acceptable(validation):
         error = RuntimeError("ollama_artifact_bundle_validation_failed")
@@ -2838,6 +2821,7 @@ def ollama_chat_files(
         "files": files,
         "file_count": len(files),
         "single_file": single_file_request,
+        "single_html": single_html_request,
         "thinking": result.get("thinking", ""),
         "prompt_eval_count": result.get("prompt_eval_count", 0),
         "eval_count": result.get("eval_count", 0),
