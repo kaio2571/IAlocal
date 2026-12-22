@@ -47,7 +47,7 @@ AI_ROOT="${IALOCAL_AI_ROOT:-$HOME/.local/share/ialocal/AI}"
 bash "$AI_ROOT/Agents/ialocal-agent/app/install-artifact-browser-runtime.sh"
 ```
 
-O script cria um ambiente virtual em `Agents/ialocal-agent/browser-verifier`, instala `playwright==1.57.0` e baixa Chromium nesse diretório. Não instala pacotes do sistema, não usa sudo e não altera modelos ou arquivos do usuário. Caso as bibliotecas do sistema necessárias ao Chromium estejam ausentes, a instalação termina com erro explicativo. Reiniciar o Agent após a instalação.
+Execute o comando com o mesmo usuário não-root que executa o serviço Agent (não use `sudo`). O script cria um ambiente virtual em `Agents/ialocal-agent/browser-verifier`, instala `playwright==1.57.0` e baixa Chromium nesse diretório. Não instala pacotes do sistema, não usa sudo e não altera modelos ou arquivos do usuário. Caso as bibliotecas do sistema necessárias ao Chromium estejam ausentes, a instalação termina com erro explicativo. Reiniciar o Agent após a instalação.
 
 O verificador:
 - procura primeiro o Python dedicado e depois o Python do Agent/ambiente configurado;
