@@ -2610,25 +2610,54 @@ def _safe_generated_filename(value: str, language: str, index: int) -> str:
 
 
 def _prefers_single_html_file(messages: list[dict[str, str]]) -> bool:
-    """Prefer a self-contained HTML for small browser tools unless multiple files are explicit."""
-    latest = next(
-        (item.get("content", "") for item in reversed(messages)
-         if isinstance(item, dict) and item.get("role") == "user"),
-        "",
+    """Use the shared artifact contract so every Ollama route applies the same intent."""
+    return artifact_validator.prefers_single_html_output(messages)
+
+
+def _resolve_chat_file_generation_pipeline(model: Any, is_files: bool) -> str:
+    """Resolve the actual file-generation pipeline before entering the streaming route."""
+    if not is_files:
+        return "chat"
+    if model == development_agent_pack.PACK_ID:
+        return "development_five"
+    if isinstance(model, str) and model.startswith("llama.cpp:"):
+        return "unsupported_llama_cpp"
+    if isinstance(model, str) and model.startswith(rustingstrata_runtime.MODEL_PREFIX):
+        return "unsupported_rustingstrata"
+    if not isinstance(model, str) or not model.strip():
+        return "invalid_model"
+    return "single_model_ollama"
+
+
+def _validate_chat_file_release(
+    result: Any, messages: list[dict[str, Any]], *, pipeline: str, route: str
+) -> dict[str, Any]:
+    """Independent final release gate shared by the pack, single-model and edit paths."""
+    if not isinstance(result, dict):
+        raise RuntimeError("chat_artifact_release_gate_invalid_result")
+    files = result.get("files")
+    if not isinstance(files, list) or not files:
+        raise RuntimeError("chat_artifact_release_gate_empty_bundle")
+    require_single_html = (
+        artifact_validator.prefers_single_html_output(messages)
+        or _single_file_requested(messages)
     )
-    normalized = unicodedata.normalize("NFKD", latest).casefold()
-    normalized = "".join(char for char in normalized if not unicodedata.combining(char))
-    explicit_multiple = any(term in normalized for term in (
-        "tres arquivos", "varios arquivos", "multiplos arquivos",
-        "arquivos separados", "multiple files", "separate files",
-    ))
-    small_tool = any(term in normalized for term in (
-        "calculadora", "calculator", "conversor", "cronometro", "timer", "contador",
-    ))
-    web_request = any(term in normalized for term in (
-        "html", "pagina web", "site simples", "ferramenta web", "web app",
-    ))
-    return small_tool and web_request and not explicit_multiple
+    report = artifact_validator.validate_artifact_bundle(
+        files, require_single_html=require_single_html
+    )
+    if not artifact_validator.artifact_validation_is_acceptable(report):
+        error = RuntimeError("chat_artifact_release_gate_failed")
+        error.details = report
+        raise error
+    result["validation"] = report
+    result["generation_trace"] = {
+        "agent_version": VERSION,
+        "route": route,
+        "pipeline": pipeline,
+        "artifact_contract": "single_index_html" if require_single_html else "bundle",
+        "release_gate": "static_validation_passed",
+    }
+    return result
 
 
 def _single_file_requested(messages: list[dict[str, str]]) -> bool:
@@ -2780,8 +2809,15 @@ def ollama_chat_files(
         clean_language = re.sub(r"[^A-Za-z0-9_+#.-]", "", language.lower())[:24] or "text"
         files.append({"filename": safe_name, "language": clean_language, "content": content})
 
-    validation = artifact_validator.validate_artifact_bundle(files)
-    if validation.get("status") == "failed":
+    if single_file_request:
+        if not files[0]["filename"].lower().endswith((".html", ".htm")):
+            raise RuntimeError("ollama_single_file_must_be_html")
+        files[0]["filename"] = "index.html"
+        files[0]["language"] = "html"
+    validation = artifact_validator.validate_artifact_bundle(
+        files, require_single_html=single_file_request
+    )
+    if not artifact_validator.artifact_validation_is_acceptable(validation):
         error = RuntimeError("ollama_artifact_bundle_validation_failed")
         error.details = validation
         raise error
@@ -2791,6 +2827,7 @@ def ollama_chat_files(
         "summary": summary.strip()[:4000] or f"{len(files)} arquivo(s) gerado(s).",
         "files": files,
         "file_count": len(files),
+        "single_file": single_file_request,
         "thinking": result.get("thinking", ""),
         "prompt_eval_count": result.get("prompt_eval_count", 0),
         "eval_count": result.get("eval_count", 0),
