@@ -688,6 +688,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                 "file_count": len(artifact_files),
                 "validation": artifact_validation,
                 "single_file": single_file_output,
+                "single_html": single_html_output,
                 "repair_attempted": repair_attempted,
             }
             content = structured_result["summary"]
