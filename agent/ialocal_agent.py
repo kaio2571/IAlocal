@@ -2609,6 +2609,30 @@ def _safe_generated_filename(value: str, language: str, index: int) -> str:
     return raw
 
 
+def _prefers_single_html_file(messages: list[dict[str, str]]) -> bool:
+    """Prefer a self-contained HTML for small browser tools unless multiple files are explicit."""
+    latest = next(
+        (item.get("content", "") for item in reversed(messages)
+         if isinstance(item, dict) and item.get("role") == "user"),
+        "",
+    )
+    normalized = unicodedata.normalize("NFKD", latest).casefold()
+    normalized = "".join(char for char in normalized if not unicodedata.combining(char))
+    explicit_multiple = bool(re.search(
+        r"\\b(?:tres|varios|varias|multiplos|multiplas|separados|separadas|multiple|separate)\\s+(?:arquivos|ficheiros|files)\\b",
+        normalized,
+    ))
+    small_tool = bool(re.search(
+        r"\\b(?:calculadora|calculator|conversor|cronometro|timer|contador|cronometro)\\b",
+        normalized,
+    ))
+    web_request = bool(re.search(
+        r"\\b(?:html|pagina web|site simples|ferramenta web|web app)\\b",
+        normalized,
+    ))
+    return small_tool and web_request and not explicit_multiple
+
+
 def _single_file_requested(messages: list[dict[str, str]]) -> bool:
     """Detect explicit one-file constraints in the latest user request."""
     latest = next(
@@ -2672,7 +2696,10 @@ def ollama_chat_files(
     if normalized_messages[-1]["role"] != "user":
         raise ValueError("last_message_must_be_user")
 
-    single_file_request = _single_file_requested(normalized_messages)
+    single_file_request = (
+        _single_file_requested(normalized_messages)
+        or _prefers_single_html_file(normalized_messages)
+    )
     output_schema = FILE_OUTPUT_SCHEMA
     if single_file_request:
         output_schema = {
@@ -2755,6 +2782,12 @@ def ollama_chat_files(
         clean_language = re.sub(r"[^A-Za-z0-9_+#.-]", "", language.lower())[:24] or "text"
         files.append({"filename": safe_name, "language": clean_language, "content": content})
 
+    validation = artifact_validator.validate_artifact_bundle(files)
+    if validation.get("status") == "failed":
+        error = RuntimeError("ollama_artifact_bundle_validation_failed")
+        error.details = validation
+        raise error
+
     return {
         "model": model,
         "summary": summary.strip()[:4000] or f"{len(files)} arquivo(s) gerado(s).",
@@ -2769,7 +2802,7 @@ def ollama_chat_files(
         "prompt_eval_duration_ns": result.get("prompt_eval_duration_ns", 0),
         "eval_duration_ns": result.get("eval_duration_ns", 0),
         "context_plan": result.get("context_plan", {}),
-        "validation": artifact_validator.validate_artifacts(files),
+        "validation": validation,
     }
 
 
@@ -6492,8 +6525,14 @@ class AgentHandler(BaseHTTPRequestHandler):
                 if is_files:
                     received_chars = 0
                     guard = generation_guard.GenerationGuard(
-                        max_seconds=float(think_profile["max_seconds"]) if think else 600.0,
-                        idle_seconds=float(think_profile["idle_seconds"]) if think else 90.0,
+                        max_seconds=(
+                            max(1800.0, float(think_profile["max_seconds"])) if is_agent_pack
+                            else float(think_profile["max_seconds"]) if think else 600.0
+                        ),
+                        idle_seconds=(
+                            max(180.0, float(think_profile["idle_seconds"])) if is_agent_pack
+                            else float(think_profile["idle_seconds"]) if think else 90.0
+                        ),
                     )
                     def progress(amount: int) -> None:
                         nonlocal received_chars
