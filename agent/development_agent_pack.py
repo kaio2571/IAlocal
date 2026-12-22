@@ -586,7 +586,48 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                     }
                 return payload["summary"].strip()[:4000], files, report
 
-            artifact_summary, artifact_files, artifact_validation = parse_artifact_result(result)
+            def parse_artifact_for_repair(
+                raw_result: dict[str, Any]
+            ) -> tuple[str, list[dict[str, str]], dict[str, Any]]:
+                try:
+                    return parse_artifact_result(raw_result)
+                except DevelopmentAgentPackError as exc:
+                    repairable_errors = {
+                        "development_pack_artifact_json_invalid",
+                        "development_pack_artifact_payload_invalid",
+                        "development_pack_single_file_contract_failed",
+                        "development_pack_artifact_empty",
+                        "development_pack_artifacts_too_large",
+                        "development_pack_artifact_duplicate_name",
+                        "development_pack_single_file_must_be_html",
+                        "development_pack_invalid_single_html_contract",
+                    }
+                    if exc.code not in repairable_errors:
+                        raise
+                    detail = {
+                        "code": exc.code,
+                        "details": exc.details if isinstance(exc.details, dict) else {},
+                    }
+                    finding = {
+                        "severity": "error",
+                        "code": "artifact_output_contract_invalid",
+                        "detail": json.dumps(detail, ensure_ascii=False, default=str)[:1600],
+                    }
+                    return "", [], {
+                        "status": "failed",
+                        "error_count": 1,
+                        "warning_count": 0,
+                        "findings": [finding],
+                        "files": [{
+                            "filename": "<structured-output>",
+                            "status": "failed",
+                            "findings": [finding],
+                        }],
+                        "checks": {"structured_output": "failed"},
+                        "parse_error": detail,
+                    }
+
+            artifact_summary, artifact_files, artifact_validation = parse_artifact_for_repair(result)
             repair_attempted = False
             if not artifact_validator.artifact_validation_is_acceptable(artifact_validation):
                 repair_attempted = True
@@ -672,7 +713,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                         ) from exc
                 sampler.sample(force=True)
                 result = repaired
-                artifact_summary, artifact_files, artifact_validation = parse_artifact_result(result)
+                artifact_summary, artifact_files, artifact_validation = parse_artifact_for_repair(result)
 
             if not artifact_validator.artifact_validation_is_acceptable(artifact_validation):
                 raise DevelopmentAgentPackError(
