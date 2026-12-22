@@ -6594,6 +6594,14 @@ class AgentHandler(BaseHTTPRequestHandler):
                                 "specialist": str(stage.get("specialist") or "")[:120],
                                 "role": str(stage.get("role") or "")[:160],
                                 "message": str(stage.get("message") or "Executando especialista.")[:240],
+                                "gpu_placement": (
+                                    dict(stage["gpu_placement"])
+                                    if isinstance(stage.get("gpu_placement"), dict) else None
+                                ),
+                                "gpu_telemetry": (
+                                    dict(stage["gpu_telemetry"])
+                                    if isinstance(stage.get("gpu_telemetry"), dict) else None
+                                ),
                             })
 
                         def specialist_activity(_delta: str | None) -> None:
