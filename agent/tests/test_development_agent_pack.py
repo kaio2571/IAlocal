@@ -3,6 +3,7 @@ import sys
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import chat_context_budget
 import development_agent_pack as pack
 
 
@@ -82,6 +83,54 @@ class DevelopmentAgentPackTests(unittest.TestCase):
         self.assertEqual(len(observed_leases), 5)
         self.assertTrue(all(value == 1 for value in observed_leases))
         self.assertEqual(state_snapshot()["active_generations"], 0)
+
+    def test_pipeline_adapts_context_and_compacts_handoffs_without_dropping_request(self):
+        calls = []
+        selected_models = []
+
+        def context_window(model):
+            selected_models.append(model)
+            return 4096
+
+        def fake_generate(model, messages, **kwargs):
+            calls.append({"model": model, "messages": messages, **kwargs})
+            return {"content": model + " · handoff técnico " + ("detalhe " * 900)}
+
+        request = "Crie uma calculadora HTML com soma, subtração e layout responsivo."
+        pack.run_pack(
+            [{"role": "user", "content": request}],
+            self.models(),
+            generate=fake_generate,
+            think=True,
+            think_output_tokens=2048,
+            context_window_for_model=context_window,
+        )
+
+        expected_models = [pack.MODEL_SPECS[index]["id"] for index in (4, 3, 0, 1, 2)]
+        self.assertEqual(selected_models, expected_models)
+        self.assertEqual([call["model"] for call in calls], expected_models)
+        for call in calls:
+            self.assertEqual(call["options"]["num_ctx"], 4096)
+            self.assertIn(request, call["messages"][-1]["content"])
+            self.assertIn("SUA ETAPA:", call["messages"][-1]["content"])
+            self.assertLessEqual(
+                chat_context_budget.estimate_prompt_tokens(call["messages"])["estimated_prompt_tokens"]
+                + 2048
+                + chat_context_budget.DEFAULT_INSTRUCTION_MARGIN_TOKENS,
+                4096,
+            )
+
+    def test_pipeline_rejects_context_provider_outside_amcs_limits(self):
+        def fake_generate(*args, **kwargs):
+            raise AssertionError("generation must not start with an invalid context")
+
+        with self.assertRaisesRegex(RuntimeError, "development_pack_invalid_safe_context"):
+            pack.run_pack(
+                [{"role": "user", "content": "Crie uma calculadora."}],
+                self.models(),
+                generate=fake_generate,
+                context_window_for_model=lambda _model: 65536,
+            )
 
     def test_specialist_failure_reports_stage_model_and_original_cause(self):
         def failing_generate(model, messages, **kwargs):
