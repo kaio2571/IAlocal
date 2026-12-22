@@ -570,6 +570,7 @@ printf 'Workspace de IA: %s\n' "$AI_ROOT"
 printf 'Armazenamento de modelos: %s\n' "$MODEL_DIR"
 printf 'Agent: systemctl --user status ialocal-agent.service\n'
 printf 'Diretório isolado do agente: %s\n' "$(dirname "$APP_DIR")"
+printf 'Verificador Chromium (instalação única): bash "%s/install-artifact-browser-runtime.sh"\n' "$APP_DIR"
 if [[ -x "$APP_DIR/environment_provisioner.py" && -f "$APP_DIR/environment-manifest.json" ]]; then
   python3 "$APP_DIR/environment_provisioner.py" --manifest "$APP_DIR/environment-manifest.json" --ai-root "$AI_ROOT" --agent-version "$EXPECTED_AGENT_VERSION" --summary || log "Diagnóstico inicial incompleto; consulte Configuração > Ambiente."
 fi
