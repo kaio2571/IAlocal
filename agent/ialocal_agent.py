@@ -6860,8 +6860,15 @@ class AgentHandler(BaseHTTPRequestHandler):
                         error_code = "ollama_stream_error" if code.startswith("ollama_stream_error:") else "ollama_http_error"
                         emit({"type": "error", "error": error_code, "detail": detail})
                 else:
-                    emit({"type": "error", "error": code if code in allowed else
-                          ("ollama_file_generation_failed" if is_files else "ollama_generation_failed")})
+                    error_event = {
+                        "type": "error",
+                        "error": code if code in allowed else
+                            ("ollama_file_generation_failed" if is_files else "ollama_generation_failed"),
+                    }
+                    error_details = getattr(exc, "details", None)
+                    if isinstance(error_details, dict) and error_details:
+                        error_event["details"] = error_details
+                    emit(error_event)
             except Exception as exc:
                 logging.getLogger("ialocal.chat").exception(
                     "POST %s failed with an unexpected internal error", route
