@@ -456,7 +456,12 @@ def prefers_single_html_output(messages: list[dict[str, Any]]) -> bool:
         r"\b(?:html|pagina\s+web|site\s+simples|ferramenta\s+web|web\s+app)\b",
         normalized,
     ))
-    return small_tool and web_request and not explicit_multiple
+    explicit_single_html = bool(re.search(
+        r"\b(?:um|uma|1)\s+unico\s+(?:html|arquivo\s+html|ficheiro\s+html)\b"
+        r"|\b(?:single|one)[ -]file\s+html\b|\bunico\s+arquivo\s+html\b",
+        normalized,
+    ))
+    return (small_tool and web_request or explicit_single_html) and not explicit_multiple
 
 
 def artifact_validation_is_acceptable(report: Any) -> bool:
