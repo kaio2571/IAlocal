@@ -6,12 +6,15 @@ publishes an artifact unless required runtime checks are available and pass.
 from __future__ import annotations
 
 import hashlib
+import functools
+import http.server
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -357,10 +360,26 @@ def _run_playwright_probe(
         if root not in entry_path.parents or not entry_path.is_file():
             raise ValueError("artifact_entry_missing")
 
+        class QuietHandler(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, _format: str, *_args: Any) -> None:
+                return
+
+        server = http.server.ThreadingHTTPServer(
+            ("127.0.0.1", 0),
+            functools.partial(QuietHandler, directory=str(root)),
+        )
+        server.daemon_threads = True
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+        local_origin = "http://127.0.0.1:" + str(server.server_port)
+
         with sync_playwright() as playwright:
+            launch_args = ["--disable-dev-shm-usage"]
+            if hasattr(os, "geteuid") and os.geteuid() == 0:
+                launch_args.append("--no-sandbox")
             browser = playwright.chromium.launch(
                 headless=True,
-                args=["--no-sandbox", "--disable-dev-shm-usage"],
+                args=launch_args,
             )
             try:
                 context = browser.new_context(
@@ -374,7 +393,9 @@ def _run_playwright_probe(
 
                 def network_guard(route: Any) -> None:
                     parsed = urlparse(route.request.url)
-                    if parsed.scheme in {"file", "data", "blob", "about"}:
+                    if parsed.scheme in {"data", "blob", "about"} or (
+                        parsed.scheme == "http" and parsed.netloc == urlparse(local_origin).netloc
+                    ):
                         route.continue_()
                     else:
                         blocked_network.append(route.request.url[:240])
@@ -391,9 +412,20 @@ def _run_playwright_probe(
                     "requestfailed",
                     lambda request: failed_requests.append(
                         request.url[:240] + " · " + str(request.failure or "")
-                    ) if urlparse(request.url).scheme == "file" else None,
+                    ) if urlparse(request.url).netloc == urlparse(local_origin).netloc else None,
                 )
-                page.goto(entry_path.as_uri(), wait_until="load", timeout=timeout_seconds * 1000)
+                page.on(
+                    "response",
+                    lambda response: failed_requests.append(
+                        response.url[:240] + " · HTTP " + str(response.status)
+                    ) if urlparse(response.url).netloc == urlparse(local_origin).netloc
+                    and response.status >= 400 else None,
+                )
+                page.goto(
+                    local_origin + "/" + entry_path.name,
+                    wait_until="load",
+                    timeout=timeout_seconds * 1000,
+                )
                 page.wait_for_timeout(150)
                 state = page.evaluate("""() => ({
                     ready: document.readyState,
@@ -531,6 +563,9 @@ def _run_playwright_probe(
                 context.close()
             finally:
                 browser.close()
+                server.shutdown()
+                server.server_close()
+                server_thread.join(timeout=1)
 
     return {
         "status": "failed" if findings else "passed",
