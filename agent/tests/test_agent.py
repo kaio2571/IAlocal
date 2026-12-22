@@ -765,6 +765,28 @@ class OllamaChatTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent.ollama_chat("qwen3.5:9b", [{"role": "user", "content": "x" * 131073}])
 
+    def test_chat_files_route_selects_development_five_pipeline(self):
+        self.assertEqual(
+            agent._resolve_chat_file_generation_pipeline(
+                agent.development_agent_pack.PACK_ID, True
+            ),
+            "development_five",
+        )
+        self.assertEqual(
+            agent._resolve_chat_file_generation_pipeline("qwen3.5:9b", True),
+            "single_model_ollama",
+        )
+        self.assertEqual(
+            agent._resolve_chat_file_generation_pipeline(
+                agent.development_agent_pack.PACK_ID, False
+            ),
+            "chat",
+        )
+        self.assertEqual(
+            agent._resolve_chat_file_generation_pipeline("llama.cpp:test", True),
+            "unsupported_llama_cpp",
+        )
+
     def test_chat_files_enforces_single_file_schema_and_sanitizes_file_names(self):
         generated = {
             "summary": "Jogo pronto.",
