@@ -62,6 +62,7 @@ document.getElementById("digit").addEventListener("click", () => {
         )
         self.assertEqual(result["file_count"], 1)
         self.assertTrue(result["single_file"])
+        self.assertTrue(result["single_html"])
         self.assertEqual(result["files"][0]["filename"], "index.html")
         self.assertEqual(result["validation"]["status"], "passed")
 
@@ -126,6 +127,7 @@ document.getElementById("digit").addEventListener("click", () => {
             runtime_verifier=lambda files, messages=None: {"status": "passed", "required": True, "browser": "Chromium", "checks": {}, "findings": []},
         )
         self.assertFalse(result["single_file"])
+        self.assertFalse(result["single_html"])
         self.assertEqual(result["file_count"], 3)
         self.assertEqual(result["validation"]["status"], "passed")
 
