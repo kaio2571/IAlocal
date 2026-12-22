@@ -141,6 +141,15 @@ function validarExpressao(expressao) {
         self.assertTrue(artifact_validator.prefers_single_html_output([
             {"role": "user", "content": "gere um unico arquivo HTML para uma ferramenta"}
         ]))
+        self.assertTrue(artifact_validator.single_file_output_requested([
+            {"role": "user", "content": "Crie um único arquivo Python utilitario.py."}
+        ]))
+        self.assertFalse(artifact_validator.prefers_single_html_output([
+            {"role": "user", "content": "Crie um único arquivo Python utilitario.py."}
+        ]))
+        self.assertFalse(artifact_validator.single_file_output_requested([
+            {"role": "user", "content": "Crie três arquivos separados: index.html, style.css e app.js."}
+        ]))
 
     def test_accepts_a_complete_self_contained_html_bundle(self):
         html = """<!doctype html>
