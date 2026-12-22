@@ -215,7 +215,7 @@ def _prefer_single_html_output(messages: list[dict[str, Any]]) -> bool:
     return artifact_validator.prefers_single_html_output(messages)
 
 
-def _artifact_schema(single_file: bool) -> dict[str, Any]:
+def _artifact_schema(single_file: bool, single_html: bool) -> dict[str, Any]:
     return {
         "type": "object",
         "properties": {
@@ -229,7 +229,7 @@ def _artifact_schema(single_file: bool) -> dict[str, Any]:
                     "properties": {
                         "filename": (
                             {"type": "string", "enum": ["index.html"]}
-                            if single_file else {"type": "string"}
+                            if single_html else {"type": "string"}
                         ),
                         "language": {"type": "string"},
                         "content": {"type": "string"},
@@ -244,7 +244,7 @@ def _artifact_schema(single_file: bool) -> dict[str, Any]:
     }
 
 
-def _normalize_artifact_files(raw_files: Any, single_file: bool) -> list[dict[str, str]]:
+def _normalize_artifact_files(raw_files: Any, single_file: bool, single_html: bool) -> list[dict[str, str]]:
     if not isinstance(raw_files, list) or not 1 <= len(raw_files) <= 12:
         raise DevelopmentAgentPackError("development_pack_artifact_payload_invalid")
     if single_file and len(raw_files) != 1:
@@ -291,7 +291,9 @@ def _normalize_artifact_files(raw_files: Any, single_file: bool) -> list[dict[st
             raise DevelopmentAgentPackError("development_pack_artifact_duplicate_name")
         seen.add(name.casefold())
         files.append({"filename": name, "language": clean_language, "content": content})
-    if single_file:
+    if single_html:
+        if not single_file:
+            raise DevelopmentAgentPackError("development_pack_invalid_single_html_contract")
         if not files[0]["filename"].lower().endswith((".html", ".htm")):
             raise DevelopmentAgentPackError("development_pack_single_file_must_be_html")
         files[0]["filename"] = "index.html"
@@ -315,7 +317,8 @@ def run_pack_files(
     runtime_verifier: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Run the five specialists and return a structured, statically and dynamically validated bundle."""
-    single_file = _prefer_single_html_output(messages)
+    single_html = _prefer_single_html_output(messages)
+    single_file = single_html or artifact_validator.single_file_output_requested(messages)
     if runtime_verifier is None:
         runtime_verifier = artifact_runtime_verifier.verify_artifact_bundle
     if not callable(runtime_verifier):
@@ -332,12 +335,13 @@ def run_pack_files(
         think_output_tokens=think_output_tokens,
         gpu_snapshot_provider=gpu_snapshot_provider,
         after_generate=after_generate,
-        structured_output_schema=_artifact_schema(single_file),
+        structured_output_schema=_artifact_schema(single_file, single_html),
         structured_output_validator=lambda files: artifact_validator.validate_artifact_bundle(
-            files, require_single_html=single_file
+            files, require_single_html=single_html
         ),
         structured_output_tokens=4096,
         single_file_output=single_file,
+        single_html_output=single_html,
         runtime_verifier=runtime_verifier,
     )
 
@@ -356,6 +360,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
              structured_output_validator: Callable[[list[dict[str, str]]], dict[str, Any]] | None = None,
              structured_output_tokens: int = 2048,
              single_file_output: bool = False,
+             single_html_output: bool = False,
              runtime_verifier: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
     """Run the five agents serially; all Ollama calls request immediate unload."""
     if not isinstance(messages, list) or not messages or type(think) is not bool:
@@ -390,8 +395,12 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
         or not 512 <= structured_output_tokens <= chat_context_budget.MAX_OUTPUT_TOKENS
     ):
         raise DevelopmentAgentPackError("development_pack_invalid_structured_output_budget")
-    if structured_output_schema is None and (structured_output_validator is not None or single_file_output):
+    if structured_output_schema is None and (
+        structured_output_validator is not None or single_file_output or single_html_output
+    ):
         raise DevelopmentAgentPackError("development_pack_invalid_structured_output_contract")
+    if single_html_output and not single_file_output:
+        raise DevelopmentAgentPackError("development_pack_invalid_single_html_contract")
 
     instructions = {
         1: ("Atue como coordenador técnico. Defina objetivo, escopo solicitado, "
@@ -420,6 +429,8 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
             + (
                 "Entregue EXATAMENTE UM index.html autocontido, com CSS em <style> e JavaScript em <script>; "
                 "não crie arquivos .css ou .js separados. "
+                if single_html_output else
+                "Entregue exatamente um arquivo completo no formato e extensão apropriados ao pedido. "
                 if single_file_output else
                 "Quando houver vários arquivos, conecte todos por src/href e não deixe dependências órfãs. "
             )
@@ -552,7 +563,9 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                     raise DevelopmentAgentPackError("development_pack_artifact_json_invalid") from exc
                 if not isinstance(payload, dict) or not isinstance(payload.get("summary"), str):
                     raise DevelopmentAgentPackError("development_pack_artifact_payload_invalid")
-                files = _normalize_artifact_files(payload.get("files"), single_file_output)
+                files = _normalize_artifact_files(
+                    payload.get("files"), single_file_output, single_html_output
+                )
                 report = structured_output_validator(files) if structured_output_validator else {}
                 if not isinstance(report, dict):
                     raise DevelopmentAgentPackError("development_pack_artifact_validator_invalid")
