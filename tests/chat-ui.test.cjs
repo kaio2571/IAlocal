@@ -323,24 +323,40 @@ assert.match(css, /\.chat-message-context \.chat-cognitive-panel/);
 assert.match(css, /\.chat-message-context \.chat-thinking-details/);
 
 assert.match(app, /function updateCognitiveMetrics\(event\)/,
-  "Chat must render live token and throughput metrics during generation");
-assert.match(app, /estimated_eval_count/,
-  "live token counts must be marked as estimates until the executor completes");
+  "Chat must render live throughput during generation");
+assert.match(app, /estimated_output_tokens_per_second/,
+  "live throughput must use the streaming estimate until completion");
 assert.match(app, /observed_output_tokens_per_second/,
   "final throughput must use executor-reported performance data");
-assert.match(css, /\.chat-generation-metrics/,
-  "live generation metrics must have a dedicated responsive panel");
-assert.ok(html.includes("liveTokenTelemetry=0.1.0"),
-  "Chat must refresh cached assets for live telemetry");
+assert.doesNotMatch(app, /chat-generation-token-count|chat-generation-metrics-note|Tokens gerados/,
+  "the Chat must not display token counts or explanatory metric notes");
+assert.match(css, /\.chat-generation-metrics\{display:grid;grid-template-columns:minmax\(0,1fr\)/,
+  "the generation panel must contain only one throughput metric");
+assert.ok(html.includes("liveTokenTelemetry=0.2.0"),
+  "Chat must refresh cached assets for throughput-only telemetry");
 
+const generationMetricsStart = app.indexOf('const metrics=document.createElement("div");metrics.className="chat-generation-metrics"');
+const generationMetricsEnd = app.indexOf("details.append(summary,list,metrics)", generationMetricsStart);
+assert.ok(generationMetricsStart >= 0 && generationMetricsEnd > generationMetricsStart,
+  "the live metrics panel markup must exist");
+const generationMetricsMarkup = app.slice(generationMetricsStart, generationMetricsEnd);
+assert.match(generationMetricsMarkup, /rateLabel\.textContent="Tokens por segundo"/);
+assert.doesNotMatch(generationMetricsMarkup, /token-count|Tokens gerados|metrics-note/);
+
+const footerMetricsStart = app.indexOf("const metricParts=[]");
+const footerMetricsEnd = app.indexOf("if(hasFooterContent)article.appendChild(footer)", footerMetricsStart);
+assert.ok(footerMetricsStart >= 0 && footerMetricsEnd > footerMetricsStart,
+  "the completed-message metric renderer must exist");
+const footerMetricsSource = app.slice(footerMetricsStart, footerMetricsEnd);
+assert.match(footerMetricsSource, /observed_output_tokens_per_second/);
+assert.doesNotMatch(footerMetricsSource, /prompt_eval_count|eval_count|first_fragment_ms|queue_wait_ms/,
+  "completed messages must show only output tokens per second");
 
 const telemetryStart = app.indexOf("function updateCognitiveMetrics(event){");
 const telemetryEnd = app.indexOf("\n  function updateCognitiveProgress", telemetryStart);
 assert.ok(telemetryStart >= 0 && telemetryEnd > telemetryStart, "live telemetry updater must exist");
 const telemetryNodes = new Map([
-  [".chat-generation-token-count", {textContent:"—"}],
-  [".chat-generation-token-rate", {textContent:"Calculando…"}],
-  [".chat-generation-metrics-note", {textContent:""}]
+  [".chat-generation-token-rate", {textContent:"Calculando…"}]
 ]);
 const telemetryPanel = {
   hidden:true,
@@ -359,7 +375,6 @@ updateTelemetry({
   estimated_output_tokens_per_second:10.5,
   metrics_estimated:true
 });
-assert.equal(telemetryNodes.get(".chat-generation-token-count").textContent,"~40");
 assert.match(telemetryNodes.get(".chat-generation-token-rate").textContent,/^~10,5 tokens\/s$/);
 assert.equal(telemetryPanel.dataset.state,"estimated");
 assert.equal(telemetryPanel.hidden,false);
@@ -368,10 +383,11 @@ updateTelemetry({
   eval_count:42,
   observed_output_tokens_per_second:12.75
 });
-assert.equal(telemetryNodes.get(".chat-generation-token-count").textContent,"42");
 assert.match(telemetryNodes.get(".chat-generation-token-rate").textContent,/^12,8 tokens\/s$/);
 assert.equal(telemetryPanel.dataset.state,"confirmed");
-assert.match(telemetryNodes.get(".chat-generation-metrics-note").textContent,/medidas pelo executor local/);
+updateTelemetry({phase:"complete",eval_count:42});
+assert.equal(telemetryNodes.get(".chat-generation-token-rate").textContent,"Não informado");
+assert.equal(telemetryPanel.dataset.state,"estimated");
 
 
 assert.ok(app.includes("function renderChatMessageAttachments(target,message)"),
