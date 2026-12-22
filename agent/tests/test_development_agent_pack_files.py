@@ -65,6 +65,41 @@ document.getElementById("digit").addEventListener("click", () => {
         self.assertEqual(result["files"][0]["filename"], "index.html")
         self.assertEqual(result["validation"]["status"], "passed")
 
+    def test_explicit_single_python_file_keeps_python_format(self):
+        calls = []
+
+        def fake_generate(model, messages, **kwargs):
+            calls.append(kwargs)
+            if "format_schema" in kwargs:
+                properties = kwargs["format_schema"]["properties"]["files"]
+                self.assertEqual(properties["maxItems"], 1)
+                self.assertNotIn("enum", properties["items"]["properties"]["filename"])
+                return {"content": json.dumps({
+                    "summary": "Script pronto.",
+                    "files": [{
+                        "filename": "utilitario.py",
+                        "language": "python",
+                        "content": "def add(a, b):\n    return a + b\n",
+                    }],
+                })}
+            return {"content": "handoff"}
+
+        result = pack.run_pack_files(
+            [{"role": "user", "content": "Crie um único arquivo Python utilitario.py."}],
+            self.models(),
+            generate=fake_generate,
+            gpu_snapshot_provider=lambda: {"detected": False},
+            runtime_verifier=lambda files, messages=None: {
+                "status": "not_required", "required": False, "checks": {}, "findings": []
+            },
+        )
+        self.assertEqual(result["file_count"], 1)
+        self.assertEqual(result["files"][0]["filename"], "utilitario.py")
+        self.assertEqual(result["files"][0]["language"], "python")
+        self.assertFalse(result["single_html"])
+        self.assertTrue(result["single_file"])
+        self.assertEqual(result["validation"]["status"], "passed")
+
     def test_explicit_multi_file_request_is_not_forced_into_single_html(self):
         calls = []
 
