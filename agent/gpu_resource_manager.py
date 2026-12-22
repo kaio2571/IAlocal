@@ -178,9 +178,18 @@ class TelemetrySampler:
         now = self._clock()
         if not force and self._last_at is not None and now - self._last_at < self._interval:
             return None
-        observed = self._reader()
+        try:
+            observed = self._reader()
+        except Exception as exc:
+            # Telemetry is diagnostic; a transient sysfs/provider failure must
+            # never prevent the inference from using Ollama's own scheduler.
+            observed = {
+                "detected": False,
+                "telemetry_error": type(exc).__name__,
+                "source": "unavailable",
+            }
         if not isinstance(observed, dict):
-            observed = {}
+            observed = {"detected": False, "source": "unavailable"}
         self._last_at = now
         if len(self._samples) < MAX_TELEMETRY_SAMPLES:
             self._samples.append(dict(observed))
