@@ -4108,6 +4108,33 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         self.assertEqual(sent["options"]["num_ctx"], 8192)
         self.assertEqual(result["thinking"], "análise profunda")
 
+    def test_ollama_chat_preserves_global_think_output_profile_with_custom_options(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({"message": {
+                    "role": "assistant", "thinking": "análise profunda", "content": "ok"
+                }}).encode()
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        preferences = {"settings": {"think_mode": "deep"}}
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "gemma4:e4b-it-q4_K_M"}], True)), \\
+             mock.patch.object(agent.settings_store.IAlocalSettingsStore, "read", return_value=preferences), \\
+             mock.patch.object(agent, "_ollama_think_parameter", return_value=True), \\
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            agent.ollama_chat(
+                "gemma4:e4b-it-q4_K_M",
+                [{"role": "user", "content": "Crie uma interface simples."}],
+                options={"num_ctx": 8192, "num_predict": 1250, "temperature": 0.2},
+                think=True,
+            )
+        sent = json.loads(opener.open.call_args.args[0].data.decode("utf-8"))
+        self.assertEqual(sent["options"]["num_ctx"], 8192)
+        self.assertEqual(sent["options"]["num_predict"], 4096)
+        self.assertIs(sent["think"], True)
+
     def test_ollama_think_parameter_resolves_boolean_capabilities(self):
         metadata = {"thinking": {"values": [False, True], "default": False}}
         self.assertIs(agent._resolve_ollama_think_parameter(metadata, True), True)
