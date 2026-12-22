@@ -519,8 +519,8 @@ def _run_playwright_probe(
                         ready: document.readyState,
                         title: document.title || "",
                         bodyText: (document.body?.innerText || "").trim(),
-                        buttons: document.querySelectorAll("button").length,
-                        controls: document.querySelectorAll("input,textarea,select,button").length,
+                        buttons: document.querySelectorAll("button,[role='button'],input[type='button'],input[type='submit']").length,
+                        controls: document.querySelectorAll("input,textarea,select,button,[role='button']").length,
                         canvas: document.querySelectorAll("canvas").length,
                         doctype: Boolean(document.doctype && document.doctype.name.toLowerCase() === "html")
                     })""")
@@ -536,7 +536,8 @@ def _run_playwright_probe(
                     )
 
                     if calculator:
-                        labels = page.locator("button").evaluate_all("""els => els.map(el => ({
+                        controls = page.locator("button,[role='button'],input[type='button'],input[type='submit']")
+                        labels = controls.evaluate_all("""els => els.map(el => ({
                             text: (el.innerText || el.textContent || "").trim(),
                             aria: (el.getAttribute("aria-label") || "").trim(),
                             title: (el.getAttribute("title") || "").trim(),
@@ -556,7 +557,7 @@ def _run_playwright_probe(
                                     norm(item.get("value")),
                                 }
                                 if wanted.intersection(names):
-                                    page.locator("button").nth(index).click()
+                                    controls.nth(index).click()
                                     return True
                             return False
 
@@ -564,7 +565,7 @@ def _run_playwright_probe(
                             "#display, #result, #screen, #output, "
                             "[data-testid='calculator-display'], [data-display], "
                             ".calculator-display, .display, output, "
-                            "[aria-live='polite'], input[readonly]"
+                            "[aria-live='polite'], input[readonly], input"
                         ).first
 
                         def display_text() -> str:
