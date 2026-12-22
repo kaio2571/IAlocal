@@ -78,7 +78,7 @@ def read_snapshot(drm_root: str | Path = "/sys/class/drm") -> dict[str, Any]:
     available_bytes = sum(int(item["vram_available_bytes"] or 0) for item in devices)
     busy_values = [item["gpu_busy_percent"] for item in devices if item["gpu_busy_percent"] is not None]
     measured = bool(total_bytes and all(item["telemetry_available"] for item in devices))
-    target_bytes = total_bytes * TARGET_VRAM_OCCUPANCY_PERCENT // 100 if measured else None
+    target_bytes = min(total_bytes * TARGET_VRAM_OCCUPANCY_PERCENT // 100, max(0, total_bytes - DEFAULT_VRAM_RESERVE_BYTES)) if measured else None
     planned_additional_bytes = (
         max(0, min(available_bytes, target_bytes - used_bytes))
         if measured and target_bytes is not None else None
