@@ -273,6 +273,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                 channel = metadata.get("channel") if isinstance(metadata, dict) else None
                 on_activity(None if channel == "thinking" or not delta else delta)
 
+        generation_started = False
         try:
             context_tokens = (
                 context_window_for_model(spec["id"])
@@ -313,6 +314,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
             # current VRAM scheduler instead of pinning any specialist to CPU.
             gpu_options = gpu_resource_manager.ollama_inference_options(gpu_before)
             opts.update(gpu_options)
+            generation_started = True
             result = generate(
                 spec["id"],
                 prompt,
@@ -336,7 +338,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
             # A failed generation can still leave an Ollama runner resident.
             # Release it before aborting the pipeline so the next Chat task is
             # not forced to compete with a stale specialist allocation.
-            if after_generate is not None:
+            if generation_started and after_generate is not None:
                 try:
                     after_generate(spec["id"])
                 except Exception as unload_exc:
