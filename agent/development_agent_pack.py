@@ -7,6 +7,7 @@ from typing import Any
 
 import chat_context_budget
 import artifact_validator
+import artifact_runtime_verifier
 import gpu_resource_manager
 import model_runtime_lifecycle
 
@@ -311,9 +312,14 @@ def run_pack_files(
     think_output_tokens: int = 2048,
     gpu_snapshot_provider: Callable[[], dict[str, Any]] | None = None,
     after_generate: Callable[[str], dict[str, Any]] | None = None,
+    runtime_verifier: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Run the five specialists and return a structured, validated file bundle."""
+    """Run the five specialists and return a structured, statically and dynamically validated bundle."""
     single_file = _prefer_single_html_output(messages)
+    if runtime_verifier is None:
+        runtime_verifier = artifact_runtime_verifier.verify_artifact_bundle
+    if not callable(runtime_verifier):
+        raise DevelopmentAgentPackError("development_pack_invalid_runtime_verifier")
     return run_pack(
         messages,
         api_models,
@@ -332,6 +338,7 @@ def run_pack_files(
         ),
         structured_output_tokens=4096,
         single_file_output=single_file,
+        runtime_verifier=runtime_verifier,
     )
 
 
@@ -348,7 +355,8 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
              structured_output_schema: dict[str, Any] | None = None,
              structured_output_validator: Callable[[list[dict[str, str]]], dict[str, Any]] | None = None,
              structured_output_tokens: int = 2048,
-             single_file_output: bool = False) -> dict[str, Any]:
+             single_file_output: bool = False,
+             runtime_verifier: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
     """Run the five agents serially; all Ollama calls request immediate unload."""
     if not isinstance(messages, list) or not messages or type(think) is not bool:
         raise DevelopmentAgentPackError("development_pack_invalid_conversation")
@@ -374,6 +382,8 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
         raise DevelopmentAgentPackError("development_pack_invalid_output_schema")
     if structured_output_schema is not None and not callable(structured_output_validator):
         raise DevelopmentAgentPackError("development_pack_invalid_output_validator")
+    if runtime_verifier is not None and not callable(runtime_verifier):
+        raise DevelopmentAgentPackError("development_pack_invalid_runtime_verifier")
     if (
         isinstance(structured_output_tokens, bool)
         or not isinstance(structured_output_tokens, int)
@@ -546,6 +556,16 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                 report = structured_output_validator(files) if structured_output_validator else {}
                 if not isinstance(report, dict):
                     raise DevelopmentAgentPackError("development_pack_artifact_validator_invalid")
+                if runtime_verifier is not None:
+                    runtime = runtime_verifier(files, messages=messages)
+                    if not isinstance(runtime, dict):
+                        raise DevelopmentAgentPackError("development_pack_artifact_runtime_verifier_invalid")
+                    if runtime.get("status") == "unavailable" and runtime.get("required") is True:
+                        raise DevelopmentAgentPackError(
+                            "development_pack_browser_verifier_unavailable",
+                            details={"runtime": runtime, "validation": report},
+                        )
+                    report = artifact_runtime_verifier.merge_runtime_report(report, runtime)
                 return payload["summary"].strip()[:4000], files, report
 
             artifact_summary, artifact_files, artifact_validation = parse_artifact_result(result)
