@@ -15,6 +15,8 @@ const installerSource = fs.readFileSync(path.join(root, "agent", "install.sh"), 
 const environmentManifest = JSON.parse(fs.readFileSync(path.join(root, "agent", "environment-manifest.json"), "utf8"));
 const releaseHelperSource = fs.readFileSync(path.join(root, "agent", "install_release.py"), "utf8");
 const organizationSource = fs.readFileSync(path.join(root, "agent", "model_organization.py"), "utf8");
+const developmentPackSource = fs.readFileSync(path.join(root, "agent", "development_agent_pack.py"), "utf8");
+const artifactValidatorSource = fs.readFileSync(path.join(root, "agent", "artifact_validator.py"), "utf8");
 const agentVersion = agentSource.match(/^VERSION = "([^"]+)"$/m)?.[1];
 const installerVersion = installerSource.match(/^EXPECTED_AGENT_VERSION="([^"]+)"$/m)?.[1];
 assert.ok(agentVersion, "agent version must be declared");
@@ -326,5 +328,29 @@ assert.ok(installerSource.includes('AGENT_HEALTH_URL="http://127.0.0.1:47653/hea
 assert.ok(installerSource.includes('Origin: $AGENT_HEALTH_ORIGIN'));
 assert.ok(installerSource.includes("curl --noproxy '*'"), "installer health check must bypass configured proxies");
 assert.ok(installerSource.includes("for attempt in 1 2 3 4 5"), "installer health check must retry within a bounded window");
+
+const filesBranchStart = agentSource.indexOf("                if is_files:");
+const filesBranchEnd = agentSource.indexOf('                    emit({"type": "complete", "result": result})', filesBranchStart);
+assert.ok(filesBranchStart >= 0 && filesBranchEnd > filesBranchStart,
+  "structured file stream branch must exist");
+const filesBranch = agentSource.slice(filesBranchStart, filesBranchEnd);
+assert.ok(filesBranch.includes("if is_agent_pack:"),
+  "the five-specialist pack must be routed through structured file generation");
+assert.ok(filesBranch.includes("development_agent_pack.run_pack_files("),
+  "file generation from the development pack must use the structured specialist pipeline");
+assert.ok(developmentPackSource.includes("structured_output_schema"));
+assert.ok(developmentPackSource.includes('generation_kwargs["format_schema"] = structured_output_schema'),
+  "the final auditor must use constrained structured output");
+assert.ok(developmentPackSource.includes("artifact_validator.validate_artifact_bundle"));
+assert.ok(developmentPackSource.includes("development_pack_artifact_validation_failed"),
+  "failed artifact validation must block delivery");
+assert.ok(artifactValidatorSource.includes('--input-type=module'),
+  "browser JavaScript must be parsed as an ES module");
+assert.ok(artifactValidatorSource.includes("javascript_dom_id_missing"));
+assert.ok(artifactValidatorSource.includes("bundle_stylesheet_not_linked"));
+assert.ok(artifactValidatorSource.includes("css_syntax_or_structure_invalid"));
+assert.ok(artifactValidatorSource.includes("artifact_placeholder_or_instruction"));
+assert.equal(agentVersion, "0.31.70");
+assert.equal(environmentManifest.manifest_version, "1.0.81");
 
 console.log("Structured file generation frontend contract tests passed.");
