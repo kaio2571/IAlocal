@@ -376,6 +376,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
             "step": step, "specialist": spec["label"], "role": spec["role"],
             "model": spec["id"], "status": "completed",
             "gpu_options": gpu_options,
+            "gpu_snapshot_before": gpu_before,
             "gpu_placement": placement,
             "gpu_telemetry": gpu_telemetry,
         })
@@ -391,6 +392,9 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
             vram_peak = gpu_telemetry.get("vram_peak_occupancy_percent")
             if isinstance(vram_peak, (int, float)):
                 gpu_message += f" · VRAM ocupada no pico: {vram_peak:.0f}%"
+            planned_vram = gpu_before.get("planned_additional_vram_bytes")
+            if isinstance(planned_vram, int) and not isinstance(planned_vram, bool):
+                gpu_message += f" · margem inicial até a meta: {planned_vram / (1024 ** 3):.1f} GiB"
             if isinstance(busy_peak, (int, float)):
                 gpu_message += f" · atividade GPU no pico: {busy_peak:.0f}%"
             on_status({"step": step, "total": 5, "specialist": spec["label"],
