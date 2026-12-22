@@ -150,6 +150,9 @@ function validarExpressao(expressao) {
         self.assertFalse(artifact_validator.single_file_output_requested([
             {"role": "user", "content": "Crie três arquivos separados: index.html, style.css e app.js."}
         ]))
+        self.assertTrue(artifact_validator.prefers_single_html_output([
+            {"role": "user", "content": "Create one HTML file"}
+        ]))
 
     def test_accepts_a_complete_self_contained_html_bundle(self):
         html = """<!doctype html>
