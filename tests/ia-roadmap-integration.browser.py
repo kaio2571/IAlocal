@@ -758,20 +758,19 @@ def main() -> int:
                 progress_dock_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
                   const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
+                  const configured=Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-width"))||440;
+                  const expanded=dock.classList.contains("is-expanded");
                   return {
                     width:dockBox.width,
-                    expectedWidth:Math.min(440,Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-width"))||440),
+                    expectedWidth:Math.min(expanded?440:400,configured),
                     overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
                       &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
                     agentsProgress:dock.dataset.agentsProgress,
-                    expanded:dock.classList.contains("is-expanded"),
+                    expanded,
                   };
                 }""")
                 assert progress_dock_layout["agentsProgress"] == "true", progress_dock_layout
-                configured_progress_width = page.locator("body").evaluate(
-                    "element => Number.parseFloat(getComputedStyle(element).getPropertyValue('--agents-resource-monitor-width')) || 440"
-                )
-                expected_progress_width = min(440 if progress_dock_layout["expanded"] else 400, configured_progress_width)
+                expected_progress_width = progress_dock_layout["expectedWidth"]
                 assert abs(progress_dock_layout["width"] - expected_progress_width) <= 1, (
                     f"Progress mode must retain the shared dock width for its current state: {progress_dock_layout}"
                 )
