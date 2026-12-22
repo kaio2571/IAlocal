@@ -49,6 +49,7 @@ document.getElementById("digit").addEventListener("click", () => {
             self.models(),
             generate=fake_generate,
             gpu_snapshot_provider=lambda: {"detected": False},
+            runtime_verifier=lambda files, messages=None: {"status": "passed", "required": True, "browser": "Chromium", "checks": {}, "findings": []},
         )
 
         self.assertEqual(len(calls), 5)
@@ -87,6 +88,7 @@ document.getElementById("digit").addEventListener("click", () => {
             self.models(),
             generate=fake_generate,
             gpu_snapshot_provider=lambda: {"detected": False},
+            runtime_verifier=lambda files, messages=None: {"status": "passed", "required": True, "browser": "Chromium", "checks": {}, "findings": []},
         )
         self.assertFalse(result["single_file"])
         self.assertEqual(result["file_count"], 3)
@@ -116,10 +118,79 @@ document.getElementById("digit").addEventListener("click", () => {
             self.models(),
             generate=fake_generate,
             gpu_snapshot_provider=lambda: {"detected": False},
+            runtime_verifier=lambda files, messages=None: {"status": "passed", "required": True, "browser": "Chromium", "checks": {}, "findings": []},
         )
         self.assertEqual(final_calls, 2)
         self.assertTrue(result["repair_attempted"])
         self.assertEqual(result["validation"]["status"], "passed")
+
+    def test_runtime_failure_is_repaired_then_blocks_if_it_persists(self):
+        final_calls = 0
+        runtime_calls = 0
+
+        def fake_generate(model, messages, **kwargs):
+            nonlocal final_calls
+            if "format_schema" not in kwargs:
+                return {"content": "handoff"}
+            final_calls += 1
+            return {"content": json.dumps({
+                "summary": "Calculadora.",
+                "files": [{"filename": "index.html", "language": "html", "content": self.valid_html()}],
+            })}
+
+        def fake_runtime(files, *, messages):
+            nonlocal runtime_calls
+            runtime_calls += 1
+            return {
+                "status": "failed",
+                "required": True,
+                "checks": {"calculator_addition_7_plus_8": "failed"},
+                "findings": [{"severity": "error", "code": "calculator_addition_failed"}],
+            }
+
+        with self.assertRaises(pack.DevelopmentAgentPackError) as caught:
+            pack.run_pack_files(
+                [{"role": "user", "content": "Crie uma calculadora simples em HTML."}],
+                self.models(),
+                generate=fake_generate,
+                gpu_snapshot_provider=lambda: {"detected": False},
+                runtime_verifier=fake_runtime,
+            )
+        self.assertEqual(final_calls, 2)
+        self.assertEqual(runtime_calls, 2)
+        self.assertEqual(caught.exception.code, "development_pack_artifact_validation_failed")
+        self.assertIn(
+            "artifact_browser_verification_failed",
+            {item["code"] for item in caught.exception.details["validation"]["findings"]},
+        )
+
+    def test_missing_browser_verifier_blocks_before_any_repair(self):
+        final_calls = 0
+
+        def fake_generate(model, messages, **kwargs):
+            nonlocal final_calls
+            if "format_schema" not in kwargs:
+                return {"content": "handoff"}
+            final_calls += 1
+            return {"content": json.dumps({
+                "summary": "Calculadora.",
+                "files": [{"filename": "index.html", "language": "html", "content": self.valid_html()}],
+            })}
+
+        with self.assertRaises(pack.DevelopmentAgentPackError) as caught:
+            pack.run_pack_files(
+                [{"role": "user", "content": "Crie uma calculadora simples em HTML."}],
+                self.models(),
+                generate=fake_generate,
+                gpu_snapshot_provider=lambda: {"detected": False},
+                runtime_verifier=lambda files, messages=None: {
+                    "status": "unavailable",
+                    "required": True,
+                    "findings": [{"severity": "error", "code": "browser_verifier_unavailable"}],
+                },
+            )
+        self.assertEqual(final_calls, 1)
+        self.assertEqual(caught.exception.code, "development_pack_browser_verifier_unavailable")
 
     def test_invalid_bundle_is_not_delivered_after_failed_repair(self):
         def fake_generate(model, messages, **kwargs):
@@ -136,6 +207,7 @@ document.getElementById("digit").addEventListener("click", () => {
                 self.models(),
                 generate=fake_generate,
                 gpu_snapshot_provider=lambda: {"detected": False},
+            runtime_verifier=lambda files, messages=None: {"status": "passed", "required": True, "browser": "Chromium", "checks": {}, "findings": []},
             )
         self.assertEqual(caught.exception.code, "development_pack_artifact_validation_failed")
         self.assertEqual(caught.exception.details["validation"]["status"], "failed")
