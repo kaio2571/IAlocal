@@ -113,8 +113,9 @@ class DevelopmentAgentPackTests(unittest.TestCase):
         self.assertEqual([call["keep_alive"] for call in calls], ["30s"] * 5)
         self.assertEqual([item["gpu_placement"]["gpu_offload_percent"] for item in result["specialists"]], [82.5] * 5)
         self.assertTrue(all(item["gpu_telemetry"]["sample_count"] >= 2 for item in result["specialists"]))
+        self.assertTrue(all(item["gpu_telemetry"]["vram_peak_occupancy_percent"] == 75.0 for item in result["specialists"]))
         completed_status = [item for item in statuses if item["phase"] == "completed"]
-        self.assertTrue(all("VRAM do modelo: 82%" in item["message"] for item in completed_status))
+        self.assertTrue(all("offload do modelo em VRAM: 82%" in item["message"] for item in completed_status))
         self.assertTrue(result["gpu_first_policy"])
         self.assertEqual(result["target_vram_occupancy_percent"], 80)
 
