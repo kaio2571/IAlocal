@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.79",
-  "agent_version": "0.31.68",
+  "manifest_version": "1.0.80",
+  "agent_version": "0.31.69",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -37,6 +37,7 @@
     "dependency_manager.py",
     "generation_guard.py",
     "gpu_power.py",
+    "gpu_resource_manager.py",
     "image_generation.py",
     "image_model_bridge.py",
     "image_model_compatibility.py",
