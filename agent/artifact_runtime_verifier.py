@@ -413,6 +413,7 @@ def _run_playwright_probe(
             launch_args = ["--disable-dev-shm-usage"]
             browser = playwright.chromium.launch(
                 headless=True,
+                chromium_sandbox=True,
                 args=launch_args,
             )
             try:
