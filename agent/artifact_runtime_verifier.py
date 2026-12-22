@@ -458,7 +458,7 @@ def _run_playwright_probe(
                     }))""")
 
                     def norm(value: Any) -> str:
-                        return " ".join(str(value or "").replace("\\u00a0", " ").split()).casefold()
+                        return " ".join(str(value or "").replace("\u00a0", " ").split()).casefold()
 
                     def click_button(*accepted: str) -> bool:
                         wanted = {norm(value) for value in accepted}
@@ -490,7 +490,7 @@ def _run_playwright_probe(
                                 ? String(el.value).trim()
                                 : String(el.innerText || el.textContent || "").trim()
                         )""")
-                        compact = re.sub(r"[\\s,]", "", str(value))
+                        compact = re.sub(r"[\s,]", "", str(value))
                         if compact not in {"15", "15.0", "15,0"}:
                             findings.append({
                                 "severity": "error",
@@ -517,7 +517,7 @@ def _run_playwright_probe(
                                         : String(el.innerText || el.textContent || "").trim()
                                 )""")
                                 if not division_value or re.search(
-                                    r"infinity|\\bnan\\b|\\bnot a number\\b",
+                                    r"infinity|\bnan\b|\bnot a number\b",
                                     str(division_value),
                                     re.IGNORECASE,
                                 ):
