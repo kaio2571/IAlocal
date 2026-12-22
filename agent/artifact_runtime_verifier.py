@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import functools
+import importlib
 import http.server
 import json
 import os
@@ -311,8 +312,7 @@ def _probe_main() -> int:
         entry = payload.get("entry")
         if not isinstance(files, list) or not isinstance(entry, str):
             raise ValueError("invalid_probe_payload")
-        from playwright.sync_api import sync_playwright
-
+        sync_playwright = importlib.import_module("playwright.sync_api").sync_playwright
         result = _run_playwright_probe(
             sync_playwright,
             files,
