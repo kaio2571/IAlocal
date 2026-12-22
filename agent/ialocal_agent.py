@@ -6425,8 +6425,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                     isinstance(model, str) and model.startswith(rustingstrata_runtime.MODEL_PREFIX)
                 )
                 is_agent_pack = isinstance(model, str) and model == development_agent_pack.PACK_ID
-                if is_agent_pack and is_files:
-                    emit({"type": "error", "error": "development_pack_file_generation_unsupported"})
+                file_generation_pipeline = _resolve_chat_file_generation_pipeline(model, is_files)
+                if file_generation_pipeline == "invalid_model":
+                    emit({"type": "error", "error": "invalid_model"})
                     return
                 if is_llama_cpp and is_files:
                     emit({"type": "error", "error": "llama_file_generation_unsupported"})
@@ -6624,6 +6625,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                         emit({
                             "type": "status",
                             "phase": "artifact_pipeline",
+                            "agent_version": VERSION,
+                            "pipeline": file_generation_pipeline,
                             "message": "A equipe está planejando, implementando e auditando os arquivos antes da entrega.",
                         })
                         result = development_agent_pack.run_pack_files(
@@ -6651,6 +6654,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                             model, messages, on_progress=progress, guard=guard,
                             think=think, on_thinking=thinking_progress, on_metrics=file_metrics,
                         )
+                    result = _validate_chat_file_release(
+                        result,
+                        messages,
+                        pipeline=file_generation_pipeline,
+                        route=route,
+                    )
                     emit({"type": "complete", "result": result})
                 else:
                     backend_label = (
