@@ -339,7 +339,7 @@ def run_pack_files(
         after_generate=after_generate,
         structured_output_schema=_artifact_schema(single_file),
         structured_output_validator=artifact_validator.validate_artifact_bundle,
-        structured_output_tokens=2048,
+        structured_output_tokens=4096,
         single_file_output=single_file,
     )
 
