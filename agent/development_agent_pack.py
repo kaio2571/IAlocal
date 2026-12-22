@@ -177,10 +177,17 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
         except Exception as exc:
             if isinstance(exc, DevelopmentAgentPackError):
                 raise
+            cause = " ".join(str(exc).split())[:240] or type(exc).__name__
             raise DevelopmentAgentPackError(
                 "development_pack_specialist_failed",
-                details={"specialist": spec["label"], "model": spec["id"],
-                         "cause": type(exc).__name__}) from exc
+                details={
+                    "step": step,
+                    "stage": stage,
+                    "specialist": spec["label"],
+                    "model": spec["id"],
+                    "cause_type": type(exc).__name__,
+                    "cause": cause,
+                }) from exc
         content = _bounded(result.get("content") if isinstance(result, dict) else "", 12000)
         if not content:
             raise DevelopmentAgentPackError(
