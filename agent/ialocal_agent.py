@@ -39,6 +39,7 @@ import dependency_manager
 import development_agent_pack
 import generation_guard
 import artifact_validator
+import artifact_runtime_verifier
 import artifact_editing
 import gpu_power
 import gpu_fan
@@ -2645,6 +2646,12 @@ def _validate_chat_file_release(
     report = artifact_validator.validate_artifact_bundle(
         files, require_single_html=require_single_html
     )
+    runtime = artifact_runtime_verifier.verify_artifact_bundle(files, messages=messages)
+    if runtime.get("status") == "unavailable" and runtime.get("required") is True:
+        error = RuntimeError("chat_artifact_browser_verifier_unavailable")
+        error.details = artifact_runtime_verifier.merge_runtime_report(report, runtime)
+        raise error
+    report = artifact_runtime_verifier.merge_runtime_report(report, runtime)
     if not artifact_validator.artifact_validation_is_acceptable(report):
         error = RuntimeError("chat_artifact_release_gate_failed")
         error.details = report
