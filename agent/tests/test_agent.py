@@ -4158,6 +4158,14 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         self.assertFalse(result["available"])
         self.assertEqual(result["reason"], "invalid_ollama_placement")
 
+    def test_specialist_switch_is_blocked_when_ollama_residency_is_unknown(self):
+        model = "gemma4:e4b-it-q4_K_M"
+        with mock.patch.object(agent, "_local_json_api", return_value=None):
+            with mock.patch.object(agent, "_unload_ollama_model") as unload:
+                with self.assertRaisesRegex(RuntimeError, "ollama_ps_unavailable_before_specialist_switch"):
+                    agent._ollama_model_placement_and_unload(model)
+        unload.assert_not_called()
+
     def test_specialist_cleanup_does_not_reload_model_when_runner_never_became_resident(self):
         model = "gemma4:e4b-it-q4_K_M"
         with mock.patch.object(agent, "_local_json_api", return_value={"models": []}):
