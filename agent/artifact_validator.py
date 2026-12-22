@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import unicodedata
 import subprocess
 import tempfile
 from pathlib import Path
