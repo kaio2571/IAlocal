@@ -28,6 +28,6 @@ The backend unit tests exercise lossless concatenation, ordering across Think/co
 ## Live generation counters
 
 - `agent/chat_streaming.py` emits a throttled intermediate `streaming` metrics event while text fragments arrive.
-- During generation, the Chat shows an explicitly approximate output-token count and average tokens/s estimate (roughly four Unicode characters per token). This is a UI aid, not a tokenizer result.
-- On completion, the estimate is replaced with the executor's authoritative `eval_count` and measured output rate from `eval_duration` (Ollama) or final `completion_tokens` usage (llama.cpp).
+- During generation, the Chat displays only the approximate output speed in tokens/s (roughly four Unicode characters per token). This is a UI aid, not a tokenizer result.
+- On completion, the estimate is replaced with the executor's measured output rate from `eval_duration` (Ollama) or final `completion_tokens` usage (llama.cpp). Token counts, prompt throughput, queue time and first-fragment latency remain internal telemetry and are not displayed in the Chat.
 - Structured file generation uses the same live metrics path, including model thinking fragments and streamed JSON content.
