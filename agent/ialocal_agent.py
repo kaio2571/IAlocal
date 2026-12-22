@@ -2665,7 +2665,7 @@ def _validate_chat_file_release(
         "route": route,
         "pipeline": pipeline,
         "artifact_contract": "single_index_html" if require_single_html else "bundle",
-        "release_gate": "static_validation_passed",
+        "release_gate": "all_required_checks_passed",
     }
     return result
 
@@ -6894,6 +6894,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                            "rustingstrata_stream_incomplete", "rustingstrata_invalid_response",
                            "rustingstrata_invalid_stream", "rustingstrata_file_generation_unsupported",
                            "rustingstrata_attachments_unsupported", "rustingstrata_inference_failed",
+                           "chat_artifact_browser_verifier_unavailable", "chat_artifact_release_gate_invalid_result",
+                           "chat_artifact_release_gate_empty_bundle", "chat_artifact_release_gate_failed",
                            "ollama_response_too_large", "ollama_empty_response", "ollama_stream_incomplete",
                            "ollama_invalid_stream", "ollama_stream_error", "ollama_http_error",
                            "ollama_think_unsupported", "ollama_output_context_limit",
