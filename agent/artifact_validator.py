@@ -478,15 +478,15 @@ def single_file_output_requested(messages: list[dict[str, Any]]) -> bool:
     normalized = unicodedata.normalize("NFKD", latest).casefold()
     normalized = "".join(char for char in normalized if not unicodedata.combining(char))
     explicit_multiple = bool(re.search(
-        r"\b(?:tres|3|varios|multiplos)\\s+arquivos?\\b"
-        r"|\barquivos?\\s+separados\b|\bmultiple\\s+files\b|\bseparate\\s+files\b",
+        r"\b(?:tres|3|varios|multiplos)\s+arquivos?\\b"
+        r"|\barquivos?\s+separados\b|\bmultiple\s+files\b|\bseparate\s+files\b",
         normalized,
     ))
     explicit_single = bool(re.search(
-        r"\b(?:um|uma|1)\\s+unico\\s+(?:arquivo|ficheiro|file|html|documento)\b"
-        r"|\b(?:apenas|somente|so)\\s+(?:um|uma|1)\\s+(?:arquivo|ficheiro|file)\b"
-        r"|\b(?:arquivo|ficheiro)\\s+unico\b"
-        r"|\b(?:single|one)[ -]file\b|\bone\\s+single\\s+file\b",
+        r"\b(?:um|uma|1)\s+unico\s+(?:arquivo|ficheiro|file|html|documento)\b"
+        r"|\b(?:apenas|somente|so)\s+(?:um|uma|1)\s+(?:arquivo|ficheiro|file)\b"
+        r"|\b(?:arquivo|ficheiro)\s+unico\b"
+        r"|\b(?:single|one)[ -]file\b|\bone\s+single\s+file\b",
         normalized,
     ))
     return explicit_single and not explicit_multiple
