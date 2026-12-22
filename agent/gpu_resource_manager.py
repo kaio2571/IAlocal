@@ -205,13 +205,20 @@ class TelemetrySampler:
             and not isinstance(item.get("vram_total_bytes"), bool)
             and item["vram_total_bytes"] > 0
         ]
+        peak_used = max(vram_used) if vram_used else None
+        total_bytes = max(totals) if totals else None
+        occupancy = (
+            round(peak_used * 100 / total_bytes, 1)
+            if peak_used is not None and total_bytes else None
+        )
         return {
             "available": any(item.get("detected") is True for item in self._samples),
             "sample_count": len(self._samples),
             "gpu_busy_peak_percent": max(busy) if busy else None,
             "gpu_busy_mean_percent": round(statistics.fmean(busy), 1) if busy else None,
-            "vram_peak_used_bytes": max(vram_used) if vram_used else None,
-            "vram_total_bytes": max(totals) if totals else None,
+            "vram_peak_used_bytes": peak_used,
+            "vram_total_bytes": total_bytes,
+            "vram_peak_occupancy_percent": occupancy,
             "target_vram_occupancy_percent": TARGET_VRAM_OCCUPANCY_PERCENT,
             "sampling_interval_ms": round(self._interval * 1000),
         }
