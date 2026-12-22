@@ -4148,6 +4148,16 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         self.assertEqual(result["gpu_offload_percent"], 75.0)
         self.assertEqual(result["host_resident_percent"], 25.0)
 
+    def test_specialist_runner_is_unloaded_even_when_ps_omits_vram_metrics(self):
+        model = "gemma4:e4b-it-q4_K_M"
+        payload = {"models": [{"name": model, "size": 100}]}
+        with mock.patch.object(agent, "_local_json_api", return_value=payload):
+            with mock.patch.object(agent, "_unload_ollama_model") as unload:
+                result = agent._ollama_model_placement_and_unload(model)
+        unload.assert_called_once_with(model)
+        self.assertFalse(result["available"])
+        self.assertEqual(result["reason"], "invalid_ollama_placement")
+
     def test_specialist_cleanup_does_not_reload_model_when_runner_never_became_resident(self):
         model = "gemma4:e4b-it-q4_K_M"
         with mock.patch.object(agent, "_local_json_api", return_value={"models": []}):
