@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-AI_ROOT="\${IALOCAL_AI_ROOT:-$HOME/.local/share/ialocal/AI}"
+AI_ROOT="${IALOCAL_AI_ROOT:-$HOME/.local/share/ialocal/AI}"
 RUNTIME_ROOT="$AI_ROOT/Agents/ialocal-agent/browser-verifier"
-PYTHON_BIN="\${PYTHON_BIN:-python3}"
+PYTHON_BIN="${PYTHON_BIN:-python3}"
 BROWSER_PATH="$RUNTIME_ROOT/browsers"
 
 if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
