@@ -7,7 +7,7 @@ PYTHON_BIN="${PYTHON_BIN:-python3}"
 BROWSER_PATH="$RUNTIME_ROOT/browsers"
 
 if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
-  printf '[IAlocal] Execute este instalador com o mesmo usuário não-root que executa o IAlocal Agent.\\n' >&2
+  printf '[IAlocal] Execute este instalador com o mesmo usuário não-root que executa o IAlocal Agent.\n' >&2
   exit 1
 fi
 
