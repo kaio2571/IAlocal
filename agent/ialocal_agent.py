@@ -80,7 +80,7 @@ import model_runtime_lifecycle
 import launcher_bridge
 import openani_runtime
 
-VERSION = "0.31.69"
+VERSION = "0.31.70"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -2609,6 +2609,28 @@ def _safe_generated_filename(value: str, language: str, index: int) -> str:
     return raw
 
 
+def _prefers_single_html_file(messages: list[dict[str, str]]) -> bool:
+    """Prefer a self-contained HTML for small browser tools unless multiple files are explicit."""
+    latest = next(
+        (item.get("content", "") for item in reversed(messages)
+         if isinstance(item, dict) and item.get("role") == "user"),
+        "",
+    )
+    normalized = unicodedata.normalize("NFKD", latest).casefold()
+    normalized = "".join(char for char in normalized if not unicodedata.combining(char))
+    explicit_multiple = any(term in normalized for term in (
+        "tres arquivos", "varios arquivos", "multiplos arquivos",
+        "arquivos separados", "multiple files", "separate files",
+    ))
+    small_tool = any(term in normalized for term in (
+        "calculadora", "calculator", "conversor", "cronometro", "timer", "contador",
+    ))
+    web_request = any(term in normalized for term in (
+        "html", "pagina web", "site simples", "ferramenta web", "web app",
+    ))
+    return small_tool and web_request and not explicit_multiple
+
+
 def _single_file_requested(messages: list[dict[str, str]]) -> bool:
     """Detect explicit one-file constraints in the latest user request."""
     latest = next(
@@ -2672,7 +2694,10 @@ def ollama_chat_files(
     if normalized_messages[-1]["role"] != "user":
         raise ValueError("last_message_must_be_user")
 
-    single_file_request = _single_file_requested(normalized_messages)
+    single_file_request = (
+        _single_file_requested(normalized_messages)
+        or _prefers_single_html_file(normalized_messages)
+    )
     output_schema = FILE_OUTPUT_SCHEMA
     if single_file_request:
         output_schema = {
@@ -2755,6 +2780,12 @@ def ollama_chat_files(
         clean_language = re.sub(r"[^A-Za-z0-9_+#.-]", "", language.lower())[:24] or "text"
         files.append({"filename": safe_name, "language": clean_language, "content": content})
 
+    validation = artifact_validator.validate_artifact_bundle(files)
+    if validation.get("status") == "failed":
+        error = RuntimeError("ollama_artifact_bundle_validation_failed")
+        error.details = validation
+        raise error
+
     return {
         "model": model,
         "summary": summary.strip()[:4000] or f"{len(files)} arquivo(s) gerado(s).",
@@ -2769,7 +2800,7 @@ def ollama_chat_files(
         "prompt_eval_duration_ns": result.get("prompt_eval_duration_ns", 0),
         "eval_duration_ns": result.get("eval_duration_ns", 0),
         "context_plan": result.get("context_plan", {}),
-        "validation": artifact_validator.validate_artifacts(files),
+        "validation": validation,
     }
 
 
@@ -6492,8 +6523,14 @@ class AgentHandler(BaseHTTPRequestHandler):
                 if is_files:
                     received_chars = 0
                     guard = generation_guard.GenerationGuard(
-                        max_seconds=float(think_profile["max_seconds"]) if think else 600.0,
-                        idle_seconds=float(think_profile["idle_seconds"]) if think else 90.0,
+                        max_seconds=(
+                            max(1800.0, float(think_profile["max_seconds"])) if is_agent_pack
+                            else float(think_profile["max_seconds"]) if think else 600.0
+                        ),
+                        idle_seconds=(
+                            max(180.0, float(think_profile["idle_seconds"])) if is_agent_pack
+                            else float(think_profile["idle_seconds"]) if think else 90.0
+                        ),
                     )
                     def progress(amount: int) -> None:
                         nonlocal received_chars
@@ -6513,7 +6550,59 @@ class AgentHandler(BaseHTTPRequestHandler):
                             thinking_started = True
                             emit({"type": "thinking"})
                     artifact_context = payload.get("artifact_context")
-                    if artifact_context is not None:
+                    if is_agent_pack:
+                        if artifact_context is not None:
+                            raise RuntimeError("development_pack_artifact_edits_unsupported")
+                        available_models, ollama_online = _ollama_api()
+                        if not ollama_online:
+                            raise ConnectionError("ollama_unavailable")
+
+                        def specialist_file_status(stage: dict[str, Any]) -> None:
+                            guard.touch()
+                            emit({
+                                "type": "status",
+                                "phase": "specialist",
+                                "step": int(stage.get("step") or 0),
+                                "total": int(stage.get("total") or 5),
+                                "specialist": str(stage.get("specialist") or "")[:120],
+                                "role": str(stage.get("role") or "")[:160],
+                                "message": str(stage.get("message") or "Executando especialista.")[:240],
+                                "gpu_placement": (
+                                    dict(stage["gpu_placement"])
+                                    if isinstance(stage.get("gpu_placement"), dict) else None
+                                ),
+                                "gpu_telemetry": (
+                                    dict(stage["gpu_telemetry"])
+                                    if isinstance(stage.get("gpu_telemetry"), dict) else None
+                                ),
+                            })
+
+                        def specialist_file_activity(delta: str | None) -> None:
+                            guard.touch()
+                            if delta:
+                                progress(len(delta))
+                            elif think and not thinking_started:
+                                thinking_progress("")
+
+                        emit({
+                            "type": "status",
+                            "phase": "artifact_pipeline",
+                            "message": "A equipe está planejando, implementando e auditando os arquivos antes da entrega.",
+                        })
+                        result = development_agent_pack.run_pack_files(
+                            messages,
+                            available_models,
+                            generate=ollama_chat,
+                            on_status=specialist_file_status,
+                            on_activity=specialist_file_activity,
+                            think=think,
+                            timeout_per_model=max(240.0, think_timeout),
+                            context_window_for_model=ollama_attachment_context_window,
+                            think_output_tokens=int(_active_think_profile(think)["output_tokens"]),
+                            gpu_snapshot_provider=gpu_resource_manager.read_snapshot,
+                            after_generate=_ollama_model_placement_and_unload,
+                        )
+                    elif artifact_context is not None:
                         emit({"type": "status", "phase": "planning_edit",
                               "message": "Conferindo a versão atual do arquivo e preparando as alterações."})
                         result = ollama_chat_file_edits(
@@ -6771,8 +6860,15 @@ class AgentHandler(BaseHTTPRequestHandler):
                         error_code = "ollama_stream_error" if code.startswith("ollama_stream_error:") else "ollama_http_error"
                         emit({"type": "error", "error": error_code, "detail": detail})
                 else:
-                    emit({"type": "error", "error": code if code in allowed else
-                          ("ollama_file_generation_failed" if is_files else "ollama_generation_failed")})
+                    error_event = {
+                        "type": "error",
+                        "error": code if code in allowed else
+                            ("ollama_file_generation_failed" if is_files else "ollama_generation_failed"),
+                    }
+                    error_details = getattr(exc, "details", None)
+                    if isinstance(error_details, dict) and error_details:
+                        error_event["details"] = error_details
+                    emit(error_event)
             except Exception as exc:
                 logging.getLogger("ialocal.chat").exception(
                     "POST %s failed with an unexpected internal error", route
@@ -6962,8 +7058,18 @@ class AgentHandler(BaseHTTPRequestHandler):
             except TimeoutError:
                 self._json(504, {"error": "ollama_timeout"})
             except RuntimeError as exc:
-                error = "rustingstrata_file_generation_unsupported" if str(exc) == "rustingstrata_file_generation_unsupported" else "ollama_file_generation_failed"
-                self._json(502, {"error": error})
+                code = str(exc)
+                error = (
+                    code if code in {
+                        "rustingstrata_file_generation_unsupported",
+                        "ollama_artifact_bundle_validation_failed",
+                    } else "ollama_file_generation_failed"
+                )
+                body = {"error": error}
+                details = getattr(exc, "details", None)
+                if isinstance(details, dict) and details:
+                    body["details"] = details
+                self._json(502, body)
             except Exception as exc:
                 self._json(500, {"error": "file_generation_failed", "message": type(exc).__name__})
             return

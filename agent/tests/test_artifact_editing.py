@@ -127,7 +127,9 @@ class ArtifactEditingTests(unittest.TestCase):
         context = artifact_editing.normalize_artifact_context([
             context_file("main.js", "javascript", "const answer = 42;\n")
         ])
-        def syntax_check(source):
+        def syntax_check(source, *, module=True):
+            # Browser JavaScript is validated with the ES-module parser.
+            self.assertTrue(module)
             return {"status": "failed", "message": "mock syntax error"} if "= ;" in source else {"status": "passed"}
         with mock.patch.object(artifact_editing.artifact_validator, "_js_syntax_check", side_effect=syntax_check):
             with self.assertRaisesRegex(artifact_editing.ArtifactEditError, "artifact_patch_validation_failed"):

@@ -1,0 +1,148 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import artifact_validator
+
+
+class ArtifactBundleValidatorTests(unittest.TestCase):
+    def user_sample(self):
+        return [
+            {
+                "filename": "index.html",
+                "language": "html",
+                "content": """<!-- Adicionar os botões operadores com IDs corretos -->
+<div class="buttons">
+  <button id="btn-clear">C</button>
+  <button id="btn-delete">DEL</button>
+  <button id="btn-divide">÷</button>
+  <button id="btn-multiply">×</button>
+  <!-- ... outros botões com IDs #btn-plus, #btn-minus, #btn-0 a #btn-9 -->
+</div>""",
+            },
+            {
+                "filename": "granite.js",
+                "language": "javascript",
+                "content": """// Validação de divisão por zero
+if (currentOperand === '0' && operator === '/') {
+  display.textContent = 'Error';
+  return;
+}
+
+// Limitar ponto decimal
+if (event.target.id === 'btn-decimal' && display.textContent.includes('.')) return;""",
+            },
+            {
+                "filename": "style.css",
+                "language": "css",
+                "content": """/* Adicionar margem e alinhamento para melhor responsividade */
+.calculator-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}""",
+            },
+        ]
+
+    def test_rejects_the_uploaded_incomplete_calculator_fragments(self):
+        report = artifact_validator.validate_artifact_bundle(self.user_sample())
+        self.assertEqual(report["status"], "failed")
+        codes = {item["code"] for item in report["findings"]}
+        self.assertIn("artifact_placeholder_or_instruction", codes)
+        self.assertIn("html_document_incomplete", codes)
+        self.assertIn("javascript_syntax_error", codes)
+        self.assertIn("bundle_javascript_not_linked", codes)
+        self.assertIn("bundle_stylesheet_not_linked", codes)
+
+    def test_accepts_a_complete_self_contained_html_bundle(self):
+        html = """<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Calculadora</title>
+  <style>
+    body { margin: 0; font-family: sans-serif; }
+    .calculator { display: grid; gap: 8px; }
+  </style>
+</head>
+<body>
+  <main class="calculator">
+    <output id="display">0</output>
+    <button id="digit-one" type="button">1</button>
+  </main>
+  <script>
+    const display = document.getElementById("display");
+    document.getElementById("digit-one").addEventListener("click", () => {
+      display.textContent = "1";
+    });
+  </script>
+</body>
+</html>"""
+        report = artifact_validator.validate_artifact_bundle([
+            {"filename": "index.html", "language": "html", "content": html}
+        ])
+        self.assertEqual(report["status"], "passed", report["findings"])
+        self.assertEqual(report["error_count"], 0)
+        self.assertEqual(report["checks"]["html_documents"], 1)
+
+    def test_rejects_missing_javascript_dom_ids(self):
+        html = """<!doctype html><html><head><title>x</title></head><body>
+<button id="btn-clear">C</button>
+<script src="app.js"></script>
+</body></html>"""
+        js = 'document.getElementById("btn-plus").addEventListener("click", () => {});'
+        report = artifact_validator.validate_artifact_bundle([
+            {"filename": "index.html", "language": "html", "content": html},
+            {"filename": "app.js", "language": "javascript", "content": js},
+        ])
+        self.assertEqual(report["status"], "failed")
+        self.assertIn("javascript_dom_id_missing", {x["code"] for x in report["findings"]})
+
+    def test_accepts_linked_multi_file_bundle_with_consistent_contracts(self):
+        html = """<!doctype html><html><head><title>x</title>
+<link rel="stylesheet" href="style.css"></head><body>
+<main class="app"><button id="run">Run</button></main>
+<script src="app.js"></script></body></html>"""
+        css = ".app { display: grid; gap: 8px; }"
+        js = 'document.getElementById("run").addEventListener("click", () => {});'
+        report = artifact_validator.validate_artifact_bundle([
+            {"filename": "index.html", "language": "html", "content": html},
+            {"filename": "style.css", "language": "css", "content": css},
+            {"filename": "app.js", "language": "javascript", "content": js},
+        ])
+        self.assertEqual(report["status"], "passed", report["findings"])
+
+    def test_commonjs_files_keep_commonjs_top_level_return_semantics(self):
+        report = artifact_validator.validate_artifact_bundle([
+            {
+                "filename": "legacy.cjs",
+                "language": "cjs",
+                "content": "return; module.exports = { ready: true };",
+            }
+        ])
+        self.assertEqual(report["status"], "passed", report["findings"])
+
+    def test_rejects_invalid_css_blocks(self):
+        report = artifact_validator.validate_artifact_bundle([
+            {"filename": "style.css", "language": "css", "content": ".app { display: grid;"}
+        ])
+        self.assertEqual(report["status"], "failed")
+        self.assertIn("css_syntax_or_structure_invalid", {x["code"] for x in report["findings"]})
+
+    def test_rejects_unlinked_or_missing_local_dependencies(self):
+        html = """<!doctype html><html><head><title>x</title>
+<link rel="stylesheet" href="missing.css"></head><body><main></main></body></html>"""
+        report = artifact_validator.validate_artifact_bundle([
+            {"filename": "index.html", "language": "html", "content": html}
+        ])
+        self.assertEqual(report["status"], "failed")
+        self.assertIn("bundle_dependency_missing", {x["code"] for x in report["findings"]})
+
+
+if __name__ == "__main__":
+    unittest.main()
