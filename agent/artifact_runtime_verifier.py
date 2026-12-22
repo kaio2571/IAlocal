@@ -205,6 +205,15 @@ def verify_artifact_bundle(
         "timeout_seconds": max(8, min(int(timeout_seconds), 50)),
     }
     script = Path(__file__).resolve()
+    runtime_env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    managed_root = _ai_root() / "Agents" / "ialocal-agent" / "browser-verifier"
+    managed_python = managed_root / "bin" / "python"
+    if os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
+        runtime_env["PLAYWRIGHT_BROWSERS_PATH"] = os.environ["PLAYWRIGHT_BROWSERS_PATH"]
+    elif python.resolve() == managed_python.resolve():
+        runtime_env["PLAYWRIGHT_BROWSERS_PATH"] = str(managed_root / "browsers")
+    else:
+        runtime_env.pop("PLAYWRIGHT_BROWSERS_PATH", None)
     try:
         completed = subprocess.run(
             [str(python), str(script), "--probe"],
@@ -213,14 +222,7 @@ def verify_artifact_bundle(
             text=True,
             timeout=payload["timeout_seconds"] + 8,
             check=False,
-            env={
-                **os.environ,
-                "PYTHONDONTWRITEBYTECODE": "1",
-                "PLAYWRIGHT_BROWSERS_PATH": os.environ.get(
-                    "PLAYWRIGHT_BROWSERS_PATH",
-                    str(_ai_root() / "Agents" / "ialocal-agent" / "browser-verifier" / "browsers"),
-                ),
-            },
+            env=runtime_env,
         )
     except subprocess.TimeoutExpired:
         report.update(status="failed", findings=[{
