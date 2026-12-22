@@ -251,20 +251,30 @@ def verify_artifact_bundle(
             "detail": completed.stderr[-500:],
         }])
         return report
-    if completed.returncode != 0 or not isinstance(result, dict):
+    if not isinstance(result, dict):
         report.update(status="failed", findings=[{
             "severity": "error", "code": "browser_probe_process_failed",
-            "detail": str(result.get("error") if isinstance(result, dict) else completed.stderr)[-500:],
+            "detail": completed.stderr[-500:],
         }])
         return report
-    if result.get("status") != "passed":
+    if result.get("status") == "failed":
+        findings = result.get("findings") if isinstance(result.get("findings"), list) else [{
+            "severity": "error", "code": "browser_probe_failed",
+        }]
+        if result.get("error") and findings:
+            findings = [dict(item) for item in findings if isinstance(item, dict)]
+            findings[0]["detail"] = str(result["error"])[:500]
         report.update(
             status="failed",
             checks=result.get("checks") if isinstance(result.get("checks"), dict) else {},
-            findings=result.get("findings") if isinstance(result.get("findings"), list) else [{
-                "severity": "error", "code": "browser_probe_failed",
-            }],
+            findings=findings,
         )
+        return report
+    if completed.returncode != 0 or result.get("status") != "passed":
+        report.update(status="failed", findings=[{
+            "severity": "error", "code": "browser_probe_process_failed",
+            "detail": str(result.get("error") or completed.stderr)[-500:],
+        }])
         return report
 
     report.update(
