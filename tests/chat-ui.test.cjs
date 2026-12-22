@@ -403,7 +403,7 @@ assert.match(app, /CHAT_MODEL_SWITCH_URL/, "model selection must use the Agent l
 assert.match(app, /event\.error==="development_pack_specialist_failed"&&event\.details/,
   "the five-specialist pack must expose structured failure diagnostics");
 assert.match(app, /event\.details\.cause\|\|event\.details\.cause_type/,
-  "the Chat error must show the model/runtime cause instead of only a generic pack error");
+assert.match(app, /details\.cause\|\|details\.cause_type/,
 
 assert.match(app, /Equipe IAlocal · 5 especialistas/, "the five-specialist pack must appear as one model in Chat");
 assert.match(app, /preference==="agent-pack"/, "Chat must persist selection of the virtual development pack");
