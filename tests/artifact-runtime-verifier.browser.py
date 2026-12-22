@@ -30,7 +30,12 @@ CALCULATOR_HTML = """<!doctype html>
     <button type="button" data-key="7">7</button>
     <button type="button" data-key="8">8</button>
     <button type="button" data-key="0">0</button>
+    <button type="button" data-key="9">9</button>
+    <button type="button" data-key="4">4</button>
+    <button type="button" data-key="6">6</button>
     <button type="button" data-key="+">+</button>
+    <button type="button" data-key="-">-</button>
+    <button type="button" data-key="*">×</button>
     <button type="button" data-key="/">/</button>
     <button type="button" data-key="=">=</button>
     <button type="button" data-key="clear">C</button>
@@ -57,6 +62,10 @@ CALCULATOR_HTML = """<!doctype html>
         display.textContent = "Erro";
       } else if (operator === "+") {
         display.textContent = String(stored + current);
+      } else if (operator === "-") {
+        display.textContent = String(stored - current);
+      } else if (operator === "*") {
+        display.textContent = String(stored * current);
       } else if (operator === "/") {
         display.textContent = String(stored / current);
       }
@@ -74,7 +83,7 @@ CALCULATOR_HTML = """<!doctype html>
       button.addEventListener("click", () => {
         const key = button.dataset.key;
         if (/^[0-9]$/.test(key)) digit(key);
-        else if (key === "+" || key === "/") choose(key);
+        else if (key === "+" || key === "-" || key === "*" || key === "/") choose(key);
         else if (key === "=") calculate();
         else if (key === "clear") clearAll();
       });
@@ -102,6 +111,9 @@ def main() -> int:
         "document_loaded",
         "visible_content",
         "calculator_addition_7_plus_8",
+        "calculator_subtraction_9_minus_4",
+        "calculator_multiplication_6_times_7",
+        "calculator_division_8_by_2",
         "calculator_division_by_zero",
     }
     missing = required_checks.difference((valid.get("checks") or {}).keys())
