@@ -91,6 +91,7 @@ class GpuResourceManagerTests(unittest.TestCase):
         self.assertEqual(result["gpu_busy_peak_percent"], 90)
         self.assertEqual(result["gpu_busy_mean_percent"], 60.0)
         self.assertEqual(result["vram_peak_used_bytes"], 7)
+        self.assertEqual(result["vram_peak_occupancy_percent"], 87.5)
 
 
 if __name__ == "__main__":
