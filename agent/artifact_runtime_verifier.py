@@ -15,6 +15,7 @@ import os
 import re
 import subprocess
 import sys
+from decimal import Decimal, InvalidOperation
 import tempfile
 import threading
 import unicodedata
@@ -507,71 +508,94 @@ def _run_playwright_probe(
 
                     display = page.locator(
                         "#display, #result, #screen, #output, "
-                        "[data-testid='calculator-display'], output, "
+                        "[data-testid='calculator-display'], [data-display], "
+                        ".calculator-display, .display, output, "
                         "[aria-live='polite'], input[readonly]"
                     ).first
-                    if not display.count():
-                        findings.append({"severity": "error", "code": "calculator_display_missing"})
-                    elif not click_button("7") or not click_button("+", "＋", "add", "somar") \
-                            or not click_button("8") or not click_button("=", "igual", "calculate", "calcular"):
-                        findings.append({"severity": "error", "code": "calculator_required_controls_missing"})
-                    else:
-                        value = display.evaluate("""el => (
+
+                    def display_text() -> str:
+                        return str(display.evaluate("""el => (
                             "value" in el && el.value !== undefined
                                 ? String(el.value).trim()
                                 : String(el.innerText || el.textContent || "").trim()
-                        )""")
-                        compact = re.sub(r"[\s,]", "", str(value))
-                        if compact not in {"15", "15.0", "15,0"}:
-                            findings.append({
-                                "severity": "error",
-                                "code": "calculator_addition_failed",
-                                "detail": "expected 15, received " + str(value)[:120],
-                            })
-                        checks["calculator_addition_7_plus_8"] = (
-                            "passed" if compact in {"15", "15.0", "15,0"} else "failed"
-                        )
+                        )"""))
 
-                    if not any(item.get("severity") == "error" for item in findings):
-                        clear_ok = click_button("C", "AC", "clear", "limpar", "limpar tudo")
-                        if clear_ok:
-                            division_controls = (
-                                click_button("8")
-                                and click_button("/", "÷", "divide", "dividir")
-                                and click_button("0")
-                                and click_button("=", "igual", "calculate", "calcular")
-                            )
-                            if division_controls:
-                                division_value = display.evaluate("""el => (
-                                    "value" in el && el.value !== undefined
-                                        ? String(el.value).trim()
-                                        : String(el.innerText || el.textContent || "").trim()
-                                )""")
-                                division_text = str(division_value or "")
-                                if (
-                                    not division_text
-                                    or re.search(r"infinity|\bnan\b|\bnot a number\b", division_text, re.IGNORECASE)
-                                    or not re.search(
-                                        r"erro|error|invalid|invalido|divis[aã]o por zero|dividir por zero",
-                                        division_text,
-                                        re.IGNORECASE,
-                                    )
-                                ):
-                                    findings.append({
-                                        "severity": "error",
-                                        "code": "calculator_division_by_zero_unsafe",
-                                    })
-                                else:
-                                    checks["calculator_division_by_zero"] = "passed"
-                            else:
-                                findings.append({
-                                    "severity": "error",
-                                    "code": "calculator_division_controls_missing",
-                                })
-                        else:
+                    def clear_display() -> bool:
+                        return click_button("C", "AC", "clear", "limpar", "limpar tudo")
+
+                    def run_operation(
+                        label: str,
+                        left: str,
+                        operators: tuple[str, ...],
+                        right: str,
+                        expected: str,
+                    ) -> None:
+                        if not clear_display():
                             findings.append({
                                 "severity": "error",
                                 "code": "calculator_clear_control_missing",
+                            })
+                            return
+                        if not (
+                            click_button(left)
+                            and click_button(*operators)
+                            and click_button(right)
+                            and click_button("=", "igual", "calculate", "calcular")
+                        ):
+                            findings.append({
+                                "severity": "error",
+                                "code": "calculator_" + label + "_controls_missing",
+                            })
+                            return
+                        actual = display_text()
+                        try:
+                            numeric = Decimal(actual.replace(" ", "").replace(",", "."))
+                            matches = numeric == Decimal(expected)
+                        except (InvalidOperation, ValueError):
+                            matches = False
+                        checks["calculator_" + label] = "passed" if matches else "failed"
+                        if not matches:
+                            findings.append({
+                                "severity": "error",
+                                "code": "calculator_" + label + "_failed",
+                                "detail": "expected " + expected + ", received " + actual[:120],
+                            })
+
+                    if not display.count():
+                        findings.append({"severity": "error", "code": "calculator_display_missing"})
+                    else:
+                        run_operation("addition_7_plus_8", "7", ("+", "＋", "add", "somar"), "8", "15")
+                        run_operation("subtraction_9_minus_4", "9", ("-", "−", "subtract", "subtrair"), "4", "5")
+                        run_operation("multiplication_6_times_7", "6", ("×", "*", "x", "multiply", "multiplicar"), "7", "42")
+                        run_operation("division_8_by_2", "8", ("/", "÷", "divide", "dividir"), "2", "4")
+
+                        if clear_display() and (
+                            click_button("8")
+                            and click_button("/", "÷", "divide", "dividir")
+                            and click_button("0")
+                            and click_button("=", "igual", "calculate", "calcular")
+                        ):
+                            division_text = display_text()
+                            if (
+                                not division_text
+                                or re.search(r"infinity|\bnan\b|\bnot a number\b", division_text, re.IGNORECASE)
+                                or not re.search(
+                                    r"erro|error|invalid|invalido|divis[aã]o por zero|dividir por zero",
+                                    division_text,
+                                    re.IGNORECASE,
+                                )
+                            ):
+                                findings.append({
+                                    "severity": "error",
+                                    "code": "calculator_division_by_zero_unsafe",
+                                    "detail": "the calculator did not display an explicit division-by-zero error",
+                                })
+                            else:
+                                checks["calculator_division_by_zero"] = "passed"
+                        else:
+                            findings.append({
+                                "severity": "error",
+                                "code": "calculator_division_by_zero_controls_missing",
                             })
 
                 if blocked_network:
