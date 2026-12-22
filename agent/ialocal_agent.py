@@ -6513,7 +6513,59 @@ class AgentHandler(BaseHTTPRequestHandler):
                             thinking_started = True
                             emit({"type": "thinking"})
                     artifact_context = payload.get("artifact_context")
-                    if artifact_context is not None:
+                    if is_agent_pack:
+                        if artifact_context is not None:
+                            raise RuntimeError("development_pack_artifact_edits_unsupported")
+                        available_models, ollama_online = _ollama_api()
+                        if not ollama_online:
+                            raise ConnectionError("ollama_unavailable")
+
+                        def specialist_file_status(stage: dict[str, Any]) -> None:
+                            guard.touch()
+                            emit({
+                                "type": "status",
+                                "phase": "specialist",
+                                "step": int(stage.get("step") or 0),
+                                "total": int(stage.get("total") or 5),
+                                "specialist": str(stage.get("specialist") or "")[:120],
+                                "role": str(stage.get("role") or "")[:160],
+                                "message": str(stage.get("message") or "Executando especialista.")[:240],
+                                "gpu_placement": (
+                                    dict(stage["gpu_placement"])
+                                    if isinstance(stage.get("gpu_placement"), dict) else None
+                                ),
+                                "gpu_telemetry": (
+                                    dict(stage["gpu_telemetry"])
+                                    if isinstance(stage.get("gpu_telemetry"), dict) else None
+                                ),
+                            })
+
+                        def specialist_file_activity(delta: str | None) -> None:
+                            guard.touch()
+                            if delta:
+                                progress(len(delta))
+                            elif not thinking_started:
+                                thinking_progress("")
+
+                        emit({
+                            "type": "status",
+                            "phase": "artifact_pipeline",
+                            "message": "A equipe está planejando, implementando e auditando os arquivos antes da entrega.",
+                        })
+                        result = development_agent_pack.run_pack_files(
+                            messages,
+                            available_models,
+                            generate=ollama_chat,
+                            on_status=specialist_file_status,
+                            on_activity=specialist_file_activity,
+                            think=think,
+                            timeout_per_model=max(240.0, think_timeout),
+                            context_window_for_model=ollama_attachment_context_window,
+                            think_output_tokens=int(_active_think_profile(think)["output_tokens"]),
+                            gpu_snapshot_provider=gpu_resource_manager.read_snapshot,
+                            after_generate=_ollama_model_placement_and_unload,
+                        )
+                    elif artifact_context is not None:
                         emit({"type": "status", "phase": "planning_edit",
                               "message": "Conferindo a versão atual do arquivo e preparando as alterações."})
                         result = ollama_chat_file_edits(
