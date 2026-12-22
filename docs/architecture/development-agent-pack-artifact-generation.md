@@ -1,6 +1,6 @@
 # Geração de artefatos pela equipe de desenvolvimento
 
-**Estado:** implementação em revisão; homologação física e visual no Zyphon ainda necessária.
+**Estado:** implementação endurecida em revisão; testes de CI e homologação física/visual no Zyphon ainda são gates separados.
 
 ## Objetivo
 
@@ -8,13 +8,15 @@ Garantir que a seleção **Equipe de Desenvolvimento · 5 especialistas** contin
 
 ## Fluxo
 
-1. O roteador do Chat identifica a solicitação de arquivos.
-2. Se o backend selecionado for `agent-pack`, encaminha para `development_agent_pack.run_pack_files()`; os modelos são executados sequencialmente, preservando o limite de um modelo residente.
-3. Planejamento, lógica, interface e implementação entregam handoffs ao auditor final.
+1. O roteador resolve o pipeline antes de entrar no ramo de geração. A seleção `ialocal-pack:development-five` em `/v1/chat/files/stream` é encaminhada para `development_agent_pack.run_pack_files()`; não existe um bloqueio anterior que torne esse ramo inalcançável.
+2. A solicitação, o pipeline resolvido, a versão do Agent e o contrato do artefato são registrados em `generation_trace`.
+3. Planejamento, lógica, interface e implementação entregam handoffs ao auditor final; os modelos permanecem sequenciais, com no máximo um runner residente.
 4. O auditor final é chamado com JSON Schema (`summary` + `files[]`) e orçamento de saída efetivo.
-5. O backend normaliza nomes/linguagens, limita quantidade/tamanho e valida o conjunto como um bundle.
-6. Se a validação estática reprovar, o auditor recebe os achados e pode regenerar o pacote completo uma única vez.
-7. O segundo resultado é validado novamente. Se ainda houver erro, o backend bloqueia a entrega e retorna diagnóstico; não publica arquivos incompletos como sucesso.
+5. Para ferramentas web pequenas, o contrato compartilhado exige exatamente um `index.html`. O nome também é restringido no schema e canonicalizado no backend; não basta o modelo dizer que entregou um único arquivo.
+6. O backend normaliza nomes/linguagens, limita quantidade/tamanho e executa o validador estático em modo fail-closed. O relatório precisa conter resultado global, arquivos e contagem de erros coerentes; qualquer erro bloqueia a publicação.
+7. Quando o resultado estático é válido e o HTML é interativo, `artifact_runtime_verifier.py` abre a aplicação em Chromium. Os arquivos são escritos em um diretório temporário, servidos somente por loopback, em contexto isolado, com service workers desabilitados e requisições externas bloqueadas. Para calculadoras, a suíte aciona `7 + 8 =` e divisão por zero.
+8. Se o validador estático reprovar, o auditor recebe os achados e pode regenerar o pacote completo uma vez. Se o navegador reprovar, seus erros observados são acrescentados ao relatório e o auditor também pode fazer uma única correção. O runtime de navegador indisponível não é tratado como aprovação nem provoca uma falsa alegação de teste concluído.
+9. O pacote corrigido repete as validações estática e dinâmica. A rota faz uma última verificação independente imediatamente antes do evento `complete`. Se qualquer gate não passar, o backend emite erro com diagnóstico e não disponibiliza arquivos como conclusão bem-sucedida.
 
 ## Política de formato
 
@@ -36,6 +38,28 @@ O módulo `agent/artifact_validator.py` mantém os verificadores por arquivo e a
 
 O relatório distingue erros e avisos. Erros bloqueiam; avisos são apresentados sem alegar falha fatal.
 
+## Verificação funcional em Chromium
+
+HTML com JavaScript ou controles interativos requer o runtime de navegador. O instalador principal não baixa Chromium automaticamente; isso mantém instalação e consumo de armazenamento explícitos. Preparar o ambiente isolado no usuário que executa o Agent:
+
+```bash
+AI_ROOT="${IALOCAL_AI_ROOT:-$HOME/.local/share/ialocal/AI}"
+bash "$AI_ROOT/Agents/ialocal-agent/app/install-artifact-browser-runtime.sh"
+```
+
+O script cria um ambiente virtual em `Agents/ialocal-agent/browser-verifier`, instala `playwright==1.57.0` e baixa Chromium nesse diretório. Não instala pacotes do sistema, não usa sudo e não altera modelos ou arquivos do usuário. Caso as bibliotecas do sistema necessárias ao Chromium estejam ausentes, a instalação termina com erro explicativo. Reiniciar o Agent após a instalação.
+
+O verificador:
+- procura primeiro o Python dedicado e depois o Python do Agent/ambiente configurado;
+- executa a prova em subprocesso com timeout e limite de tamanho;
+- serve apenas os arquivos do pacote em uma origem loopback temporária;
+- bloqueia requisições externas, desabilita service workers, downloads e permissões;
+- coleta exceções JavaScript, erros de console e recursos locais que falharam;
+- para calculadoras, exige controles acessíveis, confirma `7 + 8 = 15` e impede resultados `NaN`/infinito na divisão por zero;
+- remove o diretório temporário ao terminar.
+
+Se o runtime for necessário e não estiver disponível, o artefato interativo é bloqueado com `browser_verifier_unavailable`. Isso é diferente de uma aplicação aprovada. O verificador genérico comprova carregamento e ausência dos erros observados, mas não substitui uma suíte específica de requisitos para cada tipo de aplicação.
+
 ## Limites explícitos
 
 Esta validação é estática e não executa código gerado. Ela não prova:
@@ -50,9 +74,12 @@ Esses critérios continuam exigindo testes de navegador, testes funcionais espec
 
 ## Testes de regressão
 
-- `agent/tests/test_artifact_bundle_validator.py`: reproduz os fragmentos da calculadora recebidos, valida HTML autocontido, bundles separados conectados, IDs ausentes, dependências ausentes e CSS estruturalmente inválido.
-- `agent/tests/test_development_agent_pack_files.py`: verifica schema estruturado no auditor, escolha de HTML único, respeito a múltiplos arquivos explícitos, uma tentativa de reparo e bloqueio se a segunda validação falhar.
-- `tests/chat-structured-files.test.cjs`: verifica que a rota de arquivos do pacote chama o pipeline especializado e que os contratos de versão/manifestações estão sincronizados.
+- `agent/tests/test_artifact_bundle_validator.py`: reproduz os três arquivos enviados, inclusive o comentário `Lógica de cálculo...`, e exige reprovação; valida HTML autocontido, contrato de `index.html`, bundles conectados, IDs ausentes, dependências ausentes e CSS estruturalmente inválido.
+- `agent/tests/test_artifact_runtime_verifier.py`: verifica detecção de artefatos interativos, runtime ausente, bloqueio fail-closed e incorporação de falhas dinâmicas ao relatório.
+- `agent/tests/test_development_agent_pack_files.py`: verifica schema estruturado, nome canônico, HTML único, múltiplos arquivos explícitos, reparo após erro estático/dinâmico, bloqueio de segunda falha e bloqueio quando Chromium não está instalado.
+- `agent/tests/test_agent.py`: verifica resolução do modelo `development-five` para o pipeline de arquivos.
+- `tests/chat-structured-files.test.cjs`: verifica alcançabilidade do roteamento, release gate final e contratos de versão/manifestações.
+- `tests/artifact-runtime-verifier.browser.py`: executa Chromium real; aceita uma calculadora funcional e reprova uma variante que retorna resultado aritmético errado.
 
 ## Recursos e ciclo de vida
 
@@ -61,10 +88,12 @@ O pipeline mantém execução sequencial para não tornar residentes cinco model
 ## Aceitação
 
 A implementação de software só pode ser considerada aprovada após:
-- CI Python/Node e testes do Agent aprovados;
-- os três arquivos de exemplo serem reprovados pelo novo validador;
-- uma calculadora HTML válida ser aprovada;
-- o modo de arquivos com a equipe devolver `files[]` e `validation.status == "passed"`;
-- o navegador abrir o HTML gerado e os testes funcionais específicos passarem no Zyphon.
+- CI Python 3.10/3.12, Node e testes do Agent aprovados;
+- os três arquivos enviados serem reprovados pelo validador estático;
+- a rota `development-five` chegar a `run_pack_files()` e registrar o pipeline efetivo;
+- uma calculadora HTML válida passar no teste Chromium real e uma calculadora com soma incorreta ser reprovada;
+- indisponibilidade de Playwright bloquear a publicação de HTML interativo;
+- o evento `complete` ser emitido somente após a última validação independente;
+- a aceitação funcional e visual no Zyphon ser concluída separadamente.
 
-Não confundir validação estática aprovada com homologação funcional no Zyphon.
+A prova Chromium em CI é headless e usa fixtures determinísticas; ela não comprova compatibilidade com toda GPU, driver, resolução ou configuração do Zyphon. Não confundir testes de CI com homologação física no Zyphon.
