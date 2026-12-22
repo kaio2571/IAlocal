@@ -1174,7 +1174,10 @@ def _ollama_model_placement_and_unload(model: str) -> dict[str, Any]:
     """Measure actual VRAM residency from /api/ps, then release the sole runner."""
     payload = _local_json_api("http://127.0.0.1:11434/api/ps", timeout=1.0)
     placement = gpu_resource_manager.model_placement(payload, model)
-    _unload_ollama_model(model)
+    # Do not send a second chat request merely to unload a model that failed to
+    # become resident in the first place.
+    if placement.get("available") is True:
+        _unload_ollama_model(model)
     return placement
 
 
