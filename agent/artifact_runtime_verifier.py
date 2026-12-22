@@ -6,6 +6,7 @@ publishes an artifact unless required runtime checks are available and pass.
 from __future__ import annotations
 
 import hashlib
+import base64
 import functools
 import importlib
 import http.server
@@ -373,6 +374,16 @@ def _run_playwright_probe(
         entry_path = (root / entry).resolve()
         if root not in entry_path.parents or not entry_path.is_file():
             raise ValueError("artifact_entry_missing")
+        entry_source = entry_path.read_text(encoding="utf-8")
+        has_explicit_favicon = bool(re.search(
+            r"<link\\b[^>]*rel=[\\\"'](?:shortcut\\s+)?icon[\\\"'][^>]*>",
+            entry_source,
+            re.IGNORECASE,
+        ))
+        if not has_explicit_favicon and not (root / "favicon.ico").exists():
+            (root / "favicon.ico").write_bytes(base64.b64decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/f2cAAAAASUVORK5CYII="
+            ))
 
         class QuietHandler(http.server.SimpleHTTPRequestHandler):
             def log_message(self, _format: str, *_args: Any) -> None:
