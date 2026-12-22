@@ -117,6 +117,16 @@ if (event.target.id === 'btn-decimal' && display.textContent.includes('.')) retu
         ])
         self.assertEqual(report["status"], "passed", report["findings"])
 
+    def test_commonjs_files_keep_commonjs_top_level_return_semantics(self):
+        report = artifact_validator.validate_artifact_bundle([
+            {
+                "filename": "legacy.cjs",
+                "language": "cjs",
+                "content": "return; module.exports = { ready: true };",
+            }
+        ])
+        self.assertEqual(report["status"], "passed", report["findings"])
+
     def test_rejects_invalid_css_blocks(self):
         report = artifact_validator.validate_artifact_bundle([
             {"filename": "style.css", "language": "css", "content": ".app { display: grid;"}
