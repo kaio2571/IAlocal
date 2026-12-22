@@ -1174,14 +1174,18 @@ def _ollama_model_placement_and_unload(model: str) -> dict[str, Any]:
     """Measure actual VRAM residency from /api/ps, then release the sole runner."""
     payload = _local_json_api("http://127.0.0.1:11434/api/ps", timeout=1.0)
     placement = gpu_resource_manager.model_placement(payload, model)
-    # Unload whenever /api/ps confirms residency, even on older servers that
-    # omit size_vram and therefore cannot provide placement telemetry.
     entries = payload.get("models") if isinstance(payload, dict) else None
-    resident = isinstance(entries, list) and any(
+    if not isinstance(entries, list):
+        # Do not start another specialist without knowing whether this runner
+        # is still resident; an unknown state can silently stack VRAM use.
+        raise RuntimeError("ollama_ps_unavailable_before_specialist_switch")
+    resident = any(
         isinstance(item, dict)
         and (item.get("name") or item.get("model")) == model
         for item in entries
     )
+    # Unload whenever /api/ps confirms residency, even on older servers that
+    # omit size_vram and therefore cannot provide placement telemetry.
     if resident:
         _unload_ollama_model(model)
     return placement
