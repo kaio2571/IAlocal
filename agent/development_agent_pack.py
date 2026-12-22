@@ -597,16 +597,32 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                         "development_pack_artifact_repair_context_exceeded",
                         details={"validation": artifact_validation},
                     ) from exc
-                repaired = generate(
-                    spec["id"],
-                    repair_messages,
-                    options=opts,
-                    format_schema=structured_output_schema,
-                    timeout=timeout_per_model,
-                    think=think,
-                    on_chunk=activity,
-                    keep_alive="30s" if after_generate is not None else 0,
-                )
+                try:
+                    repaired = generate(
+                        spec["id"],
+                        repair_messages,
+                        options=opts,
+                        format_schema=structured_output_schema,
+                        timeout=timeout_per_model,
+                        think=think,
+                        on_chunk=activity,
+                        keep_alive="30s" if after_generate is not None else 0,
+                    )
+                except Exception as exc:
+                    cleanup_error = None
+                    if after_generate is not None:
+                        try:
+                            after_generate(spec["id"])
+                        except Exception as unload_exc:
+                            cleanup_error = type(unload_exc).__name__
+                    raise DevelopmentAgentPackError(
+                        "development_pack_artifact_repair_failed",
+                        details={
+                            "cause_type": type(exc).__name__,
+                            "cleanup_error": cleanup_error,
+                            "validation": artifact_validation,
+                        },
+                    ) from exc
                 if after_generate is not None:
                     try:
                         after_generate(spec["id"])
