@@ -27,6 +27,7 @@ A regra de HTML único não se aplica a pedidos de outros formatos, como um úni
 O módulo `agent/artifact_validator.py` mantém os verificadores por arquivo e acrescenta validação cruzada:
 - HTML deve conter documento HTML5 com `html`, `head` e `body`.
 - JavaScript inline e externo é analisado como ES module no Node, para detectar `return` ilegal no escopo superior de scripts de navegador.
+- Arquivos explicitamente `.cjs` mantêm a análise CommonJS do Node, sem aplicar a regra de browser module.
 - CSS passa por uma verificação estrutural limitada (comentários/strings, delimitadores, blocos e separação propriedade/valor).
 - HTML que referencia um JS/CSS local deve incluir o arquivo correspondente.
 - Arquivos JS/CSS entregues ao lado de HTML não podem ficar órfãos sem referência.
