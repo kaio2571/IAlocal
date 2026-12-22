@@ -1,0 +1,52 @@
+{
+  "generated_at": "2026-12-21",
+  "repository": "kaio2571/IAlocal",
+  "base": "main",
+  "branch": "research/llama-cpp-qdrant-evidence-dossier",
+  "documents": [
+    {
+      "path": "docs/research/llama-cpp-qdrant-evidence-dossier-2026-12-21.md",
+      "title": "Dossiê técnico e científico",
+      "type": "research_dossier",
+      "topics": [
+        "llama.cpp",
+        "Vulkan",
+        "RX 5700 XT",
+        "KV cache",
+        "FlashAttention",
+        "Qdrant",
+        "hybrid retrieval"
+      ],
+      "status": "research_only_no_runtime_changes"
+    },
+    {
+      "path": "docs/research/llama-cpp-qdrant-reading-list.md",
+      "title": "Biblioteca de evidências e referências primárias",
+      "type": "bibliography",
+      "topics": [
+        "papers",
+        "official_docs",
+        "benchmarks",
+        "GitHub issues"
+      ]
+    },
+    {
+      "path": "docs/research/zyphon-benchmark-protocol.md",
+      "title": "Protocolo reproduzível de benchmark",
+      "type": "benchmark_protocol",
+      "topics": [
+        "llama.cpp",
+        "Vulkan",
+        "Qdrant",
+        "retrieval quality",
+        "resource telemetry"
+      ]
+    }
+  ],
+  "evidence_policy": {
+    "scientific_papers": "support theoretical claims; hardware-specific claims require local replication",
+    "official_docs": "support API and stated feature claims; version pin required",
+    "community_benchmarks_and_issues": "signals only; never present as controlled local measurements",
+    "local_acceptance": "requires Zyphon physical run with raw logs and reproducible manifest"
+  }
+}
