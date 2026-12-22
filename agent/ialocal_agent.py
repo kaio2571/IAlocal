@@ -2054,10 +2054,15 @@ def ollama_chat(
                 profile_output,
                 requested_output if isinstance(requested_output, int) and not isinstance(requested_output, bool) else 0,
             )
+        generation_overrides = dict(options)
+        if profile_output is not None:
+            # Preserve the selected global Think profile when a caller also
+            # supplies model-specific context and sampling options.
+            generation_overrides["num_predict"] = requested_output
         options = adaptive_token_manager.build_generation_options(
             context_tokens=options.get("num_ctx"),
             output_tokens=requested_output,
-            overrides=options,
+            overrides=generation_overrides,
         )
     prompt_estimate = chat_context_budget.estimate_prompt_tokens(normalized)["estimated_prompt_tokens"]
     selected_context = adaptive_token_manager.select_context_window(
@@ -6590,6 +6595,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                             on_activity=specialist_activity,
                             think=think,
                             timeout_per_model=max(240.0, think_timeout),
+                            context_window_for_model=ollama_attachment_context_window,
+                            think_output_tokens=int(_active_think_profile(think)["output_tokens"]),
                         )
                         final_content = str(result.get("content") or "")
                         if final_content:
