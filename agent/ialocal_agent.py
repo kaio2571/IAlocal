@@ -7058,8 +7058,18 @@ class AgentHandler(BaseHTTPRequestHandler):
             except TimeoutError:
                 self._json(504, {"error": "ollama_timeout"})
             except RuntimeError as exc:
-                error = "rustingstrata_file_generation_unsupported" if str(exc) == "rustingstrata_file_generation_unsupported" else "ollama_file_generation_failed"
-                self._json(502, {"error": error})
+                code = str(exc)
+                error = (
+                    code if code in {
+                        "rustingstrata_file_generation_unsupported",
+                        "ollama_artifact_bundle_validation_failed",
+                    } else "ollama_file_generation_failed"
+                )
+                body = {"error": error}
+                details = getattr(exc, "details", None)
+                if isinstance(details, dict) and details:
+                    body["details"] = details
+                self._json(502, body)
             except Exception as exc:
                 self._json(500, {"error": "file_generation_failed", "message": type(exc).__name__})
             return
