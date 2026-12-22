@@ -4072,7 +4072,7 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         opener = mock.Mock()
         opener.open.return_value = FakeResponse()
         with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
-             mock.patch.object(agent, "_ollama_think_parameter", return_value=True), \\
+             mock.patch.object(agent, "_ollama_think_parameter", return_value=True), \
              mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat("qwen3.5:9b", [{"role": "user", "content": "test"}], think=True)
         sent = json.loads(opener.open.call_args.args[0].data.decode())
@@ -4094,7 +4094,7 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
              mock.patch.object(agent, "ollama_attachment_context_window", return_value=16384), \
              mock.patch.object(agent.settings_store.IAlocalSettingsStore, "read", return_value=preferences), \
-             mock.patch.object(agent, "_ollama_think_parameter", return_value=True), \\
+             mock.patch.object(agent, "_ollama_think_parameter", return_value=True), \
              mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat(
                 "qwen3.5:9b", [{"role": "user", "content": "Analise com profundidade."}], think=True
@@ -4172,7 +4172,7 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         chunks = []
         with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
              mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
-             mock.patch.object(agent, "_ollama_think_parameter", return_value=True), \\
+             mock.patch.object(agent, "_ollama_think_parameter", return_value=True), \
              mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat(
                 "qwen3.5:9b", [{"role": "user", "content": "test"}], think=True,
