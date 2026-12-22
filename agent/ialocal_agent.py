@@ -2618,17 +2618,15 @@ def _prefers_single_html_file(messages: list[dict[str, str]]) -> bool:
     )
     normalized = unicodedata.normalize("NFKD", latest).casefold()
     normalized = "".join(char for char in normalized if not unicodedata.combining(char))
-    explicit_multiple = bool(re.search(
-        r"\\b(?:tres|varios|varias|multiplos|multiplas|separados|separadas|multiple|separate)\\s+(?:arquivos|ficheiros|files)\\b",
-        normalized,
+    explicit_multiple = any(term in normalized for term in (
+        "tres arquivos", "varios arquivos", "multiplos arquivos",
+        "arquivos separados", "multiple files", "separate files",
     ))
-    small_tool = bool(re.search(
-        r"\\b(?:calculadora|calculator|conversor|cronometro|timer|contador|cronometro)\\b",
-        normalized,
+    small_tool = any(term in normalized for term in (
+        "calculadora", "calculator", "conversor", "cronometro", "timer", "contador",
     ))
-    web_request = bool(re.search(
-        r"\\b(?:html|pagina web|site simples|ferramenta web|web app)\\b",
-        normalized,
+    web_request = any(term in normalized for term in (
+        "html", "pagina web", "site simples", "ferramenta web", "web app",
     ))
     return small_tool and web_request and not explicit_multiple
 
