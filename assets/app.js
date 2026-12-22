@@ -5733,6 +5733,16 @@ function setupChat(){
             attachments_not_supported_for_file_generation:"A geração estruturada ainda não aceita anexos como entrada."
           };
           let errorMessage=errors[event.error]||event.error||"Falha durante a geração.";
+          if(event.error==="development_pack_specialist_failed"&&event.details){
+            const details=event.details;
+            const specialist=String(details.specialist||"especialista desconhecido");
+            const stage=String(details.stage||"etapa não identificada");
+            const model=String(details.model||"modelo não identificado");
+            const cause=String(details.cause||details.cause_type||"sem diagnóstico do runtime");
+            errorMessage="A equipe foi interrompida em "+stage+" ("+specialist+", "+model+"). Motivo informado pelo Ollama: "+cause;
+          }else if(event.error==="development_pack_empty_specialist_response"&&event.details){
+            errorMessage="O especialista "+String(event.details.specialist||"selecionado")+" encerrou a etapa sem produzir conteúdo. O pacote foi interrompido para não passar uma resposta vazia adiante.";
+          }
           if(event.error==="attachment_context_budget_exceeded"&&event.details){
             const estimated=Number(event.details.estimated_total_with_reserve)||0;
             const windowTokens=Number(event.details.context_window_tokens)||0;
