@@ -13,6 +13,7 @@ import http.server
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 from decimal import Decimal, InvalidOperation
@@ -217,19 +218,34 @@ def verify_artifact_bundle(
         runtime_env["PLAYWRIGHT_BROWSERS_PATH"] = str(managed_root / "browsers")
     else:
         runtime_env.pop("PLAYWRIGHT_BROWSERS_PATH", None)
+    probe_process: subprocess.Popen[str] | None = None
     try:
-        completed = subprocess.run(
+        probe_process = subprocess.Popen(
             [str(python), str(script), "--probe"],
-            input=json.dumps(payload, ensure_ascii=False),
-            capture_output=True,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=payload["timeout_seconds"] + 8,
-            check=False,
             env=runtime_env,
+            start_new_session=True,
         )
+        stdout, stderr = probe_process.communicate(
+            input=json.dumps(payload, ensure_ascii=False),
+            timeout=payload["timeout_seconds"] + 8,
+        )
+        return_code = probe_process.returncode
     except subprocess.TimeoutExpired:
+        if probe_process is not None:
+            try:
+                os.killpg(probe_process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except OSError:
+                probe_process.kill()
+            probe_process.communicate()
         report.update(status="failed", findings=[{
             "severity": "error", "code": "browser_probe_timeout",
+            "detail": "The isolated browser process group was terminated.",
         }])
         return report
     except OSError as exc:
@@ -239,23 +255,23 @@ def verify_artifact_bundle(
         }])
         return report
 
-    if len(completed.stdout.encode("utf-8", errors="replace")) > MAX_REPORT_BYTES:
+    if len(stdout.encode("utf-8", errors="replace")) > MAX_REPORT_BYTES:
         report.update(status="failed", findings=[{
             "severity": "error", "code": "browser_probe_report_too_large",
         }])
         return report
     try:
-        result = json.loads(completed.stdout)
+        result = json.loads(stdout)
     except (TypeError, json.JSONDecodeError):
         report.update(status="failed", findings=[{
             "severity": "error", "code": "browser_probe_invalid_report",
-            "detail": completed.stderr[-500:],
+            "detail": stderr[-500:],
         }])
         return report
     if not isinstance(result, dict):
         report.update(status="failed", findings=[{
             "severity": "error", "code": "browser_probe_process_failed",
-            "detail": completed.stderr[-500:],
+            "detail": stderr[-500:],
         }])
         return report
     if result.get("status") == "failed":
@@ -271,10 +287,10 @@ def verify_artifact_bundle(
             findings=findings,
         )
         return report
-    if completed.returncode != 0 or result.get("status") != "passed":
+    if return_code != 0 or result.get("status") != "passed":
         report.update(status="failed", findings=[{
             "severity": "error", "code": "browser_probe_process_failed",
-            "detail": str(result.get("error") or completed.stderr)[-500:],
+            "detail": str(result.get("error") or stderr)[-500:],
         }])
         return report
 
