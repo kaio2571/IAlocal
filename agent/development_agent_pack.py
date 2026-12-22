@@ -1,9 +1,13 @@
 """Five sequential local specialists exposed as one virtual IAlocal Chat model."""
 from __future__ import annotations
+import json
+import re
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import chat_context_budget
+import artifact_validator
 import gpu_resource_manager
 import model_runtime_lifecycle
 
@@ -133,6 +137,7 @@ def _prompt(
     context_tokens: int,
     output_tokens: int,
     previous_limit: int,
+    handoff_max_bytes: int = 2400,
 ) -> list[dict[str, str]]:
     """Build a context-admitted prompt, compacting history/handoffs before rejecting."""
     system = (
@@ -143,7 +148,7 @@ def _prompt(
     system_message = {"role": "system", "content": system}
     history_budget = min(900, len(history.encode("utf-8", errors="replace")))
     available_handoff_bytes = min(
-        2400,
+        max(480, min(12000, handoff_max_bytes)),
         max(0, previous_limit) * max(1, len(previous)),
         sum(len(content.encode("utf-8", errors="replace")) for _, content in previous),
     )
