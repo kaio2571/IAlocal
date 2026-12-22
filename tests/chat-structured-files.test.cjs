@@ -272,6 +272,13 @@ assert.ok(cssSource.includes(".chat-bubble{font-size:var(--ialocal-chat-font-siz
 
 assert.ok(agentSource.includes("def ollama_chat_files("));
 assert.ok(agentSource.includes("format_schema=output_schema"));
+assert.ok(agentSource.includes("def _resolve_chat_file_generation_pipeline("));
+assert.ok(agentSource.includes('file_generation_pipeline = _resolve_chat_file_generation_pipeline(model, is_files)'));
+assert.ok(!agentSource.includes("development_pack_file_generation_unsupported"),
+  "the five-specialist pack must not be rejected before its structured file branch");
+assert.ok(agentSource.includes("def _validate_chat_file_release("),
+  "every file-generation route must pass the independent final release gate");
+assert.ok(agentSource.includes("artifact_validation_is_acceptable"));
 assert.ok(agentSource.includes('route == "/v1/chat/files"'));
 
 assert.ok(cssSource.includes(".chat-generated-file{"));
@@ -338,6 +345,8 @@ assert.ok(filesBranch.includes("if is_agent_pack:"),
   "the five-specialist pack must be routed through structured file generation");
 assert.ok(filesBranch.includes("development_agent_pack.run_pack_files("),
   "file generation from the development pack must use the structured specialist pipeline");
+assert.ok(filesBranch.includes("_validate_chat_file_release("),
+  "all generated bundles must be revalidated immediately before the complete event");
 assert.ok(developmentPackSource.includes("structured_output_schema"));
 assert.ok(developmentPackSource.includes('generation_kwargs["format_schema"] = structured_output_schema'),
   "the final auditor must use constrained structured output");
