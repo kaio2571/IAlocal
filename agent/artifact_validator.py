@@ -551,7 +551,7 @@ def validate_artifact_bundle(
         r"(?is)/\*\s*(?:\.\.\.|…|todo\b|fixme\b|adicionar\b|implementar\b|outros\b)",
         r"(?im)^\s*//\s*(?:\.\.\.|…|todo\b|fixme\b|adicionar\b|implementar\b|outros\b)",
         r"(?im)^\s*//.*(?:l[oó]gica(?:\s+de)?\s+(?:c[aá]lculo|implementa[cç][aã]o)\s*(?:\.{2,}|…)|(?:implement|adicionar|completar)\s+(?:a\s+)?(?:l[oó]gica|fun[cç][aã]o|c[oó]digo)\s*(?:\.{2,}|…))",
-        r"(?i)(?:\.{3,}|…)\\s*(?:outros\s+(?:botoes|elementos|itens|arquivos)|more\s+items|remaining\s+code)",
+        r"(?i)(?:\.{3,}|…)\s*(?:outros\s+(?:botoes|elementos|itens|arquivos)|more\s+items|remaining\s+code)",
     )
 
     for item in normalized:
