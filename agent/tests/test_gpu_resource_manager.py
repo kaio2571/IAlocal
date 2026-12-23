@@ -29,6 +29,25 @@ class GpuResourceManagerTests(unittest.TestCase):
         self.assertEqual(result["target_vram_bytes"], int(8 * 1024**3 * 0.8))
         self.assertEqual(result["planned_additional_vram_bytes"], int(8 * 1024**3 * 0.8) - 5 * 1024**3)
 
+    def test_read_snapshot_reports_labelled_amd_temperatures(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            device = Path(temporary) / "card0" / "device"
+            hwmon = device / "hwmon" / "hwmon0"
+            hwmon.mkdir(parents=True)
+            (device / "vendor").write_text("0x1002\n", encoding="ascii")
+            (device / "mem_info_vram_total").write_text(str(8 * 1024**3), encoding="ascii")
+            (device / "mem_info_vram_used").write_text(str(4 * 1024**3), encoding="ascii")
+            (hwmon / "temp1_label").write_text("edge\n", encoding="ascii")
+            (hwmon / "temp1_input").write_text("69000\n", encoding="ascii")
+            (hwmon / "temp2_label").write_text("junction\n", encoding="ascii")
+            (hwmon / "temp2_input").write_text("102000\n", encoding="ascii")
+            (hwmon / "temp3_label").write_text("mem\n", encoding="ascii")
+            (hwmon / "temp3_input").write_text("84000\n", encoding="ascii")
+            result = gpu.read_snapshot(temporary)
+        self.assertEqual(result["temperatures_celsius"]["edge"], 69.0)
+        self.assertEqual(result["temperatures_celsius"]["junction"], 102.0)
+        self.assertEqual(result["temperatures_celsius"]["memory"], 84.0)
+
     def test_read_snapshot_rejects_invalid_counters(self):
         with tempfile.TemporaryDirectory() as temporary:
             device = Path(temporary) / "card0" / "device"
