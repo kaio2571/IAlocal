@@ -373,9 +373,9 @@ assert.ok(artifactRuntimeSource.includes("def runtime_verification_required("));
 assert.ok(artifactRuntimeSource.includes("blockedbyclient"));
 assert.ok(environmentManifest.agent_python_modules.includes("artifact_runtime_verifier.py"));
 assert.ok(environmentManifest.agent_support_files.includes("install-artifact-browser-runtime.sh"));
-assert.ok(environmentManifest.agent_version === "0.31.75");
-assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.75"'));
-assert.equal(agentVersion, "0.31.75");
-assert.equal(environmentManifest.manifest_version, "1.0.86");
+assert.ok(environmentManifest.agent_version === "0.31.76");
+assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.76"'));
+assert.equal(agentVersion, "0.31.76");
+assert.equal(environmentManifest.manifest_version, "1.0.87");
 
 console.log("Structured file generation frontend contract tests passed.");
