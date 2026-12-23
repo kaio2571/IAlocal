@@ -40,6 +40,35 @@ def _read_integer(path: Path, *, minimum: int = 0, maximum: int | None = None) -
     return value
 
 
+def _read_temperatures(device: Path) -> dict[str, float]:
+    """Read labelled AMDGPU hwmon temperatures without assuming sensor order."""
+    values: dict[str, float] = {}
+    try:
+        hwmon_roots = sorted((device / "hwmon").glob("hwmon*"))
+    except OSError:
+        hwmon_roots = []
+    aliases = {
+        "edge": "edge",
+        "junction": "junction",
+        "mem": "memory",
+        "memory": "memory",
+    }
+    for root in hwmon_roots:
+        try:
+            inputs = sorted(root.glob("temp*_input"))
+        except OSError:
+            inputs = []
+        for input_path in inputs:
+            raw = _read_integer(input_path, minimum=1)
+            if raw is None:
+                continue
+            label = _read_text(input_path.with_name(input_path.name.replace("_input", "_label")))
+            key = aliases.get((label or input_path.stem).strip().lower())
+            if key:
+                values[key] = max(values.get(key, 0.0), raw / 1000.0)
+    return values
+
+
 def read_snapshot(drm_root: str | Path = "/sys/class/drm") -> dict[str, Any]:
     """Read AMDGPU VRAM and engine-busy counters without elevated privileges."""
     root = Path(drm_root)
@@ -71,6 +100,7 @@ def read_snapshot(drm_root: str | Path = "/sys/class/drm") -> dict[str, Any]:
             "vram_used_bytes": used,
             "vram_available_bytes": free,
             "gpu_busy_percent": busy,
+            "temperatures_celsius": _read_temperatures(device),
             "telemetry_available": total is not None and used is not None,
         })
 
@@ -93,6 +123,15 @@ def read_snapshot(drm_root: str | Path = "/sys/class/drm") -> dict[str, Any]:
         "vram_used_bytes": used_bytes if measured else None,
         "vram_available_bytes": available_bytes if measured else None,
         "gpu_busy_percent": max(busy_values) if busy_values else None,
+        "temperatures_celsius": {
+            sensor: max(
+                float(item["temperatures_celsius"][sensor])
+                for item in devices
+                if sensor in item.get("temperatures_celsius", {})
+            )
+            for sensor in ("edge", "junction", "memory")
+            if any(sensor in item.get("temperatures_celsius", {}) for item in devices)
+        },
         "target_vram_occupancy_percent": TARGET_VRAM_OCCUPANCY_PERCENT,
         "target_vram_bytes": target_bytes,
         "planned_additional_vram_bytes": planned_additional_bytes,
@@ -110,9 +149,23 @@ def ollama_inference_options(snapshot: dict[str, Any] | None = None) -> dict[str
     in host RAM when weights/KV/cache do not fit.
     """
     observed = snapshot if isinstance(snapshot, dict) else read_snapshot()
-    if observed.get("detected") is True:
-        return {"num_gpu": -1}
-    return {}
+    if observed.get("detected") is not True:
+        return {}
+    temperatures = observed.get("temperatures_celsius")
+    temperatures = temperatures if isinstance(temperatures, dict) else {}
+    # The Zyphon has previously reached 102 C Junction. When readable thermal
+    # sensors show a hot GPU, do not add a stronger forced-offload request;
+    # leave placement to Ollama's normal scheduler.
+    junction = temperatures.get("junction")
+    edge = temperatures.get("edge")
+    memory = temperatures.get("memory")
+    if (
+        isinstance(junction, (int, float)) and junction >= 95
+        or isinstance(edge, (int, float)) and edge >= 85
+        or isinstance(memory, (int, float)) and memory >= 95
+    ):
+        return {}
+    return {"num_gpu": -1}
 
 
 def model_placement(ps_payload: Any, model: str) -> dict[str, Any]:
