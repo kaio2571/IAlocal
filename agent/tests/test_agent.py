@@ -3173,6 +3173,51 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertNotIn("num_gpu", sent["options"])
         self.assertFalse(result["metrics"]["gpu_first_requested"])
 
+    def test_qwen35_context_planner_caps_context_to_measured_gpu_vram(self):
+        show = {
+            "model_info": {
+                "general.architecture": "qwen3_5",
+                "qwen3_5.context_length": 262144,
+                "qwen3_5.block_count": 32,
+                "qwen3_5.embedding_length": 2560,
+                "qwen3_5.attention.head_count": 16,
+                "qwen3_5.attention.head_count_kv": 4,
+            }
+        }
+        gib = 1024 ** 3
+        with (
+            mock.patch.object(
+                agent.adaptive_memory_controller, "read_memory_snapshot",
+                return_value={"available_bytes": 16 * gib},
+            ),
+            mock.patch.object(
+                agent, "_ollama_server_memory_settings",
+                return_value={"readable": True, "kv_cache_type": "f16"},
+            ),
+            mock.patch.object(
+                agent.gpu_resource_manager, "read_snapshot",
+                return_value={
+                    "detected": True,
+                    "telemetry_available": True,
+                    "vram_available_bytes": int(1.5 * gib),
+                },
+            ),
+            mock.patch.object(
+                agent, "_local_json_api",
+                return_value={"models": [{
+                    "name": "qwen3.5:4b",
+                    "size": 3 * gib,
+                    "size_vram": 3 * gib,
+                }]},
+            ),
+        ):
+            context = agent.ollama_attachment_context_window(
+                "qwen3.5:4b",
+                model_show=show,
+                model_details={"family": "qwen3_5", "size_bytes": 3 * gib},
+            )
+        self.assertEqual(context, 8192)
+
     def test_ollama_attachment_context_window_falls_back_when_model_metadata_is_missing(self):
         class FakeResponse:
             def __enter__(self): return self
