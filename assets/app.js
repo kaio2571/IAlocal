@@ -3400,7 +3400,7 @@ function formatArtifactReleaseGateDiagnostic(details){
   }
   let result=messages.slice(0,4).join(" | ");
   if(!result)result="O Agent não forneceu achados específicos. Consulte o log do IAlocal Agent para o relatório completo.";
-  if(root.repair_attempted===true)result+=" A tentativa automática de reparo também não conseguiu aprovar o artefato.";
+  if(root.repair_attempted===true)result+=" A tentativa automática de reparo também falhou.";
   return result;
 }
 
