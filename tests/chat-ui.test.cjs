@@ -441,11 +441,11 @@ assert.match(app, /OLLAMA|KV gerenciado pelo Ollama/, "Ollama KV placement must 
 
 
 const artifactDiagnosticStart=app.indexOf("function formatArtifactReleaseGateDiagnostic(");
-const artifactDiagnosticEnd=app.indexOf("\\nfunction setupChat()",artifactDiagnosticStart);
+const artifactDiagnosticEnd=app.indexOf("\nfunction setupChat()",artifactDiagnosticStart);
 assert.ok(artifactDiagnosticStart>=0&&artifactDiagnosticEnd>artifactDiagnosticStart,
   "artifact release-gate diagnostics must be available to the Chat UI");
 const formatArtifactReleaseGateDiagnostic=new Function(
-  app.slice(artifactDiagnosticStart,artifactDiagnosticEnd)+"\\nreturn formatArtifactReleaseGateDiagnostic;"
+  app.slice(artifactDiagnosticStart,artifactDiagnosticEnd)+"\nreturn formatArtifactReleaseGateDiagnostic;"
 )();
 const runtimeArtifactDiagnostic=formatArtifactReleaseGateDiagnostic({
   status:"failed",
@@ -457,7 +457,7 @@ const runtimeArtifactDiagnostic=formatArtifactReleaseGateDiagnostic({
 });
 assert.match(runtimeArtifactDiagnostic,/exceção ao abrir a página/i,
   "runtime failures must expose the concrete browser exception instead of only the generic gate code");
-assert.doesNotMatch(runtimeArtifactDiagnostic,/example\\.invalid/,
+assert.doesNotMatch(runtimeArtifactDiagnostic,/example\.invalid/,
   "blocked external URLs must not leak URL data into the Chat error");
 const staticArtifactDiagnostic=formatArtifactReleaseGateDiagnostic({
   validation:{
@@ -467,7 +467,7 @@ const staticArtifactDiagnostic=formatArtifactReleaseGateDiagnostic({
   },
   repair_attempted:true
 });
-assert.match(staticArtifactDiagnostic,/arquivo index\\.html/i,
+assert.match(staticArtifactDiagnostic,/arquivo index\.html/i,
   "static artifact failures must identify the file that failed validation");
 assert.match(staticArtifactDiagnostic,/reparo automático/i,
   "the UI must disclose when the automatic repair attempt was exhausted");
