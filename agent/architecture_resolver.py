@@ -260,6 +260,12 @@ def resolve_architecture(
             declared_tasks.update({"speech_to_text", "text_to_speech"})
         elif capability in {"tools", "tool_use"}:
             declared_tasks.add("tool_calling")
+        elif capability in _TASK_ALIASES:
+            declared_tasks.add(_TASK_ALIASES[capability])
+        elif capability in {"text_generation", "embeddings", "vision_chat", "reranking",
+                             "image_generation", "speech_to_text", "text_to_speech",
+                             "audio_generation", "video_generation", "tool_calling"}:
+            declared_tasks.add(capability)
     if task_hint and task_hint in _TASK_ALIASES:
         declared_tasks.add(_TASK_ALIASES[task_hint])
     if not declared_tasks and family not in {FAMILY_UNKNOWN, FAMILY_ENCODER}:
@@ -305,7 +311,18 @@ def resolve_architecture(
     else:
         model_class = "unknown"
 
-    if family in {FAMILY_LINEAR, "hybrid_linear_attention_moe"}:
+    if model_class == "diffusion_model":
+        family = FAMILY_DIFFUSION
+    elif model_class == "audio_model":
+        family = FAMILY_AUDIO
+    elif model_class == "video_model":
+        family = FAMILY_VIDEO
+
+    if model_class == "diffusion_model":
+        kv_strategy = "not_applicable_latent_activation_memory"
+    elif model_class in {"audio_model", "video_model"}:
+        kv_strategy = "task_specific_sequence_state"
+    elif family in {FAMILY_LINEAR, "hybrid_linear_attention_moe"}:
         kv_strategy = "mixed_linear_state_plus_attention_kv"
     elif family in {FAMILY_MAMBA, FAMILY_MAMBA_MOE}:
         kv_strategy = "recurrent_state_plus_sparse_attention_kv"
@@ -313,10 +330,6 @@ def resolve_architecture(
         kv_strategy = "recurrent_state_no_standard_kv"
     elif family in {FAMILY_DENSE, FAMILY_MOE}:
         kv_strategy = "standard_attention_kv"
-    elif model_class == "diffusion_model":
-        kv_strategy = "not_applicable_latent_activation_memory"
-    elif model_class in {"audio_model", "video_model"}:
-        kv_strategy = "task_specific_sequence_state"
     elif family in {FAMILY_ENCODER, FAMILY_ENCODER_DECODER}:
         kv_strategy = "encoder_activation_memory"
     else:
