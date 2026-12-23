@@ -169,6 +169,63 @@ class ArchitectureResolverTests(unittest.TestCase):
         )
         self.assertEqual(denied["status"], "no_compatible_backend")
 
+    def test_diffusion_and_audio_tasks_use_non_decoder_execution_profiles(self):
+        diffusion = resolver.resolve_architecture(
+            hf_config={"model_type": "flux", "pipeline_tag": "text-to-image"}
+        )
+        self.assertEqual(diffusion["model_class"], "diffusion_model")
+        self.assertEqual(diffusion["architecture_family"], resolver.FAMILY_DIFFUSION)
+        self.assertEqual(
+            diffusion["memory_profile"]["kv_strategy"],
+            "not_applicable_latent_activation_memory",
+        )
+        self.assertIn("image_generation", diffusion["supported_tasks"])
+        diffusion_route = resolver.plan_execution_path(
+            diffusion,
+            task="image_generation",
+            backends=[{
+                "id": "comfyui",
+                "available": True,
+                "validated_model": True,
+                "tasks": ["image_generation"],
+            }],
+        )
+        self.assertEqual(diffusion_route["selected_backend"], "comfyui")
+
+        audio = resolver.resolve_architecture(
+            hf_config={
+                "model_type": "whisper",
+                "pipeline_tag": "automatic-speech-recognition",
+            }
+        )
+        self.assertEqual(audio["model_class"], "audio_model")
+        self.assertEqual(audio["architecture_family"], resolver.FAMILY_AUDIO)
+        self.assertEqual(
+            audio["memory_profile"]["kv_strategy"],
+            "task_specific_sequence_state",
+        )
+        self.assertIn("speech_to_text", audio["supported_tasks"])
+
+    def test_embedding_encoder_is_routed_to_embedding_task_not_chat(self):
+        profile = resolver.resolve_architecture(
+            hf_config={"model_type": "bge", "pipeline_tag": "feature-extraction"}
+        )
+        self.assertEqual(profile["model_class"], "embedding_or_encoder")
+        self.assertIn("embeddings", profile["supported_tasks"])
+        self.assertNotIn("text_generation", profile["supported_tasks"])
+        route = resolver.plan_execution_path(
+            profile,
+            task="embeddings",
+            backends=[{
+                "id": "ollama-embeddings",
+                "available": True,
+                "validated_model": True,
+                "tasks": ["embeddings"],
+            }],
+        )
+        self.assertEqual(route["status"], "selected")
+        self.assertEqual(route["selected_backend"], "ollama-embeddings")
+
     def test_public_summary_is_small_and_json_safe(self):
         profile = resolver.resolve_architecture(
             gguf_header={"architecture": "qwen3next", "block_count": 48, "expert_count": 512, "expert_used_count": 10}
