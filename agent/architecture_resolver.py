@@ -191,6 +191,14 @@ def resolve_architecture(
         config.get("num_attention_heads"),
         config.get("n_head"),
     )
+    attention_head_dimension = _positive_int(
+        _metadata_value(
+            "attention.key_length", architecture, sources,
+            ("attention.head_dimension", "attention.head_dim", "head_dim"),
+        ),
+        config.get("head_dim"),
+        config.get("attention_head_dim"),
+    )
     full_attention_interval = _positive_int(
         _metadata_value("full_attention_interval", architecture, sources),
         config.get("full_attention_interval"),
@@ -382,6 +390,7 @@ def resolve_architecture(
             "active_expert_ratio": active_expert_ratio,
             "attention_heads": attention_heads,
             "kv_heads": kv_heads,
+            "attention_head_dimension": attention_head_dimension,
             "full_attention_interval": full_attention_interval,
             "full_attention_layers": full_attention_layers,
             "linear_attention_layers": linear_attention_layers,
@@ -524,7 +533,8 @@ def public_architecture_summary(profile: dict[str, Any]) -> dict[str, Any]:
         "dimensions": {
             key: dimensions.get(key)
             for key in ("block_count", "expert_count", "experts_per_token",
-                        "full_attention_layers", "linear_attention_layers")
+                        "attention_heads", "kv_heads", "attention_head_dimension",
+                        "full_attention_interval", "full_attention_layers", "linear_attention_layers")
         },
         "memory_profile": {
             "kv_strategy": str(memory.get("kv_strategy") or "unknown_backend_managed"),
