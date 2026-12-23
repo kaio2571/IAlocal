@@ -219,11 +219,15 @@ def resolve_architecture(
         and attention_heads == 16
         and kv_heads == 4
     ):
+        preset_applied = False
         if full_attention_interval is None:
             full_attention_interval = 4
+            preset_applied = True
         if attention_head_dimension is None:
             attention_head_dimension = 256
-        topology_source = "qwen3_5_4b_reference_config"
+            preset_applied = True
+        if preset_applied:
+            topology_source = "qwen3_5_4b_reference_config"
     layer_types = _metadata_value("layer_types", architecture, sources, ("layers_block_type",))
     if not isinstance(layer_types, list):
         layer_types = config.get("layer_types") if isinstance(config.get("layer_types"), list) else None
