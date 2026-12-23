@@ -89,6 +89,7 @@ _VOICE_RUNTIME_LOCK = threading.Lock()
 _ATTACHMENT_CONTEXT_SEMAPHORE = threading.BoundedSemaphore(value=1)
 _VOICE_RUNTIME_PROCESS: subprocess.Popen[Any] | None = None
 _VOICE_RUNTIME_MODEL_ID = ""
+_OLLAMA_SHOW_CONTEXT = threading.local()
 
 _CODEHUB_SESSIONS: dict[str, dict[str, Any]] = {}
 _CODEHUB_SESSIONS_LOCK = threading.RLock()
@@ -1650,6 +1651,14 @@ def _ollama_gpu_kv_context_budget(
     }
 
 
+def _take_cached_ollama_model_show(model: str) -> dict[str, Any] | None:
+    cached_model = getattr(_OLLAMA_SHOW_CONTEXT, "model", None)
+    payload = getattr(_OLLAMA_SHOW_CONTEXT, "payload", None)
+    _OLLAMA_SHOW_CONTEXT.model = None
+    _OLLAMA_SHOW_CONTEXT.payload = None
+    return payload if cached_model == model and isinstance(payload, dict) else None
+
+
 def ollama_attachment_context_window(
     model: str,
     *,
@@ -1663,11 +1672,11 @@ def ollama_attachment_context_window(
     except ValueError:
         return fallback
 
-    profile = model_show if isinstance(model_show, dict) else (
-        None if isinstance(model_details, dict) else _ollama_model_show(model)
-    )
+    profile = model_show if isinstance(model_show, dict) else _ollama_model_show(model)
     if not isinstance(profile, dict):
         return fallback
+    _OLLAMA_SHOW_CONTEXT.model = model
+    _OLLAMA_SHOW_CONTEXT.payload = profile
     model_info = profile.get("model_info")
     if not isinstance(model_info, dict):
         return fallback
@@ -2246,13 +2255,19 @@ def ollama_chat(
         (item for item in available_models if str(item.get("name") or "") == model),
         {},
     )
-    # Fetch full model metadata only when context planning or Think needs it.
-    # The same /api/show payload is reused by both paths; explicit caller context
-    # avoids an unnecessary metadata round-trip.
-    needs_model_show = think is not None or options is None or (
+    # The context planner fetches /api/show once and leaves it in request-local
+    # storage. Tests and callers that provide an explicit context can bypass
+    # that round-trip; Think may fetch metadata only when it is actually needed.
+    _OLLAMA_SHOW_CONTEXT.model = None
+    _OLLAMA_SHOW_CONTEXT.payload = None
+    needs_context_plan = options is None or (
         isinstance(options, dict) and "num_ctx" not in options
     )
-    model_show = _ollama_model_show(model) if needs_model_show else None
+    planned_context = (
+        ollama_attachment_context_window(model, model_details=selected_model_metadata)
+        if needs_context_plan else adaptive_token_manager.DEFAULT_CONTEXT_TOKENS
+    )
+    model_show = _take_cached_ollama_model_show(model)
     architecture_profile = architecture_resolver.resolve_architecture(
         ollama_show=model_show,
         model_details=selected_model_metadata,
@@ -2295,12 +2310,6 @@ def ollama_chat(
         raise ValueError("invalid_options")
     # Normal chat uses an explicit bounded context/output budget.
     profile_output = int(think_profile["output_tokens"]) if think is True else None
-    planned_context = (
-        ollama_attachment_context_window(
-            model, model_show=model_show, model_details=selected_model_metadata
-        )
-        if needs_model_show else adaptive_token_manager.DEFAULT_CONTEXT_TOKENS
-    )
     if options is None:
         options = adaptive_token_manager.build_generation_options(
             context_tokens=planned_context,
