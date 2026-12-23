@@ -5768,7 +5768,10 @@ function setupChat(){
             attachments_not_supported_for_file_generation:"A geração estruturada ainda não aceita anexos como entrada."
           };
           let errorMessage=errors[event.error]||event.error||"Falha durante a geração.";
-          if(event.error==="ollama_file_generation_failed"&&event.details){
+          if(event.details?.repair_attempted){
+            const baseError=errors[event.error]||"A geração do arquivo não foi aprovada.";
+            errorMessage=baseError+" A tentativa controlada de reparo também falhou. "+formatArtifactReleaseGateDiagnostic(event.details);
+          }else if(event.error==="ollama_file_generation_failed"&&event.details){
             errorMessage="A geração não foi aprovada após a tentativa controlada de reparo. "+formatArtifactReleaseGateDiagnostic(event.details);
           }else if(event.error==="chat_artifact_release_gate_failed"||event.error==="development_pack_artifact_validation_failed"||event.error==="development_pack_artifact_repair_failed"){
             const diagnostic=formatArtifactReleaseGateDiagnostic(event.details);
