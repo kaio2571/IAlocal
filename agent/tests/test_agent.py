@@ -3119,7 +3119,18 @@ class HttpSecurityTests(unittest.TestCase):
         with (
             mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:4b", "family": "qwen3_5"}], True)),
             mock.patch.object(agent, "_ollama_model_show", return_value=show) as show_call,
-            mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192),
+            mock.patch.object(
+                agent.adaptive_memory_controller, "read_memory_snapshot",
+                return_value={"available_bytes": 16 * 1024**3},
+            ),
+            mock.patch.object(
+                agent, "_ollama_server_memory_settings",
+                return_value={"readable": True, "kv_cache_type": "f16"},
+            ),
+            mock.patch.object(
+                agent, "_ollama_gpu_kv_context_budget",
+                return_value={"status": "unavailable", "reason": "test"},
+            ),
             mock.patch.object(agent.gpu_resource_manager, "read_snapshot", return_value={"detected": True}),
             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener),
         ):
