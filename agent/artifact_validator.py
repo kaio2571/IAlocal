@@ -533,7 +533,7 @@ def contains_javascript_syntax_error(details: Any) -> bool:
                 return True
             if (
                 finding_code in {"browser_page_exception", "browser_console_error"}
-                and re.search(r"\\bSyntaxError\\b", str(current.get("detail") or ""), re.IGNORECASE)
+                and re.search(r"\bSyntaxError\b", str(current.get("detail") or ""), re.IGNORECASE)
             ):
                 return True
             for key in (
