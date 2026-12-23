@@ -1129,10 +1129,16 @@ def _resolve_ollama_think_parameter(metadata: dict[str, Any] | None, requested: 
     return named[0] if named else None
 
 
-def _ollama_think_parameter(model: str, requested: bool | None) -> bool | str | None:
+def _ollama_think_parameter(
+    model: str,
+    requested: bool | None,
+    *,
+    metadata: dict[str, Any] | None = None,
+) -> bool | str | None:
     if requested is None:
         return None
-    return _resolve_ollama_think_parameter(_ollama_model_show(model), requested)
+    resolved_metadata = metadata if isinstance(metadata, dict) else _ollama_model_show(model)
+    return _resolve_ollama_think_parameter(resolved_metadata, requested)
 
 
 def ollama_model_is_loaded(model: str) -> bool | None:
@@ -1515,29 +1521,20 @@ def switch_chat_model_resources(model: Any) -> dict[str, Any]:
         }
 
 
-def ollama_attachment_context_window(model: str) -> int:
-    """Select Ollama's largest safe context using the shared AMCS policy."""
+def ollama_attachment_context_window(
+    model: str,
+    *,
+    model_show: dict[str, Any] | None = None,
+    model_details: dict[str, Any] | None = None,
+) -> int:
+    """Select the largest safe context using architecture-aware attention KV accounting."""
     fallback = attachment_processor.DEFAULT_CONTEXT_WINDOW_TOKENS
     try:
         model = validate_ollama_model_name(model)
     except ValueError:
         return fallback
 
-    request = urllib.request.Request(
-        "http://127.0.0.1:11434/api/show",
-        data=json.dumps({"model": model}, separators=(",", ":")).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
-        method="POST",
-    )
-    try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(request, timeout=3.0) as response:
-            raw = response.read(1_000_001)
-        if len(raw) > 1_000_000:
-            return fallback
-        profile = json.loads(raw.decode("utf-8"))
-    except (OSError, urllib.error.URLError, json.JSONDecodeError, UnicodeDecodeError):
-        return fallback
+    profile = model_show if isinstance(model_show, dict) else _ollama_model_show(model)
     if not isinstance(profile, dict):
         return fallback
     model_info = profile.get("model_info")
@@ -1547,30 +1544,44 @@ def ollama_attachment_context_window(model: str) -> int:
     if not isinstance(architecture, str) or not architecture:
         return fallback
 
-    def positive_int(key: str) -> int:
-        value = model_info.get(architecture + "." + key)
-        if isinstance(value, bool):
-            return 0
-        try:
-            number = int(value)
-            return number if number > 0 else 0
-        except (TypeError, ValueError, OverflowError):
-            return 0
+    def positive_int(*keys: str) -> int:
+        for key in keys:
+            value = model_info.get(architecture + "." + key)
+            if isinstance(value, bool):
+                continue
+            try:
+                number = int(value)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if number > 0:
+                return number
+        return 0
 
     native_context = positive_int("context_length")
     if native_context < adaptive_token_manager.MIN_CONTEXT_TOKENS:
         raise RuntimeError("ollama_model_context_below_minimum")
 
-    metadata = {
+    from_show = {
         "block_count": positive_int("block_count"),
         "attention_head_count_kv": positive_int("attention.head_count_kv"),
         "attention_head_count": positive_int("attention.head_count"),
         "embedding_length": positive_int("embedding_length"),
+        "attention_head_dimension": positive_int(
+            "attention.key_length",
+            "attention.head_dimension",
+            "attention.head_dim",
+        ),
     }
+    architecture_profile = architecture_resolver.resolve_architecture(
+        ollama_show=profile,
+        model_details=model_details if isinstance(model_details, dict) else {},
+        task_hint="text-generation",
+    )
     server_settings = _ollama_server_memory_settings()
     precision = str(server_settings.get("kv_cache_type") or "f16").lower()
-    kv_estimate = adaptive_memory_controller.estimate_kv_bytes_per_token(
-        metadata,
+    kv_estimate = adaptive_memory_controller.estimate_architecture_kv_bytes_per_token(
+        architecture_profile,
+        from_show,
         cache_precision=precision,
         overhead_ratio=1.25,
     )
@@ -1591,7 +1602,12 @@ def ollama_attachment_context_window(model: str) -> int:
     )
     if plan["status"] != "approved":
         raise RuntimeError("ollama_memory_context_budget_exceeded")
+    plan["architecture"] = architecture_resolver.public_architecture_summary(architecture_profile)
+    plan["kv_estimate"] = kv_estimate
+    plan["cache_precision"] = precision
+    plan["memory_scope"] = "host_ram_estimate; runtime_gpu_placement_verified_separately"
     return int(plan["selected_context_tokens"])
+
 
 def validate_ollama_model_name(value: Any) -> str:
     """Accept an Ollama model reference, never a URL, path, or shell expression."""
