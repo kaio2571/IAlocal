@@ -297,6 +297,20 @@ class ArtifactRepairFeedbackTests(unittest.TestCase):
         self.assertTrue(artifact_validator.contains_javascript_syntax_error({
             "repair_validation": report,
         }))
+        self.assertTrue(artifact_validator.contains_javascript_syntax_error({
+            "runtime": {"findings": [{
+                "severity": "error",
+                "code": "browser_page_exception",
+                "detail": "Uncaught SyntaxError: Identifier 'lastTime' has already been declared",
+            }]},
+        }))
+        self.assertFalse(artifact_validator.contains_javascript_syntax_error({
+            "runtime": {"findings": [{
+                "severity": "error",
+                "code": "browser_page_exception",
+                "detail": "TypeError: cannot read properties of null",
+            }]},
+        }))
         self.assertFalse(artifact_validator.contains_javascript_syntax_error({
             "findings": [{"severity": "error", "code": "html_document_incomplete"}],
         }))
