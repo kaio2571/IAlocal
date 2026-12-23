@@ -592,17 +592,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                 try:
                     return parse_artifact_result(raw_result)
                 except DevelopmentAgentPackError as exc:
-                    repairable_errors = {
-                        "development_pack_artifact_json_invalid",
-                        "development_pack_artifact_payload_invalid",
-                        "development_pack_single_file_contract_failed",
-                        "development_pack_artifact_empty",
-                        "development_pack_artifacts_too_large",
-                        "development_pack_artifact_duplicate_name",
-                        "development_pack_single_file_must_be_html",
-                        "development_pack_invalid_single_html_contract",
-                    }
-                    if exc.code not in repairable_errors:
+                    if not artifact_validator.is_artifact_repairable_error(exc.code):
                         raise
                     detail = {
                         "code": exc.code,
@@ -652,7 +642,10 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                             "findings": runtime_evidence.get("findings", []),
                         }, ensure_ascii=False)[:2600],
                     })
-                compact_findings = json.dumps(findings[:24], ensure_ascii=False)[:5000]
+                repair_feedback = artifact_validator.build_artifact_repair_feedback(
+                    "development_pack_artifact_validation_failed", artifact_validation
+                )
+                compact_findings = json.dumps(repair_feedback, ensure_ascii=False)[:5000]
                 repair_messages = [
                     *prompt,
                     {
