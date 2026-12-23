@@ -1,12 +1,13 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.87",
-  "agent_version": "0.31.76",
+  "manifest_version": "1.0.88",
+  "agent_version": "0.31.77",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
   ],
   "agent_python_modules": [
+    "architecture_resolver.py",
     "adaptive_token_manager.py",
     "adaptive_memory_controller.py",
     "adaptive_context_resolver.py",

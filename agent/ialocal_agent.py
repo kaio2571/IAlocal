@@ -45,6 +45,7 @@ import gpu_power
 import gpu_fan
 import gpu_resource_manager
 import model_organization
+import architecture_resolver
 import media_model_manager
 import voice_install_manager
 import universal_model_catalog
@@ -81,7 +82,7 @@ import model_runtime_lifecycle
 import launcher_bridge
 import openani_runtime
 
-VERSION = "0.31.76"
+VERSION = "0.31.77"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -1728,6 +1729,48 @@ def _ollama_pull_manager(
     )
 
 
+def _annotate_model_architecture(
+    model: dict[str, Any],
+    *,
+    gguf_header: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Attach a metadata-derived architecture profile and an evidence-based backend path."""
+    if not isinstance(model, dict) or model.get("backend") == "agent-pack":
+        return model
+    profile = architecture_resolver.resolve_architecture(
+        gguf_header=gguf_header,
+        model_details={
+            "family": model.get("family"),
+            "architecture": model.get("architecture"),
+            "capabilities": model.get("capabilities"),
+            "tasks": model.get("tasks"),
+        },
+        task_hint="text-generation",
+    )
+    summary = architecture_resolver.public_architecture_summary(profile)
+    backend = str(model.get("backend") or "ollama").strip().lower()
+    ready = model.get("ready") is True
+    validated = (
+        backend == "llama.cpp" and model.get("inference_validated") is True
+    ) or (
+        backend == "rustingstrata" and model.get("inference_validated") is True
+    )
+    candidate = {
+        "id": backend,
+        "available": ready,
+        "validated_model": validated,
+        "tasks": ["text_generation"],
+        "priority": 10 if backend == "ollama" else 20,
+    }
+    if backend == "ollama":
+        candidate["accepts_unknown_architecture"] = True
+    model["architecture_profile"] = summary
+    model["execution_path"] = architecture_resolver.plan_execution_path(
+        profile, task="text_generation", backends=[candidate]
+    )
+    return model
+
+
 def ollama_chat_models() -> dict[str, Any]:
     """Return locally detected Ollama models and whether the runtime is reachable."""
     inventory = collect_inventory()
@@ -1766,6 +1809,7 @@ def ollama_chat_models() -> dict[str, Any]:
         rustingstrata_models = []
     models.extend(rustingstrata_models)
     models.append(development_agent_pack.model_entry(api_models, online=online))
+    models = [_annotate_model_architecture(item) for item in models]
     models = sorted(models, key=lambda item: item["name"].lower())
     return {
         "online": online,
@@ -1782,6 +1826,8 @@ def ollama_chat_models() -> dict[str, Any]:
             "llama_cpp_chat": True,
             "rustingstrata_chat": True,
             "multi_model_agent_packs": True,
+            "architecture_resolver": True,
+            "architecture_resolver_schema": architecture_resolver.SCHEMA_VERSION,
         },
     }
 
@@ -1839,7 +1885,7 @@ def llama_cpp_chat_models() -> list[dict[str, Any]]:
     model_id = manager.model_id_for(expected_root, relative_path)
     if state.get("model_id") != model_id or smoke.get("model_id") != model_id:
         return []
-    return [{
+    model_record = {
         "name": model_id,
         "label": str(header.get("name") or state.get("model_name") or Path(relative_path).stem),
         "size_bytes": int(inspection.get("total_size_bytes") or 0),
@@ -1853,7 +1899,8 @@ def llama_cpp_chat_models() -> list[dict[str, Any]]:
         "moe_cache_mib": int(state.get("moe_cache_mib") or 0),
         "moe_cache_cpu_share": float(state.get("moe_cache_cpu_share") or 0.0),
         "inference_validated": True,
-    }]
+    }
+    return [_annotate_model_architecture(model_record, gguf_header=header)]
 
 
 def _run_codehub_chat_turn(
@@ -2044,6 +2091,29 @@ def ollama_chat(
     available_names = {str(item.get("name") or "") for item in available_models}
     if model not in available_names:
         raise FileNotFoundError("ollama_model_not_available")
+    selected_model_metadata = next(
+        (item for item in available_models if str(item.get("name") or "") == model),
+        {},
+    )
+    architecture_profile = architecture_resolver.resolve_architecture(
+        model_details=selected_model_metadata,
+        task_hint="text-generation",
+    )
+    architecture_summary = architecture_resolver.public_architecture_summary(architecture_profile)
+    execution_path = architecture_resolver.plan_execution_path(
+        architecture_profile,
+        task="text_generation",
+        backends=[{
+            "id": "ollama",
+            "available": True,
+            # This route is attached to the result only after the inference
+            # below completes successfully for the selected model.
+            "validated_model": True,
+            "accepts_unknown_architecture": True,
+            "tasks": ["text_generation"],
+            "priority": 10,
+        }],
+    )
 
     request_body: dict[str, Any] = {
         "model": model,
@@ -2305,6 +2375,12 @@ def ollama_chat(
         "generation_duration_ms": round(eval_duration_ns / 1_000_000, 1),
         "observed_prompt_tokens_per_second": observed_prompt_tokens_per_second,
         "observed_output_tokens_per_second": observed_output_tokens_per_second,
+        "architecture_id": architecture_summary["architecture_id"],
+        "architecture_family": architecture_summary["architecture_family"],
+        "architecture_confidence": architecture_summary["confidence"],
+        "kv_cache_strategy": architecture_summary["memory_profile"]["kv_strategy"],
+        "execution_backend": execution_path["selected_backend"],
+        "execution_path_status": execution_path["status"],
     }
     if on_chunk is not None:
         on_chunk("", metrics)
@@ -2321,6 +2397,8 @@ def ollama_chat(
         "prompt_eval_duration_ns": prompt_eval_duration_ns,
         "eval_duration_ns": eval_duration_ns,
         "context_plan": context_plan,
+        "architecture_profile": architecture_summary,
+        "execution_path": execution_path,
         "metrics": metrics,
     }
 

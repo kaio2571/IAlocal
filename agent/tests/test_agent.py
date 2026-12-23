@@ -4873,5 +4873,81 @@ class OllamaInstallationProvenanceReconciliationTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["models"], original["models"])
 
 
+class ArchitectureResolverAgentIntegrationTests(unittest.TestCase):
+    def test_ollama_model_is_annotated_without_guessing_from_its_display_name(self):
+        model = {
+            "name": "qwen3.5:4b",
+            "family": "qwen3_5",
+            "ready": True,
+        }
+        result = agent._annotate_model_architecture(model)
+        self.assertEqual(result["architecture_profile"]["architecture_id"], "qwen3_5")
+        self.assertEqual(
+            result["architecture_profile"]["architecture_family"],
+            agent.architecture_resolver.FAMILY_LINEAR,
+        )
+        self.assertEqual(result["architecture_profile"]["confidence"], "medium")
+        self.assertEqual(result["execution_path"]["selected_backend"], "ollama")
+        self.assertEqual(result["execution_path"]["status"], "candidate_requires_validation")
+
+    def test_successful_ollama_generation_records_architecture_and_measured_rates(self):
+        payload = {
+            "message": {"role": "assistant", "content": "Resposta de teste."},
+            "done": True,
+            "prompt_eval_count": 20,
+            "prompt_eval_duration": 500_000_000,
+            "eval_count": 10,
+            "eval_duration": 1_000_000_000,
+            "load_duration": 100_000_000,
+            "total_duration": 1_700_000_000,
+        }
+
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit): return json.dumps(payload).encode("utf-8")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with (
+            mock.patch.object(
+                agent, "_ollama_api",
+                return_value=([{"name": "qwen3.5:4b", "family": "qwen3_5"}], True),
+            ),
+            mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192),
+            mock.patch.object(agent.urllib.request, "build_opener", return_value=opener),
+        ):
+            result = agent.ollama_chat(
+                "qwen3.5:4b",
+                [{"role": "user", "content": "Responda apenas OK."}],
+            )
+
+        self.assertEqual(result["architecture_profile"]["architecture_family"], "hybrid_linear_attention")
+        self.assertEqual(result["execution_path"]["selected_backend"], "ollama")
+        self.assertEqual(result["execution_path"]["status"], "selected")
+        self.assertEqual(result["metrics"]["architecture_id"], "qwen3_5")
+        self.assertEqual(result["metrics"]["architecture_family"], "hybrid_linear_attention")
+        self.assertEqual(result["metrics"]["observed_output_tokens_per_second"], 10.0)
+        self.assertEqual(result["metrics"]["observed_prompt_tokens_per_second"], 40.0)
+
+    def test_smoke_tested_gguf_gets_high_confidence_architecture_and_validated_path(self):
+        model = {
+            "name": "llama.cpp:test",
+            "family": "llama",
+            "backend": "llama.cpp",
+            "ready": True,
+            "inference_validated": True,
+        }
+        result = agent._annotate_model_architecture(model, gguf_header={
+            "architecture": "llama",
+            "block_count": 32,
+            "file_type": 15,
+        })
+        self.assertEqual(result["architecture_profile"]["confidence"], "high")
+        self.assertEqual(result["architecture_profile"]["architecture_family"], "dense_transformer")
+        self.assertEqual(result["execution_path"]["selected_backend"], "llama.cpp")
+        self.assertEqual(result["execution_path"]["status"], "selected")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
