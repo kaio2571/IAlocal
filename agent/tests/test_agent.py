@@ -5035,7 +5035,7 @@ class ChatArtifactRepairTests(unittest.TestCase):
         }
         with mock.patch.object(agent, "ollama_chat_files", side_effect=[self._generated(), retry_failure]), \
              mock.patch.object(agent, "_validate_chat_file_release", side_effect=first_failure):
-            with self.assertRaisesRegex(RuntimeError, "ollama_invalid_file_json") as caught:
+            with self.assertRaisesRegex(RuntimeError, "chat_artifact_release_gate_failed") as caught:
                 agent.ollama_chat_files_with_repair(
                     "qwen3.5:4b",
                     [{"role": "user", "content": "faca uma calculadora em html"}],
