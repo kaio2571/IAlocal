@@ -33,6 +33,7 @@ CALCULATOR_HTML = """<!doctype html>
     <button type="button" data-key="9">9</button>
     <button type="button" data-key="4">4</button>
     <button type="button" data-key="6">6</button>
+    <button type="button" data-key="2">2</button>
     <button type="button" data-key="+">+</button>
     <button type="button" data-key="-">-</button>
     <button type="button" data-key="*">×</button>
