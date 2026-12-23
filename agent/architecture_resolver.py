@@ -224,7 +224,9 @@ def resolve_architecture(
 
     if has_ssm and has_moe:
         family = FAMILY_MAMBA_MOE
-    elif has_ssm and (attention_heads or kv_heads):
+    elif has_ssm and (
+        attention_heads or kv_heads or architecture in {"nemotron_h", "jamba", "falcon_h1"}
+    ):
         family = FAMILY_MAMBA
     elif has_ssm:
         family = FAMILY_STATE_SPACE
