@@ -1564,6 +1564,92 @@ def _ollama_architecture_kv_estimate(
     )
 
 
+def _ollama_gpu_kv_context_budget(
+    model: str,
+    model_details: dict[str, Any] | None,
+    kv_bytes_per_token: int,
+) -> dict[str, Any]:
+    """Estimate remaining GPU KV headroom only when full GPU placement is evidenced."""
+    snapshot = gpu_resource_manager.read_snapshot()
+    if snapshot.get("detected") is not True or snapshot.get("telemetry_available") is not True:
+        return {"status": "unavailable", "reason": "gpu_vram_telemetry_unavailable"}
+    free_vram = snapshot.get("vram_available_bytes")
+    if not isinstance(free_vram, int) or free_vram <= 0:
+        return {"status": "unavailable", "reason": "gpu_vram_headroom_unavailable"}
+
+    ps_payload = _local_json_api("http://127.0.0.1:11434/api/ps", timeout=0.5)
+    placement = gpu_resource_manager.model_placement(ps_payload, model)
+    resident_entries = ps_payload.get("models") if isinstance(ps_payload, dict) else None
+    resident = any(
+        isinstance(item, dict) and (item.get("name") or item.get("model")) == model
+        for item in (resident_entries if isinstance(resident_entries, list) else [])
+    )
+    if placement.get("available") is True:
+        offload_percent = float(placement.get("gpu_offload_percent") or 0.0)
+        if offload_percent < 99.0:
+            return {
+                "status": "partial_offload",
+                "reason": "model_is_not_fully_gpu_resident",
+                "gpu_offload_percent": offload_percent,
+                "vram_available_bytes": free_vram,
+            }
+        vram_after_weights = free_vram
+        evidence = "ollama_api_ps_full_gpu_residency"
+    else:
+        if resident:
+            return {
+                "status": "unavailable",
+                "reason": "resident_model_placement_not_reported",
+                "vram_available_bytes": free_vram,
+            }
+        size_bytes = model_details.get("size_bytes") if isinstance(model_details, dict) else None
+        if isinstance(size_bytes, bool) or not isinstance(size_bytes, int) or size_bytes <= 0:
+            return {
+                "status": "unavailable",
+                "reason": "model_weight_size_unavailable",
+                "vram_available_bytes": free_vram,
+            }
+        # Conservative projection for an about-to-load model. The 15% margin
+        # covers runtime/tensor alignment overhead; recurrent state remains
+        # covered by the independent 512 MiB GPU reserve below.
+        projected_weights = int(size_bytes * 1.15)
+        vram_after_weights = max(0, free_vram - projected_weights)
+        if vram_after_weights <= 0:
+            return {
+                "status": "partial_offload_expected",
+                "reason": "estimated_weights_exceed_safe_gpu_headroom",
+                "estimated_weight_bytes": projected_weights,
+                "vram_available_bytes": free_vram,
+            }
+        evidence = "model_size_projection_before_load"
+
+    budget = adaptive_memory_controller.calculate_kv_budget(
+        memory_available_bytes=vram_after_weights,
+        reserve_bytes=512 * 1024 * 1024,
+        target_share=adaptive_memory_controller.TARGET_KV_RAM_SHARE,
+    )
+    safe_bytes = int(budget["safe_budget_bytes"])
+    capacity = safe_bytes // max(1, int(kv_bytes_per_token))
+    if capacity < adaptive_token_manager.MIN_CONTEXT_TOKENS:
+        return {
+            "status": "gpu_headroom_below_minimum_context",
+            "reason": "full_gpu_residency_cannot_fit_minimum_context",
+            "context_capacity_tokens": capacity,
+            "safe_kv_bytes": safe_bytes,
+            "vram_available_bytes": free_vram,
+            "evidence": evidence,
+        }
+    return {
+        "status": "full_gpu_kv_budgeted",
+        "reason": "gpu_vram_headroom_and_full_residency_verified_or_projected",
+        "context_capacity_tokens": capacity,
+        "safe_kv_bytes": safe_bytes,
+        "vram_available_bytes": free_vram,
+        "vram_after_weights_bytes": vram_after_weights,
+        "evidence": evidence,
+    }
+
+
 def ollama_attachment_context_window(
     model: str,
     *,
@@ -1631,10 +1717,30 @@ def ollama_attachment_context_window(
     )
     if plan["status"] != "approved":
         raise RuntimeError("ollama_memory_context_budget_exceeded")
+    gpu_budget = _ollama_gpu_kv_context_budget(
+        model,
+        model_details if isinstance(model_details, dict) else {},
+        int(kv_estimate["bytes_per_token"]),
+    )
+    if gpu_budget.get("status") == "full_gpu_kv_budgeted":
+        gpu_capacity = int(gpu_budget["context_capacity_tokens"])
+        gpu_tiers = [
+            tier for tier in (2048, 4096, 8192, 16384)
+            if tier <= int(plan["selected_context_tokens"]) and tier <= gpu_capacity
+        ]
+        if gpu_tiers:
+            plan["selected_context_tokens"] = max(gpu_tiers)
+            plan["estimated_kv_bytes"] = (
+                int(plan["selected_context_tokens"]) * int(kv_estimate["bytes_per_token"])
+            )
+        else:
+            gpu_budget["status"] = "gpu_headroom_below_minimum_context"
+            gpu_budget["reason"] = "no_supported_context_tier_fits_full_gpu_budget"
     plan["architecture"] = architecture_resolver.public_architecture_summary(architecture_profile)
     plan["kv_estimate"] = kv_estimate
+    plan["gpu_memory_guard"] = gpu_budget
     plan["cache_precision"] = kv_estimate["precision"]
-    plan["memory_scope"] = "host_ram_estimate; runtime_gpu_placement_verified_separately"
+    plan["memory_scope"] = "host_ram_plus_gpu_vram_when_full_gpu_residency_is_evidenced"
     return int(plan["selected_context_tokens"])
 
 
