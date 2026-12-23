@@ -3206,15 +3206,21 @@ def ollama_chat_files_with_repair(
             if attempt == 1 and first_error_code:
                 final_details: dict[str, Any] = {
                     "validation": (
-                        error_details if isinstance(error_details, dict) and error_details
-                        else first_error_details
+                        first_error_details if first_error_details
+                        else error_details if isinstance(error_details, dict) and error_details
+                        else {}
                     ),
                     "repair_attempted": True,
                     "repair_attempts": 1,
                     "initial_error": first_error_code,
                     "repair_error": error_code,
                 }
-                if isinstance(error_details, dict) and error_details:
+                if (
+                    first_error_details
+                    and isinstance(error_details, dict)
+                    and error_details
+                    and error_details != first_error_details
+                ):
                     final_details["repair_validation"] = error_details
                 wrapped = RuntimeError(error_code)
                 wrapped.details = final_details
