@@ -44,6 +44,40 @@ class GpuResourceManagerTests(unittest.TestCase):
     def test_ollama_requests_maximum_layers_when_gpu_is_detected(self):
         self.assertEqual(gpu.ollama_inference_options({"detected": True}), {"num_gpu": -1})
 
+    def test_ollama_does_not_force_more_gpu_offload_above_thermal_guard(self):
+        self.assertEqual(
+            gpu.ollama_inference_options({
+                "detected": True,
+                "temperatures_celsius": {"junction": 102.0},
+            }),
+            {},
+        )
+        self.assertEqual(
+            gpu.ollama_inference_options({
+                "detected": True,
+                "temperatures_celsius": {"edge": 88.0},
+            }),
+            {},
+        )
+
+    def test_sampler_start_stop_collects_read_only_gpu_samples(self):
+        import time
+        calls = []
+        sampler = gpu.TelemetrySampler(
+            snapshot_reader=lambda: calls.append(True) or {
+                "detected": True, "gpu_busy_percent": 72,
+                "vram_used_bytes": 5, "vram_total_bytes": 8,
+            },
+            interval_seconds=0.1,
+        )
+        sampler.start()
+        time.sleep(0.03)
+        summary = sampler.stop()
+        self.assertTrue(summary["available"])
+        self.assertGreaterEqual(summary["sample_count"], 2)
+        self.assertGreaterEqual(len(calls), 2)
+        self.assertEqual(summary["gpu_busy_peak_percent"], 72)
+
     def test_ollama_keeps_default_placement_when_gpu_is_not_detected(self):
         self.assertEqual(gpu.ollama_inference_options({"detected": False}), {})
 
