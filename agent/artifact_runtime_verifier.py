@@ -454,6 +454,7 @@ def _run_playwright_probe(
                 ]
                 browser = playwright.chromium.launch(
                     headless=True,
+                    channel="chromium",
                     chromium_sandbox=True,
                     args=launch_args,
                 )
