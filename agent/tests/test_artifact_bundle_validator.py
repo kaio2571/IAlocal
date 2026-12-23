@@ -240,5 +240,59 @@ function validarExpressao(expressao) {
         self.assertIn("bundle_dependency_missing", {x["code"] for x in report["findings"]})
 
 
+class ArtifactRepairFeedbackTests(unittest.TestCase):
+    def test_feedback_combines_static_runtime_and_per_file_errors_without_source_code(self):
+        report = {
+            "status": "failed",
+            "findings": [
+                {"severity": "error", "code": "html_document_incomplete", "detail": "missing body"},
+                {"severity": "warning", "code": "style_warning", "detail": "ignored"},
+            ],
+            "runtime": {
+                "status": "failed",
+                "findings": [
+                    {"severity": "error", "code": "calculator_division_by_zero_unsafe",
+                     "detail": "did not display explicit error"},
+                ],
+            },
+            "files": [{
+                "filename": "index.html",
+                "findings": [
+                    {"severity": "error", "code": "javascript_syntax_error", "detail": "unexpected token"},
+                ],
+            }],
+            "checks": {"html": "failed", "css": "passed", "runtime": False},
+        }
+        feedback = artifact_validator.build_artifact_repair_feedback(
+            "chat_artifact_release_gate_failed", {"validation": report}
+        )
+        codes = {item["code"] for item in feedback["findings"]}
+        self.assertEqual(
+            codes,
+            {"html_document_incomplete", "calculator_division_by_zero_unsafe", "javascript_syntax_error"},
+        )
+        self.assertEqual(set(feedback["failed_checks"]), {"html", "runtime"})
+        self.assertNotIn("generated source", str(feedback).lower())
+
+    def test_repairability_is_allowlisted_and_bounded(self):
+        self.assertTrue(artifact_validator.is_artifact_repairable_error(
+            "chat_artifact_release_gate_failed"
+        ))
+        self.assertTrue(artifact_validator.is_artifact_repairable_error(
+            "development_pack_artifact_json_invalid"
+        ))
+        self.assertFalse(artifact_validator.is_artifact_repairable_error(
+            "chat_artifact_browser_verifier_unavailable"
+        ))
+        self.assertFalse(artifact_validator.is_artifact_repairable_error(
+            "ollama_unavailable"
+        ))
+        feedback = artifact_validator.build_artifact_repair_feedback(
+            "ollama_invalid_file_json", None
+        )
+        self.assertEqual(len(feedback["findings"]), 1)
+        self.assertEqual(feedback["findings"][0]["code"], "ollama_invalid_file_json")
+
+
 if __name__ == "__main__":
     unittest.main()

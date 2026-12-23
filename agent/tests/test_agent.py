@@ -4963,6 +4963,96 @@ class ChatGenerationPipelineTests(unittest.TestCase):
         self.assertEqual(result["metrics"]["observed_output_tokens_per_second"], 450.0)
 
 
+class ChatArtifactRepairTests(unittest.TestCase):
+    @staticmethod
+    def _generated():
+        return {
+            "summary": "Calculadora.",
+            "files": [{
+                "filename": "index.html",
+                "language": "html",
+                "content": "<!doctype html><html><head><title>x</title></head><body><main>ok</main></body></html>",
+            }],
+        }
+
+    def test_single_model_retries_once_after_independent_runtime_validation_failure(self):
+        first_report = {
+            "status": "failed",
+            "error_count": 1,
+            "findings": [],
+            "runtime": {
+                "status": "failed",
+                "findings": [{
+                    "severity": "error",
+                    "code": "calculator_division_by_zero_unsafe",
+                    "detail": "the calculator did not display an explicit division-by-zero error",
+                }],
+            },
+            "files": [],
+        }
+        failure = RuntimeError("chat_artifact_release_gate_failed")
+        failure.details = first_report
+        released = {
+            **self._generated(),
+            "validation": {"status": "passed", "error_count": 0, "findings": [], "files": [],
+                           "runtime": {"status": "passed"}},
+        }
+        with mock.patch.object(agent, "ollama_chat_files", side_effect=[self._generated(), self._generated()]) as generate, \
+             mock.patch.object(agent, "_validate_chat_file_release", side_effect=[failure, released]):
+            result = agent.ollama_chat_files_with_repair(
+                "qwen3.5:4b",
+                [{"role": "user", "content": "faca uma calculadora em html"}],
+            )
+        self.assertEqual(generate.call_count, 2)
+        feedback = generate.call_args_list[1].kwargs["repair_feedback"]
+        self.assertEqual(feedback["findings"][0]["code"], "calculator_division_by_zero_unsafe")
+        self.assertTrue(result["repair"]["attempted"])
+        self.assertEqual(result["repair"]["attempts"], 2)
+
+    def test_single_model_does_not_retry_when_browser_verifier_is_unavailable(self):
+        failure = RuntimeError("chat_artifact_browser_verifier_unavailable")
+        failure.details = {"runtime": {"status": "unavailable", "required": True}}
+        with mock.patch.object(agent, "ollama_chat_files", return_value=self._generated()) as generate, \
+             mock.patch.object(agent, "_validate_chat_file_release", side_effect=failure):
+            with self.assertRaisesRegex(RuntimeError, "chat_artifact_browser_verifier_unavailable"):
+                agent.ollama_chat_files_with_repair(
+                    "qwen3.5:4b",
+                    [{"role": "user", "content": "faca uma calculadora em html"}],
+                )
+        self.assertEqual(generate.call_count, 1)
+
+    def test_exhausted_repair_preserves_original_and_retry_diagnostics(self):
+        first_report = {
+            "status": "failed",
+            "findings": [{"severity": "error", "code": "calculator_division_by_zero_unsafe"}],
+        }
+        first_failure = RuntimeError("chat_artifact_release_gate_failed")
+        first_failure.details = first_report
+        retry_failure = RuntimeError("chat_artifact_release_gate_failed")
+        retry_failure.details = {
+            "status": "failed",
+            "findings": [{"severity": "error", "code": "javascript_syntax_error"}],
+        }
+        with mock.patch.object(agent, "ollama_chat_files", side_effect=[self._generated(), retry_failure]), \
+             mock.patch.object(agent, "_validate_chat_file_release", side_effect=first_failure):
+            with self.assertRaisesRegex(RuntimeError, "chat_artifact_release_gate_failed") as caught:
+                agent.ollama_chat_files_with_repair(
+                    "qwen3.5:4b",
+                    [{"role": "user", "content": "faca uma calculadora em html"}],
+                )
+        self.assertTrue(caught.exception.details["repair_attempted"])
+        self.assertEqual(caught.exception.details["initial_error"], "chat_artifact_release_gate_failed")
+        self.assertEqual(caught.exception.details["repair_error"], "chat_artifact_release_gate_failed")
+        self.assertEqual(
+            caught.exception.details["validation"]["findings"][0]["code"],
+            "calculator_division_by_zero_unsafe",
+        )
+        self.assertEqual(
+            caught.exception.details["repair_validation"]["findings"][0]["code"],
+            "javascript_syntax_error",
+        )
+
+
 class OllamaInventoryAuthorityTests(unittest.TestCase):
     def _collect(self, root, online):
         patches = [

@@ -493,6 +493,91 @@ def single_file_output_requested(messages: list[dict[str, Any]]) -> bool:
     return explicit_single and not explicit_multiple
 
 
+ARTIFACT_REPAIRABLE_ERROR_CODES = frozenset({
+    "ollama_artifact_bundle_validation_failed",
+    "chat_artifact_release_gate_failed",
+    "chat_artifact_single_file_contract_violated",
+    "ollama_invalid_file_json",
+    "ollama_invalid_file_payload",
+    "ollama_invalid_file_content",
+    "ollama_duplicate_file_name",
+    "ollama_single_file_limit_exceeded",
+    "ollama_files_too_large",
+    "development_pack_artifact_validation_failed",
+    "development_pack_artifact_json_invalid",
+    "development_pack_artifact_payload_invalid",
+    "development_pack_single_file_contract_failed",
+    "development_pack_artifact_empty",
+    "development_pack_artifacts_too_large",
+    "development_pack_artifact_duplicate_name",
+    "development_pack_single_file_must_be_html",
+    "development_pack_invalid_single_html_contract",
+})
+
+
+def is_artifact_repairable_error(error_code: Any) -> bool:
+    """Return whether a bounded repair may address a generation/validation failure."""
+    return isinstance(error_code, str) and error_code in ARTIFACT_REPAIRABLE_ERROR_CODES
+
+
+def build_artifact_repair_feedback(error_code: Any, details: Any) -> dict[str, Any]:
+    """Normalize validator evidence into small, safe feedback for one repair attempt.
+
+    Only machine-generated finding codes and bounded diagnostic text are forwarded.
+    Generated source code and arbitrary model output are deliberately excluded.
+    """
+    code = str(error_code or "artifact_validation_failed").strip()[:120]
+    root = details if isinstance(details, dict) else {}
+    report = root.get("validation") if isinstance(root.get("validation"), dict) else root
+    findings: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    def add_finding(item: Any, fallback_filename: str = "") -> None:
+        if not isinstance(item, dict) or str(item.get("severity") or "error").lower() != "error":
+            return
+        finding_code = re.sub(r"[^a-zA-Z0-9_.-]", "_", str(item.get("code") or code))[:120]
+        filename = re.sub(r"[\x00-\x1f]", " ", str(item.get("filename") or fallback_filename))[:100]
+        detail = " ".join(str(item.get("detail") or "").split())[:240]
+        key = (finding_code, filename, detail)
+        if key in seen or len(findings) >= 24:
+            return
+        seen.add(key)
+        findings.append({"code": finding_code, "filename": filename, "detail": detail})
+
+    for item in report.get("findings", []) if isinstance(report.get("findings"), list) else []:
+        add_finding(item)
+    runtime = report.get("runtime") if isinstance(report.get("runtime"), dict) else {}
+    for item in runtime.get("findings", []) if isinstance(runtime.get("findings"), list) else []:
+        add_finding(item)
+    for file_report in report.get("files", []) if isinstance(report.get("files"), list) else []:
+        if not isinstance(file_report, dict):
+            continue
+        for item in file_report.get("findings", []) if isinstance(file_report.get("findings"), list) else []:
+            add_finding(item, str(file_report.get("filename") or "")[:100])
+
+    failed_checks: list[str] = []
+    checks = report.get("checks")
+    if isinstance(checks, dict):
+        for name, value in checks.items():
+            if value is False or str(value).strip().lower() in {"failed", "error", "false"}:
+                failed_checks.append(re.sub(r"[^a-zA-Z0-9_.-]", "_", str(name))[:120])
+                if len(failed_checks) >= 24:
+                    break
+
+    if not findings:
+        findings.append({
+            "code": re.sub(r"[^a-zA-Z0-9_.-]", "_", code)[:120],
+            "filename": "",
+            "detail": "A saída anterior não satisfez o contrato estruturado. Reproduza o artefato completo e corrija a causa.",
+        })
+    return {
+        "schema_version": 1,
+        "error_code": code,
+        "findings": findings,
+        "failed_checks": failed_checks,
+    }
+
+
 def artifact_validation_is_acceptable(report: Any) -> bool:
     """Fail closed unless the bundle validator returned a complete, error-free report."""
     if not isinstance(report, dict):

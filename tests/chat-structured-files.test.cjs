@@ -351,6 +351,14 @@ assert.ok(filesBranch.includes("_validate_chat_file_release("),
 assert.ok(developmentPackSource.includes("structured_output_schema"));
 assert.ok(developmentPackSource.includes('generation_kwargs["format_schema"] = structured_output_schema'),
   "the final auditor must use constrained structured output");
+assert.ok(agentSource.includes("def ollama_chat_files_with_repair("),
+  "single-model file generation must use the bounded repair coordinator");
+assert.ok(agentSource.includes("phase\": \"repairing\""),
+  "single-model repair must be observable in the Chat activity timeline");
+assert.ok(artifactValidatorSource.includes("def build_artifact_repair_feedback("),
+  "single-model and specialist repair must share normalized validator evidence");
+assert.ok(developmentPackSource.includes("artifact_validator.build_artifact_repair_feedback("),
+  "the five-specialist pipeline must use shared repair evidence normalization");
 assert.ok(developmentPackSource.includes("artifact_validator.validate_artifact_bundle"));
 assert.ok(developmentPackSource.includes("development_pack_artifact_validation_failed"),
   "failed artifact validation must block delivery");
@@ -373,9 +381,9 @@ assert.ok(artifactRuntimeSource.includes("def runtime_verification_required("));
 assert.ok(artifactRuntimeSource.includes("blockedbyclient"));
 assert.ok(environmentManifest.agent_python_modules.includes("artifact_runtime_verifier.py"));
 assert.ok(environmentManifest.agent_support_files.includes("install-artifact-browser-runtime.sh"));
-assert.ok(environmentManifest.agent_version === "0.31.78");
-assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.78"'));
-assert.equal(agentVersion, "0.31.78");
-assert.equal(environmentManifest.manifest_version, "1.0.89");
+assert.ok(environmentManifest.agent_version === "0.31.79");
+assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.79"'));
+assert.equal(agentVersion, "0.31.79");
+assert.equal(environmentManifest.manifest_version, "1.0.90");
 
 console.log("Structured file generation frontend contract tests passed.");

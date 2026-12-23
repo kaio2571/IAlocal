@@ -5768,7 +5768,18 @@ function setupChat(){
             attachments_not_supported_for_file_generation:"A geração estruturada ainda não aceita anexos como entrada."
           };
           let errorMessage=errors[event.error]||event.error||"Falha durante a geração.";
-          if(event.error==="chat_artifact_release_gate_failed"||event.error==="development_pack_artifact_validation_failed"||event.error==="development_pack_artifact_repair_failed"){
+          if(event.details?.repair_attempted){
+            const baseError=errors[event.error]||"A geração do arquivo não foi aprovada.";
+            const initialDiagnostic=formatArtifactReleaseGateDiagnostic(event.details);
+            const repairDiagnostic=event.details.repair_validation
+              ?formatArtifactReleaseGateDiagnostic({validation:event.details.repair_validation}):"";
+            const diagnostic=[initialDiagnostic,
+              repairDiagnostic&&repairDiagnostic!==initialDiagnostic?"Falha na revalidação: "+repairDiagnostic:""
+            ].filter(Boolean).join(" | ");
+            errorMessage=baseError+" A tentativa controlada de reparo também falhou. "+diagnostic;
+          }else if(event.error==="ollama_file_generation_failed"&&event.details){
+            errorMessage="A geração não foi aprovada após a tentativa controlada de reparo. "+formatArtifactReleaseGateDiagnostic(event.details);
+          }else if(event.error==="chat_artifact_release_gate_failed"||event.error==="development_pack_artifact_validation_failed"||event.error==="development_pack_artifact_repair_failed"){
             const diagnostic=formatArtifactReleaseGateDiagnostic(event.details);
             errorMessage="O artefato foi bloqueado pela validação independente. "+diagnostic;
           }else if(event.error==="chat_artifact_browser_verifier_unavailable"||event.error==="development_pack_browser_verifier_unavailable"){
@@ -6120,7 +6131,8 @@ function setupChat(){
           observed_output_tokens_per_second:Number.isFinite(result.metrics?.observed_output_tokens_per_second)?result.metrics.observed_output_tokens_per_second:null,
           thinking:result.thinking||"",
           validation:result.validation||null,
-          activity:[...cognitiveEvents,{label:"Arquivos conferidos",detail:files.length+" arquivo(s) pronto(s) para uso.",kind:"done"}].slice(-12)
+          repair:result.repair||{attempted:false,attempts:1},
+          activity:[...cognitiveEvents,{label:result.repair?.attempted?"Arquivos corrigidos e revalidados":"Arquivos conferidos",detail:files.length+" arquivo(s) pronto(s) para uso.",kind:"done"}].slice(-12)
         };
         state.messages.push(assistant);
         if(artifactEditRequested&&selectedRuntimeArtifact){
