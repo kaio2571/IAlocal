@@ -439,4 +439,45 @@ assert.match(app, /chat_runtime_generation_busy/, "a failed safe switch must pre
 assert.match(app, /kv\.placement==="system_ram"/, "llama.cpp must show its RAM-resident KV budget");
 assert.match(app, /OLLAMA|KV gerenciado pelo Ollama/, "Ollama KV placement must not be misrepresented as user-pinned RAM");
 
+
+const artifactDiagnosticStart=app.indexOf("function formatArtifactReleaseGateDiagnostic(");
+const artifactDiagnosticEnd=app.indexOf("\nfunction setupChat()",artifactDiagnosticStart);
+assert.ok(artifactDiagnosticStart>=0&&artifactDiagnosticEnd>artifactDiagnosticStart,
+  "artifact release-gate diagnostics must be available to the Chat UI");
+const formatArtifactReleaseGateDiagnostic=new Function(
+  app.slice(artifactDiagnosticStart,artifactDiagnosticEnd)+"\nreturn formatArtifactReleaseGateDiagnostic;"
+)();
+const runtimeArtifactDiagnostic=formatArtifactReleaseGateDiagnostic({
+  status:"failed",
+  findings:[{severity:"error",code:"artifact_browser_verification_failed",detail:"browser_page_exception"}],
+  runtime:{status:"failed",findings:[
+    {severity:"error",code:"browser_page_exception",detail:"TypeError: Cannot read properties of null"},
+    {severity:"error",code:"browser_external_network_dependency",detail:"https://example.invalid/font.woff2"}
+  ]}
+});
+assert.match(runtimeArtifactDiagnostic,/exceção ao abrir a página/i,
+  "runtime failures must expose the concrete browser exception instead of only the generic gate code");
+assert.doesNotMatch(runtimeArtifactDiagnostic,/example\.invalid/,
+  "blocked external URLs must not leak URL data into the Chat error");
+const staticArtifactDiagnostic=formatArtifactReleaseGateDiagnostic({
+  validation:{
+    status:"failed",
+    findings:[{severity:"error",code:"bundle_dependency_missing",filename:"index.html",detail:"app.js"}],
+    files:[]
+  },
+  repair_attempted:true
+});
+assert.match(staticArtifactDiagnostic,/arquivo index\.html/i,
+  "static artifact failures must identify the file that failed validation");
+assert.match(staticArtifactDiagnostic,/tentativa automática de reparo/i,
+  "the UI must disclose when the automatic repair attempt was exhausted");
+assert.ok(app.includes('event.error==="chat_artifact_release_gate_failed"'),
+  "single-model release-gate errors must render actionable diagnostics");
+assert.ok(app.includes('event.error==="development_pack_artifact_validation_failed"'),
+  "five-specialist release-gate errors must render actionable diagnostics");
+assert.ok(app.includes('event.error==="chat_artifact_browser_verifier_unavailable"'),
+  "missing Chromium must have an actionable user-facing message");
+assert.ok(html.includes("artifactGateDiagnostics=0.1.0")&&agentsHtml.includes("artifactGateDiagnostics=0.1.0"),
+  "Chat and Agents must refresh the shared diagnostic renderer");
+
 console.log("Chat UI regression checks passed.");
