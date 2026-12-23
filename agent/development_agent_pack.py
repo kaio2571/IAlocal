@@ -618,6 +618,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                     }
 
             artifact_summary, artifact_files, artifact_validation = parse_artifact_for_repair(result)
+            initial_artifact_validation = artifact_validation
             repair_attempted = False
             if not artifact_validator.artifact_validation_is_acceptable(artifact_validation):
                 repair_attempted = True
@@ -709,12 +710,15 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                 artifact_summary, artifact_files, artifact_validation = parse_artifact_for_repair(result)
 
             if not artifact_validator.artifact_validation_is_acceptable(artifact_validation):
+                failure_details: dict[str, Any] = {
+                    "validation": initial_artifact_validation if repair_attempted else artifact_validation,
+                    "repair_attempted": repair_attempted,
+                }
+                if repair_attempted and artifact_validation != initial_artifact_validation:
+                    failure_details["repair_validation"] = artifact_validation
                 raise DevelopmentAgentPackError(
                     "development_pack_artifact_validation_failed",
-                    details={
-                        "validation": artifact_validation,
-                        "repair_attempted": repair_attempted,
-                    },
+                    details=failure_details,
                 )
             structured_result = {
                 "summary": artifact_summary or f"{len(artifact_files)} arquivo(s) gerado(s).",
