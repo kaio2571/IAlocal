@@ -1521,6 +1521,49 @@ def switch_chat_model_resources(model: Any) -> dict[str, Any]:
         }
 
 
+def _ollama_architecture_kv_estimate(
+    model_show: dict[str, Any] | None,
+    architecture_profile: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Return a diagnostic KV estimate from one already-fetched /api/show payload."""
+    model_info = model_show.get("model_info") if isinstance(model_show, dict) else None
+    if not isinstance(model_info, dict):
+        return None
+    architecture = model_info.get("general.architecture")
+    if not isinstance(architecture, str) or not architecture:
+        return None
+
+    def positive_int(*keys: str) -> int:
+        for key in keys:
+            value = model_info.get(architecture + "." + key)
+            if isinstance(value, bool):
+                continue
+            try:
+                number = int(value)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if number > 0:
+                return number
+        return 0
+
+    metadata = {
+        "block_count": positive_int("block_count"),
+        "attention_head_count_kv": positive_int("attention.head_count_kv"),
+        "attention_head_count": positive_int("attention.head_count"),
+        "embedding_length": positive_int("embedding_length"),
+        "attention_head_dimension": positive_int(
+            "attention.key_length", "attention.head_dimension", "attention.head_dim",
+        ),
+    }
+    settings = _ollama_server_memory_settings()
+    return adaptive_memory_controller.estimate_architecture_kv_bytes_per_token(
+        architecture_profile,
+        metadata,
+        cache_precision=str(settings.get("kv_cache_type") or "f16").lower(),
+        overhead_ratio=1.25,
+    )
+
+
 def ollama_attachment_context_window(
     model: str,
     *,
@@ -1563,30 +1606,14 @@ def ollama_attachment_context_window(
     if native_context < adaptive_token_manager.MIN_CONTEXT_TOKENS:
         raise RuntimeError("ollama_model_context_below_minimum")
 
-    from_show = {
-        "block_count": positive_int("block_count"),
-        "attention_head_count_kv": positive_int("attention.head_count_kv"),
-        "attention_head_count": positive_int("attention.head_count"),
-        "embedding_length": positive_int("embedding_length"),
-        "attention_head_dimension": positive_int(
-            "attention.key_length",
-            "attention.head_dimension",
-            "attention.head_dim",
-        ),
-    }
     architecture_profile = architecture_resolver.resolve_architecture(
         ollama_show=profile,
         model_details=model_details if isinstance(model_details, dict) else {},
         task_hint="text-generation",
     )
-    server_settings = _ollama_server_memory_settings()
-    precision = str(server_settings.get("kv_cache_type") or "f16").lower()
-    kv_estimate = adaptive_memory_controller.estimate_architecture_kv_bytes_per_token(
-        architecture_profile,
-        from_show,
-        cache_precision=precision,
-        overhead_ratio=1.25,
-    )
+    kv_estimate = _ollama_architecture_kv_estimate(profile, architecture_profile)
+    if kv_estimate is None:
+        return fallback
     memory = adaptive_memory_controller.read_memory_snapshot()
     if int(memory.get("available_bytes") or 0) <= 0:
         return fallback
@@ -1606,7 +1633,7 @@ def ollama_attachment_context_window(
         raise RuntimeError("ollama_memory_context_budget_exceeded")
     plan["architecture"] = architecture_resolver.public_architecture_summary(architecture_profile)
     plan["kv_estimate"] = kv_estimate
-    plan["cache_precision"] = precision
+    plan["cache_precision"] = kv_estimate["precision"]
     plan["memory_scope"] = "host_ram_estimate; runtime_gpu_placement_verified_separately"
     return int(plan["selected_context_tokens"])
 
@@ -2126,6 +2153,7 @@ def ollama_chat(
         task_hint="text-generation",
     )
     architecture_summary = architecture_resolver.public_architecture_summary(architecture_profile)
+    architecture_kv_estimate = _ollama_architecture_kv_estimate(model_show, architecture_profile)
     execution_path = architecture_resolver.plan_execution_path(
         architecture_profile,
         task="text_generation",
@@ -2425,6 +2453,11 @@ def ollama_chat(
         "execution_path_status": execution_path["status"],
         "gpu_telemetry": gpu_telemetry,
         "gpu_first_requested": options.get("num_gpu") == -1,
+        "kv_estimate": architecture_kv_estimate,
+        "kv_cache_precision": (
+            architecture_kv_estimate.get("precision")
+            if isinstance(architecture_kv_estimate, dict) else None
+        ),
     }
     if on_chunk is not None:
         on_chunk("", metrics)
