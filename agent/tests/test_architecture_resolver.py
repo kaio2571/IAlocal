@@ -63,6 +63,24 @@ class ArchitectureResolverTests(unittest.TestCase):
         )
         self.assertIn("text_generation", profile["supported_tasks"])
 
+    def test_nemotron_h_is_hybrid_even_when_optional_attention_counts_are_missing(self):
+        profile = resolver.resolve_architecture(
+            ollama_show={
+                "capabilities": ["completion"],
+                "model_info": {
+                    "general.architecture": "nemotron_h",
+                    "nemotron_h.block_count": 52,
+                    "nemotron_h.ssm.state_size": 128,
+                    "nemotron_h.ssm.conv_kernel": 4,
+                },
+            }
+        )
+        self.assertEqual(profile["architecture_family"], resolver.FAMILY_MAMBA)
+        self.assertEqual(
+            profile["memory_profile"]["kv_strategy"],
+            "recurrent_state_plus_sparse_attention_kv",
+        )
+
     def test_dense_transformer_uses_standard_attention_cache(self):
         profile = resolver.resolve_architecture(
             gguf_header={
