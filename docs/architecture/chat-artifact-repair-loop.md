@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-A geração de arquivos não deve terminar no primeiro defeito encontrado, mas também não pode publicar conteúdo que falhou na validação. O ciclo aplica uma única tentativa de reparo orientada por evidências e só libera o artefato depois de repetir a validação independente.
+A geração de arquivos não deve terminar no primeiro defeito encontrado, mas também não pode publicar conteúdo que falhou na validação. O ciclo aplica reparos limitados e orientados por evidências: uma tentativa por padrão, com uma segunda tentativa exclusiva para erros de sintaxe JavaScript que persistam após a primeira revalidação. O artefato só é liberado depois de passar novamente pela validação independente.
 
 ## Fluxo
 
@@ -20,7 +20,7 @@ A geração de arquivos não deve terminar no primeiro defeito encontrado, mas t
 - Falhas de infraestrutura, como Chromium indisponível, não são tratadas como defeitos de código e não disparam reparo.
 - A versão anterior e os checkpoints persistidos não são substituídos por uma geração reprovada.
 - A saída continua limitada pelos orçamentos de contexto, tokens e tempo já definidos pelo Agent.
-- A falha final preserva a causa inicial, a causa da tentativa de reparo e os achados de validação.
+- A falha final preserva a causa inicial, os diagnósticos de cada reparo e os achados da validação final.
 - O reparo não constitui prova de funcionamento: apenas a reexecução independente pode aprovar as verificações previstas.
 
 ## Observabilidade
@@ -29,7 +29,7 @@ A interface recebe a etapa repairing, registra se houve reparo e apresenta os ac
 
 ## Validação
 
-Os testes unitários cobrem classificação de falhas, normalização de evidências, reparo individual, limite de uma tentativa, não repetição em falhas de infraestrutura e preservação dos diagnósticos após esgotamento.
+Os testes unitários cobrem classificação de falhas, normalização de evidências, reparo individual, limite de tentativas por classe de erro, diferenciação entre SyntaxError e outros erros do navegador, não repetição em falhas de infraestrutura e preservação dos diagnósticos após esgotamento.
 
 O Chromium real continua sendo o critério de validação funcional. CI e testes simulados não substituem homologação física no Zyphon com o modelo instalado e a versão atual do Agent.
 
