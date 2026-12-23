@@ -7,6 +7,7 @@ writes power caps, reserves VRAM, or pretends to control compute utilization.
 from __future__ import annotations
 
 import statistics
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -37,6 +38,35 @@ def _read_integer(path: Path, *, minimum: int = 0, maximum: int | None = None) -
     if value < minimum or (maximum is not None and value > maximum):
         return None
     return value
+
+
+def _read_temperatures(device: Path) -> dict[str, float]:
+    """Read labelled AMDGPU hwmon temperatures without assuming sensor order."""
+    values: dict[str, float] = {}
+    try:
+        hwmon_roots = sorted((device / "hwmon").glob("hwmon*"))
+    except OSError:
+        hwmon_roots = []
+    aliases = {
+        "edge": "edge",
+        "junction": "junction",
+        "mem": "memory",
+        "memory": "memory",
+    }
+    for root in hwmon_roots:
+        try:
+            inputs = sorted(root.glob("temp*_input"))
+        except OSError:
+            inputs = []
+        for input_path in inputs:
+            raw = _read_integer(input_path, minimum=1)
+            if raw is None:
+                continue
+            label = _read_text(input_path.with_name(input_path.name.replace("_input", "_label")))
+            key = aliases.get((label or input_path.stem).strip().lower())
+            if key:
+                values[key] = max(values.get(key, 0.0), raw / 1000.0)
+    return values
 
 
 def read_snapshot(drm_root: str | Path = "/sys/class/drm") -> dict[str, Any]:
@@ -70,6 +100,7 @@ def read_snapshot(drm_root: str | Path = "/sys/class/drm") -> dict[str, Any]:
             "vram_used_bytes": used,
             "vram_available_bytes": free,
             "gpu_busy_percent": busy,
+            "temperatures_celsius": _read_temperatures(device),
             "telemetry_available": total is not None and used is not None,
         })
 
@@ -92,6 +123,15 @@ def read_snapshot(drm_root: str | Path = "/sys/class/drm") -> dict[str, Any]:
         "vram_used_bytes": used_bytes if measured else None,
         "vram_available_bytes": available_bytes if measured else None,
         "gpu_busy_percent": max(busy_values) if busy_values else None,
+        "temperatures_celsius": {
+            sensor: max(
+                float(item["temperatures_celsius"][sensor])
+                for item in devices
+                if sensor in item.get("temperatures_celsius", {})
+            )
+            for sensor in ("edge", "junction", "memory")
+            if any(sensor in item.get("temperatures_celsius", {}) for item in devices)
+        },
         "target_vram_occupancy_percent": TARGET_VRAM_OCCUPANCY_PERCENT,
         "target_vram_bytes": target_bytes,
         "planned_additional_vram_bytes": planned_additional_bytes,
@@ -101,17 +141,31 @@ def read_snapshot(drm_root: str | Path = "/sys/class/drm") -> dict[str, Any]:
 
 
 def ollama_inference_options(snapshot: dict[str, Any] | None = None) -> dict[str, int]:
-    """Ask Ollama for the maximum GPU layer offload when a GPU is discovered.
+    """Request maximum GPU layer offload when a GPU is detected and thermally safe.
 
     Ollama interprets num_gpu=-1 as the maximum number of layers that fit.
-    It is deliberately not a hard 80% utilization setting: the runtime's
-    current VRAM scheduler remains authoritative and may retain some layers
-    in host RAM when weights/KV/cache do not fit.
+    It is not a target utilization setting. When labelled thermal sensors show
+    a hot GPU, no forced override is added and Ollama's normal scheduler stays
+    authoritative.
     """
     observed = snapshot if isinstance(snapshot, dict) else read_snapshot()
-    if observed.get("detected") is True:
-        return {"num_gpu": -1}
-    return {}
+    if observed.get("detected") is not True:
+        return {}
+    temperatures = observed.get("temperatures_celsius")
+    temperatures = temperatures if isinstance(temperatures, dict) else {}
+    # The Zyphon has previously reached 102 C Junction. When readable thermal
+    # sensors show a hot GPU, do not add a stronger forced-offload request;
+    # leave placement to Ollama's normal scheduler.
+    junction = temperatures.get("junction")
+    edge = temperatures.get("edge")
+    memory = temperatures.get("memory")
+    if (
+        isinstance(junction, (int, float)) and junction >= 95
+        or isinstance(edge, (int, float)) and edge >= 85
+        or isinstance(memory, (int, float)) and memory >= 95
+    ):
+        return {}
+    return {"num_gpu": -1}
 
 
 def model_placement(ps_payload: Any, model: str) -> dict[str, Any]:
@@ -195,6 +249,36 @@ class TelemetrySampler:
             self._samples.append(dict(observed))
         return observed
 
+    def start(self) -> "TelemetrySampler":
+        """Start low-frequency read-only sampling for one inference request."""
+        if getattr(self, "_thread", None) is not None:
+            return self
+        self._stop_event = threading.Event()
+
+        def collect() -> None:
+            self.sample(force=True)
+            while not self._stop_event.wait(self._interval):
+                self.sample()
+
+        self._thread = threading.Thread(
+            target=collect,
+            name="ialocal-gpu-telemetry",
+            daemon=True,
+        )
+        self._thread.start()
+        return self
+
+    def stop(self) -> dict[str, Any]:
+        """Stop sampling and return a bounded summary."""
+        stop_event = getattr(self, "_stop_event", None)
+        thread = getattr(self, "_thread", None)
+        if stop_event is not None:
+            stop_event.set()
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=max(1.0, self._interval * 2))
+        self.sample(force=True)
+        return self.summary()
+
     def summary(self) -> dict[str, Any]:
         busy = [
             item["gpu_busy_percent"] for item in self._samples
@@ -214,6 +298,17 @@ class TelemetrySampler:
             and not isinstance(item.get("vram_total_bytes"), bool)
             and item["vram_total_bytes"] > 0
         ]
+        temperature_peaks: dict[str, float] = {}
+        for item in self._samples:
+            temperatures = item.get("temperatures_celsius")
+            if not isinstance(temperatures, dict):
+                continue
+            for sensor in ("edge", "junction", "memory"):
+                value = temperatures.get(sensor)
+                if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
+                    temperature_peaks[sensor] = max(
+                        temperature_peaks.get(sensor, 0.0), float(value)
+                    )
         peak_used = max(vram_used) if vram_used else None
         total_bytes = max(totals) if totals else None
         occupancy = (
@@ -230,4 +325,7 @@ class TelemetrySampler:
             "vram_peak_occupancy_percent": occupancy,
             "target_vram_occupancy_percent": TARGET_VRAM_OCCUPANCY_PERCENT,
             "sampling_interval_ms": round(self._interval * 1000),
+            "temperature_peak_celsius": temperature_peaks,
+            "source": "linux-amdgpu-sysfs",
+            "interpretation": "gpu_busy_is_compute_activity_not_model_gpu_residency",
         }

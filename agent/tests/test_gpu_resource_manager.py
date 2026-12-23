@@ -29,6 +29,25 @@ class GpuResourceManagerTests(unittest.TestCase):
         self.assertEqual(result["target_vram_bytes"], int(8 * 1024**3 * 0.8))
         self.assertEqual(result["planned_additional_vram_bytes"], int(8 * 1024**3 * 0.8) - 5 * 1024**3)
 
+    def test_read_snapshot_reports_labelled_amd_temperatures(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            device = Path(temporary) / "card0" / "device"
+            hwmon = device / "hwmon" / "hwmon0"
+            hwmon.mkdir(parents=True)
+            (device / "vendor").write_text("0x1002\n", encoding="ascii")
+            (device / "mem_info_vram_total").write_text(str(8 * 1024**3), encoding="ascii")
+            (device / "mem_info_vram_used").write_text(str(4 * 1024**3), encoding="ascii")
+            (hwmon / "temp1_label").write_text("edge\n", encoding="ascii")
+            (hwmon / "temp1_input").write_text("69000\n", encoding="ascii")
+            (hwmon / "temp2_label").write_text("junction\n", encoding="ascii")
+            (hwmon / "temp2_input").write_text("102000\n", encoding="ascii")
+            (hwmon / "temp3_label").write_text("mem\n", encoding="ascii")
+            (hwmon / "temp3_input").write_text("84000\n", encoding="ascii")
+            result = gpu.read_snapshot(temporary)
+        self.assertEqual(result["temperatures_celsius"]["edge"], 69.0)
+        self.assertEqual(result["temperatures_celsius"]["junction"], 102.0)
+        self.assertEqual(result["temperatures_celsius"]["memory"], 84.0)
+
     def test_read_snapshot_rejects_invalid_counters(self):
         with tempfile.TemporaryDirectory() as temporary:
             device = Path(temporary) / "card0" / "device"
@@ -43,6 +62,65 @@ class GpuResourceManagerTests(unittest.TestCase):
 
     def test_ollama_requests_maximum_layers_when_gpu_is_detected(self):
         self.assertEqual(gpu.ollama_inference_options({"detected": True}), {"num_gpu": -1})
+
+    def test_ollama_does_not_force_more_gpu_offload_above_thermal_guard(self):
+        self.assertEqual(
+            gpu.ollama_inference_options({
+                "detected": True,
+                "temperatures_celsius": {"junction": 102.0},
+            }),
+            {},
+        )
+        self.assertEqual(
+            gpu.ollama_inference_options({
+                "detected": True,
+                "temperatures_celsius": {"edge": 88.0},
+            }),
+            {},
+        )
+
+    def test_sampler_summary_reports_junction_temperature_peak(self):
+        samples = [
+            {
+                "detected": True,
+                "gpu_busy_percent": 70,
+                "vram_used_bytes": 4,
+                "vram_total_bytes": 8,
+                "temperatures_celsius": {"edge": 68.0, "junction": 94.0, "memory": 80.0},
+            },
+            {
+                "detected": True,
+                "gpu_busy_percent": 90,
+                "vram_used_bytes": 5,
+                "vram_total_bytes": 8,
+                "temperatures_celsius": {"edge": 72.0, "junction": 102.0, "memory": 84.0},
+            },
+        ]
+        sampler = gpu.TelemetrySampler(snapshot_reader=lambda: samples.pop(0), interval_seconds=0.1)
+        sampler.sample(force=True)
+        sampler.sample(force=True)
+        summary = sampler.summary()
+        self.assertEqual(summary["temperature_peak_celsius"]["edge"], 72.0)
+        self.assertEqual(summary["temperature_peak_celsius"]["junction"], 102.0)
+        self.assertEqual(summary["temperature_peak_celsius"]["memory"], 84.0)
+
+    def test_sampler_start_stop_collects_read_only_gpu_samples(self):
+        import time
+        calls = []
+        sampler = gpu.TelemetrySampler(
+            snapshot_reader=lambda: calls.append(True) or {
+                "detected": True, "gpu_busy_percent": 72,
+                "vram_used_bytes": 5, "vram_total_bytes": 8,
+            },
+            interval_seconds=0.1,
+        )
+        sampler.start()
+        time.sleep(0.03)
+        summary = sampler.stop()
+        self.assertTrue(summary["available"])
+        self.assertGreaterEqual(summary["sample_count"], 2)
+        self.assertGreaterEqual(len(calls), 2)
+        self.assertEqual(summary["gpu_busy_peak_percent"], 72)
 
     def test_ollama_keeps_default_placement_when_gpu_is_not_detected(self):
         self.assertEqual(gpu.ollama_inference_options({"detected": False}), {})

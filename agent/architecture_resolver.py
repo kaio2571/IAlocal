@@ -191,10 +191,43 @@ def resolve_architecture(
         config.get("num_attention_heads"),
         config.get("n_head"),
     )
+    attention_head_dimension = _positive_int(
+        _metadata_value(
+            "attention.key_length", architecture, sources,
+            ("attention.head_dimension", "attention.head_dim", "head_dim"),
+        ),
+        config.get("head_dim"),
+        config.get("attention_head_dim"),
+    )
     full_attention_interval = _positive_int(
         _metadata_value("full_attention_interval", architecture, sources),
         config.get("full_attention_interval"),
     )
+    embedding_length = _positive_int(
+        _metadata_value("embedding_length", architecture, sources),
+        config.get("hidden_size"),
+        config.get("d_model"),
+    )
+    topology_source = "model_metadata"
+    # Validated Qwen3.5-4B reference topology. The preset is applied only when
+    # the complete architecture dimensions match the official 4B config;
+    # it is not inferred from a model display name.
+    if (
+        architecture in {"qwen3_5", "qwen3_5_text"}
+        and block_count == 32
+        and embedding_length == 2560
+        and attention_heads == 16
+        and kv_heads == 4
+    ):
+        preset_applied = False
+        if full_attention_interval is None:
+            full_attention_interval = 4
+            preset_applied = True
+        if attention_head_dimension is None:
+            attention_head_dimension = 256
+            preset_applied = True
+        if preset_applied:
+            topology_source = "qwen3_5_4b_reference_config"
     layer_types = _metadata_value("layer_types", architecture, sources, ("layers_block_type",))
     if not isinstance(layer_types, list):
         layer_types = config.get("layer_types") if isinstance(config.get("layer_types"), list) else None
@@ -382,7 +415,9 @@ def resolve_architecture(
             "active_expert_ratio": active_expert_ratio,
             "attention_heads": attention_heads,
             "kv_heads": kv_heads,
+            "attention_head_dimension": attention_head_dimension,
             "full_attention_interval": full_attention_interval,
+            "topology_source": topology_source,
             "full_attention_layers": full_attention_layers,
             "linear_attention_layers": linear_attention_layers,
         },
@@ -524,7 +559,9 @@ def public_architecture_summary(profile: dict[str, Any]) -> dict[str, Any]:
         "dimensions": {
             key: dimensions.get(key)
             for key in ("block_count", "expert_count", "experts_per_token",
-                        "full_attention_layers", "linear_attention_layers")
+                        "attention_heads", "kv_heads", "attention_head_dimension",
+                        "full_attention_interval", "full_attention_layers", "linear_attention_layers",
+                        "topology_source")
         },
         "memory_profile": {
             "kv_strategy": str(memory.get("kv_strategy") or "unknown_backend_managed"),

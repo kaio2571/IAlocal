@@ -82,13 +82,14 @@ import model_runtime_lifecycle
 import launcher_bridge
 import openani_runtime
 
-VERSION = "0.31.77"
+VERSION = "0.31.78"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
 _ATTACHMENT_CONTEXT_SEMAPHORE = threading.BoundedSemaphore(value=1)
 _VOICE_RUNTIME_PROCESS: subprocess.Popen[Any] | None = None
 _VOICE_RUNTIME_MODEL_ID = ""
+_OLLAMA_SHOW_CONTEXT = threading.local()
 
 _CODEHUB_SESSIONS: dict[str, dict[str, Any]] = {}
 _CODEHUB_SESSIONS_LOCK = threading.RLock()
@@ -1129,10 +1130,16 @@ def _resolve_ollama_think_parameter(metadata: dict[str, Any] | None, requested: 
     return named[0] if named else None
 
 
-def _ollama_think_parameter(model: str, requested: bool | None) -> bool | str | None:
+def _ollama_think_parameter(
+    model: str,
+    requested: bool | None,
+    *,
+    metadata: dict[str, Any] | None = None,
+) -> bool | str | None:
     if requested is None:
         return None
-    return _resolve_ollama_think_parameter(_ollama_model_show(model), requested)
+    resolved_metadata = metadata if isinstance(metadata, dict) else _ollama_model_show(model)
+    return _resolve_ollama_think_parameter(resolved_metadata, requested)
 
 
 def ollama_model_is_loaded(model: str) -> bool | None:
@@ -1515,31 +1522,171 @@ def switch_chat_model_resources(model: Any) -> dict[str, Any]:
         }
 
 
-def ollama_attachment_context_window(model: str) -> int:
-    """Select Ollama's largest safe context using the shared AMCS policy."""
+def _ollama_architecture_kv_estimate(
+    model_show: dict[str, Any] | None,
+    architecture_profile: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Return a diagnostic KV estimate from one already-fetched /api/show payload."""
+    model_info = model_show.get("model_info") if isinstance(model_show, dict) else None
+    if not isinstance(model_info, dict):
+        return None
+    architecture = model_info.get("general.architecture")
+    if not isinstance(architecture, str) or not architecture:
+        return None
+
+    def positive_int(*keys: str) -> int:
+        for key in keys:
+            value = model_info.get(architecture + "." + key)
+            if isinstance(value, bool):
+                continue
+            try:
+                number = int(value)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if number > 0:
+                return number
+        return 0
+
+    metadata = {
+        "block_count": positive_int("block_count"),
+        "attention_head_count_kv": positive_int("attention.head_count_kv"),
+        "attention_head_count": positive_int("attention.head_count"),
+        "embedding_length": positive_int("embedding_length"),
+        "attention_head_dimension": positive_int(
+            "attention.key_length", "attention.head_dimension", "attention.head_dim",
+        ),
+    }
+    settings = _ollama_server_memory_settings()
+    return adaptive_memory_controller.estimate_architecture_kv_bytes_per_token(
+        architecture_profile,
+        metadata,
+        cache_precision=str(settings.get("kv_cache_type") or "f16").lower(),
+        overhead_ratio=1.25,
+    )
+
+
+def _ollama_gpu_kv_context_budget(
+    model: str,
+    model_details: dict[str, Any] | None,
+    kv_bytes_per_token: int,
+) -> dict[str, Any]:
+    """Estimate remaining GPU KV headroom only when full GPU placement is evidenced."""
+    snapshot = gpu_resource_manager.read_snapshot()
+    if snapshot.get("detected") is not True or snapshot.get("telemetry_available") is not True:
+        return {"status": "unavailable", "reason": "gpu_vram_telemetry_unavailable"}
+    free_vram = snapshot.get("vram_available_bytes")
+    if not isinstance(free_vram, int) or free_vram <= 0:
+        return {"status": "unavailable", "reason": "gpu_vram_headroom_unavailable"}
+
+    ps_payload = _local_json_api("http://127.0.0.1:11434/api/ps", timeout=0.5)
+    placement = gpu_resource_manager.model_placement(ps_payload, model)
+    resident_entries = ps_payload.get("models") if isinstance(ps_payload, dict) else None
+    resident = any(
+        isinstance(item, dict) and (item.get("name") or item.get("model")) == model
+        for item in (resident_entries if isinstance(resident_entries, list) else [])
+    )
+    if placement.get("available") is True:
+        offload_percent = float(placement.get("gpu_offload_percent") or 0.0)
+        if offload_percent < 99.0:
+            return {
+                "status": "partial_offload",
+                "reason": "model_is_not_fully_gpu_resident",
+                "gpu_offload_percent": offload_percent,
+                "vram_available_bytes": free_vram,
+            }
+        vram_after_weights = free_vram
+        evidence = "ollama_api_ps_full_gpu_residency"
+    else:
+        if resident:
+            return {
+                "status": "unavailable",
+                "reason": "resident_model_placement_not_reported",
+                "vram_available_bytes": free_vram,
+            }
+        size_bytes = model_details.get("size_bytes") if isinstance(model_details, dict) else None
+        if isinstance(size_bytes, bool) or not isinstance(size_bytes, int) or size_bytes <= 0:
+            return {
+                "status": "unavailable",
+                "reason": "model_weight_size_unavailable",
+                "vram_available_bytes": free_vram,
+            }
+        # Conservative projection for an about-to-load model. The 15% margin
+        # covers runtime/tensor alignment overhead; recurrent state remains
+        # covered by the independent 512 MiB GPU reserve below.
+        projected_weights = int(size_bytes * 1.15)
+        vram_after_weights = max(0, free_vram - projected_weights)
+        if vram_after_weights <= 0:
+            return {
+                "status": "partial_offload_expected",
+                "reason": "estimated_weights_exceed_safe_gpu_headroom",
+                "estimated_weight_bytes": projected_weights,
+                "vram_available_bytes": free_vram,
+            }
+        evidence = "model_size_projection_before_load"
+
+    budget = adaptive_memory_controller.calculate_kv_budget(
+        memory_available_bytes=vram_after_weights,
+        reserve_bytes=512 * 1024 * 1024,
+        target_share=adaptive_memory_controller.TARGET_KV_RAM_SHARE,
+    )
+    safe_bytes = int(budget["safe_budget_bytes"])
+    capacity = safe_bytes // max(1, int(kv_bytes_per_token))
+    if capacity < adaptive_token_manager.MIN_CONTEXT_TOKENS:
+        return {
+            "status": "gpu_headroom_below_minimum_context",
+            "reason": "full_gpu_residency_cannot_fit_minimum_context",
+            "context_capacity_tokens": capacity,
+            "safe_kv_bytes": safe_bytes,
+            "vram_available_bytes": free_vram,
+            "evidence": evidence,
+        }
+    return {
+        "status": "full_gpu_kv_budgeted",
+        "reason": "gpu_vram_headroom_and_full_residency_verified_or_projected",
+        "context_capacity_tokens": capacity,
+        "safe_kv_bytes": safe_bytes,
+        "vram_available_bytes": free_vram,
+        "vram_after_weights_bytes": vram_after_weights,
+        "evidence": evidence,
+    }
+
+
+def _take_cached_ollama_context(
+    model: str,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    cached_model = getattr(_OLLAMA_SHOW_CONTEXT, "model", None)
+    payload = getattr(_OLLAMA_SHOW_CONTEXT, "payload", None)
+    plan = getattr(_OLLAMA_SHOW_CONTEXT, "memory_plan", None)
+    _OLLAMA_SHOW_CONTEXT.model = None
+    _OLLAMA_SHOW_CONTEXT.payload = None
+    _OLLAMA_SHOW_CONTEXT.memory_plan = None
+    if cached_model != model:
+        return None, None
+    return (
+        payload if isinstance(payload, dict) else None,
+        plan if isinstance(plan, dict) else None,
+    )
+
+
+def ollama_attachment_context_window(
+    model: str,
+    *,
+    model_show: dict[str, Any] | None = None,
+    model_details: dict[str, Any] | None = None,
+) -> int:
+    """Select the largest safe context using architecture-aware attention KV accounting."""
     fallback = attachment_processor.DEFAULT_CONTEXT_WINDOW_TOKENS
     try:
         model = validate_ollama_model_name(model)
     except ValueError:
         return fallback
 
-    request = urllib.request.Request(
-        "http://127.0.0.1:11434/api/show",
-        data=json.dumps({"model": model}, separators=(",", ":")).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
-        method="POST",
-    )
-    try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(request, timeout=3.0) as response:
-            raw = response.read(1_000_001)
-        if len(raw) > 1_000_000:
-            return fallback
-        profile = json.loads(raw.decode("utf-8"))
-    except (OSError, urllib.error.URLError, json.JSONDecodeError, UnicodeDecodeError):
-        return fallback
+    profile = model_show if isinstance(model_show, dict) else _ollama_model_show(model)
     if not isinstance(profile, dict):
         return fallback
+    _OLLAMA_SHOW_CONTEXT.model = model
+    _OLLAMA_SHOW_CONTEXT.payload = profile
+    _OLLAMA_SHOW_CONTEXT.memory_plan = {"status": "fallback", "reason": "context_metadata_not_yet_validated"}
     model_info = profile.get("model_info")
     if not isinstance(model_info, dict):
         return fallback
@@ -1547,33 +1694,31 @@ def ollama_attachment_context_window(model: str) -> int:
     if not isinstance(architecture, str) or not architecture:
         return fallback
 
-    def positive_int(key: str) -> int:
-        value = model_info.get(architecture + "." + key)
-        if isinstance(value, bool):
-            return 0
-        try:
-            number = int(value)
-            return number if number > 0 else 0
-        except (TypeError, ValueError, OverflowError):
-            return 0
+    def positive_int(*keys: str) -> int:
+        for key in keys:
+            value = model_info.get(architecture + "." + key)
+            if isinstance(value, bool):
+                continue
+            try:
+                number = int(value)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if number > 0:
+                return number
+        return 0
 
     native_context = positive_int("context_length")
     if native_context < adaptive_token_manager.MIN_CONTEXT_TOKENS:
         raise RuntimeError("ollama_model_context_below_minimum")
 
-    metadata = {
-        "block_count": positive_int("block_count"),
-        "attention_head_count_kv": positive_int("attention.head_count_kv"),
-        "attention_head_count": positive_int("attention.head_count"),
-        "embedding_length": positive_int("embedding_length"),
-    }
-    server_settings = _ollama_server_memory_settings()
-    precision = str(server_settings.get("kv_cache_type") or "f16").lower()
-    kv_estimate = adaptive_memory_controller.estimate_kv_bytes_per_token(
-        metadata,
-        cache_precision=precision,
-        overhead_ratio=1.25,
+    architecture_profile = architecture_resolver.resolve_architecture(
+        ollama_show=profile,
+        model_details=model_details if isinstance(model_details, dict) else {},
+        task_hint="text-generation",
     )
+    kv_estimate = _ollama_architecture_kv_estimate(profile, architecture_profile)
+    if kv_estimate is None:
+        return fallback
     memory = adaptive_memory_controller.read_memory_snapshot()
     if int(memory.get("available_bytes") or 0) <= 0:
         return fallback
@@ -1591,7 +1736,33 @@ def ollama_attachment_context_window(model: str) -> int:
     )
     if plan["status"] != "approved":
         raise RuntimeError("ollama_memory_context_budget_exceeded")
+    gpu_budget = _ollama_gpu_kv_context_budget(
+        model,
+        model_details if isinstance(model_details, dict) else {},
+        int(kv_estimate["bytes_per_token"]),
+    )
+    if gpu_budget.get("status") == "full_gpu_kv_budgeted":
+        gpu_capacity = int(gpu_budget["context_capacity_tokens"])
+        gpu_tiers = [
+            tier for tier in (2048, 4096, 8192, 16384)
+            if tier <= int(plan["selected_context_tokens"]) and tier <= gpu_capacity
+        ]
+        if gpu_tiers:
+            plan["selected_context_tokens"] = max(gpu_tiers)
+            plan["estimated_kv_bytes"] = (
+                int(plan["selected_context_tokens"]) * int(kv_estimate["bytes_per_token"])
+            )
+        else:
+            gpu_budget["status"] = "gpu_headroom_below_minimum_context"
+            gpu_budget["reason"] = "no_supported_context_tier_fits_full_gpu_budget"
+    plan["architecture"] = architecture_resolver.public_architecture_summary(architecture_profile)
+    plan["kv_estimate"] = kv_estimate
+    plan["gpu_memory_guard"] = gpu_budget
+    plan["cache_precision"] = kv_estimate["precision"]
+    plan["memory_scope"] = "host_ram_plus_gpu_vram_when_full_gpu_residency_is_evidenced"
+    _OLLAMA_SHOW_CONTEXT.memory_plan = plan
     return int(plan["selected_context_tokens"])
+
 
 def validate_ollama_model_name(value: Any) -> str:
     """Accept an Ollama model reference, never a URL, path, or shell expression."""
@@ -2095,11 +2266,26 @@ def ollama_chat(
         (item for item in available_models if str(item.get("name") or "") == model),
         {},
     )
+    # The context planner fetches /api/show once and leaves it in request-local
+    # storage. Tests and callers that provide an explicit context can bypass
+    # that round-trip; Think may fetch metadata only when it is actually needed.
+    _OLLAMA_SHOW_CONTEXT.model = None
+    _OLLAMA_SHOW_CONTEXT.payload = None
+    needs_context_plan = options is None or (
+        isinstance(options, dict) and "num_ctx" not in options
+    )
+    planned_context = (
+        ollama_attachment_context_window(model, model_details=selected_model_metadata)
+        if needs_context_plan else adaptive_token_manager.DEFAULT_CONTEXT_TOKENS
+    )
+    model_show, architecture_memory_plan = _take_cached_ollama_context(model)
     architecture_profile = architecture_resolver.resolve_architecture(
+        ollama_show=model_show,
         model_details=selected_model_metadata,
         task_hint="text-generation",
     )
     architecture_summary = architecture_resolver.public_architecture_summary(architecture_profile)
+    architecture_kv_estimate = _ollama_architecture_kv_estimate(model_show, architecture_profile)
     execution_path = architecture_resolver.plan_execution_path(
         architecture_profile,
         task="text_generation",
@@ -2122,7 +2308,7 @@ def ollama_chat(
         "keep_alive": keep_alive,
     }
     if think is not None:
-        effective_think = _ollama_think_parameter(model, think)
+        effective_think = _ollama_think_parameter(model, think, metadata=model_show)
         if effective_think is not None:
             request_body["think"] = effective_think
     if normalized_tools is not None:
@@ -2137,7 +2323,7 @@ def ollama_chat(
     profile_output = int(think_profile["output_tokens"]) if think is True else None
     if options is None:
         options = adaptive_token_manager.build_generation_options(
-            context_tokens=ollama_attachment_context_window(model),
+            context_tokens=planned_context,
             output_tokens=profile_output,
         )
     else:
@@ -2153,7 +2339,7 @@ def ollama_chat(
             # supplies model-specific context and sampling options.
             generation_overrides["num_predict"] = requested_output
         options = adaptive_token_manager.build_generation_options(
-            context_tokens=options.get("num_ctx"),
+            context_tokens=options.get("num_ctx", planned_context),
             output_tokens=requested_output,
             overrides=generation_overrides,
         )
@@ -2175,6 +2361,11 @@ def ollama_chat(
         context_tokens=options["num_ctx"],
         output_tokens=options["num_predict"],
     )
+    # GPU-first for ordinary Chat as well as the five-specialist pack. Ollama
+    # remains the placement authority and may still use CPU when VRAM is tight.
+    gpu_before = gpu_resource_manager.read_snapshot()
+    for key, value in gpu_resource_manager.ollama_inference_options(gpu_before).items():
+        options.setdefault(key, value)
     request_body["options"] = options
 
     def retry_empty_response(reason: str, thinking_chars: int = 0) -> dict[str, Any]:
@@ -2223,6 +2414,9 @@ def ollama_chat(
         method="POST",
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    gpu_sampler = gpu_resource_manager.TelemetrySampler()
+    gpu_sampler.start()
+    gpu_telemetry: dict[str, Any] = {}
     try:
         with opener.open(request, timeout=timeout) as response:
             if on_chunk is None:
@@ -2335,6 +2529,8 @@ def ollama_chat(
         raise ConnectionError("ollama_connection_failed") from exc
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise RuntimeError("ollama_invalid_response") from exc
+    finally:
+        gpu_telemetry = gpu_sampler.stop()
 
     request_finished_ns = time.perf_counter_ns()
     prompt_eval_count = int(result.get("prompt_eval_count") or 0)
@@ -2381,6 +2577,14 @@ def ollama_chat(
         "kv_cache_strategy": architecture_summary["memory_profile"]["kv_strategy"],
         "execution_backend": execution_path["selected_backend"],
         "execution_path_status": execution_path["status"],
+        "gpu_telemetry": gpu_telemetry,
+        "gpu_first_requested": options.get("num_gpu") == -1,
+        "kv_estimate": architecture_kv_estimate,
+        "kv_cache_precision": (
+            architecture_kv_estimate.get("precision")
+            if isinstance(architecture_kv_estimate, dict) else None
+        ),
+        "architecture_memory_plan": architecture_memory_plan,
     }
     if on_chunk is not None:
         on_chunk("", metrics)

@@ -102,6 +102,49 @@ class AdaptiveMemoryControllerTests(unittest.TestCase):
         self.assertEqual(q8["bytes_per_token"], 2 * 32 * 8 * 128 * 1.0625)
         self.assertGreater(f16["bytes_per_token"], q8["bytes_per_token"])
 
+    def test_qwen35_hybrid_kv_estimator_counts_only_full_attention_layers(self):
+        profile = {
+            "architecture_family": "hybrid_linear_attention",
+            "dimensions": {
+                "block_count": 32,
+                "full_attention_layers": 8,
+                "kv_heads": 4,
+                "attention_heads": 16,
+                "attention_head_dimension": 256,
+            },
+            "memory_profile": {"kv_strategy": "mixed_linear_state_plus_attention_kv"},
+        }
+        estimate = amcs.estimate_architecture_kv_bytes_per_token(
+            profile,
+            {
+                "block_count": 32,
+                "attention_head_count_kv": 4,
+                "attention_head_count": 16,
+                "embedding_length": 2560,
+            },
+            cache_precision="f16",
+            overhead_ratio=1.0,
+        )
+        self.assertEqual(estimate["bytes_per_token"], 2 * 8 * 4 * 256 * 2)
+        self.assertEqual(estimate["attention_layers"], 8)
+        self.assertEqual(estimate["total_layers"], 32)
+        self.assertEqual(estimate["head_dimension"], 256)
+        self.assertEqual(estimate["recurrent_state"], "backend_managed_not_included")
+        self.assertEqual(estimate["confidence"], "architecture_metadata")
+
+    def test_hybrid_kv_estimator_falls_back_when_topology_is_incomplete(self):
+        profile = {
+            "architecture_family": "hybrid_linear_attention",
+            "dimensions": {"block_count": 32, "full_attention_layers": 8, "kv_heads": 4},
+            "memory_profile": {"kv_strategy": "mixed_linear_state_plus_attention_kv"},
+        }
+        estimate = amcs.estimate_architecture_kv_bytes_per_token(
+            profile, {"attention_head_count": 16}, fallback_bytes_per_token=192 * 1024,
+        )
+        self.assertEqual(estimate["bytes_per_token"], 192 * 1024)
+        self.assertEqual(estimate["confidence"], "conservative_fallback")
+        self.assertEqual(estimate["reason"], "hybrid_attention_head_dimension_unavailable")
+
     def test_unknown_kv_topology_uses_explicit_conservative_fallback(self):
         result = amcs.estimate_kv_bytes_per_token(
             {"block_count": 32}, cache_precision="f16", fallback_bytes_per_token=256 * 1024,

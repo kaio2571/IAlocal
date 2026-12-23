@@ -3059,6 +3059,176 @@ class HttpSecurityTests(unittest.TestCase):
              ):
             self.assertEqual(agent.ollama_attachment_context_window("qwen3:0.6b"), 8192)
 
+    def test_qwen35_4b_context_planner_uses_hybrid_attention_kv_only(self):
+        show = {
+            "model_info": {
+                "general.architecture": "qwen3_5",
+                "qwen3_5.context_length": 262144,
+                "qwen3_5.block_count": 32,
+                "qwen3_5.embedding_length": 2560,
+                "qwen3_5.attention.head_count": 16,
+                "qwen3_5.attention.head_count_kv": 4,
+            }
+        }
+        with (
+            mock.patch.object(
+                agent.adaptive_memory_controller, "read_memory_snapshot",
+                return_value={"available_bytes": 16 * 1024**3},
+            ),
+            mock.patch.object(
+                agent, "_ollama_server_memory_settings",
+                return_value={"readable": True, "kv_cache_type": "f16"},
+            ),
+        ):
+            context = agent.ollama_attachment_context_window(
+                "qwen3.5:4b", model_show=show, model_details={"family": "qwen3_5"},
+            )
+        self.assertEqual(context, 16384)
+        profile = agent.architecture_resolver.resolve_architecture(
+            ollama_show=show, model_details={"family": "qwen3_5"}, task_hint="text-generation",
+        )
+        estimate = agent._ollama_architecture_kv_estimate(show, profile)
+        self.assertEqual(estimate["bytes_per_token"], 40 * 1024)
+        self.assertEqual(estimate["attention_layers"], 8)
+        self.assertEqual(estimate["head_dimension"], 256)
+        self.assertEqual(estimate["recurrent_state"], "backend_managed_not_included")
+
+    def test_ollama_chat_reuses_model_show_and_requests_gpu_first_when_cool(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({"message": {
+                    "role": "assistant", "thinking": "", "content": "ok"
+                }}).encode()
+
+        show = {
+            "model_info": {
+                "general.architecture": "qwen3_5",
+                "qwen3_5.context_length": 262144,
+                "qwen3_5.block_count": 32,
+                "qwen3_5.full_attention_interval": 4,
+                "qwen3_5.embedding_length": 2560,
+                "qwen3_5.attention.head_count": 16,
+                "qwen3_5.attention.head_count_kv": 4,
+                "qwen3_5.attention.key_length": 256,
+            }
+        }
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with (
+            mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:4b", "family": "qwen3_5"}], True)),
+            mock.patch.object(agent, "_ollama_model_show", return_value=show) as show_call,
+            mock.patch.object(
+                agent.adaptive_memory_controller, "read_memory_snapshot",
+                return_value={"available_bytes": 16 * 1024**3},
+            ),
+            mock.patch.object(
+                agent, "_ollama_server_memory_settings",
+                return_value={"readable": True, "kv_cache_type": "f16"},
+            ),
+            mock.patch.object(
+                agent, "_ollama_gpu_kv_context_budget",
+                return_value={"status": "unavailable", "reason": "test"},
+            ),
+            mock.patch.object(agent.gpu_resource_manager, "read_snapshot", return_value={"detected": True}),
+            mock.patch.object(agent.urllib.request, "build_opener", return_value=opener),
+        ):
+            result = agent.ollama_chat(
+                "qwen3.5:4b", [{"role": "user", "content": "test"}],
+            )
+        sent = json.loads(opener.open.call_args.args[0].data.decode("utf-8"))
+        self.assertEqual(show_call.call_count, 1)
+        self.assertEqual(sent["options"]["num_gpu"], -1)
+        self.assertEqual(result["metrics"]["kv_estimate"]["bytes_per_token"], 40 * 1024)
+        self.assertEqual(result["metrics"]["gpu_first_requested"], True)
+        self.assertIn("gpu_telemetry", result["metrics"])
+
+    def test_ollama_chat_does_not_override_gpu_placement_when_explicitly_hot(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({"message": {
+                    "role": "assistant", "thinking": "", "content": "ok"
+                }}).encode()
+
+        show = {
+            "model_info": {
+                "general.architecture": "qwen3_5",
+                "qwen3_5.context_length": 262144,
+                "qwen3_5.block_count": 32,
+                "qwen3_5.full_attention_interval": 4,
+                "qwen3_5.embedding_length": 2560,
+                "qwen3_5.attention.head_count": 16,
+                "qwen3_5.attention.head_count_kv": 4,
+                "qwen3_5.attention.key_length": 256,
+            }
+        }
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with (
+            mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:4b", "family": "qwen3_5"}], True)),
+            mock.patch.object(agent, "_ollama_model_show", return_value=show),
+            mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192),
+            mock.patch.object(
+                agent.gpu_resource_manager, "read_snapshot",
+                return_value={"detected": True, "temperatures_celsius": {"junction": 102.0}},
+            ),
+            mock.patch.object(agent.urllib.request, "build_opener", return_value=opener),
+        ):
+            result = agent.ollama_chat(
+                "qwen3.5:4b", [{"role": "user", "content": "test"}],
+            )
+        sent = json.loads(opener.open.call_args.args[0].data.decode("utf-8"))
+        self.assertNotIn("num_gpu", sent["options"])
+        self.assertFalse(result["metrics"]["gpu_first_requested"])
+
+    def test_qwen35_context_planner_caps_context_to_measured_gpu_vram(self):
+        show = {
+            "model_info": {
+                "general.architecture": "qwen3_5",
+                "qwen3_5.context_length": 262144,
+                "qwen3_5.block_count": 32,
+                "qwen3_5.embedding_length": 2560,
+                "qwen3_5.attention.head_count": 16,
+                "qwen3_5.attention.head_count_kv": 4,
+            }
+        }
+        gib = 1024 ** 3
+        with (
+            mock.patch.object(
+                agent.adaptive_memory_controller, "read_memory_snapshot",
+                return_value={"available_bytes": 16 * gib},
+            ),
+            mock.patch.object(
+                agent, "_ollama_server_memory_settings",
+                return_value={"readable": True, "kv_cache_type": "f16"},
+            ),
+            mock.patch.object(
+                agent.gpu_resource_manager, "read_snapshot",
+                return_value={
+                    "detected": True,
+                    "telemetry_available": True,
+                    "vram_available_bytes": int(1.5 * gib),
+                },
+            ),
+            mock.patch.object(
+                agent, "_local_json_api",
+                return_value={"models": [{
+                    "name": "qwen3.5:4b",
+                    "size": 3 * gib,
+                    "size_vram": 3 * gib,
+                }]},
+            ),
+        ):
+            context = agent.ollama_attachment_context_window(
+                "qwen3.5:4b",
+                model_show=show,
+                model_details={"family": "qwen3_5", "size_bytes": 3 * gib},
+            )
+        self.assertEqual(context, 8192)
+
     def test_ollama_attachment_context_window_falls_back_when_model_metadata_is_missing(self):
         class FakeResponse:
             def __enter__(self): return self
