@@ -7,6 +7,7 @@ writes power caps, reserves VRAM, or pretends to control compute utilization.
 from __future__ import annotations
 
 import statistics
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -195,6 +196,36 @@ class TelemetrySampler:
             self._samples.append(dict(observed))
         return observed
 
+    def start(self) -> "TelemetrySampler":
+        """Start low-frequency read-only sampling for one inference request."""
+        if getattr(self, "_thread", None) is not None:
+            return self
+        self._stop_event = threading.Event()
+
+        def collect() -> None:
+            self.sample(force=True)
+            while not self._stop_event.wait(self._interval):
+                self.sample()
+
+        self._thread = threading.Thread(
+            target=collect,
+            name="ialocal-gpu-telemetry",
+            daemon=True,
+        )
+        self._thread.start()
+        return self
+
+    def stop(self) -> dict[str, Any]:
+        """Stop sampling and return a bounded summary."""
+        stop_event = getattr(self, "_stop_event", None)
+        thread = getattr(self, "_thread", None)
+        if stop_event is not None:
+            stop_event.set()
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=max(1.0, self._interval * 2))
+        self.sample(force=True)
+        return self.summary()
+
     def summary(self) -> dict[str, Any]:
         busy = [
             item["gpu_busy_percent"] for item in self._samples
@@ -230,4 +261,6 @@ class TelemetrySampler:
             "vram_peak_occupancy_percent": occupancy,
             "target_vram_occupancy_percent": TARGET_VRAM_OCCUPANCY_PERCENT,
             "sampling_interval_ms": round(self._interval * 1000),
+            "source": "linux-amdgpu-sysfs",
+            "interpretation": "gpu_busy_is_compute_activity_not_model_gpu_residency",
         }
