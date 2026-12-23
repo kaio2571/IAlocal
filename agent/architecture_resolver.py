@@ -262,7 +262,7 @@ def resolve_architecture(
             declared_tasks.add("tool_calling")
     if task_hint and task_hint in _TASK_ALIASES:
         declared_tasks.add(_TASK_ALIASES[task_hint])
-    if not declared_tasks and family not in {FAMILY_UNKNOWN, FAMILY_ENCODER, FAMILY_STATE_SPACE}:
+    if not declared_tasks and family not in {FAMILY_UNKNOWN, FAMILY_ENCODER}:
         declared_tasks.add("text_generation")
 
     vision_declared = (
