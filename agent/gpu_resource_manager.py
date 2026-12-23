@@ -298,6 +298,17 @@ class TelemetrySampler:
             and not isinstance(item.get("vram_total_bytes"), bool)
             and item["vram_total_bytes"] > 0
         ]
+        temperature_peaks: dict[str, float] = {}
+        for item in self._samples:
+            temperatures = item.get("temperatures_celsius")
+            if not isinstance(temperatures, dict):
+                continue
+            for sensor in ("edge", "junction", "memory"):
+                value = temperatures.get(sensor)
+                if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
+                    temperature_peaks[sensor] = max(
+                        temperature_peaks.get(sensor, 0.0), float(value)
+                    )
         peak_used = max(vram_used) if vram_used else None
         total_bytes = max(totals) if totals else None
         occupancy = (
@@ -314,6 +325,7 @@ class TelemetrySampler:
             "vram_peak_occupancy_percent": occupancy,
             "target_vram_occupancy_percent": TARGET_VRAM_OCCUPANCY_PERCENT,
             "sampling_interval_ms": round(self._interval * 1000),
+            "temperature_peak_celsius": temperature_peaks,
             "source": "linux-amdgpu-sysfs",
             "interpretation": "gpu_busy_is_compute_activity_not_model_gpu_residency",
         }
