@@ -2106,6 +2106,9 @@ def ollama_chat(
         backends=[{
             "id": "ollama",
             "available": True,
+            # This route is attached to the result only after the inference
+            # below completes successfully for the selected model.
+            "validated_model": True,
             "accepts_unknown_architecture": True,
             "tasks": ["text_generation"],
             "priority": 10,
