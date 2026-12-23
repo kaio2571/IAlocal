@@ -136,7 +136,7 @@ def main() -> int:
         print("BROKEN CALCULATOR WAS NOT REJECTED:")
         print(json.dumps(invalid, ensure_ascii=False, indent=2))
         return 1
-    if "calculator_addition_failed" not in {
+    if "calculator_addition_7_plus_8_failed" not in {
         item.get("code") for item in invalid.get("findings", [])
     }:
         print("BROWSER DID NOT REPORT THE EXPECTED CALCULATOR FAILURE:")
