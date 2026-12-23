@@ -3001,7 +3001,7 @@ def ollama_chat_files(
             raise ValueError("invalid_artifact_repair_feedback")
         feedback_json = json.dumps(repair_feedback, ensure_ascii=False, separators=(",", ":"))[:5000]
         system_prompt += (
-            "\n\nREPARO CONTROLADO (tentativa única): a geração anterior foi rejeitada pelo validador "
+            "\n\nREPARO CONTROLADO (tentativa limitada): a geração anterior foi rejeitada pelo validador "
             "independente. Corrija todos os achados abaixo e devolva novamente o artefato COMPLETO no "
             "mesmo contrato JSON. Preserve o pedido original, a finalidade e todos os requisitos; não "
             "remova funcionalidades para esconder falhas. Não afirme que testou algo. Os achados a seguir "
