@@ -5770,7 +5770,13 @@ function setupChat(){
           let errorMessage=errors[event.error]||event.error||"Falha durante a geração.";
           if(event.details?.repair_attempted){
             const baseError=errors[event.error]||"A geração do arquivo não foi aprovada.";
-            errorMessage=baseError+" A tentativa controlada de reparo também falhou. "+formatArtifactReleaseGateDiagnostic(event.details);
+            const initialDiagnostic=formatArtifactReleaseGateDiagnostic(event.details);
+            const repairDiagnostic=event.details.repair_validation
+              ?formatArtifactReleaseGateDiagnostic({validation:event.details.repair_validation}):"";
+            const diagnostic=[initialDiagnostic,
+              repairDiagnostic&&repairDiagnostic!==initialDiagnostic?"Falha na revalidação: "+repairDiagnostic:""
+            ].filter(Boolean).join(" | ");
+            errorMessage=baseError+" A tentativa controlada de reparo também falhou. "+diagnostic;
           }else if(event.error==="ollama_file_generation_failed"&&event.details){
             errorMessage="A geração não foi aprovada após a tentativa controlada de reparo. "+formatArtifactReleaseGateDiagnostic(event.details);
           }else if(event.error==="chat_artifact_release_gate_failed"||event.error==="development_pack_artifact_validation_failed"||event.error==="development_pack_artifact_repair_failed"){
