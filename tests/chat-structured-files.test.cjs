@@ -17,6 +17,7 @@ const releaseHelperSource = fs.readFileSync(path.join(root, "agent", "install_re
 const organizationSource = fs.readFileSync(path.join(root, "agent", "model_organization.py"), "utf8");
 const developmentPackSource = fs.readFileSync(path.join(root, "agent", "development_agent_pack.py"), "utf8");
 const artifactValidatorSource = fs.readFileSync(path.join(root, "agent", "artifact_validator.py"), "utf8");
+const artifactRuntimeSource = fs.readFileSync(path.join(root, "agent", "artifact_runtime_verifier.py"), "utf8");
 const agentVersion = agentSource.match(/^VERSION = "([^"]+)"$/m)?.[1];
 const installerVersion = installerSource.match(/^EXPECTED_AGENT_VERSION="([^"]+)"$/m)?.[1];
 assert.ok(agentVersion, "agent version must be declared");
@@ -272,6 +273,13 @@ assert.ok(cssSource.includes(".chat-bubble{font-size:var(--ialocal-chat-font-siz
 
 assert.ok(agentSource.includes("def ollama_chat_files("));
 assert.ok(agentSource.includes("format_schema=output_schema"));
+assert.ok(agentSource.includes("def _resolve_chat_file_generation_pipeline("));
+assert.ok(agentSource.includes('file_generation_pipeline = _resolve_chat_file_generation_pipeline(model, is_files)'));
+assert.ok(!agentSource.includes("development_pack_file_generation_unsupported"),
+  "the five-specialist pack must not be rejected before its structured file branch");
+assert.ok(agentSource.includes("def _validate_chat_file_release("),
+  "every file-generation route must pass the independent final release gate");
+assert.ok(agentSource.includes("artifact_validation_is_acceptable"));
 assert.ok(agentSource.includes('route == "/v1/chat/files"'));
 
 assert.ok(cssSource.includes(".chat-generated-file{"));
@@ -338,6 +346,8 @@ assert.ok(filesBranch.includes("if is_agent_pack:"),
   "the five-specialist pack must be routed through structured file generation");
 assert.ok(filesBranch.includes("development_agent_pack.run_pack_files("),
   "file generation from the development pack must use the structured specialist pipeline");
+assert.ok(filesBranch.includes("_validate_chat_file_release("),
+  "all generated bundles must be revalidated immediately before the complete event");
 assert.ok(developmentPackSource.includes("structured_output_schema"));
 assert.ok(developmentPackSource.includes('generation_kwargs["format_schema"] = structured_output_schema'),
   "the final auditor must use constrained structured output");
@@ -352,7 +362,20 @@ assert.ok(artifactValidatorSource.includes("javascript_dom_id_missing"));
 assert.ok(artifactValidatorSource.includes("bundle_stylesheet_not_linked"));
 assert.ok(artifactValidatorSource.includes("css_syntax_or_structure_invalid"));
 assert.ok(artifactValidatorSource.includes("artifact_placeholder_or_instruction"));
-assert.equal(agentVersion, "0.31.70");
-assert.equal(environmentManifest.manifest_version, "1.0.81");
+assert.ok(artifactValidatorSource.includes("def prefers_single_html_output("));
+assert.ok(artifactValidatorSource.includes("def artifact_validation_is_acceptable("));
+assert.ok(artifactValidatorSource.includes("single_html_contract_violated"));
+assert.ok(agentSource.includes("artifact_runtime_verifier.verify_artifact_bundle("));
+assert.ok(agentSource.includes("chat_artifact_browser_verifier_unavailable"));
+assert.ok(developmentPackSource.includes("runtime_verifier=runtime_verifier"));
+assert.ok(developmentPackSource.includes("merge_runtime_report"));
+assert.ok(artifactRuntimeSource.includes("def runtime_verification_required("));
+assert.ok(artifactRuntimeSource.includes("blockedbyclient"));
+assert.ok(environmentManifest.agent_python_modules.includes("artifact_runtime_verifier.py"));
+assert.ok(environmentManifest.agent_support_files.includes("install-artifact-browser-runtime.sh"));
+assert.ok(environmentManifest.agent_version === "0.31.76");
+assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.76"'));
+assert.equal(agentVersion, "0.31.76");
+assert.equal(environmentManifest.manifest_version, "1.0.87");
 
 console.log("Structured file generation frontend contract tests passed.");

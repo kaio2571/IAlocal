@@ -4280,17 +4280,11 @@ function setupChat(){
     summary.append(heading,state);
     const list=document.createElement("ol");list.className="chat-cognitive-steps";
     const metrics=document.createElement("div");metrics.className="chat-generation-metrics";metrics.hidden=true;
-    const tokenMetric=document.createElement("div");tokenMetric.className="chat-generation-metric";
-    const tokenLabel=document.createElement("span");tokenLabel.textContent="Tokens gerados";
-    const tokenValue=document.createElement("strong");tokenValue.className="chat-generation-token-count";tokenValue.textContent="—";
-    tokenMetric.append(tokenLabel,tokenValue);
     const rateMetric=document.createElement("div");rateMetric.className="chat-generation-metric";
-    const rateLabel=document.createElement("span");rateLabel.textContent="Velocidade média";
+    const rateLabel=document.createElement("span");rateLabel.textContent="Tokens por segundo";
     const rateValue=document.createElement("strong");rateValue.className="chat-generation-token-rate";rateValue.textContent="Calculando…";
     rateMetric.append(rateLabel,rateValue);
-    const metricsNote=document.createElement("small");metricsNote.className="chat-generation-metrics-note";
-    metricsNote.textContent="Estimativa ao vivo; valores oficiais serão confirmados ao concluir.";
-    metrics.append(tokenMetric,rateMetric,metricsNote);
+    metrics.append(rateMetric);
     details.append(summary,list,metrics);article.appendChild(details);messagesNode.appendChild(article);cognitivePanel=article;
     scrollChatToLatest();
     setCognitiveStatus("Preparando solicitação","Validando a mensagem e selecionando o modelo local.","active");
@@ -4304,35 +4298,16 @@ function setupChat(){
   function updateCognitiveMetrics(event){
     if(!cognitivePanel||!event||typeof event!=="object")return;
     const panel=cognitivePanel.querySelector(".chat-generation-metrics");
-    const tokenValue=panel?.querySelector(".chat-generation-token-count");
     const rateValue=panel?.querySelector(".chat-generation-token-rate");
-    const note=panel?.querySelector(".chat-generation-metrics-note");
-    if(!panel||!tokenValue||!rateValue||!note)return;
-    const confirmedCount=Number(event.eval_count);
-    const estimatedCount=Number(event.estimated_eval_count);
-    const hasConfirmedCount=event.phase==="complete"&&Number.isFinite(confirmedCount)&&confirmedCount>0;
-    const hasEstimatedCount=Number.isFinite(estimatedCount)&&estimatedCount>0;
-    if(hasConfirmedCount)tokenValue.textContent=confirmedCount.toLocaleString("pt-BR");
-    else if(hasEstimatedCount)tokenValue.textContent="~"+estimatedCount.toLocaleString("pt-BR");
+    if(!panel||!rateValue)return;
     const confirmedRate=Number(event.observed_output_tokens_per_second);
     const estimatedRate=Number(event.estimated_output_tokens_per_second);
     const hasConfirmedRate=event.phase==="complete"&&Number.isFinite(confirmedRate)&&confirmedRate>0;
     const hasEstimatedRate=Number.isFinite(estimatedRate)&&estimatedRate>0;
     if(hasConfirmedRate)rateValue.textContent=confirmedRate.toLocaleString("pt-BR",{maximumFractionDigits:1})+" tokens/s";
     else if(hasEstimatedRate)rateValue.textContent="~"+estimatedRate.toLocaleString("pt-BR",{maximumFractionDigits:1})+" tokens/s";
-    else if(!hasConfirmedCount)rateValue.textContent="Calculando…";
-    else rateValue.textContent="Não informado";
-    const hasConfirmedMetric=hasConfirmedCount||hasConfirmedRate;
-    panel.dataset.state=hasConfirmedMetric?"confirmed":"estimated";
-    note.textContent=hasConfirmedCount&&hasConfirmedRate
-      ?"Contagem e velocidade medidas pelo executor local."
-      :hasConfirmedCount
-        ?"Contagem confirmada pelo executor; velocidade média não informada."
-        :hasConfirmedRate
-          ?"Velocidade média medida pelo executor; contagem aproximada."
-          :(event.phase==="complete"
-            ?"O executor não informou as métricas finais; a estimativa foi mantida."
-            :"Estimativa ao vivo; valores oficiais serão confirmados ao concluir.");
+    else rateValue.textContent=event.phase==="complete"?"Não informado":"Calculando…";
+    panel.dataset.state=hasConfirmedRate?"confirmed":"estimated";
     panel.hidden=false;
   }
   function updateCognitiveProgress(label,detail=""){
@@ -5268,11 +5243,9 @@ function setupChat(){
         hasFooterContent=true;
       }
       const metricParts=[];
-      if(item.prompt_eval_count)metricParts.push(Number(item.prompt_eval_count).toLocaleString("pt-BR")+" tokens de entrada");
-      if(item.eval_count)metricParts.push(Number(item.eval_count).toLocaleString("pt-BR")+" tokens gerados");
-      if(Number.isFinite(item.first_fragment_ms))metricParts.push("primeiro fragmento "+Math.round(item.first_fragment_ms)+" ms");
-      if(Number.isFinite(item.queue_wait_ms)&&item.queue_wait_ms>0)metricParts.push("fila "+Math.round(item.queue_wait_ms)+" ms");
-      if(Number.isFinite(item.observed_output_tokens_per_second))metricParts.push("≈"+item.observed_output_tokens_per_second.toLocaleString("pt-BR")+" tok/s observados");
+      if(Number.isFinite(item.observed_output_tokens_per_second)&&item.observed_output_tokens_per_second>0){
+        metricParts.push(item.observed_output_tokens_per_second.toLocaleString("pt-BR",{maximumFractionDigits:1})+" tokens/s");
+      }
       if(metricParts.length){
         const metrics=document.createElement("div");
         metrics.className="chat-message-metrics";

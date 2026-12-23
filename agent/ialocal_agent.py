@@ -39,6 +39,7 @@ import dependency_manager
 import development_agent_pack
 import generation_guard
 import artifact_validator
+import artifact_runtime_verifier
 import artifact_editing
 import gpu_power
 import gpu_fan
@@ -80,7 +81,7 @@ import model_runtime_lifecycle
 import launcher_bridge
 import openani_runtime
 
-VERSION = "0.31.70"
+VERSION = "0.31.76"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -2610,44 +2611,80 @@ def _safe_generated_filename(value: str, language: str, index: int) -> str:
 
 
 def _prefers_single_html_file(messages: list[dict[str, str]]) -> bool:
-    """Prefer a self-contained HTML for small browser tools unless multiple files are explicit."""
-    latest = next(
-        (item.get("content", "") for item in reversed(messages)
-         if isinstance(item, dict) and item.get("role") == "user"),
-        "",
+    """Use the shared artifact contract so every Ollama route applies the same intent."""
+    return artifact_validator.prefers_single_html_output(messages)
+
+
+def _resolve_chat_file_generation_pipeline(model: Any, is_files: bool) -> str:
+    """Resolve the actual file-generation pipeline before entering the streaming route."""
+    if not is_files:
+        return "chat"
+    if model == development_agent_pack.PACK_ID:
+        return "development_five"
+    if isinstance(model, str) and model.startswith("llama.cpp:"):
+        return "unsupported_llama_cpp"
+    if isinstance(model, str) and model.startswith(rustingstrata_runtime.MODEL_PREFIX):
+        return "unsupported_rustingstrata"
+    if not isinstance(model, str) or not model.strip():
+        return "invalid_model"
+    return "single_model_ollama"
+
+
+def _validate_chat_file_release(
+    result: Any, messages: list[dict[str, Any]], *, pipeline: str, route: str
+) -> dict[str, Any]:
+    """Independent final release gate shared by the pack, single-model and edit paths."""
+    if not isinstance(result, dict):
+        raise RuntimeError("chat_artifact_release_gate_invalid_result")
+    files = result.get("files")
+    if not isinstance(files, list) or not files:
+        raise RuntimeError("chat_artifact_release_gate_empty_bundle")
+    require_single_html = artifact_validator.prefers_single_html_output(messages)
+    require_single_file = (
+        artifact_validator.single_file_output_requested(messages) or require_single_html
     )
-    normalized = unicodedata.normalize("NFKD", latest).casefold()
-    normalized = "".join(char for char in normalized if not unicodedata.combining(char))
-    explicit_multiple = any(term in normalized for term in (
-        "tres arquivos", "varios arquivos", "multiplos arquivos",
-        "arquivos separados", "multiple files", "separate files",
-    ))
-    small_tool = any(term in normalized for term in (
-        "calculadora", "calculator", "conversor", "cronometro", "timer", "contador",
-    ))
-    web_request = any(term in normalized for term in (
-        "html", "pagina web", "site simples", "ferramenta web", "web app",
-    ))
-    return small_tool and web_request and not explicit_multiple
+    if require_single_file and len(files) != 1:
+        error = RuntimeError("chat_artifact_single_file_contract_violated")
+        error.details = {
+            "expected_file_count": 1,
+            "actual_file_count": len(files),
+            "artifact_contract": "single_index_html" if require_single_html else "single_file",
+        }
+        raise error
+    report = artifact_validator.validate_artifact_bundle(
+        files, require_single_html=require_single_html
+    )
+    if artifact_validator.artifact_validation_is_acceptable(report):
+        runtime = artifact_runtime_verifier.verify_artifact_bundle(files, messages=messages)
+        if runtime.get("status") == "unavailable" and runtime.get("required") is True:
+            error = RuntimeError("chat_artifact_browser_verifier_unavailable")
+            error.details = artifact_runtime_verifier.merge_runtime_report(report, runtime)
+            raise error
+        report = artifact_runtime_verifier.merge_runtime_report(report, runtime)
+    else:
+        report["runtime"] = {"status": "skipped", "reason": "static_validation_failed"}
+    if not artifact_validator.artifact_validation_is_acceptable(report):
+        error = RuntimeError("chat_artifact_release_gate_failed")
+        error.details = report
+        raise error
+    result["validation"] = report
+    result["generation_trace"] = {
+        "agent_version": VERSION,
+        "route": route,
+        "pipeline": pipeline,
+        "artifact_contract": (
+            "single_index_html" if require_single_html
+            else "single_file" if require_single_file
+            else "bundle"
+        ),
+        "release_gate": "all_required_checks_passed",
+    }
+    return result
 
 
 def _single_file_requested(messages: list[dict[str, str]]) -> bool:
-    """Detect explicit one-file constraints in the latest user request."""
-    latest = next(
-        (item.get("content", "") for item in reversed(messages)
-         if isinstance(item, dict) and item.get("role") == "user"),
-        "",
-    )
-    normalized = unicodedata.normalize("NFKD", latest).casefold()
-    normalized = "".join(char for char in normalized if not unicodedata.combining(char))
-    patterns = (
-        r"\b(?:um|uma|1)\s+unico\s+(?:arquivo|ficheiro|html|documento|file)\b",
-        r"\b(?:apenas|somente|so)\s+(?:um|uma|1)\s+(?:arquivo|ficheiro|file)\b",
-        r"\b(?:arquivo|ficheiro)\s+unico\b",
-        r"\b(?:single|one)[ -]file\b",
-        r"\bone\s+single\s+file\b",
-    )
-    return any(re.search(pattern, normalized) for pattern in patterns)
+    """Use the shared explicit one-file contract for any requested language."""
+    return artifact_validator.single_file_output_requested(messages)
 
 
 def ollama_chat_files(
@@ -2694,9 +2731,9 @@ def ollama_chat_files(
     if normalized_messages[-1]["role"] != "user":
         raise ValueError("last_message_must_be_user")
 
+    single_html_request = _prefers_single_html_file(normalized_messages)
     single_file_request = (
-        _single_file_requested(normalized_messages)
-        or _prefers_single_html_file(normalized_messages)
+        _single_file_requested(normalized_messages) or single_html_request
     )
     output_schema = FILE_OUTPUT_SCHEMA
     if single_file_request:
@@ -2780,8 +2817,15 @@ def ollama_chat_files(
         clean_language = re.sub(r"[^A-Za-z0-9_+#.-]", "", language.lower())[:24] or "text"
         files.append({"filename": safe_name, "language": clean_language, "content": content})
 
-    validation = artifact_validator.validate_artifact_bundle(files)
-    if validation.get("status") == "failed":
+    if single_html_request:
+        if not files[0]["filename"].lower().endswith((".html", ".htm")):
+            raise RuntimeError("ollama_single_file_must_be_html")
+        files[0]["filename"] = "index.html"
+        files[0]["language"] = "html"
+    validation = artifact_validator.validate_artifact_bundle(
+        files, require_single_html=single_html_request
+    )
+    if not artifact_validator.artifact_validation_is_acceptable(validation):
         error = RuntimeError("ollama_artifact_bundle_validation_failed")
         error.details = validation
         raise error
@@ -2791,6 +2835,8 @@ def ollama_chat_files(
         "summary": summary.strip()[:4000] or f"{len(files)} arquivo(s) gerado(s).",
         "files": files,
         "file_count": len(files),
+        "single_file": single_file_request,
+        "single_html": single_html_request,
         "thinking": result.get("thinking", ""),
         "prompt_eval_count": result.get("prompt_eval_count", 0),
         "eval_count": result.get("eval_count", 0),
@@ -6388,8 +6434,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                     isinstance(model, str) and model.startswith(rustingstrata_runtime.MODEL_PREFIX)
                 )
                 is_agent_pack = isinstance(model, str) and model == development_agent_pack.PACK_ID
-                if is_agent_pack and is_files:
-                    emit({"type": "error", "error": "development_pack_file_generation_unsupported"})
+                file_generation_pipeline = _resolve_chat_file_generation_pipeline(model, is_files)
+                if file_generation_pipeline == "invalid_model":
+                    emit({"type": "error", "error": "invalid_model"})
                     return
                 if is_llama_cpp and is_files:
                     emit({"type": "error", "error": "llama_file_generation_unsupported"})
@@ -6587,6 +6634,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                         emit({
                             "type": "status",
                             "phase": "artifact_pipeline",
+                            "agent_version": VERSION,
+                            "pipeline": file_generation_pipeline,
                             "message": "A equipe está planejando, implementando e auditando os arquivos antes da entrega.",
                         })
                         result = development_agent_pack.run_pack_files(
@@ -6614,6 +6663,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                             model, messages, on_progress=progress, guard=guard,
                             think=think, on_thinking=thinking_progress, on_metrics=file_metrics,
                         )
+                    result = _validate_chat_file_release(
+                        result,
+                        messages,
+                        pipeline=file_generation_pipeline,
+                        route=route,
+                    )
                     emit({"type": "complete", "result": result})
                 else:
                     backend_label = (
@@ -6838,6 +6893,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                            "rustingstrata_stream_incomplete", "rustingstrata_invalid_response",
                            "rustingstrata_invalid_stream", "rustingstrata_file_generation_unsupported",
                            "rustingstrata_attachments_unsupported", "rustingstrata_inference_failed",
+                           "chat_artifact_browser_verifier_unavailable", "chat_artifact_single_file_contract_violated",
+                           "chat_artifact_release_gate_invalid_result",
+                           "chat_artifact_release_gate_empty_bundle", "chat_artifact_release_gate_failed",
                            "ollama_response_too_large", "ollama_empty_response", "ollama_stream_incomplete",
                            "ollama_invalid_stream", "ollama_stream_error", "ollama_http_error",
                            "ollama_think_unsupported", "ollama_output_context_limit",

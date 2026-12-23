@@ -7,6 +7,7 @@ from typing import Any
 
 import chat_context_budget
 import artifact_validator
+import artifact_runtime_verifier
 import gpu_resource_manager
 import model_runtime_lifecycle
 
@@ -210,28 +211,11 @@ def _prompt(
 
 
 def _prefer_single_html_output(messages: list[dict[str, Any]]) -> bool:
-    """Prefer one self-contained HTML for small web tools or explicit single-HTML requests."""
-    latest, _ = _conversation_parts(messages)
-    normalized = unicodedata.normalize("NFKD", latest).casefold()
-    normalized = "".join(char for char in normalized if not unicodedata.combining(char))
-    explicit_multiple = any(term in normalized for term in (
-        "tres arquivos", "3 arquivos", "varios arquivos", "multiplos arquivos",
-        "arquivos separados", "multiple files", "separate files",
-    ))
-    browser_tool = any(term in normalized for term in (
-        "calculadora", "calculator", "conversor", "cronometro", "timer", "contador",
-    ))
-    web_context = any(term in normalized for term in (
-        "html", "pagina web", "site simples", "ferramenta web", "web app",
-    ))
-    explicit_single_html = any(term in normalized for term in (
-        "um unico html", "unico arquivo html", "unico ficheiro html",
-        "single html", "one html",
-    ))
-    return (browser_tool and web_context or explicit_single_html) and not explicit_multiple
+    """Use the shared, accent-insensitive intent contract for browser tools."""
+    return artifact_validator.prefers_single_html_output(messages)
 
 
-def _artifact_schema(single_file: bool) -> dict[str, Any]:
+def _artifact_schema(single_file: bool, single_html: bool) -> dict[str, Any]:
     return {
         "type": "object",
         "properties": {
@@ -243,7 +227,10 @@ def _artifact_schema(single_file: bool) -> dict[str, Any]:
                 "items": {
                     "type": "object",
                     "properties": {
-                        "filename": {"type": "string"},
+                        "filename": (
+                            {"type": "string", "enum": ["index.html"]}
+                            if single_html else {"type": "string"}
+                        ),
                         "language": {"type": "string"},
                         "content": {"type": "string"},
                     },
@@ -257,7 +244,7 @@ def _artifact_schema(single_file: bool) -> dict[str, Any]:
     }
 
 
-def _normalize_artifact_files(raw_files: Any, single_file: bool) -> list[dict[str, str]]:
+def _normalize_artifact_files(raw_files: Any, single_file: bool, single_html: bool) -> list[dict[str, str]]:
     if not isinstance(raw_files, list) or not 1 <= len(raw_files) <= 12:
         raise DevelopmentAgentPackError("development_pack_artifact_payload_invalid")
     if single_file and len(raw_files) != 1:
@@ -304,8 +291,13 @@ def _normalize_artifact_files(raw_files: Any, single_file: bool) -> list[dict[st
             raise DevelopmentAgentPackError("development_pack_artifact_duplicate_name")
         seen.add(name.casefold())
         files.append({"filename": name, "language": clean_language, "content": content})
-    if single_file and not files[0]["filename"].lower().endswith((".html", ".htm")):
-        raise DevelopmentAgentPackError("development_pack_single_file_must_be_html")
+    if single_html:
+        if not single_file:
+            raise DevelopmentAgentPackError("development_pack_invalid_single_html_contract")
+        if not files[0]["filename"].lower().endswith((".html", ".htm")):
+            raise DevelopmentAgentPackError("development_pack_single_file_must_be_html")
+        files[0]["filename"] = "index.html"
+        files[0]["language"] = "html"
     return files
 
 
@@ -322,9 +314,15 @@ def run_pack_files(
     think_output_tokens: int = 2048,
     gpu_snapshot_provider: Callable[[], dict[str, Any]] | None = None,
     after_generate: Callable[[str], dict[str, Any]] | None = None,
+    runtime_verifier: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Run the five specialists and return a structured, validated file bundle."""
-    single_file = _prefer_single_html_output(messages)
+    """Run the five specialists and return a structured, statically and dynamically validated bundle."""
+    single_html = _prefer_single_html_output(messages)
+    single_file = single_html or artifact_validator.single_file_output_requested(messages)
+    if runtime_verifier is None:
+        runtime_verifier = artifact_runtime_verifier.verify_artifact_bundle
+    if not callable(runtime_verifier):
+        raise DevelopmentAgentPackError("development_pack_invalid_runtime_verifier")
     return run_pack(
         messages,
         api_models,
@@ -337,10 +335,14 @@ def run_pack_files(
         think_output_tokens=think_output_tokens,
         gpu_snapshot_provider=gpu_snapshot_provider,
         after_generate=after_generate,
-        structured_output_schema=_artifact_schema(single_file),
-        structured_output_validator=artifact_validator.validate_artifact_bundle,
+        structured_output_schema=_artifact_schema(single_file, single_html),
+        structured_output_validator=lambda files: artifact_validator.validate_artifact_bundle(
+            files, require_single_html=single_html
+        ),
         structured_output_tokens=4096,
         single_file_output=single_file,
+        single_html_output=single_html,
+        runtime_verifier=runtime_verifier,
     )
 
 
@@ -357,7 +359,9 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
              structured_output_schema: dict[str, Any] | None = None,
              structured_output_validator: Callable[[list[dict[str, str]]], dict[str, Any]] | None = None,
              structured_output_tokens: int = 2048,
-             single_file_output: bool = False) -> dict[str, Any]:
+             single_file_output: bool = False,
+             single_html_output: bool = False,
+             runtime_verifier: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
     """Run the five agents serially; all Ollama calls request immediate unload."""
     if not isinstance(messages, list) or not messages or type(think) is not bool:
         raise DevelopmentAgentPackError("development_pack_invalid_conversation")
@@ -383,14 +387,20 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
         raise DevelopmentAgentPackError("development_pack_invalid_output_schema")
     if structured_output_schema is not None and not callable(structured_output_validator):
         raise DevelopmentAgentPackError("development_pack_invalid_output_validator")
+    if runtime_verifier is not None and not callable(runtime_verifier):
+        raise DevelopmentAgentPackError("development_pack_invalid_runtime_verifier")
     if (
         isinstance(structured_output_tokens, bool)
         or not isinstance(structured_output_tokens, int)
         or not 512 <= structured_output_tokens <= chat_context_budget.MAX_OUTPUT_TOKENS
     ):
         raise DevelopmentAgentPackError("development_pack_invalid_structured_output_budget")
-    if structured_output_schema is None and (structured_output_validator is not None or single_file_output):
+    if structured_output_schema is None and (
+        structured_output_validator is not None or single_file_output or single_html_output
+    ):
         raise DevelopmentAgentPackError("development_pack_invalid_structured_output_contract")
+    if single_html_output and not single_file_output:
+        raise DevelopmentAgentPackError("development_pack_invalid_single_html_contract")
 
     instructions = {
         1: ("Atue como coordenador técnico. Defina objetivo, escopo solicitado, "
@@ -419,6 +429,8 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
             + (
                 "Entregue EXATAMENTE UM index.html autocontido, com CSS em <style> e JavaScript em <script>; "
                 "não crie arquivos .css ou .js separados. "
+                if single_html_output else
+                "Entregue exatamente um arquivo completo no formato e extensão apropriados ao pedido. "
                 if single_file_output else
                 "Quando houver vários arquivos, conecte todos por src/href e não deixe dependências órfãs. "
             )
@@ -551,15 +563,73 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                     raise DevelopmentAgentPackError("development_pack_artifact_json_invalid") from exc
                 if not isinstance(payload, dict) or not isinstance(payload.get("summary"), str):
                     raise DevelopmentAgentPackError("development_pack_artifact_payload_invalid")
-                files = _normalize_artifact_files(payload.get("files"), single_file_output)
+                files = _normalize_artifact_files(
+                    payload.get("files"), single_file_output, single_html_output
+                )
                 report = structured_output_validator(files) if structured_output_validator else {}
                 if not isinstance(report, dict):
                     raise DevelopmentAgentPackError("development_pack_artifact_validator_invalid")
+                if runtime_verifier is not None and artifact_validator.artifact_validation_is_acceptable(report):
+                    runtime = runtime_verifier(files, messages=messages)
+                    if not isinstance(runtime, dict):
+                        raise DevelopmentAgentPackError("development_pack_artifact_runtime_verifier_invalid")
+                    if runtime.get("status") == "unavailable" and runtime.get("required") is True:
+                        raise DevelopmentAgentPackError(
+                            "development_pack_browser_verifier_unavailable",
+                            details={"runtime": runtime, "validation": report},
+                        )
+                    report = artifact_runtime_verifier.merge_runtime_report(report, runtime)
+                elif runtime_verifier is not None:
+                    report["runtime"] = {
+                        "status": "skipped",
+                        "reason": "static_validation_failed",
+                    }
                 return payload["summary"].strip()[:4000], files, report
 
-            artifact_summary, artifact_files, artifact_validation = parse_artifact_result(result)
+            def parse_artifact_for_repair(
+                raw_result: dict[str, Any]
+            ) -> tuple[str, list[dict[str, str]], dict[str, Any]]:
+                try:
+                    return parse_artifact_result(raw_result)
+                except DevelopmentAgentPackError as exc:
+                    repairable_errors = {
+                        "development_pack_artifact_json_invalid",
+                        "development_pack_artifact_payload_invalid",
+                        "development_pack_single_file_contract_failed",
+                        "development_pack_artifact_empty",
+                        "development_pack_artifacts_too_large",
+                        "development_pack_artifact_duplicate_name",
+                        "development_pack_single_file_must_be_html",
+                        "development_pack_invalid_single_html_contract",
+                    }
+                    if exc.code not in repairable_errors:
+                        raise
+                    detail = {
+                        "code": exc.code,
+                        "details": exc.details if isinstance(exc.details, dict) else {},
+                    }
+                    finding = {
+                        "severity": "error",
+                        "code": "artifact_output_contract_invalid",
+                        "detail": json.dumps(detail, ensure_ascii=False, default=str)[:1600],
+                    }
+                    return "", [], {
+                        "status": "failed",
+                        "error_count": 1,
+                        "warning_count": 0,
+                        "findings": [finding],
+                        "files": [{
+                            "filename": "<structured-output>",
+                            "status": "failed",
+                            "findings": [finding],
+                        }],
+                        "checks": {"structured_output": "failed"},
+                        "parse_error": detail,
+                    }
+
+            artifact_summary, artifact_files, artifact_validation = parse_artifact_for_repair(result)
             repair_attempted = False
-            if artifact_validation.get("status") == "failed":
+            if not artifact_validator.artifact_validation_is_acceptable(artifact_validation):
                 repair_attempted = True
                 if on_status:
                     on_status({
@@ -570,13 +640,25 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                 findings = artifact_validation.get("findings")
                 if not isinstance(findings, list):
                     findings = []
+                else:
+                    findings = list(findings)
+                runtime_evidence = artifact_validation.get("runtime")
+                if isinstance(runtime_evidence, dict) and runtime_evidence.get("status") == "failed":
+                    findings.append({
+                        "severity": "error",
+                        "code": "browser_runtime_evidence",
+                        "detail": json.dumps({
+                            "checks": runtime_evidence.get("checks", {}),
+                            "findings": runtime_evidence.get("findings", []),
+                        }, ensure_ascii=False)[:2600],
+                    })
                 compact_findings = json.dumps(findings[:24], ensure_ascii=False)[:5000]
                 repair_messages = [
                     *prompt,
                     {
                         "role": "user",
                         "content": (
-                            "O pacote gerado foi reprovado pela validação estática e de integração. "
+                            "O pacote gerado foi reprovado pela validação estática ou pela execução isolada no navegador. "
                             "Gere novamente o PACOTE COMPLETO em JSON conforme o schema, corrigindo "
                             "todos os problemas abaixo. Não devolva patches, explicações ou trechos. "
                             "Preserve o pedido original e todos os requisitos.\nACHADOS:\n"
@@ -631,9 +713,9 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                         ) from exc
                 sampler.sample(force=True)
                 result = repaired
-                artifact_summary, artifact_files, artifact_validation = parse_artifact_result(result)
+                artifact_summary, artifact_files, artifact_validation = parse_artifact_for_repair(result)
 
-            if artifact_validation.get("status") == "failed":
+            if not artifact_validator.artifact_validation_is_acceptable(artifact_validation):
                 raise DevelopmentAgentPackError(
                     "development_pack_artifact_validation_failed",
                     details={
@@ -647,6 +729,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
                 "file_count": len(artifact_files),
                 "validation": artifact_validation,
                 "single_file": single_file_output,
+                "single_html": single_html_output,
                 "repair_attempted": repair_attempted,
             }
             content = structured_result["summary"]

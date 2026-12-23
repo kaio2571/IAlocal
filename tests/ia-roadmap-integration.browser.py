@@ -755,6 +755,36 @@ def main() -> int:
                   return Math.abs(dock.getBoundingClientRect().width-expected)<=1;
                 }""", timeout=3000)
                 assert_agents_chat_layout(expect_monitor=True)
+                page.wait_for_function("""() => new Promise(resolve => {
+                  const dock = document.querySelector("#ialocalResourceMonitor");
+                  if (!dock) return resolve(false);
+                  let previous = null;
+                  let stableFrames = 0;
+                  const sample = () => {
+                    const configured = Number.parseFloat(
+                      getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-width")
+                    ) || 440;
+                    const expanded = dock.classList.contains("is-expanded");
+                    const expected = Math.min(expanded ? 440 : 400, configured);
+                    const width = dock.getBoundingClientRect().width;
+                    const widthTransitionActive = dock.getAnimations().some(animation =>
+                      animation.transitionProperty === "width" && animation.playState === "running"
+                    );
+                    const current = [width, expected];
+                    const unchanged = previous && current.every((value, index) =>
+                      Math.abs(value - previous[index]) < 0.5
+                    );
+                    if (!widthTransitionActive && unchanged && Math.abs(width - expected) <= 1) {
+                      stableFrames += 1;
+                    } else {
+                      stableFrames = 0;
+                    }
+                    previous = current;
+                    if (stableFrames >= 4) resolve(true);
+                    else requestAnimationFrame(sample);
+                  };
+                  sample();
+                })""", timeout=5000)
                 progress_dock_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
                   const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();

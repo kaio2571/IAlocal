@@ -58,6 +58,102 @@ if (event.target.id === 'btn-decimal' && display.textContent.includes('.')) retu
         self.assertIn("bundle_javascript_not_linked", codes)
         self.assertIn("bundle_stylesheet_not_linked", codes)
 
+    def test_rejects_the_exact_three_uploaded_calculator_fragments(self):
+        files = [
+            {
+                "filename": "index.html",
+                "language": "html",
+                "content": """<!-- Adicionar botões faltantes -->
+<div class="buttons">
+  <button class="btn btn-number">7</button>
+  <button class="btn btn-number">8</button>
+  <button class="btn btn-number">9</button>
+  <button class="btn btn-operator">/</button>
+  <!-- ... outros botões (0-6, *, -, +, =, clear, backspace) -->
+</div>""",
+            },
+            {
+                "filename": "estilo.css",
+                "language": "css",
+                "content": """/* Adicionar responsividade */
+@media (max-width: 480px) {
+  .buttons {
+    flex-direction: column;
+  }
+  .btn {
+    width: 100%;
+  }
+}""",
+            },
+            {
+                "filename": "script.js",
+                "language": "javascript",
+                "content": """// Exemplo de validação de divisão por zero
+function calcular() {
+  const display = document.getElementById('display');
+  const valor = parseFloat(display.textContent);
+  if (isNaN(valor) || valor === 0) return; // Evitar divisão por zero
+  // Lógica de cálculo...
+}
+
+// Tratar expressões inválidas (ex: ++, /0)
+function validarExpressao(expressao) {
+  const invalidos = /(\\+{2,})|(\\*{2,})|(\\/0)/.test(expressao);
+  if (invalidos) {
+    display.textContent = 'Erro';
+  }
+}""",
+            },
+        ]
+        report = artifact_validator.validate_artifact_bundle(files, require_single_html=True)
+        self.assertEqual(report["status"], "failed")
+        codes = {item["code"] for item in report["findings"]}
+        self.assertIn("single_html_contract_violated", codes)
+        self.assertIn("artifact_placeholder_or_instruction", codes)
+        self.assertIn("html_document_incomplete", codes)
+        self.assertIn("bundle_javascript_not_linked", codes)
+        self.assertIn("bundle_stylesheet_not_linked", codes)
+        self.assertFalse(artifact_validator.artifact_validation_is_acceptable(report))
+
+    def test_single_html_contract_requires_exact_index_html(self):
+        html = "<!doctype html><html><head><title>x</title></head><body><main>ok</main></body></html>"
+        valid = artifact_validator.validate_artifact_bundle([
+            {"filename": "index.html", "language": "html", "content": html}
+        ], require_single_html=True)
+        self.assertTrue(artifact_validator.artifact_validation_is_acceptable(valid), valid["findings"])
+        wrong_name = artifact_validator.validate_artifact_bundle([
+            {"filename": "calculator.html", "language": "html", "content": html}
+        ], require_single_html=True)
+        self.assertFalse(artifact_validator.artifact_validation_is_acceptable(wrong_name))
+        too_many = artifact_validator.validate_artifact_bundle([
+            {"filename": "index.html", "language": "html", "content": html},
+            {"filename": "extra.txt", "language": "text", "content": "extra"},
+        ], require_single_html=True)
+        self.assertFalse(artifact_validator.artifact_validation_is_acceptable(too_many))
+
+    def test_single_html_intent_is_shared_across_portuguese_requests(self):
+        self.assertTrue(artifact_validator.prefers_single_html_output([
+            {"role": "user", "content": "faca uma calculadora em html"}
+        ]))
+        self.assertFalse(artifact_validator.prefers_single_html_output([
+            {"role": "user", "content": "crie calculadora html com tres arquivos separados"}
+        ]))
+        self.assertTrue(artifact_validator.prefers_single_html_output([
+            {"role": "user", "content": "gere um unico arquivo HTML para uma ferramenta"}
+        ]))
+        self.assertTrue(artifact_validator.single_file_output_requested([
+            {"role": "user", "content": "Crie um único arquivo Python utilitario.py."}
+        ]))
+        self.assertFalse(artifact_validator.prefers_single_html_output([
+            {"role": "user", "content": "Crie um único arquivo Python utilitario.py."}
+        ]))
+        self.assertFalse(artifact_validator.single_file_output_requested([
+            {"role": "user", "content": "Crie três arquivos separados: index.html, style.css e app.js."}
+        ]))
+        self.assertTrue(artifact_validator.prefers_single_html_output([
+            {"role": "user", "content": "Create one HTML file"}
+        ]))
+
     def test_accepts_a_complete_self_contained_html_bundle(self):
         html = """<!doctype html>
 <html lang="pt-BR">

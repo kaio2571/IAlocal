@@ -37,7 +37,7 @@ document.getElementById("digit").addEventListener("click", () => {
                 return {"content": json.dumps({
                     "summary": "Calculadora pronta.",
                     "files": [{
-                        "filename": "index.html",
+                        "filename": "calculadora.html",
                         "language": "html",
                         "content": self.valid_html(),
                     }],
@@ -49,15 +49,56 @@ document.getElementById("digit").addEventListener("click", () => {
             self.models(),
             generate=fake_generate,
             gpu_snapshot_provider=lambda: {"detected": False},
+            runtime_verifier=lambda files, messages=None: {"status": "passed", "required": True, "browser": "Chromium", "checks": {}, "findings": []},
         )
 
         self.assertEqual(len(calls), 5)
         self.assertNotIn("format_schema", calls[0])
         self.assertIn("format_schema", calls[-1])
         self.assertEqual(calls[-1]["options"]["num_predict"], 2048)
+        self.assertEqual(
+            calls[-1]["format_schema"]["properties"]["files"]["items"]["properties"]["filename"]["enum"],
+            ["index.html"],
+        )
         self.assertEqual(result["file_count"], 1)
         self.assertTrue(result["single_file"])
+        self.assertTrue(result["single_html"])
         self.assertEqual(result["files"][0]["filename"], "index.html")
+        self.assertEqual(result["validation"]["status"], "passed")
+
+    def test_explicit_single_python_file_keeps_python_format(self):
+        calls = []
+
+        def fake_generate(model, messages, **kwargs):
+            calls.append(kwargs)
+            if "format_schema" in kwargs:
+                properties = kwargs["format_schema"]["properties"]["files"]
+                self.assertEqual(properties["maxItems"], 1)
+                self.assertNotIn("enum", properties["items"]["properties"]["filename"])
+                return {"content": json.dumps({
+                    "summary": "Script pronto.",
+                    "files": [{
+                        "filename": "utilitario.py",
+                        "language": "python",
+                        "content": "def add(a, b):\n    return a + b\n",
+                    }],
+                })}
+            return {"content": "handoff"}
+
+        result = pack.run_pack_files(
+            [{"role": "user", "content": "Crie um único arquivo Python utilitario.py."}],
+            self.models(),
+            generate=fake_generate,
+            gpu_snapshot_provider=lambda: {"detected": False},
+            runtime_verifier=lambda files, messages=None: {
+                "status": "not_required", "required": False, "checks": {}, "findings": []
+            },
+        )
+        self.assertEqual(result["file_count"], 1)
+        self.assertEqual(result["files"][0]["filename"], "utilitario.py")
+        self.assertEqual(result["files"][0]["language"], "python")
+        self.assertFalse(result["single_html"])
+        self.assertTrue(result["single_file"])
         self.assertEqual(result["validation"]["status"], "passed")
 
     def test_explicit_multi_file_request_is_not_forced_into_single_html(self):
@@ -83,8 +124,10 @@ document.getElementById("digit").addEventListener("click", () => {
             self.models(),
             generate=fake_generate,
             gpu_snapshot_provider=lambda: {"detected": False},
+            runtime_verifier=lambda files, messages=None: {"status": "passed", "required": True, "browser": "Chromium", "checks": {}, "findings": []},
         )
         self.assertFalse(result["single_file"])
+        self.assertFalse(result["single_html"])
         self.assertEqual(result["file_count"], 3)
         self.assertEqual(result["validation"]["status"], "passed")
 
@@ -112,10 +155,187 @@ document.getElementById("digit").addEventListener("click", () => {
             self.models(),
             generate=fake_generate,
             gpu_snapshot_provider=lambda: {"detected": False},
+            runtime_verifier=lambda files, messages=None: {"status": "passed", "required": True, "browser": "Chromium", "checks": {}, "findings": []},
         )
         self.assertEqual(final_calls, 2)
         self.assertTrue(result["repair_attempted"])
         self.assertEqual(result["validation"]["status"], "passed")
+
+    def test_runtime_failure_is_repaired_then_blocks_if_it_persists(self):
+        final_calls = 0
+        runtime_calls = 0
+
+        def fake_generate(model, messages, **kwargs):
+            nonlocal final_calls
+            if "format_schema" not in kwargs:
+                return {"content": "handoff"}
+            final_calls += 1
+            return {"content": json.dumps({
+                "summary": "Calculadora.",
+                "files": [{"filename": "index.html", "language": "html", "content": self.valid_html()}],
+            })}
+
+        def fake_runtime(files, *, messages):
+            nonlocal runtime_calls
+            runtime_calls += 1
+            return {
+                "status": "failed",
+                "required": True,
+                "checks": {"calculator_addition_7_plus_8": "failed"},
+                "findings": [{"severity": "error", "code": "calculator_addition_failed"}],
+            }
+
+        with self.assertRaises(pack.DevelopmentAgentPackError) as caught:
+            pack.run_pack_files(
+                [{"role": "user", "content": "Crie uma calculadora simples em HTML."}],
+                self.models(),
+                generate=fake_generate,
+                gpu_snapshot_provider=lambda: {"detected": False},
+                runtime_verifier=fake_runtime,
+            )
+        self.assertEqual(final_calls, 2)
+        self.assertEqual(runtime_calls, 2)
+        self.assertEqual(caught.exception.code, "development_pack_artifact_validation_failed")
+        self.assertIn(
+            "artifact_browser_verification_failed",
+            {item["code"] for item in caught.exception.details["validation"]["findings"]},
+        )
+
+    def test_missing_browser_verifier_blocks_before_any_repair(self):
+        final_calls = 0
+
+        def fake_generate(model, messages, **kwargs):
+            nonlocal final_calls
+            if "format_schema" not in kwargs:
+                return {"content": "handoff"}
+            final_calls += 1
+            return {"content": json.dumps({
+                "summary": "Calculadora.",
+                "files": [{"filename": "index.html", "language": "html", "content": self.valid_html()}],
+            })}
+
+        with self.assertRaises(pack.DevelopmentAgentPackError) as caught:
+            pack.run_pack_files(
+                [{"role": "user", "content": "Crie uma calculadora simples em HTML."}],
+                self.models(),
+                generate=fake_generate,
+                gpu_snapshot_provider=lambda: {"detected": False},
+                runtime_verifier=lambda files, messages=None: {
+                    "status": "unavailable",
+                    "required": True,
+                    "findings": [{"severity": "error", "code": "browser_verifier_unavailable"}],
+                },
+            )
+        self.assertEqual(final_calls, 1)
+        self.assertEqual(caught.exception.code, "development_pack_browser_verifier_unavailable")
+
+    def test_malformed_structured_output_is_repaired_once(self):
+        final_calls = 0
+
+        def fake_generate(model, messages, **kwargs):
+            nonlocal final_calls
+            if "format_schema" not in kwargs:
+                return {"content": "handoff"}
+            final_calls += 1
+            if final_calls == 1:
+                return {"content": "{invalid-json"}
+            return {"content": json.dumps({
+                "summary": "Corrigido.",
+                "files": [{
+                    "filename": "index.html",
+                    "language": "html",
+                    "content": self.valid_html(),
+                }],
+            })}
+
+        result = pack.run_pack_files(
+            [{"role": "user", "content": "Crie uma calculadora simples em HTML."}],
+            self.models(),
+            generate=fake_generate,
+            gpu_snapshot_provider=lambda: {"detected": False},
+            runtime_verifier=lambda files, messages=None: {
+                "status": "passed",
+                "required": True,
+                "browser": "Chromium",
+                "checks": {"calculator_addition_7_plus_8": "passed"},
+                "findings": [],
+            },
+        )
+        self.assertEqual(final_calls, 2)
+        self.assertTrue(result["repair_attempted"])
+        self.assertEqual(result["validation"]["status"], "passed")
+
+    def test_invalid_single_file_count_is_repaired_before_delivery(self):
+        final_calls = 0
+
+        def fake_generate(model, messages, **kwargs):
+            nonlocal final_calls
+            if "format_schema" not in kwargs:
+                return {"content": "handoff"}
+            final_calls += 1
+            if final_calls == 1:
+                return {"content": json.dumps({
+                    "summary": "Pacote errado.",
+                    "files": [
+                        {"filename": "index.html", "language": "html", "content": self.valid_html()},
+                        {"filename": "extra.txt", "language": "text", "content": "unexpected"},
+                    ],
+                })}
+            return {"content": json.dumps({
+                "summary": "Corrigido.",
+                "files": [{
+                    "filename": "index.html",
+                    "language": "html",
+                    "content": self.valid_html(),
+                }],
+            })}
+
+        result = pack.run_pack_files(
+            [{"role": "user", "content": "Crie uma calculadora simples em HTML."}],
+            self.models(),
+            generate=fake_generate,
+            gpu_snapshot_provider=lambda: {"detected": False},
+            runtime_verifier=lambda files, messages=None: {
+                "status": "passed",
+                "required": True,
+                "browser": "Chromium",
+                "checks": {},
+                "findings": [],
+            },
+        )
+        self.assertEqual(final_calls, 2)
+        self.assertTrue(result["repair_attempted"])
+        self.assertEqual(result["file_count"], 1)
+        self.assertEqual(result["files"][0]["filename"], "index.html")
+        self.assertEqual(result["validation"]["status"], "passed")
+
+    def test_malformed_repair_response_is_blocked(self):
+        final_calls = 0
+
+        def fake_generate(model, messages, **kwargs):
+            nonlocal final_calls
+            if "format_schema" not in kwargs:
+                return {"content": "handoff"}
+            final_calls += 1
+            return {"content": "{still-not-json"}
+
+        with self.assertRaises(pack.DevelopmentAgentPackError) as caught:
+            pack.run_pack_files(
+                [{"role": "user", "content": "Crie uma calculadora simples em HTML."}],
+                self.models(),
+                generate=fake_generate,
+                gpu_snapshot_provider=lambda: {"detected": False},
+                runtime_verifier=lambda files, messages=None: {
+                    "status": "passed", "required": True, "checks": {}, "findings": []
+                },
+            )
+        self.assertEqual(final_calls, 2)
+        self.assertEqual(caught.exception.code, "development_pack_artifact_validation_failed")
+        self.assertTrue(caught.exception.details["repair_attempted"])
+        self.assertIn(
+            "artifact_output_contract_invalid",
+            {item["code"] for item in caught.exception.details["validation"]["findings"]},
+        )
 
     def test_invalid_bundle_is_not_delivered_after_failed_repair(self):
         def fake_generate(model, messages, **kwargs):
@@ -132,6 +352,7 @@ document.getElementById("digit").addEventListener("click", () => {
                 self.models(),
                 generate=fake_generate,
                 gpu_snapshot_provider=lambda: {"detected": False},
+            runtime_verifier=lambda files, messages=None: {"status": "passed", "required": True, "browser": "Chromium", "checks": {}, "findings": []},
             )
         self.assertEqual(caught.exception.code, "development_pack_artifact_validation_failed")
         self.assertEqual(caught.exception.details["validation"]["status"], "failed")

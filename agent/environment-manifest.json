@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.81",
-  "agent_version": "0.31.70",
+  "manifest_version": "1.0.87",
+  "agent_version": "0.31.76",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -70,11 +70,13 @@
     "project_rag.py",
     "project_semantic.py",
     "vector_ann.py",
-    "development_agent_pack.py"
+    "development_agent_pack.py",
+    "artifact_runtime_verifier.py"
   ],
   "agent_support_files": [
     "configure-gpu-power-permissions.sh",
-    "agent-platform-contracts-v0.2.0.schema.json"
+    "agent-platform-contracts-v0.2.0.schema.json",
+    "install-artifact-browser-runtime.sh"
   ],
   "languages": [
     {

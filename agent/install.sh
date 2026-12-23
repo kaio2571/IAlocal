@@ -70,7 +70,7 @@ resolve_source_sha() {
 
   [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
 }
-EXPECTED_AGENT_VERSION="0.31.70"
+EXPECTED_AGENT_VERSION="0.31.76"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
   [[ "$REQUESTED_AI_ROOT" == /* ]] || fail "IALOCAL_AI_ROOT precisa ser um caminho absoluto."
@@ -570,6 +570,7 @@ printf 'Workspace de IA: %s\n' "$AI_ROOT"
 printf 'Armazenamento de modelos: %s\n' "$MODEL_DIR"
 printf 'Agent: systemctl --user status ialocal-agent.service\n'
 printf 'Diretório isolado do agente: %s\n' "$(dirname "$APP_DIR")"
+printf 'Verificador Chromium (instalação única): bash "%s/install-artifact-browser-runtime.sh"\n' "$APP_DIR"
 if [[ -x "$APP_DIR/environment_provisioner.py" && -f "$APP_DIR/environment-manifest.json" ]]; then
   python3 "$APP_DIR/environment_provisioner.py" --manifest "$APP_DIR/environment-manifest.json" --ai-root "$AI_ROOT" --agent-version "$EXPECTED_AGENT_VERSION" --summary || log "Diagnóstico inicial incompleto; consulte Configuração > Ambiente."
 fi

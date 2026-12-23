@@ -765,6 +765,139 @@ class OllamaChatTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent.ollama_chat("qwen3.5:9b", [{"role": "user", "content": "x" * 131073}])
 
+    def test_chat_files_route_selects_development_five_pipeline(self):
+        self.assertEqual(
+            agent._resolve_chat_file_generation_pipeline(
+                agent.development_agent_pack.PACK_ID, True
+            ),
+            "development_five",
+        )
+        self.assertEqual(
+            agent._resolve_chat_file_generation_pipeline("qwen3.5:9b", True),
+            "single_model_ollama",
+        )
+        self.assertEqual(
+            agent._resolve_chat_file_generation_pipeline(
+                agent.development_agent_pack.PACK_ID, False
+            ),
+            "chat",
+        )
+        self.assertEqual(
+            agent._resolve_chat_file_generation_pipeline("llama.cpp:test", True),
+            "unsupported_llama_cpp",
+        )
+
+    def test_single_file_request_does_not_imply_single_html(self):
+        request = [{"role": "user", "content": "Crie um único arquivo Python utilitario.py."}]
+        self.assertTrue(agent._single_file_requested(request))
+        self.assertFalse(agent._prefers_single_html_file(request))
+
+    def test_chat_artifact_release_gate_enforces_generic_single_file_contract(self):
+        messages = [{
+            "role": "user",
+            "content": "Crie um único arquivo Python utilitario.py.",
+        }]
+        one_file = {
+            "summary": "Script pronto.",
+            "files": [{
+                "filename": "utilitario.py",
+                "language": "python",
+                "content": "def add(a, b):\n    return a + b\n",
+            }],
+        }
+        released = agent._validate_chat_file_release(
+            one_file, messages, pipeline="single_model_ollama", route="/v1/chat/files/stream"
+        )
+        self.assertEqual(released["generation_trace"]["artifact_contract"], "single_file")
+        self.assertEqual(released["validation"]["runtime"]["status"], "not_required")
+
+        two_files = {
+            "summary": "Pacote indevido.",
+            "files": [
+                {"filename": "utilitario.py", "language": "python", "content": "print('a')\n"},
+                {"filename": "extra.py", "language": "python", "content": "print('b')\n"},
+            ],
+        }
+        with self.assertRaises(RuntimeError) as caught:
+            agent._validate_chat_file_release(
+                two_files, messages, pipeline="single_model_ollama", route="/v1/chat/files/stream"
+            )
+        self.assertEqual(
+            str(caught.exception),
+            "chat_artifact_single_file_contract_violated",
+        )
+
+    def test_chat_artifact_release_gate_blocks_missing_browser_runtime(self):
+        messages = [{"role": "user", "content": "Crie uma ferramenta interativa em HTML."}]
+        result = {
+            "summary": "Ferramenta.",
+            "files": [{
+                "filename": "index.html",
+                "language": "html",
+                "content": """<!doctype html><html><head><title>Tool</title></head>
+<body><button id="go">Run</button>
+<script>document.getElementById("go").addEventListener("click", () => {
+  document.body.dataset.ready = "1";
+});</script></body></html>""",
+            }],
+        }
+        unavailable = {
+            "status": "unavailable",
+            "required": True,
+            "findings": [{"severity": "error", "code": "browser_verifier_unavailable"}],
+        }
+        with mock.patch.object(
+            agent.artifact_runtime_verifier,
+            "verify_artifact_bundle",
+            return_value=unavailable,
+        ):
+            with self.assertRaises(RuntimeError) as caught:
+                agent._validate_chat_file_release(
+                    result, messages, pipeline="development_five", route="/v1/chat/files/stream"
+                )
+        self.assertEqual(str(caught.exception), "chat_artifact_browser_verifier_unavailable")
+        self.assertEqual(caught.exception.details["status"], "failed")
+
+    def test_chat_artifact_release_gate_records_verified_pipeline(self):
+        messages = [{"role": "user", "content": "Crie uma ferramenta interativa em HTML."}]
+        result = {
+            "summary": "Ferramenta.",
+            "files": [{
+                "filename": "index.html",
+                "language": "html",
+                "content": """<!doctype html><html><head><title>Tool</title></head>
+<body><button id="go">Run</button>
+<script>document.getElementById("go").addEventListener("click", () => {
+  document.body.dataset.ready = "1";
+});</script></body></html>""",
+            }],
+        }
+        passed = {
+            "status": "passed",
+            "required": True,
+            "browser": "Chromium",
+            "checks": {"document_loaded": True},
+            "findings": [],
+            "files_sha256": "a" * 64,
+        }
+        with mock.patch.object(
+            agent.artifact_runtime_verifier,
+            "verify_artifact_bundle",
+            return_value=passed,
+        ):
+            released = agent._validate_chat_file_release(
+                result, messages, pipeline="development_five", route="/v1/chat/files/stream"
+            )
+        self.assertEqual(
+            released["generation_trace"]["pipeline"],
+            "development_five",
+        )
+        self.assertEqual(
+            released["generation_trace"]["release_gate"],
+            "all_required_checks_passed",
+        )
+        self.assertEqual(released["validation"]["runtime"]["status"], "passed")
+
     def test_chat_files_enforces_single_file_schema_and_sanitizes_file_names(self):
         generated = {
             "summary": "Jogo pronto.",
