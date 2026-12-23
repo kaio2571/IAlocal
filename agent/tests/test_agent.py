@@ -5021,6 +5021,51 @@ class ChatArtifactRepairTests(unittest.TestCase):
                 )
         self.assertEqual(generate.call_count, 1)
 
+    def test_single_model_allows_second_repair_for_repeated_javascript_syntax_errors(self):
+        def syntax_failure(detail):
+            error = RuntimeError("chat_artifact_release_gate_failed")
+            error.details = {
+                "status": "failed",
+                "findings": [{
+                    "severity": "error",
+                    "code": "javascript_syntax_error",
+                    "filename": "index.html",
+                    "detail": detail,
+                }],
+            }
+            return error
+
+        first_failure = syntax_failure("Unexpected token ';' at index.html:140")
+        second_failure = syntax_failure("Identifier 'lastTime' has already been declared at index.html:269")
+        released = {
+            **self._generated(),
+            "validation": {
+                "status": "passed", "error_count": 0, "findings": [],
+                "files": [], "runtime": {"status": "passed"},
+            },
+        }
+        repair_feedback = []
+        with mock.patch.object(
+            agent, "ollama_chat_files",
+            side_effect=[self._generated(), self._generated(), self._generated()],
+        ) as generate, mock.patch.object(
+            agent, "_validate_chat_file_release",
+            side_effect=[first_failure, second_failure, released],
+        ):
+            result = agent.ollama_chat_files_with_repair(
+                "qwen3.5:4b",
+                [{"role": "user", "content": "faca um tetris em html"}],
+                on_repair=repair_feedback.append,
+            )
+
+        self.assertEqual(generate.call_count, 3)
+        self.assertEqual([item["repair_attempt"] for item in repair_feedback], [1, 2])
+        self.assertIn("lastTime", repair_feedback[1]["findings"][0]["detail"])
+        self.assertTrue(result["repair"]["attempted"])
+        self.assertEqual(result["repair"]["repair_attempts"], 2)
+        self.assertEqual(result["repair"]["attempts"], 3)
+        self.assertEqual(result["repair"]["max_repair_attempts"], 2)
+
     def test_exhausted_repair_preserves_original_and_retry_diagnostics(self):
         first_report = {
             "status": "failed",
