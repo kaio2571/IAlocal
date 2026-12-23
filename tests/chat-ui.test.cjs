@@ -469,7 +469,7 @@ const staticArtifactDiagnostic=formatArtifactReleaseGateDiagnostic({
 });
 assert.match(staticArtifactDiagnostic,/arquivo index\.html/i,
   "static artifact failures must identify the file that failed validation");
-assert.match(staticArtifactDiagnostic,/reparo automático/i,
+assert.match(staticArtifactDiagnostic,/tentativa automática de reparo/i,
   "the UI must disclose when the automatic repair attempt was exhausted");
 assert.ok(app.includes('event.error==="chat_artifact_release_gate_failed"'),
   "single-model release-gate errors must render actionable diagnostics");
