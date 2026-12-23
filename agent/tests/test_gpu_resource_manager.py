@@ -79,6 +79,31 @@ class GpuResourceManagerTests(unittest.TestCase):
             {},
         )
 
+    def test_sampler_summary_reports_junction_temperature_peak(self):
+        samples = [
+            {
+                "detected": True,
+                "gpu_busy_percent": 70,
+                "vram_used_bytes": 4,
+                "vram_total_bytes": 8,
+                "temperatures_celsius": {"edge": 68.0, "junction": 94.0, "memory": 80.0},
+            },
+            {
+                "detected": True,
+                "gpu_busy_percent": 90,
+                "vram_used_bytes": 5,
+                "vram_total_bytes": 8,
+                "temperatures_celsius": {"edge": 72.0, "junction": 102.0, "memory": 84.0},
+            },
+        ]
+        sampler = gpu.TelemetrySampler(snapshot_reader=lambda: samples.pop(0), interval_seconds=0.1)
+        sampler.sample(force=True)
+        sampler.sample(force=True)
+        summary = sampler.summary()
+        self.assertEqual(summary["temperature_peak_celsius"]["edge"], 72.0)
+        self.assertEqual(summary["temperature_peak_celsius"]["junction"], 102.0)
+        self.assertEqual(summary["temperature_peak_celsius"]["memory"], 84.0)
+
     def test_sampler_start_stop_collects_read_only_gpu_samples(self):
         import time
         calls = []
