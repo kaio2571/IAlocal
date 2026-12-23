@@ -1651,12 +1651,21 @@ def _ollama_gpu_kv_context_budget(
     }
 
 
-def _take_cached_ollama_model_show(model: str) -> dict[str, Any] | None:
+def _take_cached_ollama_context(
+    model: str,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     cached_model = getattr(_OLLAMA_SHOW_CONTEXT, "model", None)
     payload = getattr(_OLLAMA_SHOW_CONTEXT, "payload", None)
+    plan = getattr(_OLLAMA_SHOW_CONTEXT, "memory_plan", None)
     _OLLAMA_SHOW_CONTEXT.model = None
     _OLLAMA_SHOW_CONTEXT.payload = None
-    return payload if cached_model == model and isinstance(payload, dict) else None
+    _OLLAMA_SHOW_CONTEXT.memory_plan = None
+    if cached_model != model:
+        return None, None
+    return (
+        payload if isinstance(payload, dict) else None,
+        plan if isinstance(plan, dict) else None,
+    )
 
 
 def ollama_attachment_context_window(
@@ -1677,6 +1686,7 @@ def ollama_attachment_context_window(
         return fallback
     _OLLAMA_SHOW_CONTEXT.model = model
     _OLLAMA_SHOW_CONTEXT.payload = profile
+    _OLLAMA_SHOW_CONTEXT.memory_plan = {"status": "fallback", "reason": "context_metadata_not_yet_validated"}
     model_info = profile.get("model_info")
     if not isinstance(model_info, dict):
         return fallback
@@ -1750,6 +1760,7 @@ def ollama_attachment_context_window(
     plan["gpu_memory_guard"] = gpu_budget
     plan["cache_precision"] = kv_estimate["precision"]
     plan["memory_scope"] = "host_ram_plus_gpu_vram_when_full_gpu_residency_is_evidenced"
+    _OLLAMA_SHOW_CONTEXT.memory_plan = plan
     return int(plan["selected_context_tokens"])
 
 
@@ -2267,7 +2278,7 @@ def ollama_chat(
         ollama_attachment_context_window(model, model_details=selected_model_metadata)
         if needs_context_plan else adaptive_token_manager.DEFAULT_CONTEXT_TOKENS
     )
-    model_show = _take_cached_ollama_model_show(model)
+    model_show, architecture_memory_plan = _take_cached_ollama_context(model)
     architecture_profile = architecture_resolver.resolve_architecture(
         ollama_show=model_show,
         model_details=selected_model_metadata,
@@ -2573,6 +2584,7 @@ def ollama_chat(
             architecture_kv_estimate.get("precision")
             if isinstance(architecture_kv_estimate, dict) else None
         ),
+        "architecture_memory_plan": architecture_memory_plan,
     }
     if on_chunk is not None:
         on_chunk("", metrics)
