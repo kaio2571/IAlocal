@@ -219,6 +219,114 @@ def estimate_kv_bytes_per_token(
     }
 
 
+def estimate_architecture_kv_bytes_per_token(
+    architecture_profile: dict[str, Any],
+    metadata: dict[str, Any],
+    *,
+    cache_precision: str = "f16",
+    overhead_ratio: float = 1.25,
+    fallback_bytes_per_token: int = FALLBACK_KV_BYTES_PER_TOKEN,
+) -> dict[str, Any]:
+    """Estimate attention KV using architecture topology, not total layer count.
+
+    Hybrid recurrent state is context-independent and remains backend-managed
+    until the runtime exposes a trustworthy fixed-state allocation metric.
+    """
+    if not isinstance(architecture_profile, dict) or not isinstance(metadata, dict):
+        raise ValueError("amcs_invalid_architecture_profile")
+    dimensions = architecture_profile.get("dimensions")
+    dimensions = dimensions if isinstance(dimensions, dict) else {}
+    memory_profile = architecture_profile.get("memory_profile")
+    memory_profile = memory_profile if isinstance(memory_profile, dict) else {}
+    family = str(architecture_profile.get("architecture_family") or "unknown")
+    strategy = str(memory_profile.get("kv_strategy") or "unknown_backend_managed")
+    block_count = dimensions.get("block_count") or metadata.get("block_count")
+    full_attention_layers = dimensions.get("full_attention_layers")
+    kv_heads = dimensions.get("kv_heads") or metadata.get("attention_head_count_kv")
+    query_heads = dimensions.get("attention_heads") or metadata.get("attention_head_count")
+    head_dimension = dimensions.get("attention_head_dimension") or metadata.get("attention_head_dimension")
+    hybrid = family in {
+        "hybrid_linear_attention", "hybrid_linear_attention_moe",
+        "hybrid_mamba_transformer", "hybrid_mamba_moe",
+    }
+
+    if hybrid:
+        layers = full_attention_layers
+        if not isinstance(layers, int) or isinstance(layers, bool) or layers < 1:
+            return {
+                "bytes_per_token": fallback_bytes_per_token,
+                "precision": str(cache_precision or "f16").lower(),
+                "confidence": "conservative_fallback",
+                "architecture_family": family,
+                "kv_strategy": strategy,
+                "attention_layers": None,
+                "total_layers": block_count,
+                "head_dimension": None,
+                "recurrent_state": "backend_managed_not_included",
+                "reason": "hybrid_attention_layer_map_unavailable",
+            }
+        if not isinstance(head_dimension, int) or isinstance(head_dimension, bool) or head_dimension < 1:
+            return {
+                "bytes_per_token": fallback_bytes_per_token,
+                "precision": str(cache_precision or "f16").lower(),
+                "confidence": "conservative_fallback",
+                "architecture_family": family,
+                "kv_strategy": strategy,
+                "attention_layers": layers,
+                "total_layers": block_count,
+                "head_dimension": None,
+                "recurrent_state": "backend_managed_not_included",
+                "reason": "hybrid_attention_head_dimension_unavailable",
+            }
+    else:
+        layers = block_count
+
+    if not isinstance(layers, int) or isinstance(layers, bool) or layers < 1:
+        layers = None
+    if not isinstance(head_dimension, int) or isinstance(head_dimension, bool) or head_dimension < 1:
+        if not hybrid and isinstance(query_heads, int) and query_heads > 0:
+            embedding = metadata.get("embedding_length")
+            if isinstance(embedding, int) and not isinstance(embedding, bool) and embedding > 0 and embedding % query_heads == 0:
+                head_dimension = embedding // query_heads
+            else:
+                head_dimension = None
+        else:
+            head_dimension = None
+
+    estimator_metadata = {
+        "block_count": layers,
+        "attention_head_count_kv": kv_heads,
+        "attention_head_count": query_heads,
+        "embedding_length": (
+            head_dimension * query_heads
+            if isinstance(head_dimension, int) and isinstance(query_heads, int)
+            else metadata.get("embedding_length")
+        ),
+    }
+    estimate = estimate_kv_bytes_per_token(
+        estimator_metadata,
+        cache_precision=cache_precision,
+        layer_count_override=layers,
+        head_dimension_override=head_dimension,
+        overhead_ratio=overhead_ratio,
+        fallback_bytes_per_token=fallback_bytes_per_token,
+    )
+    return {
+        **estimate,
+        "architecture_family": family,
+        "kv_strategy": strategy,
+        "attention_layers": layers,
+        "total_layers": block_count,
+        "head_dimension": head_dimension,
+        "recurrent_state": "backend_managed_not_included" if hybrid else "not_applicable",
+        "reason": (
+            "full_attention_layers_only_recurrent_state_backend_managed"
+            if hybrid and estimate.get("confidence") == "architecture_metadata"
+            else estimate.get("confidence")
+        ),
+    }
+
+
 def calculate_kv_budget(
     *,
     memory_available_bytes: int,
