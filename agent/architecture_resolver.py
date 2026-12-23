@@ -346,7 +346,7 @@ def resolve_architecture(
         "gguf_header" if header.get("architecture")
         else "ollama_model_info" if info.get("general.architecture")
         else "huggingface_config" if config.get("model_type")
-        else "model_family_metadata" if details.get("family") or model_details_nested.get("family")
+        else "model_family_metadata" if details.get("family") or model_details_nested.get("family") or details.get("architecture")
         else "unknown"
     )
     confidence = "high" if source in {"gguf_header", "ollama_model_info", "huggingface_config"} else (
