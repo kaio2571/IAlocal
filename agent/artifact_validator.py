@@ -528,7 +528,13 @@ def contains_javascript_syntax_error(details: Any) -> bool:
         current = pending.pop()
         inspected += 1
         if isinstance(current, dict):
-            if current.get("code") == "javascript_syntax_error":
+            finding_code = current.get("code")
+            if finding_code == "javascript_syntax_error":
+                return True
+            if (
+                finding_code in {"browser_page_exception", "browser_console_error"}
+                and re.search(r"\\bSyntaxError\\b", str(current.get("detail") or ""), re.IGNORECASE)
+            ):
                 return True
             for key in (
                 "findings", "validation", "repair_validation", "runtime",
