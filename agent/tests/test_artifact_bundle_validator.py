@@ -274,6 +274,33 @@ class ArtifactRepairFeedbackTests(unittest.TestCase):
         self.assertEqual(set(feedback["failed_checks"]), {"html", "runtime"})
         self.assertNotIn("generated source", str(feedback).lower())
 
+    def test_repair_feedback_preserves_full_js_parser_diagnostic_and_detects_nested_failures(self):
+        detail = (
+            "SyntaxError: Identifier 'lastTime' has already been declared. "
+            + ("parser-context " * 70)
+        )
+        report = {
+            "files": [{
+                "filename": "index.html",
+                "findings": [{
+                    "severity": "error",
+                    "code": "javascript_syntax_error",
+                    "detail": detail,
+                }],
+            }],
+        }
+        feedback = artifact_validator.build_artifact_repair_feedback(
+            "chat_artifact_release_gate_failed", report
+        )
+        self.assertEqual(len(feedback["findings"][0]["detail"]), 640)
+        self.assertIn("lastTime", feedback["findings"][0]["detail"])
+        self.assertTrue(artifact_validator.contains_javascript_syntax_error({
+            "repair_validation": report,
+        }))
+        self.assertFalse(artifact_validator.contains_javascript_syntax_error({
+            "findings": [{"severity": "error", "code": "html_document_incomplete"}],
+        }))
+
     def test_repairability_is_allowlisted_and_bounded(self):
         self.assertTrue(artifact_validator.is_artifact_repairable_error(
             "chat_artifact_release_gate_failed"
