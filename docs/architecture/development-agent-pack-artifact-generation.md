@@ -56,7 +56,7 @@ O verificador:
 - serve apenas os arquivos do pacote em uma origem loopback temporária;
 - permite somente essa origem e esquemas locais `data:`, `blob:` e `about:`; bloqueia HTTP/HTTPS externos, WebSockets, popups, service workers, downloads e permissões;
 - limita a origem temporária a 200 requisições e encerra o grupo de processos Chromium/Python no timeout;
-- inicia Chromium com sandbox explicitamente habilitado (`chromium_sandbox=True`) e recusa execução do verificador como root;
+- inicia o canal `chromium` (novo modo headless, usando o binário Chromium completo) com sandbox explicitamente habilitado (`chromium_sandbox=True`) e recusa execução do verificador como root;
 - coleta exceções JavaScript, erros de console e recursos locais que falharam;
 - para calculadoras, exige controles acessíveis e testa soma, subtração, multiplicação, divisão normal e divisão por zero;
 - remove o diretório temporário ao terminar.
