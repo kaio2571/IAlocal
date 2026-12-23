@@ -384,6 +384,6 @@ assert.ok(environmentManifest.agent_support_files.includes("install-artifact-bro
 assert.ok(environmentManifest.agent_version === "0.31.79");
 assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.79"'));
 assert.equal(agentVersion, "0.31.79");
-assert.equal(environmentManifest.manifest_version, "1.0.89");
+assert.equal(environmentManifest.manifest_version, "1.0.90");
 
 console.log("Structured file generation frontend contract tests passed.");
