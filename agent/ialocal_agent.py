@@ -1534,7 +1534,9 @@ def ollama_attachment_context_window(
     except ValueError:
         return fallback
 
-    profile = model_show if isinstance(model_show, dict) else _ollama_model_show(model)
+    profile = model_show if isinstance(model_show, dict) else (
+        None if isinstance(model_details, dict) else _ollama_model_show(model)
+    )
     if not isinstance(profile, dict):
         return fallback
     model_info = profile.get("model_info")
@@ -2111,7 +2113,15 @@ def ollama_chat(
         (item for item in available_models if str(item.get("name") or "") == model),
         {},
     )
+    # Fetch full model metadata only when context planning or Think needs it.
+    # The same /api/show payload is reused by both paths; explicit caller context
+    # avoids an unnecessary metadata round-trip.
+    needs_model_show = think is not None or options is None or (
+        isinstance(options, dict) and "num_ctx" not in options
+    )
+    model_show = _ollama_model_show(model) if needs_model_show else None
     architecture_profile = architecture_resolver.resolve_architecture(
+        ollama_show=model_show,
         model_details=selected_model_metadata,
         task_hint="text-generation",
     )
@@ -2138,7 +2148,7 @@ def ollama_chat(
         "keep_alive": keep_alive,
     }
     if think is not None:
-        effective_think = _ollama_think_parameter(model, think)
+        effective_think = _ollama_think_parameter(model, think, metadata=model_show)
         if effective_think is not None:
             request_body["think"] = effective_think
     if normalized_tools is not None:
@@ -2151,9 +2161,15 @@ def ollama_chat(
         raise ValueError("invalid_options")
     # Normal chat uses an explicit bounded context/output budget.
     profile_output = int(think_profile["output_tokens"]) if think is True else None
+    planned_context = (
+        ollama_attachment_context_window(
+            model, model_show=model_show, model_details=selected_model_metadata
+        )
+        if needs_model_show else adaptive_token_manager.DEFAULT_CONTEXT_TOKENS
+    )
     if options is None:
         options = adaptive_token_manager.build_generation_options(
-            context_tokens=ollama_attachment_context_window(model),
+            context_tokens=planned_context,
             output_tokens=profile_output,
         )
     else:
@@ -2169,7 +2185,7 @@ def ollama_chat(
             # supplies model-specific context and sampling options.
             generation_overrides["num_predict"] = requested_output
         options = adaptive_token_manager.build_generation_options(
-            context_tokens=options.get("num_ctx"),
+            context_tokens=options.get("num_ctx", planned_context),
             output_tokens=requested_output,
             overrides=generation_overrides,
         )
@@ -2191,6 +2207,11 @@ def ollama_chat(
         context_tokens=options["num_ctx"],
         output_tokens=options["num_predict"],
     )
+    # GPU-first for ordinary Chat as well as the five-specialist pack. Ollama
+    # remains the placement authority and may still use CPU when VRAM is tight.
+    gpu_before = gpu_resource_manager.read_snapshot()
+    for key, value in gpu_resource_manager.ollama_inference_options(gpu_before).items():
+        options.setdefault(key, value)
     request_body["options"] = options
 
     def retry_empty_response(reason: str, thinking_chars: int = 0) -> dict[str, Any]:
@@ -2239,6 +2260,9 @@ def ollama_chat(
         method="POST",
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    gpu_sampler = gpu_resource_manager.TelemetrySampler()
+    gpu_sampler.start()
+    gpu_telemetry: dict[str, Any] = {}
     try:
         with opener.open(request, timeout=timeout) as response:
             if on_chunk is None:
@@ -2351,6 +2375,8 @@ def ollama_chat(
         raise ConnectionError("ollama_connection_failed") from exc
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise RuntimeError("ollama_invalid_response") from exc
+    finally:
+        gpu_telemetry = gpu_sampler.stop()
 
     request_finished_ns = time.perf_counter_ns()
     prompt_eval_count = int(result.get("prompt_eval_count") or 0)
@@ -2397,6 +2423,8 @@ def ollama_chat(
         "kv_cache_strategy": architecture_summary["memory_profile"]["kv_strategy"],
         "execution_backend": execution_path["selected_backend"],
         "execution_path_status": execution_path["status"],
+        "gpu_telemetry": gpu_telemetry,
+        "gpu_first_requested": options.get("num_gpu") == -1,
     }
     if on_chunk is not None:
         on_chunk("", metrics)
