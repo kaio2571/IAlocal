@@ -161,13 +161,13 @@ class ArchitectureResolverTests(unittest.TestCase):
         self.assertEqual(validated["selected_backend"], "llama.cpp")
 
     def test_unknown_architecture_requires_explicit_validation_or_generic_acceptance(self):
-        profile = resolver.resolve_architecture()
+        profile = resolver.resolve_architecture(task_hint="text-generation")
         denied = resolver.plan_execution_path(
             profile,
             task="text_generation",
             backends=[{"id": "custom", "available": True, "tasks": ["text_generation"]}],
         )
-        self.assertEqual(denied["status"], "task_not_declared")
+        self.assertEqual(denied["status"], "no_compatible_backend")
 
     def test_public_summary_is_small_and_json_safe(self):
         profile = resolver.resolve_architecture(
