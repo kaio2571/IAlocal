@@ -178,11 +178,15 @@ document.getElementById("digit").addEventListener("click", () => {
         def fake_runtime(files, *, messages):
             nonlocal runtime_calls
             runtime_calls += 1
+            finding = (
+                "calculator_addition_failed"
+                if runtime_calls == 1 else "calculator_division_by_zero_unsafe"
+            )
             return {
                 "status": "failed",
                 "required": True,
-                "checks": {"calculator_addition_7_plus_8": "failed"},
-                "findings": [{"severity": "error", "code": "calculator_addition_failed"}],
+                "checks": {"calculator_" + str(runtime_calls): "failed"},
+                "findings": [{"severity": "error", "code": finding}],
             }
 
         with self.assertRaises(pack.DevelopmentAgentPackError) as caught:
@@ -199,6 +203,14 @@ document.getElementById("digit").addEventListener("click", () => {
         self.assertIn(
             "artifact_browser_verification_failed",
             {item["code"] for item in caught.exception.details["validation"]["findings"]},
+        )
+        self.assertEqual(
+            caught.exception.details["validation"]["runtime"]["findings"][0]["code"],
+            "calculator_addition_failed",
+        )
+        self.assertEqual(
+            caught.exception.details["repair_validation"]["runtime"]["findings"][0]["code"],
+            "calculator_division_by_zero_unsafe",
         )
 
     def test_missing_browser_verifier_blocks_before_any_repair(self):
