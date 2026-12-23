@@ -141,12 +141,12 @@ def read_snapshot(drm_root: str | Path = "/sys/class/drm") -> dict[str, Any]:
 
 
 def ollama_inference_options(snapshot: dict[str, Any] | None = None) -> dict[str, int]:
-    """Ask Ollama for the maximum GPU layer offload when a GPU is discovered.
+    """Request maximum GPU layer offload when a GPU is detected and thermally safe.
 
     Ollama interprets num_gpu=-1 as the maximum number of layers that fit.
-    It is deliberately not a hard 80% utilization setting: the runtime's
-    current VRAM scheduler remains authoritative and may retain some layers
-    in host RAM when weights/KV/cache do not fit.
+    It is not a target utilization setting. When labelled thermal sensors show
+    a hot GPU, no forced override is added and Ollama's normal scheduler stays
+    authoritative.
     """
     observed = snapshot if isinstance(snapshot, dict) else read_snapshot()
     if observed.get("detected") is not True:
