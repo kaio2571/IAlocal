@@ -235,7 +235,7 @@ assert.ok(agentSource.includes("ollama_single_file_limit_exceeded"));
 assert.ok(agentSource.includes('"required": ["summary", "files"]'));
 assert.ok(agentSource.includes('"required": ["filename", "language", "content"]'));
 assert.ok(agentSource.includes('request_body["format"] = format_schema'));
-assert.ok(agentSource.includes("effective_think = _ollama_think_parameter(model, think)"));
+assert.ok(agentSource.includes("_ollama_think_parameter(model, think, metadata=model_show)"));
 assert.ok(agentSource.includes('request_body["think"] = effective_think'));
 assert.ok(agentSource.includes("def _resolve_ollama_think_parameter"));
 assert.ok(agentSource.includes('route == "/v1/settings/gpu"'));
