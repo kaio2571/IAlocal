@@ -5028,7 +5028,11 @@ class ChatArtifactRepairTests(unittest.TestCase):
         }
         first_failure = RuntimeError("chat_artifact_release_gate_failed")
         first_failure.details = first_report
-        retry_failure = RuntimeError("ollama_invalid_file_json")
+        retry_failure = RuntimeError("chat_artifact_release_gate_failed")
+        retry_failure.details = {
+            "status": "failed",
+            "findings": [{"severity": "error", "code": "javascript_syntax_error"}],
+        }
         with mock.patch.object(agent, "ollama_chat_files", side_effect=[self._generated(), retry_failure]), \
              mock.patch.object(agent, "_validate_chat_file_release", side_effect=first_failure):
             with self.assertRaisesRegex(RuntimeError, "ollama_invalid_file_json") as caught:
@@ -5038,10 +5042,14 @@ class ChatArtifactRepairTests(unittest.TestCase):
                 )
         self.assertTrue(caught.exception.details["repair_attempted"])
         self.assertEqual(caught.exception.details["initial_error"], "chat_artifact_release_gate_failed")
-        self.assertEqual(caught.exception.details["repair_error"], "ollama_invalid_file_json")
+        self.assertEqual(caught.exception.details["repair_error"], "chat_artifact_release_gate_failed")
         self.assertEqual(
             caught.exception.details["validation"]["findings"][0]["code"],
             "calculator_division_by_zero_unsafe",
+        )
+        self.assertEqual(
+            caught.exception.details["repair_validation"]["findings"][0]["code"],
+            "javascript_syntax_error",
         )
 
 
