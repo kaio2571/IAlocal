@@ -63,6 +63,42 @@ class ArchitectureResolverTests(unittest.TestCase):
         )
         self.assertIn("text_generation", profile["supported_tasks"])
 
+    def test_qwen35_4b_uses_reference_topology_when_optional_keys_are_absent(self):
+        profile = resolver.resolve_architecture(
+            ollama_show={
+                "model_info": {
+                    "general.architecture": "qwen3_5",
+                    "qwen3_5.block_count": 32,
+                    "qwen3_5.embedding_length": 2560,
+                    "qwen3_5.attention.head_count": 16,
+                    "qwen3_5.attention.head_count_kv": 4,
+                }
+            }
+        )
+        self.assertEqual(profile["architecture_family"], resolver.FAMILY_LINEAR)
+        self.assertEqual(profile["dimensions"]["full_attention_interval"], 4)
+        self.assertEqual(profile["dimensions"]["full_attention_layers"], 8)
+        self.assertEqual(profile["dimensions"]["linear_attention_layers"], 24)
+        self.assertEqual(profile["dimensions"]["attention_head_dimension"], 256)
+        self.assertEqual(profile["dimensions"]["topology_source"], "qwen3_5_4b_reference_config")
+
+    def test_qwen35_4b_reads_actual_head_dimension_from_ollama_metadata(self):
+        profile = resolver.resolve_architecture(
+            ollama_show={
+                "model_info": {
+                    "general.architecture": "qwen3_5",
+                    "qwen3_5.block_count": 32,
+                    "qwen3_5.full_attention_interval": 4,
+                    "qwen3_5.embedding_length": 2560,
+                    "qwen3_5.attention.head_count": 16,
+                    "qwen3_5.attention.head_count_kv": 4,
+                    "qwen3_5.attention.key_length": 256,
+                }
+            }
+        )
+        self.assertEqual(profile["dimensions"]["attention_head_dimension"], 256)
+        self.assertEqual(profile["dimensions"]["topology_source"], "model_metadata")
+
     def test_nemotron_h_is_hybrid_even_when_optional_attention_counts_are_missing(self):
         profile = resolver.resolve_architecture(
             ollama_show={
