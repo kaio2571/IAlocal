@@ -221,7 +221,7 @@ assert.match(app, /attachmentGateBlocked=hasAttachments&&!attachmentSupportReady
 assert.match(app, /chat_failed:"O Agent encontrou uma falha interna/, "unexpected Agent failures must have a visible explanation");
 assert.match(app, /input\.value=content\|\|effectiveContent/, "attachment-only failed prompts must remain available for retry");
 assert.match(app, /chat-message-error/, "failed sends must leave a visible error in the conversation");
-assert.match(app, /pendingUserMessage=\{role:"user",content:effectiveContent\}/, "the current outgoing message must have a stable reference");
+assert.match(app, /pendingUserMessage=\{id:createChatId\(\),role:"user",content:effectiveContent\}/, "the current outgoing message must have a stable ID for persistent conversation memory");
 assert.match(app, /state\.messages\.lastIndexOf\(pendingUserMessage\)/, "failure recovery must remove only the pending outgoing message");
 assert.match(css, /\.chat-error-bubble/, "failed sends must have a distinct visible error style");
 
