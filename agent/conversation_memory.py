@@ -739,7 +739,10 @@ class ConversationStore:
 class ConversationStreamWriter:
     """Coalesce streamed deltas into bounded SQLite writes, preserving partial output."""
 
-    def __init__(self, store: ConversationStore, conversation_id: str, message_id: str):
+    def __init__(
+        self, store: ConversationStore, conversation_id: str, message_id: str,
+        *, model: str = "",
+    ):
         self.store = store
         self.conversation_id = conversation_id
         self.message_id = message_id
@@ -747,7 +750,7 @@ class ConversationStreamWriter:
         self._pending_chars = 0
         self._total_chars = 0
         self._finished = False
-        self.store.begin_assistant(conversation_id, message_id)
+        self.store.begin_assistant(conversation_id, message_id, model=model)
 
     def push(self, delta: str) -> None:
         if self._finished or not isinstance(delta, str) or not delta:
@@ -813,7 +816,7 @@ class ConversationMemoryManager:
     def begin_response(
         self, conversation_id: str, message_id: str, *, model: str = ""
     ) -> ConversationStreamWriter:
-        writer = ConversationStreamWriter(self.store, conversation_id, message_id)
+        writer = ConversationStreamWriter(self.store, conversation_id, message_id, model=model)
         return writer
 
     @staticmethod

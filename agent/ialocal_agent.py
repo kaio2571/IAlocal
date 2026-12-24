@@ -60,6 +60,7 @@ import adaptive_token_manager
 import adaptive_memory_controller
 import chat_context_budget
 import chat_streaming
+import conversation_memory
 import urllib.parse
 import image_generation
 import image_model_bridge
@@ -82,7 +83,7 @@ import model_runtime_lifecycle
 import launcher_bridge
 import openani_runtime
 
-VERSION = "0.31.80"
+VERSION = "0.31.81"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -6864,6 +6865,37 @@ class AgentHandler(BaseHTTPRequestHandler):
                 if file_generation_pipeline == "invalid_model":
                     emit({"type": "error", "error": "invalid_model"})
                     return
+
+                conversation_manager = None
+                conversation_writer = None
+                conversation_memory_snapshot: dict[str, Any] = {}
+                conversation_id = payload.get("conversation_id")
+                conversation_assistant_id = payload.get("assistant_message_id")
+                if (
+                    not is_files and not is_agent_pack
+                    and isinstance(conversation_id, str) and conversation_id
+                ):
+                    try:
+                        ai_root = Path(os.environ.get(
+                            "IALOCAL_AI_ROOT",
+                            str(Path.home() / ".local" / "share" / "ialocal" / "AI"),
+                        )).expanduser()
+                        conversation_manager = conversation_memory.ConversationMemoryManager(ai_root)
+                        if isinstance(messages, list):
+                            conversation_manager.persist_incoming(
+                                conversation_id, messages, model=str(model or "")
+                            )
+                            conversation_manager.start_indexer()
+                        if not isinstance(conversation_assistant_id, str) or not re.fullmatch(
+                            r"[A-Za-z0-9_-]{1,128}", conversation_assistant_id
+                        ):
+                            conversation_assistant_id = uuid.uuid4().hex
+                    except Exception as exc:
+                        logging.getLogger("ialocal.conversation_memory").warning(
+                            "Conversation persistence unavailable; continuing Chat: %s",
+                            type(exc).__name__,
+                        )
+                        conversation_manager = None
                 if is_llama_cpp and is_files:
                     emit({"type": "error", "error": "llama_file_generation_unsupported"})
                     return
@@ -6975,6 +7007,45 @@ class AgentHandler(BaseHTTPRequestHandler):
                         # Project RAG augments the same prompt; the selected
                         # backend performs the only user-facing Chat generation.
                         messages = adaptive["messages"]
+
+                if conversation_manager is not None:
+                    try:
+                        memory_plan = conversation_manager.prepare_context(
+                            conversation_id, messages
+                        )
+                        messages = memory_plan["messages"]
+                        conversation_memory_snapshot = {
+                            key: memory_plan.get(key)
+                            for key in (
+                                "recent_history_tokens",
+                                "recent_history_message_count",
+                                "dropped_history_messages",
+                                "retrieval_performed",
+                                "retrieval_results",
+                            )
+                        }
+                        retrieval_info = memory_plan.get("retrieval") or {}
+                        conversation_memory_snapshot["retriever"] = retrieval_info.get("retriever")
+                        if memory_plan.get("retrieval_performed"):
+                            count = int(memory_plan.get("retrieval_results") or 0)
+                            emit({
+                                "type": "status",
+                                "phase": "conversation_memory",
+                                "message": (
+                                    "Memória da conversa consultada · "
+                                    + str(count)
+                                    + " registro(s) recuperado(s)."
+                                    if count else
+                                    "Memória da conversa consultada · nenhuma evidência anterior localizada."
+                                ),
+                                "retrieved": count,
+                            })
+                    except Exception as exc:
+                        logging.getLogger("ialocal.conversation_memory").warning(
+                            "Conversation retrieval skipped; continuing with recent context: %s",
+                            type(exc).__name__,
+                        )
+
                 if is_rustingstrata:
                     emit({"type": "status", "phase": "model_ready",
                           "message": "Servidor RustingStrata conectado. Estou organizando o pedido."})
@@ -7127,6 +7198,19 @@ class AgentHandler(BaseHTTPRequestHandler):
                         idle_seconds=(max(180.0, float(think_profile["idle_seconds"])) if is_agent_pack
                                       else float(think_profile["idle_seconds"]) if think else 90.0),
                     )
+                    if conversation_manager is not None:
+                        try:
+                            conversation_writer = conversation_manager.begin_response(
+                                conversation_id,
+                                conversation_assistant_id,
+                                model=str(model or ""),
+                            )
+                        except Exception as exc:
+                            logging.getLogger("ialocal.conversation_memory").warning(
+                                "Assistant transcript writer unavailable: %s", type(exc).__name__
+                            )
+                            conversation_writer = None
+
                     def chunk(delta: str, metadata: dict[str, Any] | None) -> None:
                         if metadata and metadata.get("channel") == "thinking":
                             guard.touch()
@@ -7148,6 +7232,14 @@ class AgentHandler(BaseHTTPRequestHandler):
                             if live_metrics is not None:
                                 emit_metrics(live_metrics, backend_label)
                             guard.feed(delta)
+                            if conversation_writer is not None:
+                                try:
+                                    conversation_writer.push(delta)
+                                except Exception as exc:
+                                    logging.getLogger("ialocal.conversation_memory").warning(
+                                        "Assistant transcript write failed: %s", type(exc).__name__
+                                    )
+                                    conversation_writer = None
                             stream_batcher.push(
                                 "delta", delta,
                                 immediate=bool(metadata and metadata.get("phase") == "first_fragment"),
@@ -7247,6 +7339,20 @@ class AgentHandler(BaseHTTPRequestHandler):
                         result = ollama_chat(model, messages, timeout=think_timeout, think=think, on_chunk=chunk)
                     else:
                         result = ollama_chat(model, messages, options=attachment_options, timeout=think_timeout, think=think, on_chunk=chunk)
+                    if conversation_writer is not None:
+                        try:
+                            final_content = (
+                                result.get("content") if isinstance(result, dict)
+                                and isinstance(result.get("content"), str) else None
+                            )
+                            conversation_writer.finish(final_content, status="completed")
+                            if isinstance(result, dict):
+                                result["conversation_message_id"] = conversation_assistant_id
+                                result["conversation_memory"] = conversation_memory_snapshot
+                        except Exception as exc:
+                            logging.getLogger("ialocal.conversation_memory").warning(
+                                "Assistant transcript finalization failed: %s", type(exc).__name__
+                            )
                     if attachment_context_acquired:
                         _ATTACHMENT_CONTEXT_SEMAPHORE.release()
                         attachment_context_acquired = False
@@ -7379,6 +7485,14 @@ class AgentHandler(BaseHTTPRequestHandler):
                     "detail": type(exc).__name__,
                 })
             finally:
+                if conversation_writer is not None:
+                    try:
+                        conversation_writer.finish(status="interrupted")
+                    except Exception as exc:
+                        logging.getLogger("ialocal.conversation_memory").warning(
+                            "Partial conversation transcript finalization failed: %s",
+                            type(exc).__name__,
+                        )
                 if attachment_context_acquired:
                     _ATTACHMENT_CONTEXT_SEMAPHORE.release()
             return

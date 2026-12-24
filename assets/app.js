@@ -2339,7 +2339,10 @@ function normalizeChatMessages(items){
     .filter(item=>item&&["user","assistant"].includes(item.role)&&typeof item.content==="string")
     .slice(-40)
     .map(item=>{
-      const normalized={role:item.role,content:item.content,model:item.model||"",eval_count:Number(item.eval_count)||0};
+      const normalized={
+        id:typeof item.id==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(item.id)?item.id:createChatId(),
+        role:item.role,content:item.content,model:item.model||"",eval_count:Number(item.eval_count)||0
+      };
       if(Number.isFinite(Number(item.generatedAt))&&Number(item.generatedAt)>0)normalized.generatedAt=Number(item.generatedAt);
       if(Array.isArray(item.activity))normalized.activity=item.activity.filter(step=>step&&typeof step.label==="string").slice(-12).map(step=>({label:step.label,detail:String(step.detail||""),kind:step.kind==="done"?"done":step.kind==="error"?"error":"active"}));
       if(item.role==="user"){
@@ -5620,7 +5623,7 @@ function setupChat(){
     const speechContextPromise=!imageRequested&&autoSpeakEnabled?unlockAutoSpeechContext().catch(()=>null):null;
     let liveSpeech=null,liveSpeechQueued=false,liveSpeechFailedBeforeAudio=false,completedMessage=null,textGenerationCompleted=false,fallbackSpeechStarted=false,pendingUserMessage=null,messageAttachmentReferences=[],attachmentsMovedToMessage=false;
     messagesNode.querySelectorAll(".chat-message-error").forEach(node=>node.remove());
-    pendingUserMessage={role:"user",content:effectiveContent};
+    pendingUserMessage={id:createChatId(),role:"user",content:effectiveContent};
     state.messages.push(pendingUserMessage);
     state.messages=state.messages.slice(-40);
     saveChatState(state);renderMessages();input.value="";
@@ -5975,6 +5978,7 @@ function setupChat(){
         throw new Error(backendLabel+" não concluiu a geração dentro do limite de acompanhamento.");
       }
       const assistant={
+        id:createChatId(),
         role:"assistant",
         content:(imageEditSource?"Imagem editada localmente com ":"Imagem gerada localmente com ")+imageLabel+" via "+backendLabel+".",
         generatedAt:Date.now(),
@@ -6012,12 +6016,12 @@ function setupChat(){
         const requestMessages=state.messages.slice(-39).map(item=>{
           if(item.role==="assistant"&&Array.isArray(item.files)&&item.files.length){
             if(artifactEditRequested){
-              return {role:"assistant",content:item.summary||item.content||"Artefato anterior nesta conversa."};
+              return {id:item.id,role:"assistant",content:item.summary||item.content||"Artefato anterior nesta conversa."};
             }
             const fileContext=item.files.map(file=>"\n\nArquivo anterior: "+file.filename+" ("+file.language+")\n"+"\x60\x60\x60"+(file.language||"")+"\n"+file.content+"\n"+"\x60\x60\x60").join("");
-            return {role:"assistant",content:(item.summary||item.content||"Arquivos gerados anteriormente.")+fileContext};
+            return {id:item.id,role:"assistant",content:(item.summary||item.content||"Arquivos gerados anteriormente.")+fileContext};
           }
-          return {role:item.role,content:item.content};
+          return {id:item.id,role:item.role,content:item.content};
         });
         const requestPayload={model:selected.name,messages:requestMessages,think:thinkEnabled};
         if(artifactEditRequested)requestPayload.artifact_context=artifactEditContext;
@@ -6114,6 +6118,7 @@ function setupChat(){
         if(files.length!==result.files.length)throw new Error("Um dos arquivos retornados veio sem conteúdo.");
         setCognitiveStatus("Validando arquivos","Conferindo a estrutura e os resultados da validação estática.","active");
         const assistant={
+          id:createChatId(),
           role:"assistant",
           content:result.summary||String(files.length)+(artifactEditRequested?" arquivo(s) atualizado(s).":" arquivo(s) gerado(s)."),
           summary:result.summary||"",
@@ -6290,13 +6295,17 @@ function setupChat(){
           if(item.role==="assistant"&&Array.isArray(item.files)&&item.files.length){
             const fence="\x60\x60\x60";
             const fileContext=item.files.map(file=>"\n\nArquivo anterior: "+file.filename+" ("+file.language+")\n"+fence+(file.language||"")+"\n"+file.content+"\n"+fence).join("");
-            return {role:"assistant",content:String(item.content||item.summary||"Arquivos gerados anteriormente.")+fileContext};
+            return {id:item.id,role:"assistant",content:String(item.content||item.summary||"Arquivos gerados anteriormente.")+fileContext};
           }
-          return {role:item.role,content:String(item.content||"")};
+          return {id:item.id,role:item.role,content:String(item.content||"")};
         });
         const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...conversationMessages];
         const attachmentReferences=normalizeChatAttachmentReferences(pendingUserMessage?.attachments);
-        const requestPayload={model:selected.name,messages:conversation,think:thinkEnabled,conversation_id:activeConversation.id};
+        const assistantMessageId=createChatId();
+        const requestPayload={
+          model:selected.name,messages:conversation,think:thinkEnabled,
+          conversation_id:activeConversation.id,assistant_message_id:assistantMessageId
+        };
         if(attachmentReferences.length){
           requestPayload.attachments=attachmentReferences.map(item=>item.id);
         }
@@ -6506,6 +6515,7 @@ function setupChat(){
         if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
         const markdownArtifacts=codeBlockRequested?extractChatCodeArtifacts(result.content):[];
         const assistantMessage={
+          id:result.conversation_message_id||assistantMessageId,
           role:"assistant",
           content:result.content,
           thinking:result.thinking||"",
