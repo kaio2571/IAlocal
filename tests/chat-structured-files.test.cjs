@@ -372,18 +372,24 @@ assert.ok(artifactValidatorSource.includes("css_syntax_or_structure_invalid"));
 assert.ok(artifactValidatorSource.includes("artifact_placeholder_or_instruction"));
 assert.ok(artifactValidatorSource.includes("def prefers_single_html_output("));
 assert.ok(artifactValidatorSource.includes("def artifact_validation_is_acceptable("));
+assert.ok(artifactValidatorSource.includes("def contains_javascript_syntax_error("),
+  "a second repair is permitted only for repeated JavaScript parser failures");
+assert.ok(artifactValidatorSource.includes("[:640]"),
+  "repair feedback must retain actionable parser diagnostics");
 assert.ok(artifactValidatorSource.includes("single_html_contract_violated"));
 assert.ok(agentSource.includes("artifact_runtime_verifier.verify_artifact_bundle("));
 assert.ok(agentSource.includes("chat_artifact_browser_verifier_unavailable"));
+assert.ok(agentSource.includes("max_generation_attempts = ("),
+  "single-model artifact repair must bound a second syntax-only retry");
 assert.ok(developmentPackSource.includes("runtime_verifier=runtime_verifier"));
 assert.ok(developmentPackSource.includes("merge_runtime_report"));
 assert.ok(artifactRuntimeSource.includes("def runtime_verification_required("));
 assert.ok(artifactRuntimeSource.includes("blockedbyclient"));
 assert.ok(environmentManifest.agent_python_modules.includes("artifact_runtime_verifier.py"));
 assert.ok(environmentManifest.agent_support_files.includes("install-artifact-browser-runtime.sh"));
-assert.ok(environmentManifest.agent_version === "0.31.79");
-assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.79"'));
-assert.equal(agentVersion, "0.31.79");
-assert.equal(environmentManifest.manifest_version, "1.0.90");
+assert.ok(environmentManifest.agent_version === "0.31.80");
+assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.80"'));
+assert.equal(agentVersion, "0.31.80");
+assert.equal(environmentManifest.manifest_version, "1.0.91");
 
 console.log("Structured file generation frontend contract tests passed.");

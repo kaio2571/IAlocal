@@ -520,6 +520,34 @@ def is_artifact_repairable_error(error_code: Any) -> bool:
     return isinstance(error_code, str) and error_code in ARTIFACT_REPAIRABLE_ERROR_CODES
 
 
+def contains_javascript_syntax_error(details: Any) -> bool:
+    """Detect parser failures in bounded validation reports, including nested retries."""
+    pending: list[Any] = [details]
+    inspected = 0
+    while pending and inspected < 512:
+        current = pending.pop()
+        inspected += 1
+        if isinstance(current, dict):
+            finding_code = current.get("code")
+            if finding_code == "javascript_syntax_error":
+                return True
+            if (
+                finding_code in {"browser_page_exception", "browser_console_error"}
+                and re.search(r"\bSyntaxError\b", str(current.get("detail") or ""), re.IGNORECASE)
+            ):
+                return True
+            for key in (
+                "findings", "validation", "repair_validation", "runtime",
+                "files", "repair_history",
+            ):
+                nested = current.get(key)
+                if isinstance(nested, (dict, list)):
+                    pending.append(nested)
+        elif isinstance(current, list):
+            pending.extend(current[:128])
+    return False
+
+
 def build_artifact_repair_feedback(error_code: Any, details: Any) -> dict[str, Any]:
     """Normalize validator evidence into small, safe feedback for one repair attempt.
 
@@ -537,7 +565,7 @@ def build_artifact_repair_feedback(error_code: Any, details: Any) -> dict[str, A
             return
         finding_code = re.sub(r"[^a-zA-Z0-9_.-]", "_", str(item.get("code") or code))[:120]
         filename = re.sub(r"[\x00-\x1f]", " ", str(item.get("filename") or fallback_filename))[:100]
-        detail = " ".join(str(item.get("detail") or "").split())[:240]
+        detail = " ".join(str(item.get("detail") or "").split())[:640]
         key = (finding_code, filename, detail)
         if key in seen or len(findings) >= 24:
             return
