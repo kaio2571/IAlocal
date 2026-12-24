@@ -6023,7 +6023,11 @@ function setupChat(){
           }
           return {id:item.id,role:item.role,content:item.content};
         });
-        const requestPayload={model:selected.name,messages:requestMessages,think:thinkEnabled};
+        const assistantMessageId=createChatId();
+        const requestPayload={
+          model:selected.name,messages:requestMessages,think:thinkEnabled,
+          conversation_id:activeConversation.id,assistant_message_id:assistantMessageId
+        };
         if(artifactEditRequested)requestPayload.artifact_context=artifactEditContext;
         const response=await fetch(CHAT_FILES_STREAM_URL,{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
@@ -6118,7 +6122,7 @@ function setupChat(){
         if(files.length!==result.files.length)throw new Error("Um dos arquivos retornados veio sem conteúdo.");
         setCognitiveStatus("Validando arquivos","Conferindo a estrutura e os resultados da validação estática.","active");
         const assistant={
-          id:createChatId(),
+          id:result.conversation_message_id||assistantMessageId,
           role:"assistant",
           content:result.summary||String(files.length)+(artifactEditRequested?" arquivo(s) atualizado(s).":" arquivo(s) gerado(s)."),
           summary:result.summary||"",

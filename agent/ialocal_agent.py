@@ -6871,10 +6871,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 conversation_memory_snapshot: dict[str, Any] = {}
                 conversation_id = payload.get("conversation_id")
                 conversation_assistant_id = payload.get("assistant_message_id")
-                if (
-                    not is_files and not is_agent_pack
-                    and isinstance(conversation_id, str) and conversation_id
-                ):
+                if isinstance(conversation_id, str) and conversation_id:
                     try:
                         ai_root = Path(os.environ.get(
                             "IALOCAL_AI_ROOT",
@@ -7345,6 +7342,21 @@ class AgentHandler(BaseHTTPRequestHandler):
                                 result.get("content") if isinstance(result, dict)
                                 and isinstance(result.get("content"), str) else None
                             )
+                            if (
+                                is_files and isinstance(result, dict)
+                                and isinstance(result.get("files"), list)
+                            ):
+                                archived_parts = [str(result.get("summary") or "Arquivos gerados.")]
+                                for file_record in result["files"][:12]:
+                                    if not isinstance(file_record, dict):
+                                        continue
+                                    filename = str(file_record.get("filename") or "arquivo")
+                                    content = file_record.get("content")
+                                    if isinstance(content, str) and content:
+                                        archived_parts.append(
+                                            "Arquivo: " + filename + "\n" + content
+                                        )
+                                final_content = "\n\n".join(archived_parts)
                             conversation_writer.finish(final_content, status="completed")
                             if isinstance(result, dict):
                                 result["conversation_message_id"] = conversation_assistant_id
