@@ -6845,6 +6845,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 emit_metrics(metadata, "Ollama")
 
             attachment_context_acquired = False
+            conversation_manager = None
+            conversation_writer = None
             try:
                 if emit_invalid:
                     emit({"type": "error", "error": "invalid_think_mode"})
@@ -6866,8 +6868,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                     emit({"type": "error", "error": "invalid_model"})
                     return
 
-                conversation_manager = None
-                conversation_writer = None
                 conversation_memory_snapshot: dict[str, Any] = {}
                 conversation_id = payload.get("conversation_id")
                 conversation_assistant_id = payload.get("assistant_message_id")
@@ -6885,7 +6885,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                             conversation_manager.persist_incoming(
                                 conversation_id, messages, model=str(model or "")
                             )
-                            conversation_manager.start_indexer()
                         if not isinstance(conversation_assistant_id, str) or not re.fullmatch(
                             r"[A-Za-z0-9_-]{1,128}", conversation_assistant_id
                         ):
@@ -7212,6 +7211,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                             conversation_writer = None
 
                     def chunk(delta: str, metadata: dict[str, Any] | None) -> None:
+                        nonlocal conversation_writer
                         if metadata and metadata.get("channel") == "thinking":
                             guard.touch()
                             if metadata.get("phase") == "first_activity":
@@ -7491,6 +7491,14 @@ class AgentHandler(BaseHTTPRequestHandler):
                     except Exception as exc:
                         logging.getLogger("ialocal.conversation_memory").warning(
                             "Partial conversation transcript finalization failed: %s",
+                            type(exc).__name__,
+                        )
+                if conversation_manager is not None:
+                    try:
+                        conversation_manager.start_indexer()
+                    except Exception as exc:
+                        logging.getLogger("ialocal.conversation_memory").warning(
+                            "Conversation embedding worker could not start: %s",
                             type(exc).__name__,
                         )
                 if attachment_context_acquired:

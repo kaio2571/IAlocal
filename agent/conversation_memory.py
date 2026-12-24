@@ -41,7 +41,7 @@ _QUERY_TOKEN_RE = re.compile(r"[A-Za-z0-9_./-]{2,}")
 _MEMORY_REFERENCE_RE = re.compile(
     r"\b(?:"
     r"lembra|lembrar|lembre|recorda|recordar|"
-    r"qual foi|qual era|como foi mesmo|como ficou|"
+    r"qual foi mesmo|qual era mesmo|qual foi (?:aquela|aquele)|qual era (?:aquela|aquele)|como foi mesmo|como ficou|"
     r"o que decidimos|o que combinamos|o que definimos|"
     r"na conversa anterior|em outra conversa|conversa passada|"
     r"hist[oó]rico anterior|mensagem anterior|"
@@ -979,6 +979,8 @@ class ConversationMemoryManager:
 
 def _index_worker_loop(ai_root: str, worker_key: str) -> None:
     """Retry pending embeddings without competing with an active generation lease."""
+    # Give a queued follow-up chat request priority over background embedding work.
+    time.sleep(3.0)
     store: ConversationStore | None = None
     client: Any | None = None
     model = os.environ.get(
