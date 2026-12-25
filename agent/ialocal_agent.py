@@ -83,7 +83,7 @@ import model_runtime_lifecycle
 import launcher_bridge
 import openani_runtime
 
-VERSION = "0.31.82"
+VERSION = "0.31.83"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -6998,10 +6998,14 @@ class AgentHandler(BaseHTTPRequestHandler):
                                 "dropped_history_messages",
                                 "retrieval_performed",
                                 "retrieval_results",
+                                "retrieval_ms",
                             )
                         }
                         retrieval_info = memory_plan.get("retrieval") or {}
-                        conversation_memory_snapshot["retriever"] = retrieval_info.get("retriever")
+                        for key in (
+                            "retriever", "candidate_count", "query_count", "fusion", "reranker"
+                        ):
+                            conversation_memory_snapshot[key] = retrieval_info.get(key)
                         if memory_plan.get("retrieval_performed"):
                             count = int(memory_plan.get("retrieval_results") or 0)
                             emit({
@@ -7015,6 +7019,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                                     "Memória da conversa consultada · nenhuma evidência anterior localizada."
                                 ),
                                 "retrieved": count,
+                                "retriever": retrieval_info.get("retriever"),
+                                "query_count": retrieval_info.get("query_count"),
+                                "candidate_count": retrieval_info.get("candidate_count"),
+                                "retrieval_ms": memory_plan.get("retrieval_ms"),
+                                "fusion": retrieval_info.get("fusion"),
+                                "reranker": retrieval_info.get("reranker"),
                             })
                     except Exception as exc:
                         logging.getLogger("ialocal.conversation_memory").warning(
