@@ -10496,6 +10496,7 @@ function setupFloatingResourceMonitor(){
   const composer=document.getElementById(page==="agents"?"agentTeamRunForm":"chatForm");
   const workbench=page==="agents"?document.getElementById("agentTeamConsole"):null;
   let hovered=false,focused=false,pinned=false,hoverSuppressed=false,refreshing=false;
+  let hoverOriginRect=null,hoverHandoffRect=null;
   let pollTimer=null,requestController=null,resizeObserver=null;
   const valueNodes=new Map(Array.from(root.querySelectorAll("[data-resource-value]")).map(node=>[node.dataset.resourceValue,node]));
   const detailNodes=new Map(Array.from(root.querySelectorAll("[data-resource-detail]")).map(node=>[node.dataset.resourceDetail,node]));
@@ -10507,6 +10508,40 @@ function setupFloatingResourceMonitor(){
   const fanPercentNodes=Array.from(root.querySelectorAll("[data-resource-fan-percent]"));
   const fanCircumference=2*Math.PI*47;
   const endpoint="http://127.0.0.1:47653/v1/telemetry/resources";
+
+  function pointInsideRect(rect,x,y){
+    return Boolean(rect&&Number.isFinite(x)&&Number.isFinite(y)
+      &&x>=rect.left-1&&x<=rect.right+1&&y>=rect.top-1&&y<=rect.bottom+1);
+  }
+  function unionRects(first,second){
+    if(!first)return second?{...second}:null;
+    if(!second)return {...first};
+    return {
+      left:Math.min(first.left,second.left),
+      top:Math.min(first.top,second.top),
+      right:Math.max(first.right,second.right),
+      bottom:Math.max(first.bottom,second.bottom)
+    };
+  }
+  function clearHoverHandoff(){
+    hoverOriginRect=null;
+    hoverHandoffRect=null;
+  }
+  function handleHoverHandoff(event){
+    if(!hoverHandoffRect||pinned||focused||event.pointerType==="touch")return;
+    const currentRect=root.getBoundingClientRect();
+    hoverHandoffRect=unionRects(hoverHandoffRect,currentRect);
+    if(pointInsideRect(currentRect,event.clientX,event.clientY)){
+      clearHoverHandoff();
+      hovered=true;
+      return;
+    }
+    if(pointInsideRect(hoverHandoffRect,event.clientX,event.clientY))return;
+    clearHoverHandoff();
+    hovered=false;
+    hoverSuppressed=false;
+    syncExpanded();
+  }
 
   function syncDockPosition(){
     const desktopDock=window.matchMedia("(min-width: 1240px)").matches;
@@ -10610,6 +10645,7 @@ function setupFloatingResourceMonitor(){
     if(expanded!==wasExpanded)syncDockPosition();
   }
   function closePanel(){
+    clearHoverHandoff();
     pinned=false;hovered=false;focused=false;
     // Suppress hover only while the pointer is physically inside the panel.
     // Programmatic and keyboard closes must not leave hover disabled forever.
@@ -10619,19 +10655,34 @@ function setupFloatingResourceMonitor(){
   }
   root.addEventListener("pointerenter",event=>{
     if(event.pointerType==="touch"||hoverSuppressed)return;
+    clearHoverHandoff();
+    hoverOriginRect=root.getBoundingClientRect();
     hovered=true;syncExpanded();
   });
-  root.addEventListener("pointerleave",()=>{
+  root.addEventListener("pointerleave",event=>{
+    // Expanding can move the dock away from the stationary pointer to clear
+    // the composer. Treat the old trigger and its new position as one hover
+    // region until the pointer reaches the panel or actually leaves that region.
+    if(event.pointerType!=="touch"&&!pinned&&!focused
+      &&pointInsideRect(hoverOriginRect,event.clientX,event.clientY)){
+      const currentRect=root.getBoundingClientRect();
+      if(!pointInsideRect(currentRect,event.clientX,event.clientY)){
+        hoverHandoffRect=unionRects(hoverOriginRect,currentRect);
+        return;
+      }
+    }
+    clearHoverHandoff();
     hovered=false;hoverSuppressed=false;syncExpanded();
   });
-  root.addEventListener("focusin",()=>{focused=true;syncExpanded();});
+  document.addEventListener("pointermove",handleHoverHandoff,{passive:true});
+  root.addEventListener("focusin",()=>{clearHoverHandoff();focused=true;syncExpanded();});
   root.addEventListener("focusout",event=>{
     if(event.relatedTarget&&root.contains(event.relatedTarget))return;
     focused=false;syncExpanded();
   });
   toggle.addEventListener("click",()=>{
     if(pinned){closePanel();toggle.blur();}
-    else{pinned=true;hoverSuppressed=false;syncExpanded();}
+    else{clearHoverHandoff();pinned=true;hoverSuppressed=false;syncExpanded();}
   });
   root.addEventListener("keydown",event=>{
     if(event.key!=="Escape")return;
@@ -10763,6 +10814,7 @@ function setupFloatingResourceMonitor(){
   window.addEventListener("beforeunload",()=>{
     if(pollTimer!==null)window.clearInterval(pollTimer);
     if(requestController)requestController.abort();
+    document.removeEventListener("pointermove",handleHoverHandoff);
     if(resizeObserver)resizeObserver.disconnect();
     if(workbenchObserver)workbenchObserver.disconnect();
   },{once:true});
