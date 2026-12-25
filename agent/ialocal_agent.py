@@ -6307,7 +6307,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                     moe_cache_cpu_share = payload.get("moe_cache_cpu_share", 0.0)
                     resident_mode = payload.get("resident_mode", False)
                     speculative_mode = payload.get("speculative_mode", "off")
-                    if not isinstance(resident_mode, bool) or speculative_mode not in {"off", "ngram-mod"}:
+                    if (
+                        not isinstance(resident_mode, bool)
+                        or not isinstance(speculative_mode, str)
+                        or speculative_mode not in {"off", "ngram-mod"}
+                    ):
                         self._json(400, {"error": "invalid_resident_mode"})
                         return
                     if (
