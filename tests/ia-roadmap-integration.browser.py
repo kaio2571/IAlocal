@@ -160,7 +160,10 @@ def main() -> int:
         elif method == "GET" and url.path == "/v1/chat/models":
             payload = {
                 "online": True,
-                "models": [{"name": "qwen3:4b", "family": "qwen3", "backend": "ollama", "ready": True}],
+                "models": [
+                    {"name": "qwen3:4b", "family": "qwen3", "backend": "ollama", "ready": True, "size_bytes": 2 * 1024 ** 3},
+                    {"name": "llama3.2:3b", "family": "llama", "backend": "ollama", "ready": True, "size_bytes": 1536 * 1024 ** 2},
+                ],
             }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/agents/team/conversations":
@@ -219,6 +222,7 @@ def main() -> int:
         elif method == "POST" and url.path == "/v1/agents/team/run":
             request_body = request.post_data_json
             assert request_body.get("message"), "Team orchestration must receive one user prompt"
+            assert request_body.get("model") == "llama3.2:3b", "Team orchestration must use the selected shared model"
             assert request_body.get("conversation_id", team_conversation_id) == team_conversation_id
             session = {
                 "schema_version": 1,
@@ -867,6 +871,13 @@ def main() -> int:
             page.set_viewport_size({"width": 1440, "height": 900})
             page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
 
+            model_selector = page.locator("#agentTeamModelSelect")
+            assert model_selector.is_enabled(), "The shared brain selector must be enabled when Ollama models are ready"
+            assert set(model_selector.locator("option").evaluate_all("(nodes) => nodes.map(node => node.value)")) == {
+                "auto", "qwen3:4b", "llama3.2:3b"
+            }, "The selector must list only ready Ollama models plus automatic mode"
+            model_selector.select_option("llama3.2:3b")
+            assert page.evaluate("window.localStorage.getItem('ialocal.agents.shared-model.v1')") == "llama3.2:3b"
             page.locator("#agentTeamTask").fill("Analise a arquitetura e consolide recomendações.")
             page.locator("#agentTeamRunButton").click()
             page.wait_for_function(
