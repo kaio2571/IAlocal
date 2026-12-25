@@ -237,6 +237,31 @@ class OllamaServiceDropinTests(unittest.TestCase):
             path = home / ".config/systemd/user/ollama.service.d" / tuning.DROPIN_NAME
             self.assertFalse(path.exists())
 
+    def test_apply_writes_validated_advanced_profile_options(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary) / "home"
+            home.mkdir()
+            proc = Path(temporary) / "proc"
+            proc.mkdir()
+            self._fake_proc(proc)
+            runner, _calls = self._runner()
+            result = tuning.apply_user_profile(
+                home=home, proc_root=proc, runner=runner,
+                vulkan_snapshot={"available": False, "radv": False},
+                profile_options={
+                    "kv_cache_type": "q4_0",
+                    "num_parallel": 2,
+                    "gpu_overhead_mib": 768,
+                },
+            )
+            path = home / ".config/systemd/user/ollama.service.d" / tuning.DROPIN_NAME
+            content = path.read_text(encoding="utf-8")
+            self.assertIn("OLLAMA_KV_CACHE_TYPE=q4_0", content)
+            self.assertIn("OLLAMA_NUM_PARALLEL=2", content)
+            self.assertIn(f"OLLAMA_GPU_OVERHEAD={768 * 1024 * 1024}", content)
+            self.assertEqual(result["options"]["kv_cache_type"], "q4_0")
+            self.assertEqual(result["options"]["num_parallel"], 2)
+
     def test_apply_refuses_to_overwrite_unmanaged_dropin(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary) / "home"
