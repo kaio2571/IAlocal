@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -47,6 +48,14 @@ if (event.target.id === 'btn-decimal' && display.textContent.includes('.')) retu
 }""",
             },
         ]
+
+    def test_optional_html_validate_is_skipped_when_not_installed(self):
+        with mock.patch.object(artifact_validator.shutil, "which", return_value=None):
+            result = artifact_validator._html5_external_check(
+                "<!doctype html><html><head></head><body>ok</body></html>"
+            )
+        self.assertEqual(result["status"], "skipped")
+        self.assertEqual(result["reason"], "html_validate_unavailable")
 
     def test_rejects_the_uploaded_incomplete_calculator_fragments(self):
         report = artifact_validator.validate_artifact_bundle(self.user_sample())
