@@ -23,6 +23,7 @@ from typing import Any, Callable, Iterable
 
 import attachment_semantic
 import model_runtime_lifecycle
+import rag_reranker
 
 LOGGER = logging.getLogger("ialocal.conversation_memory")
 
@@ -37,6 +38,45 @@ MAX_MESSAGE_CHARS = 4_000_000
 MAX_EMBEDDING_BATCH = 8
 DEFAULT_EMBEDDING_MODEL = attachment_semantic.DEFAULT_EMBEDDING_MODEL
 DEFAULT_CONVERSATION_CALIBRATION_FILENAME = "conversation-relevance-calibration.json"
+DEFAULT_SEMANTIC_THRESHOLD = 0.62
+_CHITCHAT_ABSTAIN_RE = re.compile(
+    r"^\s*(?:oi|ol[aá]|hey|hi|hello|bom dia|boa tarde|boa noite|tudo bem|ok|okay|certo|beleza|valeu|obrigad[oa]|thanks|thank you|sim|n[aã]o|yes|no|blz|tmj)[!?.\s]*$",
+    re.IGNORECASE,
+)
+_MULTILINGUAL_MEMORY_REFERENCE_RE = re.compile(
+    r"\b(?:"
+    r"remember|recall|earlier|previously|last time|before this|"
+    r"what did we|which (?:model|version|config|setting|parameter) did we|"
+    r"we decided|we chose|we configured|we agreed|"
+    r"previous conversation|other conversation|past conversation|"
+    r"recuerdas|anteriormente|que decidimos|en la conversaci[oó]n anterior"
+    r")\b",
+    re.IGNORECASE,
+)
+_PERSONAL_PROJECT_REFERENCE_RE = re.compile(
+    r"\b(?:"
+    r"(?:meu|minha|nosso|nossa)\s+(?:projeto|c[oó]digo|arquitetura|configura[cç][aã]o|m[aá]quina|servidor|setup|modelo|pipeline|reposit[oó]rio|banco)|"
+    r"(?:my|our)\s+(?:project|codebase|architecture|config|configuration|setup|machine|server|repo|repository|pipeline|database)|"
+    r"(?:aquele|aquela|o|a)\s+(?:bug|erro|arquivo|patch|branch|commit)\s+que|"
+    r"(?:that|the)\s+(?:bug|error|file|patch|branch|commit)\s+(?:we|i)"
+    r")\b",
+    re.IGNORECASE,
+)
+_MULTILINGUAL_FOLLOWUP_RE = re.compile(
+    r"^\s*(?:and what about|what about|what changed|how did (?:it|that)|and the (?:value|version|config))\b",
+    re.IGNORECASE,
+)
+
+def compute_rag_token_budget(context_window_tokens: int) -> dict[str, int]:
+    """Scale recent-history and RAG evidence budgets proportionally to model context window."""
+    window = max(2048, int(context_window_tokens))
+    if window <= 4096:
+        return {"recent_history_tokens": 1024, "retrieval_budget_tokens": 512, "retrieval_limit": 4}
+    if window <= 8192:
+        return {"recent_history_tokens": 2048, "retrieval_budget_tokens": 900, "retrieval_limit": 6}
+    if window <= 16384:
+        return {"recent_history_tokens": 4096, "retrieval_budget_tokens": 1800, "retrieval_limit": 8}
+    return {"recent_history_tokens": 6144, "retrieval_budget_tokens": 3072, "retrieval_limit": 10}
 _EMBEDDING_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$")
 _CONVERSATION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _MESSAGE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
@@ -822,6 +862,18 @@ class ConversationStore:
             results.append(item)
             if len(results) >= limit:
                 break
+        rerank_meta: dict[str, Any] = {"reranker": "term_coverage_temporal", "mmr_applied": False, "litm_applied": False}
+        if len(results) > 1:
+            results, rerank_meta = rag_reranker.rerank_pipeline(
+                query,
+                results,
+                limit=limit,
+                lambda_mult=0.72,
+                apply_mmr=True,
+                apply_litm=True,
+                text_key="content",
+                score_key="rerank_score",
+            )
         semantic_used = bool(semantic_ids)
         return {
             "status": "ok" if results else "empty",
@@ -832,7 +884,9 @@ class ConversationStore:
             "candidate_count": len(fused),
             "query_count": len(variants),
             "fusion": "rrf",
-            "reranker": "term_coverage_temporal",
+            "reranker": rerank_meta.get("reranker", "term_coverage_temporal"),
+            "mmr_applied": rerank_meta.get("mmr_applied", False),
+            "litm_applied": rerank_meta.get("litm_applied", False),
         }
 
 
@@ -1034,6 +1088,87 @@ class ConversationStore:
             model, [int(item["chunk_id"]) for item in batch], vectors
         )
 
+    def search_cross_conversation(
+        self,
+        query: str,
+        *,
+        current_conversation_id: str | None = None,
+        limit: int = RETRIEVAL_LIMIT,
+        max_conversations: int = 8,
+        embedding_model: str = DEFAULT_EMBEDDING_MODEL,
+        embedding_client: Any | None = None,
+        embedding_index_key: str | None = None,
+        semantic_threshold: float | None = None,
+        exclude_message_ids: Iterable[str] = (),
+        query_variants: Iterable[str] | None = None,
+    ) -> dict[str, Any]:
+        """Search across recent conversations with current-conversation boost and recency decay."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT conversation_id FROM conversations ORDER BY updated_at DESC LIMIT ?",
+                (max(1, min(int(max_conversations), 24)),),
+            ).fetchall()
+        conv_ids = [str(row["conversation_id"]) for row in rows]
+        if current_conversation_id and current_conversation_id not in conv_ids:
+            conv_ids.insert(0, current_conversation_id)
+
+        combined: list[dict[str, Any]] = []
+        total_lex = 0
+        total_sem = 0
+        for cid in conv_ids:
+            try:
+                res = self.search(
+                    cid,
+                    query,
+                    limit=limit,
+                    embedding_model=embedding_model,
+                    embedding_client=embedding_client,
+                    embedding_index_key=embedding_index_key,
+                    semantic_threshold=semantic_threshold,
+                    exclude_message_ids=exclude_message_ids if cid == current_conversation_id else (),
+                    query_variants=query_variants,
+                )
+            except Exception:
+                continue
+            total_lex += int(res.get("lexical_results") or 0)
+            total_sem += int(res.get("semantic_results") or 0)
+            boost = 0.15 if cid == current_conversation_id else 0.0
+            for item in res.get("results") or []:
+                enriched = dict(item)
+                enriched["conversation_id"] = cid
+                enriched["cross_conversation"] = cid != current_conversation_id
+                enriched["rerank_score"] = float(enriched.get("rerank_score") or 0.0) + boost
+                combined.append(enriched)
+
+        combined.sort(key=lambda it: float(it.get("rerank_score") or 0.0), reverse=True)
+        if len(combined) > 1:
+            selected, rerank_meta = rag_reranker.rerank_pipeline(
+                query,
+                combined,
+                limit=limit,
+                lambda_mult=0.72,
+                apply_mmr=True,
+                apply_litm=True,
+                text_key="content",
+                score_key="rerank_score",
+            )
+        else:
+            selected = combined[:limit]
+            rerank_meta = {"reranker": "term_coverage_temporal", "mmr_applied": False, "litm_applied": False}
+
+        return {
+            "status": "ok" if selected else "empty",
+            "retriever": "hybrid_cross_conversation" if total_sem else "bm25_cross_conversation",
+            "results": selected,
+            "lexical_results": total_lex,
+            "semantic_results": total_sem,
+            "candidate_count": len(combined),
+            "conversations_searched": len(conv_ids),
+            "query_count": len(list(query_variants)) if query_variants else 1,
+            "fusion": "rrf",
+            "reranker": rerank_meta.get("reranker", "term_coverage_temporal"),
+        }
+
     def conversation(self, conversation_id: str) -> dict[str, Any] | None:
         _validate_identifier(conversation_id, "conversation_id", _CONVERSATION_ID_RE)
         with self._connect() as db:
@@ -1159,9 +1294,36 @@ class ConversationMemoryManager:
         )
 
     def _semantic_configuration(self) -> dict[str, Any] | None:
-        """Return semantic settings only when an independently validated threshold exists."""
+        """Return semantic settings from explicit calibration or calibrated default when Ollama is reachable."""
         if not self.calibration_path.is_file():
-            return None
+            if os.environ.get("IALOCAL_SEMANTIC_RETRIEVAL", "1").strip().lower() in {"0", "false", "no", "off"}:
+                return None
+            try:
+                client = self.embedding_client or attachment_semantic.OllamaEmbeddingClient(
+                    self.embedding_model
+                )
+                identity = client.model_identity()
+                default_threshold = float(
+                    os.environ.get("IALOCAL_DEFAULT_SEMANTIC_THRESHOLD", str(DEFAULT_SEMANTIC_THRESHOLD))
+                )
+                cache_material = "\0".join((
+                    self.embedding_model,
+                    str(identity["digest"]),
+                    str(client.embedding_profile),
+                ))
+                index_key = hashlib.sha256(cache_material.encode("utf-8")).hexdigest()
+                return {
+                    "client": client,
+                    "index_key": index_key,
+                    "threshold": max(0.0, min(1.0, default_threshold)),
+                    "model_digest": str(identity["digest"]),
+                }
+            except Exception as exc:
+                LOGGER.debug(
+                    "Conversation semantic retrieval fallback to BM25: %s",
+                    type(exc).__name__,
+                )
+                return None
         try:
             client = self.embedding_client or attachment_semantic.OllamaEmbeddingClient(
                 self.embedding_model
@@ -1208,9 +1370,16 @@ class ConversationMemoryManager:
         latest_user_text: str,
         context_messages: Iterable[dict[str, Any]] = (),
     ) -> bool:
+        """Adaptive-RAG retrieval gate (Jeong et al., NAACL 2024): multilingual, abstains on chitchat."""
         if not isinstance(latest_user_text, str) or not latest_user_text.strip():
             return False
-        if _MEMORY_REFERENCE_RE.search(latest_user_text):
+        if _CHITCHAT_ABSTAIN_RE.match(latest_user_text):
+            return False
+        if (
+            _MEMORY_REFERENCE_RE.search(latest_user_text)
+            or _MULTILINGUAL_MEMORY_REFERENCE_RE.search(latest_user_text)
+            or _PERSONAL_PROJECT_REFERENCE_RE.search(latest_user_text)
+        ):
             return True
         has_prior_context = any(
             isinstance(item, dict)
@@ -1224,6 +1393,7 @@ class ConversationMemoryManager:
             and (
                 _IMPLICIT_MEMORY_REFERENCE_RE.search(latest_user_text)
                 or _CONTEXTUAL_FOLLOWUP_RE.search(latest_user_text)
+                or _MULTILINGUAL_FOLLOWUP_RE.search(latest_user_text)
             )
         )
 
@@ -1233,10 +1403,23 @@ class ConversationMemoryManager:
         conversation_id: str,
         messages: list[dict[str, Any]],
         *,
-        recent_history_tokens: int = RECENT_HISTORY_TOKENS,
-        retrieval_budget_tokens: int = RETRIEVAL_BUDGET_TOKENS,
+        recent_history_tokens: int | None = None,
+        retrieval_budget_tokens: int | None = None,
+        context_window_tokens: int | None = None,
+        include_cross_conversation: bool = True,
     ) -> dict[str, Any]:
         _validate_identifier(conversation_id, "conversation_id", _CONVERSATION_ID_RE)
+        if context_window_tokens is not None:
+            dynamic = compute_rag_token_budget(context_window_tokens)
+            effective_recent = dynamic["recent_history_tokens"] if recent_history_tokens is None else recent_history_tokens
+            effective_retrieval = dynamic["retrieval_budget_tokens"] if retrieval_budget_tokens is None else retrieval_budget_tokens
+            effective_limit = dynamic["retrieval_limit"]
+        else:
+            effective_recent = RECENT_HISTORY_TOKENS if recent_history_tokens is None else recent_history_tokens
+            effective_retrieval = RETRIEVAL_BUDGET_TOKENS if retrieval_budget_tokens is None else retrieval_budget_tokens
+            effective_limit = RETRIEVAL_LIMIT
+        recent_history_tokens = effective_recent
+        retrieval_budget_tokens = effective_retrieval
         if not isinstance(messages, list) or not messages:
             return {"messages": messages, "recent_history_tokens": 0,
                     "retrieval_performed": False, "retrieval_results": 0}
@@ -1295,17 +1478,30 @@ class ConversationMemoryManager:
             )
             semantic_configuration = self._semantic_configuration()
             retrieval_started = time.perf_counter()
-            retrieval = self.store.search(
-                conversation_id,
-                latest_text,
-                limit=RETRIEVAL_LIMIT,
-                embedding_model=self.embedding_model,
-                embedding_client=semantic_configuration["client"] if semantic_configuration else None,
-                embedding_index_key=semantic_configuration["index_key"] if semantic_configuration else None,
-                semantic_threshold=semantic_configuration["threshold"] if semantic_configuration else None,
-                exclude_message_ids=recent_ids,
-                query_variants=query_variants,
-            )
+            if include_cross_conversation:
+                retrieval = self.store.search_cross_conversation(
+                    latest_text,
+                    current_conversation_id=conversation_id,
+                    limit=effective_limit,
+                    embedding_model=self.embedding_model,
+                    embedding_client=semantic_configuration["client"] if semantic_configuration else None,
+                    embedding_index_key=semantic_configuration["index_key"] if semantic_configuration else None,
+                    semantic_threshold=semantic_configuration["threshold"] if semantic_configuration else None,
+                    exclude_message_ids=recent_ids,
+                    query_variants=query_variants,
+                )
+            else:
+                retrieval = self.store.search(
+                    conversation_id,
+                    latest_text,
+                    limit=effective_limit,
+                    embedding_model=self.embedding_model,
+                    embedding_client=semantic_configuration["client"] if semantic_configuration else None,
+                    embedding_index_key=semantic_configuration["index_key"] if semantic_configuration else None,
+                    semantic_threshold=semantic_configuration["threshold"] if semantic_configuration else None,
+                    exclude_message_ids=recent_ids,
+                    query_variants=query_variants,
+                )
             retrieval_ms = max(0.0, (time.perf_counter() - retrieval_started) * 1000.0)
             evidence = self._format_evidence(
                 retrieval.get("results") or [],

@@ -13,6 +13,7 @@ import fcntl
 from contextlib import contextmanager
 import io
 import json
+import artifact_integrity
 import os
 import re
 import shutil
@@ -1323,6 +1324,20 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
         )
         if has_exact_manifest and not _download_plan_complete(destination, plan):
             raise RuntimeError("media_download_artifacts_incomplete")
+        integrity_manifest_info: dict[str, Any] = {}
+        try:
+            manifest_doc = artifact_integrity.write_directory_manifest(
+                destination,
+                source_info={"repo_id": repo_id, "revision": revision},
+            )
+            integrity_manifest_info = {
+                "integrity_manifest": str(destination / artifact_integrity.MANIFEST_FILENAME),
+                "integrity_digest": manifest_doc.get("manifest_digest", ""),
+                "integrity_file_count": int(manifest_doc.get("file_count") or 0),
+                "integrity_verified": True,
+            }
+        except Exception:
+            integrity_manifest_info = {"integrity_verified": False}
         final_bytes = total_bytes or int(state.get("downloaded_bytes") or 0)
         state.update({
             "status": "completed", "stage": "download_complete",
@@ -1331,6 +1346,7 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
             "progress": 100.0, "downloaded_bytes": final_bytes,
             "progress_indeterminate": False, "progress_schema_version": 2,
             "path": str(destination), "completed_at": _now(), "updated_at": _now(),
+            **integrity_manifest_info,
         })
         _write_json(state_path, state)
         return 0

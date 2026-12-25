@@ -11,6 +11,8 @@ import math
 import os
 import re
 import sqlite3
+import rag_chunking
+import rag_reranker
 import stat
 from contextlib import contextmanager
 import threading
@@ -154,48 +156,30 @@ def _chunks(path: str, blob_oid: str, raw: bytes) -> list[dict[str, Any]]:
         content = raw.decode("utf-8-sig", "strict").replace("\r\n", "\n").replace("\r", "\n")
     except UnicodeDecodeError:
         return []
-    lines = content.splitlines()
-    if not lines:
+    if not content.strip():
         return []
+    digest = hashlib.sha256(raw).hexdigest()
+    structured = rag_chunking.chunk_code_or_document(
+        path, content, max_chunk_chars=MAX_CHUNK_CHARS, contextual_headers=True
+    )
     result: list[dict[str, Any]] = []
-    cursor = 0
-    while cursor < len(lines):
-        end = cursor
-        size = 0
-        while end < len(lines):
-            line_size = len(lines[end]) + 1
-            if end > cursor and size + line_size > MAX_CHUNK_CHARS:
-                break
-            if line_size > MAX_CHUNK_CHARS:
-                break
-            size += line_size
-            end += 1
-        if end == cursor:
-            line = lines[cursor]
-            for offset in range(0, len(line), MAX_CHUNK_CHARS):
-                excerpt = line[offset:offset + MAX_CHUNK_CHARS]
-                if excerpt.strip():
-                    terms = Counter(_tokens(excerpt))
-                    result.append({
-                        "path": path, "blob_oid": blob_oid,
-                        "content_sha256": hashlib.sha256(raw).hexdigest(),
-                        "line_start": cursor + 1, "line_end": cursor + 1,
-                        "content": excerpt, "terms_json": json.dumps(terms, sort_keys=True),
-                        "token_count": sum(terms.values()),
-                    })
-            cursor += 1
+    for item in structured:
+        excerpt = str(item.get("content") or "").strip()
+        contextual = str(item.get("contextual_content") or excerpt)
+        if not excerpt:
             continue
-        excerpt = "\n".join(lines[cursor:end]).strip()
-        if excerpt:
-            terms = Counter(_tokens(excerpt))
-            result.append({
-                "path": path, "blob_oid": blob_oid,
-                "content_sha256": hashlib.sha256(raw).hexdigest(),
-                "line_start": cursor + 1, "line_end": end,
-                "content": excerpt, "terms_json": json.dumps(terms, sort_keys=True),
-                "token_count": sum(terms.values()),
-            })
-        cursor = end
+        # Index BM25 terms over Contextual Retrieval header + body (Anthropic 2024)
+        terms = Counter(_tokens(contextual))
+        result.append({
+            "path": path,
+            "blob_oid": blob_oid,
+            "content_sha256": digest,
+            "line_start": int(item["line_start"]),
+            "line_end": int(item["line_end"]),
+            "content": excerpt,
+            "terms_json": json.dumps(terms, sort_keys=True),
+            "token_count": sum(terms.values()),
+        })
     return result
 
 
@@ -866,7 +850,7 @@ class ProjectRagIndex:
         retriever = "bm25_codebase"
         semantic_fallback = None
         semantic_metadata: dict[str, Any] = {}
-        if os.environ.get("IALOCAL_PROJECT_SEMANTIC_RETRIEVAL", "").strip() == "1":
+        if os.environ.get("IALOCAL_PROJECT_SEMANTIC_RETRIEVAL", "1").strip().lower() not in {"0", "false", "no", "off"}:
             try:
                 import project_semantic
                 import retrieval_fusion
@@ -895,6 +879,18 @@ class ProjectRagIndex:
             except Exception as exc:
                 semantic_fallback = getattr(exc, "code", "project_semantic_unavailable")
 
+        rerank_meta: dict[str, Any] = {"reranker": "heuristic", "mmr_applied": False, "litm_applied": False}
+        if len(results) > 1:
+            results, rerank_meta = rag_reranker.rerank_pipeline(
+                query,
+                results,
+                limit=limit,
+                lambda_mult=0.75,
+                apply_mmr=True,
+                apply_litm=True,
+                text_key="content",
+                score_key="fusion_score" if retriever == "hybrid_project" else "score",
+            )
         return {
             **metadata,
             "project_id": project_id,
@@ -902,6 +898,7 @@ class ProjectRagIndex:
             "retriever": retriever,
             "semantic": semantic_metadata,
             "semantic_fallback": semantic_fallback,
+            "reranking": rerank_meta,
             "status": "ok" if results else "no_match",
         }
 

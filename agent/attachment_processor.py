@@ -13,6 +13,7 @@ from typing import Any, Callable
 import attachment_store
 import attachment_intelligence
 import attachment_semantic
+import rag_reranker
 import retrieval_fusion
 import attachment_stream_validation
 import attachment_document_processors
@@ -381,8 +382,8 @@ def _prepare_deep_inspection_context(
         semantic_model_digest = None
         semantic_threshold = None
         semantic_memory_admission = None
-        semantic_enabled = os.environ.get("IALOCAL_SEMANTIC_RETRIEVAL", "").strip().lower() in {
-            "1", "true", "yes", "on",
+        semantic_enabled = os.environ.get("IALOCAL_SEMANTIC_RETRIEVAL", "1").strip().lower() not in {
+            "0", "false", "no", "off",
         }
         if semantic_enabled:
             semantic_model = os.environ.get(
@@ -456,6 +457,17 @@ def _prepare_deep_inspection_context(
                         route_names[payload_route]
                         if isinstance(payload_route, int) and 0 <= payload_route < len(route_names)
                         else "hybrid"
+                    )
+                if len(fused) > 1:
+                    fused, _ = rag_reranker.rerank_pipeline(
+                        query,
+                        fused,
+                        limit=8,
+                        lambda_mult=0.75,
+                        apply_mmr=True,
+                        apply_litm=True,
+                        text_key="content",
+                        score_key="fusion_score",
                     )
                 selected_segments = fused
                 retrieval_method = "hybrid_rrf"

@@ -73,7 +73,15 @@
     "project_semantic.py",
     "vector_ann.py",
     "development_agent_pack.py",
-    "artifact_runtime_verifier.py"
+    "artifact_runtime_verifier.py",
+    "http_router.py",
+    "openai_compat.py",
+    "mcp_server.py",
+    "routes_system.py",
+    "artifact_integrity.py",
+    "rag_reranker.py",
+    "rag_chunking.py",
+    "rag_benchmark.py"
   ],
   "agent_support_files": [
     "configure-gpu-power-permissions.sh",
