@@ -83,7 +83,7 @@ import model_runtime_lifecycle
 import launcher_bridge
 import openani_runtime
 
-VERSION = "0.31.81"
+VERSION = "0.31.82"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -3162,7 +3162,7 @@ def ollama_chat_files_with_repair(
     on_metrics: Callable[[dict[str, Any]], None] | None = None,
     on_repair: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    """Generate and validate files, with a second bounded retry only for repeated JS syntax errors."""
+    """Generate, validate and perform at most two evidence-guided repairs."""
     profile = _active_think_profile(think is True)
     max_seconds = float(profile["max_seconds"]) if think is True else 600.0
     idle_seconds = float(profile["idle_seconds"]) if think is True else 90.0
@@ -3171,11 +3171,10 @@ def ollama_chat_files_with_repair(
     first_error_details: dict[str, Any] = {}
     repair_attempts = 0
     repair_history: list[dict[str, Any]] = []
-    max_generation_attempts = 2  # Initial generation + one repair by default.
+    max_repair_attempts = 2
+    max_generation_attempts = 1 + max_repair_attempts
 
-    for attempt in range(3):
-        if attempt >= max_generation_attempts:
-            break
+    for attempt in range(max_generation_attempts):
         attempt_guard = generation_guard.GenerationGuard(
             max_seconds=max_seconds,
             idle_seconds=idle_seconds,
@@ -3201,72 +3200,56 @@ def ollama_chat_files_with_repair(
                 "attempted": repair_attempts > 0,
                 "attempts": attempt + 1,
                 "repair_attempts": repair_attempts,
-                "max_repair_attempts": max_generation_attempts - 1,
+                "max_repair_attempts": max_repair_attempts,
             }
             return released
         except RuntimeError as exc:
             error_code = str(exc)
-            error_details = getattr(exc, "details", None)
+            raw_details = getattr(exc, "details", None)
+            error_details = raw_details if isinstance(raw_details, dict) else {}
             repairable = artifact_validator.is_artifact_repairable_error(error_code)
 
-            if attempt == 0 and repairable:
+            if attempt == 0:
+                if not repairable:
+                    raise
                 first_error_code = error_code
-                first_error_details = error_details if isinstance(error_details, dict) else {}
-                max_generation_attempts = (
-                    3 if artifact_validator.contains_javascript_syntax_error(first_error_details) else 2
-                )
+                first_error_details = error_details
+            else:
+                repair_history.append({
+                    "attempt": attempt,
+                    "error": error_code,
+                    "diagnostics": artifact_validator.build_artifact_repair_feedback(
+                        error_code, error_details
+                    ),
+                })
+
+            if repairable and attempt < max_generation_attempts - 1:
                 feedback = artifact_validator.build_artifact_repair_feedback(
-                    error_code, first_error_details
+                    error_code, error_details
                 )
-                feedback["repair_attempt"] = 1
-                repair_attempts = 1
+                feedback["repair_attempt"] = attempt + 1
+                feedback["max_repair_attempts"] = max_repair_attempts
+                if attempt > 0:
+                    feedback["previous_attempt"] = (
+                        "A correção anterior foi reprovada na revalidação. Corrija todos os achados atuais, "
+                        "preservando integralmente os requisitos e as funcionalidades solicitadas."
+                    )
+                repair_attempts = attempt + 1
                 if on_repair is not None:
                     on_repair(feedback)
                 continue
 
-            if attempt == 1 and max_generation_attempts == 3 and repairable:
-                current_details = error_details if isinstance(error_details, dict) else {}
-                if artifact_validator.contains_javascript_syntax_error(current_details):
-                    repair_history.append({
-                        "attempt": 1,
-                        "error": error_code,
-                        "diagnostics": artifact_validator.build_artifact_repair_feedback(
-                            error_code, current_details
-                        ),
-                    })
-                    feedback = artifact_validator.build_artifact_repair_feedback(
-                        error_code, current_details
-                    )
-                    feedback["repair_attempt"] = 2
-                    feedback["previous_attempt"] = (
-                        "A primeira correção foi reprovada por outro erro de sintaxe JavaScript. "
-                        "Corrija os achados atuais sem reintroduzir o erro anterior."
-                    )
-                    repair_attempts = 2
-                    if on_repair is not None:
-                        on_repair(feedback)
-                    continue
-
             if attempt > 0 and first_error_code:
-                current_details = error_details if isinstance(error_details, dict) else {}
-                if current_details:
-                    repair_history.append({
-                        "attempt": attempt,
-                        "error": error_code,
-                        "diagnostics": artifact_validator.build_artifact_repair_feedback(
-                            error_code, current_details
-                        ),
-                    })
                 final_details: dict[str, Any] = {
-                    "validation": first_error_details or current_details,
+                    "validation": first_error_details or error_details,
                     "repair_attempted": True,
                     "repair_attempts": repair_attempts,
-                    "max_repair_attempts": max_generation_attempts - 1,
+                    "max_repair_attempts": max_repair_attempts,
                     "initial_error": first_error_code,
                     "repair_error": error_code,
                 }
-                if current_details and current_details != first_error_details:
-                    final_details["repair_validation"] = current_details
+                if error_details and error_details != first_error_details:
+                    final_details["repair_validation"] = error_details
                 if repair_history:
                     final_details["repair_history"] = repair_history
                 wrapped = RuntimeError(error_code)
@@ -3275,9 +3258,6 @@ def ollama_chat_files_with_repair(
             raise
 
     raise RuntimeError("artifact_repair_state_invalid")
-
-
-
 def ollama_chat_file_edits(
     model: str,
     messages: list[dict[str, str]],
@@ -7157,10 +7137,14 @@ class AgentHandler(BaseHTTPRequestHandler):
                             emit({
                                 "type": "status",
                                 "phase": "repairing",
-                                "attempt": 1,
-                                "max_attempts": 1,
+                                "attempt": int(feedback.get("repair_attempt", 1)),
+                                "max_attempts": int(feedback.get("max_repair_attempts", 2)),
                                 "finding_count": len(feedback.get("findings", [])),
-                                "message": "A validação encontrou problemas. O modelo está corrigindo o artefato antes de uma nova verificação.",
+                                "message": (
+                                    f"Correção {int(feedback.get('repair_attempt', 1))}/"
+                                    f"{int(feedback.get('max_repair_attempts', 2))}: "
+                                    "o modelo está corrigindo os achados antes de nova validação."
+                                ),
                             })
                         result = ollama_chat_files_with_repair(
                             model,
@@ -7454,6 +7438,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                            "rustingstrata_invalid_stream", "rustingstrata_file_generation_unsupported",
                            "rustingstrata_attachments_unsupported", "rustingstrata_inference_failed",
                            "chat_artifact_browser_verifier_unavailable", "chat_artifact_single_file_contract_violated",
+                           "ollama_artifact_bundle_validation_failed",
                            "chat_artifact_release_gate_invalid_result",
                            "chat_artifact_release_gate_empty_bundle", "chat_artifact_release_gate_failed",
                            "ollama_response_too_large", "ollama_empty_response", "ollama_stream_incomplete",
