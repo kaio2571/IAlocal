@@ -806,72 +806,47 @@ def main() -> int:
                 page.set_viewport_size({"width": team_width, "height": 900})
                 assert_agents_chat_layout(expect_monitor=True)
             def wait_for_resource_toggle_stable() -> None:
-                page.wait_for_function(
-                    """() => new Promise(resolve => {
-                      const button = document.querySelector("#resourceMonitorToggle");
-                      if (!button) return resolve(false);
-                      let previous = null;
-                      let stableFrames = 0;
-                      const sample = () => {
-                        const box = button.getBoundingClientRect();
-                        const current = [box.x, box.y, box.width, box.height];
-                        if (previous && current.every((value, index) =>
-                          Math.abs(value - previous[index]) < 0.5
-                        )) stableFrames += 1;
-                        else stableFrames = 0;
-                        previous = current;
-                        if (stableFrames >= 4) resolve(true);
-                        else requestAnimationFrame(sample);
-                      };
-                      sample();
-                    })""",
-                    timeout=5000,
-                )
+                # Read geometry through Playwright's protocol instead of
+                # page.wait_for_function, which CSP correctly blocks here.
+                button = page.locator("#resourceMonitorToggle")
+                previous = None
+                stable_samples = 0
+                for _sample in range(40):
+                    box = button.bounding_box()
+                    assert box, "Resource monitor toggle must remain measurable"
+                    current = tuple(round(box[key], 1) for key in ("x", "y", "width", "height"))
+                    if previous and all(abs(value - prior) < 0.5 for value, prior in zip(current, previous)):
+                        stable_samples += 1
+                    else:
+                        stable_samples = 0
+                    if stable_samples >= 3:
+                        return
+                    previous = current
+                    page.wait_for_timeout(20)
+                raise AssertionError("Resource monitor toggle geometry did not stabilize")
 
             for progress_width in (1440, 1024, 960):
                 page.set_viewport_size({"width": progress_width, "height": 900})
-                page.wait_for_function(
-                    "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'side'",
-                    timeout=5000,
-                )
-                page.wait_for_function("""() => {
-                  const dock=document.querySelector("#ialocalResourceMonitor");
-                  if(!dock)return false;
-                  const configured = Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-width")) || 440;
-                  const expected = Math.min(dock.classList.contains("is-expanded") ? 440 : 400, configured);
-                  return Math.abs(dock.getBoundingClientRect().width-expected)<=1;
-                }""", timeout=3000)
-                assert_agents_chat_layout(expect_monitor=True)
-                page.wait_for_function("""() => new Promise(resolve => {
-                  const dock = document.querySelector("#ialocalResourceMonitor");
-                  if (!dock) return resolve(false);
-                  let previous = null;
-                  let stableFrames = 0;
-                  const sample = () => {
-                    const configured = Number.parseFloat(
-                      getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-width")
-                    ) || 440;
-                    const expanded = dock.classList.contains("is-expanded");
-                    const expected = Math.min(expanded ? 440 : 400, configured);
-                    const width = dock.getBoundingClientRect().width;
-                    const widthTransitionActive = dock.getAnimations().some(animation =>
-                      animation.transitionProperty === "width" && animation.playState === "running"
-                    );
-                    const current = [width, expected];
-                    const unchanged = previous && current.every((value, index) =>
-                      Math.abs(value - previous[index]) < 0.5
-                    );
-                    if (!widthTransitionActive && unchanged && Math.abs(width - expected) <= 1) {
-                      stableFrames += 1;
-                    } else {
-                      stableFrames = 0;
-                    }
-                    previous = current;
-                    if (stableFrames >= 4) resolve(true);
-                    else requestAnimationFrame(sample);
+                wait_for_resource_toggle_stable()
+                responsive_dock = page.locator("#ialocalResourceMonitor")
+                responsive_width = responsive_dock.evaluate("""dock => {
+                  const configured = Number.parseFloat(
+                    getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-width")
+                  ) || 440;
+                  const expanded = dock.classList.contains("is-expanded");
+                  return {
+                    placement: dock.dataset.placement,
+                    width: dock.getBoundingClientRect().width,
+                    expectedWidth: Math.min(expanded ? 440 : 400, configured),
                   };
-                  sample();
-                })""", timeout=5000)
+                }""")
+                assert responsive_dock.get_attribute("data-placement") == "side", (
+                    f"Agents resource monitor must retain side placement at {progress_width}px: {responsive_width}"
+                )
+                assert abs(responsive_width["width"] - responsive_width["expectedWidth"]) <= 1, (
+                    f"Agents resource monitor width must stabilize at {progress_width}px: {responsive_width}"
+                )
+                assert_agents_chat_layout(expect_monitor=True)
                 progress_dock_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
                   const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
@@ -898,19 +873,21 @@ def main() -> int:
                 # button. Move into the collapsed pill, wait for the new geometry,
                 # then click the button at its expanded position.
                 page.mouse.move(0, 0)
-                page.wait_for_function(
-                    "document.querySelector('#resourceMonitorToggle')?.getAttribute('aria-expanded') === 'false'",
-                    timeout=5000,
+                page.wait_for_timeout(80)
+                toggle = page.locator("#resourceMonitorToggle")
+                assert toggle.get_attribute("aria-expanded") == "false", (
+                    "The resource monitor must be collapsed before the hover expansion test"
                 )
-                collapsed_toggle = page.locator("#resourceMonitorToggle").bounding_box()
+                collapsed_toggle = toggle.bounding_box()
                 assert collapsed_toggle, "Collapsed resource monitor toggle must be measurable"
                 page.mouse.move(
                     collapsed_toggle["x"] + collapsed_toggle["width"] / 2,
                     collapsed_toggle["y"] + collapsed_toggle["height"] / 2,
                 )
-                page.wait_for_function(
-                    "document.querySelector('#ialocalResourceMonitor')?.classList.contains('is-expanded')",
-                    timeout=5000,
+                page.wait_for_timeout(80)
+                wait_for_resource_toggle_stable()
+                assert "is-expanded" in (page.locator("#ialocalResourceMonitor").get_attribute("class") or ""), (
+                    "Hovering the collapsed resource monitor must expand it"
                 )
                 expanded_toggle = page.locator("#resourceMonitorToggle").bounding_box()
                 assert expanded_toggle, "Expanded resource monitor toggle must be measurable"
@@ -920,16 +897,8 @@ def main() -> int:
                 )
                 page.mouse.move(*expanded_toggle_center)
                 wait_for_resource_toggle_stable()
-                page.wait_for_function("""() => {
-                  const dock=document.querySelector("#ialocalResourceMonitor");
-                  const rail=document.querySelector(".agents-team-progress-rail");
-                  if(!dock||!rail)return false;
-                  const dockBox=dock.getBoundingClientRect();
-                  const railBox=rail.getBoundingClientRect();
-                  const configured = Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-width")) || 440;
-                  const expectedWidth = Math.min(440, configured);
-                  return dockBox.width>=expectedWidth-1 && dockBox.height>100 && railBox.bottom<=dockBox.top-12;
-                }""", timeout=5000)
+                page.wait_for_timeout(80)
+                wait_for_resource_toggle_stable()
                 expanded_progress_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
                   const railBox=document.querySelector(".agents-team-progress-rail").getBoundingClientRect();
@@ -970,9 +939,10 @@ def main() -> int:
                 # This test covers the real hover-expanded state. Leaving the dock
                 # must collapse it and restore the team's full 50vh monitor height.
                 page.mouse.move(0, 0)
-                page.wait_for_function(
-                    "document.querySelector('#ialocalResourceMonitor')?.classList.contains('is-expanded') === false",
-                    timeout=5000,
+                page.wait_for_timeout(80)
+                wait_for_resource_toggle_stable()
+                assert "is-expanded" not in (page.locator("#ialocalResourceMonitor").get_attribute("class") or ""), (
+                    "Leaving the expanded resource monitor must collapse it"
                 )
                 assert_agents_chat_layout(expect_monitor=True)
             page.set_viewport_size({"width": 1440, "height": 900})
