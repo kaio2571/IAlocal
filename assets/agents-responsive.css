@@ -1217,3 +1217,179 @@ body[data-page="agents"] .agents-chat-content .agents-chat-workbench.agents-chat
     justify-content: center;
   }
 }
+
+
+/* Chat parity contract — keep the Agents orchestration UI, use Chat geometry. */
+body[data-page="agents"] .agents-chat-content{
+  width:min(1080px,calc(100% - 48px));
+  max-width:1080px;
+  margin-inline:auto;
+  padding:25px 0 32px;
+}
+body[data-page="agents"] .agents-chat-content:has(.agents-team-monitor-dock:not([hidden])){
+  width:calc(100% - 48px);
+  max-width:1320px;
+}
+body[data-page="agents"] .agents-chat-content .agents-chat-workbench,
+body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress,
+body[data-page="agents"] .agents-chat-content .agents-chat-workbench:not(.has-team-progress){
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-areas:"conversation";
+  grid-auto-columns:minmax(0,0);
+  justify-content:stretch;
+  align-items:start;
+  gap:16px;
+  width:100%;
+  max-width:none;
+  min-width:0;
+  margin:0;
+}
+body[data-page="agents"] .agents-chat-content .agents-main-column{
+  grid-area:conversation;
+  display:flex;
+  flex-direction:column;
+  width:100%;
+  min-width:0;
+}
+body[data-page="agents"] .agents-chat-content .agents-main-column .agents-chat-panel{
+  display:flex;
+  flex-direction:column;
+  width:100%;
+  max-width:none;
+  min-width:0;
+  min-height:580px;
+  height:auto;
+  flex:1 1 auto;
+}
+body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock{
+  grid-area:monitor;
+  position:sticky;
+  top:76px;
+  display:flex;
+  flex-direction:column;
+  width:100%;
+  min-width:0;
+  height:calc(100dvh - 96px);
+  min-height:540px;
+  max-height:900px;
+  overflow:hidden;
+}
+body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock[hidden],
+body[data-page="agents"] #agentTeamChatPanel[hidden],
+body[data-page="agents"] #agentTeamHistoryView[hidden],
+body[data-page="agents"] .agents-team-progress-list[hidden],
+body[data-page="agents"] .agents-team-progress-empty[hidden]{
+  display:none!important;
+}
+body[data-page="agents"] .agents-team-monitor-stage{
+  flex:1 1 auto;
+  min-width:0;
+  min-height:0;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+}
+body[data-page="agents"] .agents-team-progress-list{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:8px;
+  width:100%;
+  min-width:0;
+}
+body[data-page="agents"] .agents-team-progress-item,
+body[data-page="agents"] .agents-team-progress-copy,
+body[data-page="agents"] .agents-team-progress-copy strong,
+body[data-page="agents"] .agents-team-progress-copy small{
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+body[data-page="agents"] .agents-chat-toolbar,
+body[data-page="agents"] .agents-chat-composer-actions{
+  min-width:0;
+  flex-wrap:wrap;
+}
+body[data-page="agents"] .agents-chat-composer{
+  flex:0 0 auto;
+}
+body[data-page="agents"] .agents-chat-composer textarea{
+  width:100%;
+  min-width:0;
+  max-width:100%;
+}
+body[data-page="agents"] .agents-chat-user-message,
+body[data-page="agents"] .agents-chat-user-message .chat-bubble,
+body[data-page="agents"] .agents-chat-assistant-message .chat-bubble,
+body[data-page="agents"] .agents-team-assistant-bubble,
+body[data-page="agents"] .agents-team-output,
+body[data-page="agents"] .agents-team-details-content{
+  min-width:0;
+  max-width:100%;
+  overflow-wrap:anywhere;
+}
+body[data-page="agents"] .agents-team-output pre,
+body[data-page="agents"] .agents-team-details-content pre{
+  max-width:100%;
+  overflow:auto;
+  overscroll-behavior-inline:contain;
+  -webkit-overflow-scrolling:touch;
+}
+@media(min-width:851px){
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress{
+    grid-template-columns:minmax(0,1fr) minmax(300px,min(540px,42%));
+    grid-template-areas:"conversation monitor";
+    align-items:start;
+  }
+  body[data-page="agents"] .agents-chat-content .agents-main-column .agents-chat-panel{
+    min-height:0;
+    height:calc(100dvh - 104px);
+  }
+}
+@media(max-width:1100px){
+  body[data-page="agents"] .agents-chat-content{
+    width:calc(100% - 32px);
+  }
+  body[data-page="agents"] .agents-chat-content:has(.agents-team-monitor-dock:not([hidden])){
+    width:calc(100% - 32px);
+    max-width:none;
+  }
+}
+@media(max-width:850px){
+  body[data-page="agents"] .agents-chat-content{
+    width:calc(100% - 32px);
+    padding:18px 0 26px;
+  }
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress{
+    grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"conversation" "monitor";
+  }
+  body[data-page="agents"] .agents-chat-content .agents-main-column .agents-chat-panel{
+    min-height:540px;
+    height:auto;
+  }
+  body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock{
+    position:relative;
+    top:auto;
+    height:72dvh;
+    min-height:500px;
+    max-height:760px;
+  }
+}
+@media(max-width:560px){
+  body[data-page="agents"] .agents-chat-content,
+  body[data-page="agents"] .agents-chat-content:has(.agents-team-monitor-dock:not([hidden])){
+    width:calc(100% - 24px);
+    padding:18px 0 22px;
+  }
+  body[data-page="agents"] .agents-chat-content .agents-main-column .agents-chat-panel{
+    min-height:500px;
+  }
+  body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock{
+    height:70dvh;
+    min-height:460px;
+  }
+  body[data-page="agents"] .agents-chat-composer{
+    margin:0 8px 9px;
+    padding:8px;
+  }
+}
