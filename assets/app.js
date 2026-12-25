@@ -7805,6 +7805,7 @@ function setupSetupPage(){
     ollamaOptimizationBusy=true;
     if(ollamaOptimizationApply)ollamaOptimizationApply.disabled=true;
     if(ollamaOptimizationRestore)ollamaOptimizationRestore.disabled=true;
+    [ollamaKvCacheType,ollamaNumParallel,ollamaGpuOverhead].forEach(control=>{if(control)control.disabled=true;});
     setNotice(applying?"Aplicando perfil Vulkan/RADV ao Ollama…":"Restaurando as configurações anteriores do Ollama…");
     try{
       const response=await fetch(OLLAMA_OPTIMIZATION_URL+"/"+action,{
@@ -7825,7 +7826,9 @@ function setupSetupPage(){
       }
       await refreshStatus();
       setNotice(applying
-        ?"Perfil aplicado. Confirme no diagnóstico se o processo Ollama já está usando as novas variáveis."
+        ?(data.restart_required
+          ?"Perfil salvo. O Ollama estava inativo; as opções serão usadas na próxima inicialização."
+          :"Perfil aplicado. Confirme no diagnóstico se o processo Ollama já está usando as novas variáveis.")
         :"Perfil removido. As configurações originais do Ollama foram restauradas.");
     }catch(error){
       await refreshStatus();
