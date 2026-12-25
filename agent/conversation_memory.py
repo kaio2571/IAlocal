@@ -689,10 +689,11 @@ class ConversationStore:
             lambda: model_runtime_lifecycle.exclusive_runtime_lease(timeout=1.0)
         )
         with factory():
+            # Match embedding_threshold_calibration._score_judgments exactly:
+            # the calibration tool uses the default document title ("none").
             vectors = selected_client.embed(
                 [item["content"] for item in batch],
                 task="document",
-                title="IAlocal conversation memory",
             )
         return self.save_embeddings(
             model, [int(item["chunk_id"]) for item in batch], vectors
@@ -1017,7 +1018,9 @@ class ConversationMemoryManager:
         return "\n".join(lines).strip()
 
     def start_indexer(self) -> bool:
-        """Start one best-effort process-local worker; pending chunks survive restarts."""
+        """Start one best-effort worker only when semantic retrieval is calibrated."""
+        if not self.calibration_path.is_file():
+            return False
         key = str(self.store.state_root.resolve())
         with _WORKERS_LOCK:
             current = _WORKERS.get(key)

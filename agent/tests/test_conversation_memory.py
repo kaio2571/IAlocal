@@ -14,10 +14,15 @@ class FakeEmbeddingClient:
     model = "fake-embedding"
     embedding_profile = "fake-profile"
 
+    def __init__(self):
+        self.last_document_title = "unset"
+
     def model_identity(self):
         return {"model": self.model, "digest": "a" * 64, "size_bytes": 1024}
 
     def embed(self, texts, *, task="document", title=None):
+        if task == "document":
+            self.last_document_title = title
         vectors = []
         for text in texts:
             lowered = text.lower()
@@ -243,6 +248,22 @@ class ConversationMemoryTests(unittest.TestCase):
             model_digest="a" * 64,
             embedding_profile="fake-profile",
         )
+
+    def test_unindexed_embeddings_use_same_default_prefix_as_calibration_tool(self):
+        client = FakeEmbeddingClient()
+        self.store.persist_messages("conversation-1", [
+            {"id": "old-1", "role": "assistant", "content": "GPU configurada em 65 por cento."}
+        ])
+        self.store.index_pending_embeddings(
+            model="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            client=client,
+            lease_factory=lambda: nullcontext(),
+        )
+        self.assertIsNone(client.last_document_title)
+
+    def test_indexer_does_not_start_without_calibration(self):
+        self.assertFalse(self.manager.calibration_path.exists())
+        self.assertFalse(self.manager.start_indexer())
 
     def test_retrieval_can_exclude_already_active_messages(self):
         self.store.persist_messages("conversation-1", [
