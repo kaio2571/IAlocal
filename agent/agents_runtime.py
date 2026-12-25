@@ -2005,7 +2005,7 @@ class AgentWorkspace:
             raise AgentWorkspaceError("invalid_agent_team_model", 400)
         ready = [
             item for item in available_models
-            if isinstance(item, dict) and item.get("ready") is True and item.get("backend") != "llama.cpp"
+            if isinstance(item, dict) and item.get("ready") is True and item.get("backend") in (None, "ollama")
             and isinstance(item.get("name"), str) and MODEL_RE.fullmatch(item["name"])
         ]
         if not ready:
