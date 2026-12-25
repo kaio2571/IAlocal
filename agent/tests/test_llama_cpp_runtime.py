@@ -544,6 +544,40 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertNotIn('"--moe-cache-mib"', unit)
         self.assertNotIn('"--moe-cache-cpu-share"', unit)
 
+    def test_qwen3next_gpu_runtime_unit_leaves_batch_and_ubatch_to_fit(self):
+        roots = [self.ai_root / "Models"]
+        roots[0].mkdir()
+        model = roots[0] / "Qwen3-Coder-Next-00001-of-00004.gguf"
+        model.write_bytes(b"GGUF-fixture")
+        plan = {
+            "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+            "batch_size": 0,
+            "ubatch_size": 0,
+            "batch_strategy": "llama_cpp_fit",
+            "lazy_mode": "on",
+            "kv_cache_type": "q8_0",
+            "flash_attention": "auto",
+            "runtime_memory_high_bytes": 4 * 1024 ** 3,
+            "runtime_memory_swap_max_bytes": 1024 * 1024 * 1024,
+            "moe_cache_mib": 256,
+            "moe_cache_cpu_share": 0.0,
+        }
+        self.manager._write_runtime_unit(
+            model, roots, 4096, 4, 5 * 1024 ** 3, execution_plan=plan
+        )
+        unit = self.manager.unit_path.read_text(encoding="utf-8")
+        for option in (
+            '"--n-gpu-layers" "4"',
+            '"--fit" "on"',
+            '"--flash-attn" "auto"',
+            '"--cache-type-k" "q8_0"',
+            '"--cache-type-v" "q8_0"',
+            '"--moe-cache-mib" "256"',
+        ):
+            self.assertIn(option, unit)
+        self.assertNotIn('"--batch-size"', unit)
+        self.assertNotIn('"--ubatch-size"', unit)
+
     def test_generic_vulkan_runtime_unit_uses_fit_flash_attention_q8_kv_and_radv(self):
         ai_root = self.home / "AI Workspace"
         ai_root.mkdir()
