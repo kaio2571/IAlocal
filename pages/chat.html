@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Chat</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><link rel="stylesheet" href="../assets/app.css?v=chat-image-reference-edit-0.1.0&llamaRuntime=adaptive-0.9.0&streamCaret=0.1.0&chatImageEdit=0.2.0&liveTokenTelemetry=0.2.0&resourceMonitor=1.0.0&sidebarBrand=geometric-logo-centered-0.3.0&chatModelPicker=0.1.2&chatRuntimePreview=0.1.1&chatCodeCards=0.2.1&chatPreviewComposer=0.1.0&chatHeaderActions=0.2.0">
+<title>IAlocal — Chat</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><link rel="stylesheet" href="../assets/app.css?v=chat-image-reference-edit-0.1.0&llamaRuntime=adaptive-0.9.0&streamCaret=0.1.0&chatImageEdit=0.2.0&liveTokenTelemetry=0.2.0&resourceMonitor=1.0.0&sidebarBrand=geometric-logo-centered-0.3.0&chatModelPicker=0.1.2&chatRuntimePreview=0.1.1&chatCodeCards=0.2.1&chatPreviewComposer=0.1.0&chatHeaderActions=0.2.0&thinkModeMenu=0.1.0">
 <link rel="stylesheet" href="../assets/chat-file-cards.css?v=0.3.0">
 <link rel="stylesheet" href="../assets/avatar/avatar-conversation.css?v=0.4.1">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","@pixiv/three-vrm":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.5.0/lib/three-vrm.module.js"}}</script>
@@ -88,9 +88,40 @@
         <button id="chatAttachmentButton" class="chat-think-toggle chat-attachment-button" type="button" aria-label="Anexar arquivos" title="Anexar arquivos locais" disabled><span class="chat-think-toggle-icon" data-lucide="paperclip"></span><span>Anexar</span></button>
       </div>
       <div class="chat-composer-response-tools" role="group" aria-label="Opções da resposta">
-        <button id="chatThinkToggle" class="chat-think-toggle" type="button" aria-pressed="false" aria-label="Ativar modo Think" title="Ativar modo Think">
-          <span class="chat-think-toggle-icon" data-lucide="brain"></span><span>Think</span>
-        </button>
+        <div id="chatThinkControl" class="chat-think-control">
+          <button id="chatThinkToggle" class="chat-think-toggle chat-think-menu-trigger" type="button"
+            aria-haspopup="true" aria-expanded="false" aria-controls="chatThinkPanel"
+            aria-pressed="false" aria-label="Modo Think desligado. Abrir opções de raciocínio"
+            title="Selecionar o modo de raciocínio">
+            <span class="chat-think-toggle-icon" data-lucide="brain" aria-hidden="true"></span>
+            <span>Think</span>
+            <span id="chatThinkModeLabel" class="chat-think-current-mode">Desligado</span>
+            <span class="chat-think-chevron" data-lucide="chevron-down" aria-hidden="true"></span>
+          </button>
+          <div id="chatThinkPanel" class="chat-think-panel" role="group"
+            aria-label="Nível de raciocínio" hidden>
+            <div class="chat-think-panel-heading">
+              <strong>Modo de raciocínio</strong>
+              <span>Escolha quanto o modelo deve pensar</span>
+            </div>
+            <button class="chat-think-option" type="button" data-think-mode="off" aria-pressed="true">
+              <span class="chat-think-option-copy"><strong>Desligado</strong><small>Resposta direta, sem Think</small></span>
+              <span class="chat-think-option-check" data-lucide="check" aria-hidden="true"></span>
+            </button>
+            <button class="chat-think-option" type="button" data-think-mode="normal" aria-pressed="false">
+              <span class="chat-think-option-copy"><strong>Normal</strong><small>Até 2.048 tokens · 10 min</small></span>
+              <span class="chat-think-option-check" data-lucide="check" aria-hidden="true"></span>
+            </button>
+            <button class="chat-think-option" type="button" data-think-mode="deep" aria-pressed="false">
+              <span class="chat-think-option-copy"><strong>Deep</strong><small>Até 4.096 tokens · 15 min</small></span>
+              <span class="chat-think-option-check" data-lucide="check" aria-hidden="true"></span>
+            </button>
+            <button class="chat-think-option" type="button" data-think-mode="extended" aria-pressed="false">
+              <span class="chat-think-option-copy"><strong>Extended</strong><small>Até 6.144 tokens · 20 min</small></span>
+              <span class="chat-think-option-check" data-lucide="check" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
         <button id="chatAutoSpeakToggle" class="chat-think-toggle chat-auto-speak-toggle" type="button" aria-pressed="false" aria-label="Ativar fala automática" title="Fala automática desligada.">
           <span class="chat-think-toggle-icon" data-lucide="mic"></span><span data-auto-speak-label>Voz desligada</span>
         </button>
@@ -171,6 +202,6 @@
 <script src="../assets/live-speech.js?v=neural-speech-openani-pcm-0.3.0" defer></script>
 <script src="../assets/chat-image-generation.js?v=chat-image-vulkan-native-0.1.0" defer></script>
 <script src="../assets/chat-stream-buffer.js?v=chat-stream-buffer-0.1.0" defer></script>
-<script src="../assets/app.js?v=nanbeige43-catalog-0.1.0&liveTokenTelemetry=0.2.0&imageVulkanEdit=0.1.0&rev=chat-artifact-surgical-edit-0.1.0&chatImageEdit=0.2.0&llamaRuntime=adaptive-0.9.0&chatBackendRouting=0.1.0&chatLatencyMetrics=0.2.0&chatGenerationFeedback=0.1.0&streamFrames=0.1.0&imageSettings=persistent-0.2.0&gpuFan=adaptive-0.1.0&resourceMonitor=1.0.0&modelCatalog=ollama-code-text-0.1.0&rustingStrataChat=0.1.6&chatMarkdownPreview=0.1.2&chatGeneratedLibrary=0.1.0&chatLucideFileActions=0.1.0&chatMessageAttachments=0.1.0&chatModelLifecycle=0.1.0&avatarHeader=0.1.0&avatarGestureControl=0.1.0&developmentAgentPack=0.3.0&artifactGateDiagnostics=0.2.0" defer></script>
+<script src="../assets/app.js?v=nanbeige43-catalog-0.1.0&liveTokenTelemetry=0.2.0&imageVulkanEdit=0.1.0&rev=chat-artifact-surgical-edit-0.1.0&chatImageEdit=0.2.0&llamaRuntime=adaptive-0.9.0&chatBackendRouting=0.1.0&chatLatencyMetrics=0.2.0&chatGenerationFeedback=0.1.0&streamFrames=0.1.0&imageSettings=persistent-0.2.0&gpuFan=adaptive-0.1.0&resourceMonitor=1.0.0&modelCatalog=ollama-code-text-0.1.0&rustingStrataChat=0.1.6&chatMarkdownPreview=0.1.2&chatGeneratedLibrary=0.1.0&chatLucideFileActions=0.1.0&chatMessageAttachments=0.1.0&chatModelLifecycle=0.1.0&avatarHeader=0.1.0&avatarGestureControl=0.1.0&developmentAgentPack=0.3.0&artifactGateDiagnostics=0.2.0&thinkModeMenu=0.1.0" defer></script>
 <script type="module" src="../assets/avatar/avatar-chat.mjs?v=0.11.1"></script>
 </body></html>

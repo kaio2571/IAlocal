@@ -77,6 +77,26 @@ assert.match(html, /class="chat-composer-response-tools" role="group" aria-label
 assert.match(html, /id="chatThinkToggle"/);
 assert.match(html, /id="chatAutoSpeakToggle"/);
 assert.match(html, /id="chatSendButton"/);
+assert.match(html, /id="chatThinkControl"/, "Think must own a compact anchored popover");
+assert.match(html, /id="chatThinkPanel"[^>]*role="group"[^>]*hidden/, "the Think choices must be hidden until the trigger is opened");
+for(const mode of ["off","normal","deep","extended"]){
+  assert.match(html,new RegExp('data-think-mode="'+mode+'"'),"the Think panel must expose the "+mode+" mode");
+}
+assert.match(html, /aria-haspopup="true" aria-expanded="false" aria-controls="chatThinkPanel"/,
+  "the Think trigger must expose its popover state to assistive technology");
+assert.match(html, /id="chatThinkModeLabel"/, "the trigger must show the currently selected Think level");
+assert.match(app, /function selectedThinkMode\(\)/, "the selected profile must reflect the persisted Think preference");
+assert.match(app, /saveLocalPreference\("think_mode",mode\)/, "Normal, Deep and Extended must use the durable local Agent preference");
+assert.match(app, /saveLocalPreference\("chat_think_enabled",false\)/, "the Off option must disable Think without discarding its remembered depth");
+assert.match(app, /closeThinkPanel\(\{restoreFocus:true\}\)/, "Escape must close the popover and restore focus to its trigger");
+assert.match(app, /thinkControl\.contains\(event\.target\)/, "clicking outside the Think control must close the popover");
+assert.match(css, /\.chat-think-panel\[hidden\]\{display:none\}/, "the Think panel must respect the hidden state");
+assert.match(css, /\.chat-think-panel\{position:absolute;right:0;bottom:calc\(100% \+ 9px\)/,
+  "the Think panel must open above its trigger without displacing the composer");
+assert.match(css, /@media\(max-width:1150px\)/, "the Think panel must remain covered by the responsive composer rules");
+assert.match(css, /@media\(max-width:560px\)\{[\s\S]*?\.chat-think-current-mode,\.chat-think-chevron\{display:none\}/,
+  "the Think trigger must stay compact on narrow mobile composers");
+assert.ok(html.includes("thinkModeMenu=0.1.0"), "Chat must cache-bust the Think menu markup and behavior");
 assert.ok(html.includes('accept=".txt,.md,.csv,.json,.docx,.xlsx'),
   "the file picker must advertise DOCX and XLSX support");
 assert.ok(app.includes('const allowed=new Set([".txt",".md",".csv",".json",".docx",".xlsx"'),

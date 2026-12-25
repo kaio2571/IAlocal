@@ -18,7 +18,10 @@ assert.match(app, /if\(!data\.exists\|\|data\.recovered\)/,
   "first connection must create the PC settings file and migrate old browser values");
 assert.match(app, /readPendingLocalSettings\(\)/);
 assert.match(app, /saveLocalPreference\("chat_font_size",size\)/);
-assert.match(app, /saveLocalPreference\("chat_think_enabled",thinkEnabled\)/);
+assert.match(app, /saveLocalPreference\("chat_think_enabled",false\)/,
+  "the Think popover Off option must persist the disabled state");
+assert.match(app, /saveLocalPreference\("chat_think_enabled",true\)/,
+  "Normal, Deep and Extended must enable Think through the persisted Agent setting");
 assert.match(app, /saveLocalPreference\("think_mode",thinkModeSelect\.value\)/,
   "Think profile changes must use the persisted Agent settings contract");
 assert.match(app, /think_mode:"normal"/,
