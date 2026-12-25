@@ -167,6 +167,30 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertTrue(snapshot["spirv_headers"])
         self.assertTrue(snapshot["ready"])
 
+    def test_vulkan_snapshot_recognizes_radv_and_gates_nogttspill_by_mesa_version(self):
+        for mesa_version, supported in (("25.1", False), ("25.2", True)):
+            with self.subTest(mesa_version=mesa_version):
+                def check(name, args, timeout=5.0, max_output=4096, cwd=None):
+                    if name == "vulkaninfo":
+                        return True, "\n".join([
+                            "deviceName = AMD Radeon RX 5700 XT",
+                            "driverID = DRIVER_ID_MESA_RADV",
+                            "driverName = radv",
+                            f"driverInfo = Mesa {mesa_version}.0.0",
+                        ])
+                    return True, "tool present"
+
+                with mock.patch.object(runtime.Path, "is_file", return_value=True), \
+                     mock.patch.object(runtime.ctypes.util, "find_library", return_value="libvulkan.so"), \
+                     mock.patch.object(self.manager, "_check_command", side_effect=check):
+                    snapshot = self.manager._vulkan_snapshot()
+
+                self.assertTrue(snapshot["ready"])
+                self.assertEqual(snapshot["driver_name"], "radv")
+                self.assertEqual(snapshot["mesa_version"], mesa_version)
+                self.assertTrue(snapshot["radv"])
+                self.assertEqual(snapshot["radv_nogttspill_supported"], supported)
+
     def test_build_prerequisites_reject_software_vulkan_device(self):
         with mock.patch.object(self.manager, "_check_command", return_value=(True, "cmake version 3.28.0")), \
              mock.patch.object(self.manager, "_vulkan_snapshot", return_value={
@@ -520,6 +544,68 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertNotIn('"--moe-cache-mib"', unit)
         self.assertNotIn('"--moe-cache-cpu-share"', unit)
 
+    def test_generic_vulkan_runtime_unit_uses_fit_flash_attention_q8_kv_and_radv(self):
+        ai_root = self.home / "AI Workspace"
+        ai_root.mkdir()
+        manager = runtime.LlamaCppRuntimeManager(
+            ai_root=ai_root,
+            environ={**self.environ, "IALOCAL_AI_ROOT": str(ai_root)},
+        )
+        roots = [ai_root / "Models"]
+        roots[0].mkdir()
+        model = roots[0] / "generic.gguf"
+        model.write_bytes(b"GGUF-fixture")
+        plan = {
+            "execution_profile": "generic_gguf_resident",
+            "batch_size": 0,
+            "ubatch_size": 0,
+            "flash_attention": "auto",
+            "kv_cache_type": "q8_0",
+            "radv_perftest": "nogttspill",
+        }
+        manager._write_runtime_unit(
+            model, roots, 4096, 4, 4 * 1024 ** 3, execution_plan=plan
+        )
+        unit = manager.unit_path.read_text(encoding="utf-8")
+        for option in (
+            '"--n-gpu-layers" "4"',
+            '"--flash-attn" "auto"',
+            '"--cache-type-k" "q8_0"',
+            '"--cache-type-v" "q8_0"',
+            '"--fit" "on"',
+        ):
+            self.assertIn(option, unit)
+        self.assertIn('Environment=RADV_PERFTEST="nogttspill"', unit)
+        self.assertNotIn('"--batch-size"', unit)
+        self.assertNotIn('"--ubatch-size"', unit)
+
+    def test_cpu_runtime_unit_does_not_enable_radv_perftest(self):
+        ai_root = self.home / "AI Workspace"
+        ai_root.mkdir()
+        manager = runtime.LlamaCppRuntimeManager(
+            ai_root=ai_root,
+            environ={**self.environ, "IALOCAL_AI_ROOT": str(ai_root)},
+        )
+        roots = [ai_root / "Models"]
+        roots[0].mkdir()
+        model = roots[0] / "generic.gguf"
+        model.write_bytes(b"GGUF-fixture")
+        plan = {
+            "execution_profile": "generic_gguf_resident",
+            "batch_size": 512,
+            "ubatch_size": 128,
+            "flash_attention": "auto",
+            "kv_cache_type": "f16",
+            "radv_perftest": "",
+        }
+        manager._write_runtime_unit(
+            model, roots, 2048, 0, 4 * 1024 ** 3, execution_plan=plan
+        )
+        unit = manager.unit_path.read_text(encoding="utf-8")
+        self.assertNotIn("RADV_PERFTEST", unit)
+        self.assertIn('"--batch-size" "512"', unit)
+        self.assertIn('"--ubatch-size" "128"', unit)
+
     def test_moe_cache_options_are_opt_in_bounded_and_require_gpu_layers(self):
         self.assertEqual(
             self.manager._validate_moe_cache_options(0, 0.0, 0),
@@ -712,9 +798,9 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "total_size_bytes": 100 * 1024 ** 2,
             "header": {
                 "block_count": 32,
-                "embedding_length": 2048,
-                "attention_head_count": 32,
-                "attention_head_count_kv": 40,
+                "embedding_length": 8192,
+                "attention_head_count": 64,
+                "attention_head_count_kv": 32,
             },
         }
         with mock.patch.object(self.manager, "_memory_snapshot", return_value={
@@ -1320,6 +1406,57 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertEqual(result["recommendation"]["gpu_layers"], 4)
         self.assertEqual(result["recommendation"]["moe_cache_mib"], 256)
         self.assertTrue(result["recommendation"]["requires_host_measurement"])
+
+    def test_recommend_profile_uses_maximum_preflight_approved_generic_vulkan_layers(self):
+        def preflight(_path, _roots, *, context_size, gpu_layers, **_kwargs):
+            if gpu_layers == 0:
+                return {
+                    "capacity": {
+                        "status": "pass",
+                        "execution_profile": "generic_gguf_resident",
+                        "context_size": context_size,
+                        "gpu_layers": 0,
+                        "moe_cache_mib": 0,
+                        "moe_cache_cpu_share": 0.0,
+                        "vram_available_bytes": 2 * 1024 ** 3,
+                    },
+                    "prerequisites": {"vulkan_ready": True},
+                }
+            if gpu_layers > 5:
+                raise RuntimeError("llama_insufficient_vram")
+            return {
+                "capacity": {
+                    "status": "pass",
+                    "execution_profile": "generic_gguf_resident",
+                    "context_size": context_size,
+                    "gpu_layers": gpu_layers,
+                    "moe_cache_mib": 0,
+                    "moe_cache_cpu_share": 0.0,
+                    "vram_available_bytes": 2 * 1024 ** 3,
+                    "gpu_memory_required_estimate_bytes": 1024 ** 3,
+                    "batch_size": 0,
+                    "ubatch_size": 0,
+                    "kv_cache_type": "f16",
+                    "flash_attention": "auto",
+                    "radv_perftest": "",
+                },
+                "prerequisites": {"vulkan_ready": True},
+            }
+
+        inspection = {"header": {"architecture": "llama", "block_count": 24}}
+        with mock.patch.object(runtime.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspection), \
+             mock.patch.object(self.manager, "preflight", side_effect=preflight):
+            result = self.manager.recommend_profile(
+                "tiny.gguf", [self.ai_root / "Models"], context_size=2048
+            )
+
+        recommendation = result["recommendation"]
+        self.assertEqual(recommendation["profile_id"], "generic-vulkan-adaptive")
+        self.assertEqual(recommendation["gpu_layers"], 5)
+        self.assertEqual(recommendation["capacity_status"], "pass")
+        self.assertEqual(result["capacity"]["batch_size"], 0)
+        self.assertEqual(result["capacity"]["ubatch_size"], 0)
+        self.assertTrue(recommendation["requires_host_measurement"])
 
     def test_recommend_profile_does_not_hide_non_capacity_configuration_errors(self):
         with mock.patch.object(

@@ -61,6 +61,7 @@ _CHAT_SLOT = threading.BoundedSemaphore(value=1)
 _CHAT_ADMISSION = threading.BoundedSemaphore(value=3)  # one active request plus two queued
 _CHAT_QUEUE_WAIT_SECONDS = 180.0
 SOFTWARE_VULKAN_RE = re.compile(r"llvmpipe|lavapipe|swiftshader|software(?:\s+rasterizer)?", re.I)
+RADV_NOGTTSPILL_MIN_MESA = (25, 2)
 
 
 def _systemd_quote(value: str) -> str:
@@ -243,12 +244,41 @@ class LlamaCppRuntimeManager:
             # default to WorkingDirectory=/home/<user>. If the private state
             # probe cannot be prepared, report Vulkan as unavailable safely.
             spirv_headers_ok = False
+        lines = summary.splitlines()
         devices = [
             line.split("=", 1)[1].strip()[:240]
-            for line in summary.splitlines()
+            for line in lines
             if line.strip().startswith("deviceName") and "=" in line
             and not SOFTWARE_VULKAN_RE.search(line.split("=", 1)[1])
         ]
+        driver_name = next(
+            (line.split("=", 1)[1].strip()[:120] for line in lines
+             if line.strip().startswith("driverName") and "=" in line),
+            "",
+        )
+        driver_info = next(
+            (line.split("=", 1)[1].strip()[:240] for line in lines
+             if line.strip().startswith("driverInfo") and "=" in line),
+            "",
+        )
+        driver_id = next(
+            (line.split("=", 1)[1].strip()[:120] for line in lines
+             if line.strip().startswith("driverID") and "=" in line),
+            "",
+        )
+        mesa_match = re.search(r"\bMesa\s+(\d+)\.(\d+)", driver_info, re.I)
+        mesa_version = (
+            (int(mesa_match.group(1)), int(mesa_match.group(2)))
+            if mesa_match else None
+        )
+        is_radv = (
+            "radv" in driver_name.casefold()
+            or "mesa_radv" in driver_id.casefold()
+            or any("radv" in device.casefold() for device in devices)
+        )
+        nogttspill_supported = bool(
+            is_radv and mesa_version is not None and mesa_version >= RADV_NOGTTSPILL_MIN_MESA
+        )
         return {
             "ready": bool(header and loader and glslc_ok and info_ok and spirv_headers_ok and devices),
             "headers": header,
@@ -257,6 +287,12 @@ class LlamaCppRuntimeManager:
             "vulkaninfo": info_ok,
             "spirv_headers": spirv_headers_ok,
             "devices": devices[:8],
+            "driver_name": driver_name,
+            "driver_info": driver_info,
+            "driver_id": driver_id,
+            "mesa_version": ".".join(str(part) for part in mesa_version) if mesa_version else "",
+            "radv": is_radv,
+            "radv_nogttspill_supported": nogttspill_supported,
         }
 
     def build_prerequisites(self) -> dict[str, Any]:
@@ -304,6 +340,12 @@ class LlamaCppRuntimeManager:
             "backend": backend,
             "vulkan_ready": backend == "vulkan",
             "vulkan_devices": vulkan["devices"],
+            "vulkan_driver_name": vulkan.get("driver_name", ""),
+            "vulkan_driver_info": vulkan.get("driver_info", ""),
+            "vulkan_driver_id": vulkan.get("driver_id", ""),
+            "vulkan_mesa_version": vulkan.get("mesa_version", ""),
+            "vulkan_radv": bool(vulkan.get("radv")),
+            "radv_nogttspill_supported": bool(vulkan.get("radv_nogttspill_supported")),
             "checks": checks,
             "missing": missing,
             "parallelism": BUILD_PARALLELISM,
@@ -642,6 +684,8 @@ class LlamaCppRuntimeManager:
                 "kv_cache": "host_ram_dynamic_budget_40_percent",
                 "batching": "one_active_request_two_waiting_slots",
                 "gpu_offload_layers": state.get("gpu_layers", 0),
+                "kv_cache_type": capacity_preflight.get("kv_cache_type", "f16"),
+                "flash_attention": capacity_preflight.get("flash_attention", "auto"),
                 "moe_gpu_cache_mib": state.get("moe_cache_mib", 0),
                 "moe_cache_cpu_share": state.get("moe_cache_cpu_share", 0.0),
                 "model_loading": "explicit_user_action",
@@ -684,6 +728,16 @@ class LlamaCppRuntimeManager:
             "qwen3next_patch_ready": state.get("build_patch_version") == QWEN3NEXT_PATCH_VERSION,
             "vulkan_devices": prerequisites["vulkan_devices"],
             "vulkan_ready": bool(prerequisites.get("vulkan_ready")),
+            "vulkan_driver_name": prerequisites.get("vulkan_driver_name", ""),
+            "vulkan_driver_info": prerequisites.get("vulkan_driver_info", ""),
+            "vulkan_driver_id": prerequisites.get("vulkan_driver_id", ""),
+            "vulkan_mesa_version": prerequisites.get("vulkan_mesa_version", ""),
+            "vulkan_radv": bool(prerequisites.get("vulkan_radv")),
+            "radv_nogttspill_supported": bool(prerequisites.get("radv_nogttspill_supported")),
+            "radv_nogttspill_enabled": bool(
+                int(capacity_preflight.get("gpu_layers") or 0) > 0
+                and "nogttspill" in str(capacity_preflight.get("radv_perftest") or "").split(",")
+            ),
             "memory": self._memory_snapshot(),
             "kv_cache_ram": kv_cache_ram,
             "can_build": prerequisites["ready"] and systemd and not build_active and not service_active and not server_healthy and not build_unit_conflict,
@@ -1286,6 +1340,16 @@ class LlamaCppRuntimeManager:
             raise ValueError("llama_moe_cache_requires_gpu_layers")
         return moe_cache_mib, cpu_share
 
+    def _radv_perftest_value(self, prerequisites: dict[str, Any], gpu_layers: int) -> str:
+        """Return a narrowly gated RADV_PERFTEST value for this runtime unit."""
+        existing = [
+            item.strip() for item in str(self.environ.get("RADV_PERFTEST") or "").split(",")
+            if item.strip()
+        ]
+        if gpu_layers > 0 and prerequisites.get("radv_nogttspill_supported") is True and "nogttspill" not in existing:
+            existing.append("nogttspill")
+        return ",".join(existing)
+
     def _qwen3next_capacity_plan(
         self, inspection: dict[str, Any], context_size: int, gpu_layers: int,
         prerequisites: dict[str, Any], memory: dict[str, int], vram: dict[str, Any],
@@ -1327,6 +1391,7 @@ class LlamaCppRuntimeManager:
         kv_heads = int(header.get("attention_head_count_kv") or 2)
         head_dimension = 256  # Qwen3-Next gated-attention head dimension.
         full_attention_layers = max(1, block_count // 4)
+        kv_cache_type = "q8_0" if context_size >= 4096 else "f16"
         kv_estimate = adaptive_memory_controller.estimate_kv_bytes_per_token(
             {
                 "block_count": full_attention_layers,
@@ -1334,7 +1399,7 @@ class LlamaCppRuntimeManager:
                 "attention_head_count": 1,
                 "embedding_length": head_dimension,
             },
-            cache_precision="f16",
+            cache_precision=kv_cache_type,
             head_dimension_override=head_dimension,
             overhead_ratio=1.15,
         )
@@ -1413,6 +1478,11 @@ class LlamaCppRuntimeManager:
             "status": "pressure" if pressure else "pass",
             "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
             "execution_mode": "demand_paged_sparse_moe",
+            "batch_size": 128,
+            "ubatch_size": 32,
+            "batch_strategy": "qwen3next_conservative",
+            "flash_attention": "auto",
+            "radv_perftest": self._radv_perftest_value(prerequisites, gpu_layers),
             "model_storage_bytes": total_bytes,
             "mapped_virtual_bytes": total_bytes,
             "parameter_count": total_parameters,
@@ -1428,6 +1498,7 @@ class LlamaCppRuntimeManager:
             "system_ram_required_estimate_bytes": resident_working_set + reserve,
             "system_ram_weight_estimate_bytes": int(active_weights_per_layer_estimate * 1.20),
             "system_ram_kv_estimate_bytes": kv_total_bytes,
+            "kv_cache_type": kv_cache_type,
             "kv_estimated_bytes_per_token": kv_bytes_per_token,
             "system_ram_recurrent_state_estimate_bytes": recurrent_state_estimate,
             "kv_cache_ram_share": KV_CACHE_RAM_SHARE,
@@ -1523,9 +1594,10 @@ class LlamaCppRuntimeManager:
         query_heads = int(header.get("attention_head_count") or 0)
         kv_heads = int(header.get("attention_head_count_kv") or 0)
         kv_estimate_confidence = "metadata"
+        kv_cache_type = "q8_0" if context_size >= 4096 else "f16"
         kv_estimate = adaptive_memory_controller.estimate_kv_bytes_per_token(
             header,
-            cache_precision="f16",
+            cache_precision=kv_cache_type,
             overhead_ratio=1.15,
             fallback_bytes_per_token=131072,
         )
@@ -1570,6 +1642,7 @@ class LlamaCppRuntimeManager:
             "system_ram_weight_estimate_bytes": host_weight_bytes,
             "system_ram_runtime_overhead_estimate_bytes": runtime_overhead_bytes,
             "system_ram_kv_estimate_bytes": kv_host_bytes,
+            "kv_cache_type": kv_cache_type,
             "kv_estimated_bytes_per_token": kv_bytes_per_token,
             "kv_cache_ram_share": KV_CACHE_RAM_SHARE,
             "kv_cache_ram_target_bytes": kv_cache_ram_target_bytes,
@@ -1583,6 +1656,11 @@ class LlamaCppRuntimeManager:
             "vram_available_bytes": int(vram.get("available_bytes") or 0),
             "gpu_memory_required_estimate_bytes": estimated_gpu_bytes,
             "gpu_weight_estimate_bytes": gpu_weight_bytes,
+            "batch_size": 0 if gpu_layers else 512,
+            "ubatch_size": 0 if gpu_layers else 128,
+            "batch_strategy": "llama_cpp_fit" if gpu_layers else "conservative_cpu",
+            "flash_attention": "auto",
+            "radv_perftest": self._radv_perftest_value(prerequisites, gpu_layers),
             "gpu_kv_estimate_bytes": kv_gpu_bytes,
             "kv_cache_offload_enabled": False,
             "gpu_layers": gpu_layers,
@@ -1772,6 +1850,76 @@ class LlamaCppRuntimeManager:
                     + str(exc)[:96] + "); mantido o perfil CPU demand-paged."
                 )
 
+        elif (
+            capacity.get("execution_profile") == "generic_gguf_resident"
+            and capacity.get("status") == "pass"
+            and prerequisites.get("vulkan_ready") is True
+            and int(capacity.get("vram_available_bytes") or 0) > 0
+        ):
+            # Generic GGUF layers are estimated linearly by the existing pre-flight.
+            # Binary search avoids assuming every 8 GB card can hold the complete model.
+            inspection = gguf_inspector.inspect_gguf_sharded_model(first_shard_path, roots)
+            header = inspection.get("header") if isinstance(inspection.get("header"), dict) else {}
+            block_count = int(header.get("block_count") or 0)
+            low, high = 1, block_count
+            best_gpu_candidate: dict[str, Any] | None = None
+            capacity_errors = {
+                "llama_insufficient_vram",
+                "llama_insufficient_system_memory",
+                "llama_memory_budget_below_safe_minimum",
+                "llama_gpu_free_memory_unavailable",
+                "llama_vulkan_gpu_unavailable",
+            }
+            while block_count > 0 and low <= high:
+                candidate_layers = (low + high) // 2
+                try:
+                    gpu_candidate = self.preflight(
+                        first_shard_path, roots,
+                        context_size=int(capacity.get("context_size") or context_size),
+                        gpu_layers=candidate_layers,
+                        moe_cache_mib=0,
+                        moe_cache_cpu_share=0.0,
+                    )
+                except (RuntimeError, ValueError) as exc:
+                    if str(exc) not in capacity_errors:
+                        raise
+                    high = candidate_layers - 1
+                    continue
+                gpu_capacity = (
+                    gpu_candidate.get("capacity")
+                    if isinstance(gpu_candidate.get("capacity"), dict) else {}
+                )
+                gpu_required = int(gpu_capacity.get("gpu_memory_required_estimate_bytes") or 0)
+                gpu_available = int(gpu_capacity.get("vram_available_bytes") or 0)
+                if (
+                    gpu_capacity.get("status") == "pass"
+                    and gpu_required > 0
+                    and gpu_available > 0
+                    and gpu_required <= gpu_available
+                ):
+                    best_gpu_candidate = gpu_candidate
+                    low = candidate_layers + 1
+                else:
+                    high = candidate_layers - 1
+            if best_gpu_candidate is not None:
+                selected = best_gpu_candidate
+                selected_gpu_capacity = (
+                    selected.get("capacity") if isinstance(selected.get("capacity"), dict) else {}
+                )
+                gpu_layer_count = int(selected_gpu_capacity.get("gpu_layers") or 0)
+                profile_id = "generic-vulkan-adaptive"
+                optimization = "capacity-approved-gpu-offload"
+                reason = (
+                    f"Vulkan aprovado pelo pré-flight com {gpu_layer_count}/{block_count} camadas GPU. "
+                    "Batch/ubatch ficam sob --fit on para adaptação do backend; "
+                    "o resultado ainda exige medição física de estabilidade e desempenho."
+                )
+            else:
+                reason = (
+                    "Nenhuma quantidade de camadas Vulkan passou no pré-flight; "
+                    "mantido o perfil CPU conservador."
+                )
+
         selected_capacity = selected.get("capacity") if isinstance(selected.get("capacity"), dict) else {}
         recommendation = {
             "mode": "automatic",
@@ -1827,8 +1975,9 @@ class LlamaCppRuntimeManager:
         )
         if moe_cache_mib and not qwen3next_profile:
             raise RuntimeError("llama_moe_cache_model_unsupported")
-        batch_size = int(profile.get("batch_size") or 128) if qwen3next_profile else 512
-        ubatch_size = int(profile.get("ubatch_size") or 32) if qwen3next_profile else 128
+        batch_size = int(profile.get("batch_size") or (128 if qwen3next_profile else 512))
+        ubatch_size = int(profile.get("ubatch_size") or (32 if qwen3next_profile else 128))
+        use_fit = qwen3next_profile or gpu_layers > 0
         arguments = [
             str(self.server_binary),
             "--model", str(model_path.resolve(strict=True)),
@@ -1838,17 +1987,26 @@ class LlamaCppRuntimeManager:
             "--parallel", "1",
             "--threads", str(max(1, min(8, (os.cpu_count() or 2) // 2))),
             "--threads-batch", str(max(1, min(8, (os.cpu_count() or 2) // 2))),
-            "--batch-size", str(batch_size),
-            "--ubatch-size", str(ubatch_size),
             "--n-gpu-layers", str(gpu_layers),
             "--no-kv-offload",
+            "--flash-attn", str(profile.get("flash_attention") or "auto"),
         ]
+        if int(profile.get("batch_size") or (0 if use_fit else batch_size)) > 0:
+            arguments.extend(["--batch-size", str(batch_size)])
+        if int(profile.get("ubatch_size") or (0 if use_fit else ubatch_size)) > 0:
+            arguments.extend(["--ubatch-size", str(ubatch_size)])
+        kv_cache_type = str(profile.get("kv_cache_type") or "f16").lower()
+        if kv_cache_type != "f16":
+            if kv_cache_type not in {"q8_0"}:
+                raise RuntimeError("llama_kv_cache_type_unsupported")
+            arguments.extend(["--cache-type-k", kv_cache_type, "--cache-type-v", kv_cache_type])
+        if use_fit:
+            arguments.extend(["--fit", "on"])
         if qwen3next_profile:
             arguments.extend([
                 "--load-mode", "mmap",
                 "--lazy-mode", str(profile.get("lazy_mode") or "on"),
                 "--cpu-moe",
-                "--fit", "on",
             ])
             if moe_cache_mib:
                 arguments.extend([
@@ -1882,6 +2040,10 @@ class LlamaCppRuntimeManager:
             ),
             "Environment=HOME=" + _systemd_quote(str(self.home)),
             "Environment=IALOCAL_AI_ROOT=" + _systemd_quote(str(self.ai_root)),
+            *(
+                ["Environment=RADV_PERFTEST=" + _systemd_quote(str(profile.get("radv_perftest")))]
+                if profile.get("radv_perftest") else []
+            ),
             "Restart=on-failure" if resident_mode else "Restart=no",
             "RestartSec=5" if resident_mode else "RestartSec=0",
             "TimeoutStartSec=infinity",
