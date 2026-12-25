@@ -570,6 +570,24 @@ def main() -> int:
             page.locator("#agentTeamRunButton").wait_for(state="visible", timeout=10000)
             assert not page.locator("#agentTeamRunButton").is_disabled(), "Shared chat should enable after automatic bootstrap"
             def assert_agents_chat_layout(expect_monitor: bool = False) -> None:
+                if expect_monitor:
+                    # Viewport changes can briefly retain the previous computed
+                    # dock height while the browser applies responsive styles.
+                    # Wait for the final CSS box before measuring geometry.
+                    page.wait_for_function(
+                        """() => {
+                          const dock=document.querySelector(".agents-team-monitor-dock");
+                          if(!dock||dock.hidden)return false;
+                          const desktop=window.matchMedia("(min-width: 851px)").matches;
+                          const phone=window.matchMedia("(max-width: 560px)").matches;
+                          const target=desktop?window.innerHeight-96:window.innerHeight*(phone?0.70:0.72);
+                          const minimum=desktop?540:(phone?460:500);
+                          const maximum=desktop?900:760;
+                          const expected=Math.min(Math.max(target,minimum),maximum);
+                          return Math.abs(dock.getBoundingClientRect().height-expected)<=2;
+                        }""",
+                        timeout=5000,
+                    )
                 layout = page.locator(".agents-chat-workbench").evaluate(
                     """workbench => {
                       const rect = element => {
@@ -600,50 +618,13 @@ def main() -> int:
                 assert layout["hasProgressClass"] is expect_monitor, (
                     f"Grid must reserve the monitor column only for an actual session: {layout}"
                 )
-                viewport = page.evaluate("""() => {
-                  const dock=document.querySelector(".agents-team-monitor-dock");
-                  const style=dock?getComputedStyle(dock):null;
-                  return {
-                    innerWidth:window.innerWidth,
-                    clientWidth:document.documentElement.clientWidth,
-                    innerHeight:window.innerHeight,
-                    desktop:window.matchMedia("(min-width: 851px)").matches,
-                    phone:window.matchMedia("(max-width: 560px)").matches,
-                    dockHeight:style?.height??null,
-                    dockMaxHeight:style?.maxHeight??null,
-                    dockPosition:style?.position??null,
-                    dockTransform:style?.transform??null,
-                    dockInlineStyle:dock?.getAttribute("style")??null,
-                    inlineHeight:dock?.style.height??null,
-                    inlineHeightPriority:dock?.style.getPropertyPriority("height")??null,
-                    inlineMaxHeight:dock?.style.maxHeight??null,
-                    blockSize:style?.blockSize??null,
-                    heightTransition:style?.transitionProperty??null,
-                    heightTransitionDuration:style?.transitionDuration??null,
-                    dockOffsetHeight:dock?.offsetHeight??null,
-                    stylesheets:Array.from(document.styleSheets).map(sheet=>sheet.href),
-                    matchingHeightRules:(()=> {
-                      const matches=[];
-                      const visit=(rules,source,conditions=[])=>{
-                        for(const rule of rules){
-                          if(rule.type===CSSRule.MEDIA_RULE){
-                            if(window.matchMedia(rule.conditionText).matches) visit(rule.cssRules,source,[...conditions,rule.conditionText]);
-                          }else if(rule.type===CSSRule.STYLE_RULE&&dock){
-                            try{
-                              if(dock.matches(rule.selectorText)&&(rule.style.height||rule.style.maxHeight)){
-                                matches.push({source,conditions,selector:rule.selectorText,height:rule.style.height,maxHeight:rule.style.maxHeight});
-                              }
-                            }catch(_error){}
-                          }
-                        }
-                      };
-                      for(const sheet of document.styleSheets){
-                        try{visit(sheet.cssRules,sheet.href??"inline");}catch(_error){}
-                      }
-                      return matches;
-                    })(),
-                  };
-                }""")
+                viewport = page.evaluate("""() => ({
+                  innerWidth:window.innerWidth,
+                  desktop:window.matchMedia("(min-width: 851px)").matches,
+                  phone:window.matchMedia("(max-width: 560px)").matches,
+                  innerHeight:window.innerHeight,
+                  dockHeight:getComputedStyle(document.querySelector(".agents-team-monitor-dock")||document.body).height,
+                })""")
                 viewport_width = viewport["innerWidth"]
                 is_desktop_layout = viewport["desktop"]
                 main_ratio = layout["main"]["width"] / layout["workbench"]["width"]
