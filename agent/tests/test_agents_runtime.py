@@ -1273,7 +1273,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 cancellation = workspace.cancel_team_session(session_id)
                 self.assertTrue(cancellation["success"])
                 self.assertEqual(cancellation["status"], "cancelling")
-                self.assertEqual(cancellation["mode"], "cooperative")
+                self.assertEqual(cancellation["mode"], "stream_interrupt_requested")
             finally:
                 release_planner.set()
                 worker.join(timeout=20)
