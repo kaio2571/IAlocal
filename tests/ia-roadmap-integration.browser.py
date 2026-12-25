@@ -692,16 +692,33 @@ def main() -> int:
                     assert not resource_layout["overlapsComposer"], (
                         f"Desktop side dock must not cover the Agents composer at {width}px: {resource_layout}"
                     )
-                chat_width_ratio = page.locator(".agents-chat-workbench").evaluate(
-                    "workbench => workbench.querySelector('.agents-chat-panel').getBoundingClientRect().width / workbench.getBoundingClientRect().width"
+                chat_layout = page.locator(".agents-chat-workbench").evaluate(
+                    """workbench => {
+                      const workbenchBox = workbench.getBoundingClientRect();
+                      const chatBox = workbench.querySelector(".agents-chat-panel").getBoundingClientRect();
+                      return {
+                        ratio: chatBox.width / workbenchBox.width,
+                        width: chatBox.width,
+                        workbenchWidth: workbenchBox.width,
+                        centerDelta: Math.abs(
+                          (chatBox.left + chatBox.right) / 2 -
+                          (workbenchBox.left + workbenchBox.right) / 2
+                        )
+                      };
+                    }"""
                 )
+                chat_width_ratio = chat_layout["ratio"]
                 if width > 850:
-                    assert chat_width_ratio >= 0.94, (
-                        f"Idle desktop Agents conversation must use the full workbench width at {width}px: ratio={chat_width_ratio}"
+                    expected_chat_width = min(chat_layout["workbenchWidth"], 920)
+                    assert abs(chat_layout["width"] - expected_chat_width) <= 2, (
+                        f"Idle desktop Agents conversation must stay within the centered 920px width at {width}px: {chat_layout}"
+                    )
+                    assert chat_layout["centerDelta"] <= 2, (
+                        f"Idle desktop Agents conversation must remain centered at {width}px: {chat_layout}"
                     )
                 else:
                     assert chat_width_ratio >= 0.94, (
-                        f"Compact Agents conversation must use the full workbench width at {width}px: ratio={chat_width_ratio}"
+                        f"Compact Agents conversation must use the full workbench width at {width}px: {chat_layout}"
                     )
                 agents_chat_width_ratios.append({
                     "viewport": width,
