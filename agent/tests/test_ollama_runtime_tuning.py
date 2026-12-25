@@ -129,17 +129,20 @@ class OllamaProcessEnvironmentTests(unittest.TestCase):
 
 class OllamaServiceDropinTests(unittest.TestCase):
     @staticmethod
-    def _runner(*, fail_restart=False):
+    def _runner(*, fail_restart=False, fail_reload=False, active=True):
         calls = []
 
         def run(command, **_kwargs):
             calls.append(list(command))
             if command[2:4] == ["show", "ollama.service"]:
+                active_state = "active" if active else "inactive"
                 return SimpleNamespace(
                     returncode=0,
-                    stdout="LoadState=loaded\nActiveState=active\n",
+                    stdout=f"LoadState=loaded\\nActiveState={active_state}\\n",
                     stderr="",
                 )
+            if command[2:3] == ["daemon-reload"] and fail_reload:
+                return SimpleNamespace(returncode=1, stdout="", stderr="reload failed")
             if command[2:4] == ["restart", "ollama.service"] and fail_restart:
                 return SimpleNamespace(returncode=1, stdout="", stderr="failed")
             return SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -179,6 +182,22 @@ class OllamaServiceDropinTests(unittest.TestCase):
             self.assertTrue(result["restarted"])
             self.assertTrue(any(command[2:4] == ["restart", "ollama.service"] for command in calls))
 
+    def test_apply_refuses_to_mutate_while_external_ollama_process_is_running(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary) / "home"
+            home.mkdir()
+            proc = Path(temporary) / "proc"
+            proc.mkdir()
+            self._fake_proc(proc)
+            runner, _calls = self._runner(active=False)
+            with self.assertRaisesRegex(RuntimeError, "ollama_external_process_active"):
+                tuning.apply_user_profile(
+                    home=home, proc_root=proc, runner=runner,
+                    vulkan_snapshot={"available": False, "radv": False},
+                )
+            path = home / ".config/systemd/user/ollama.service.d" / tuning.DROPIN_NAME
+            self.assertFalse(path.exists())
+
     def test_apply_refuses_to_overwrite_unmanaged_dropin(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary) / "home"
@@ -217,6 +236,30 @@ class OllamaServiceDropinTests(unittest.TestCase):
             self.assertTrue(result["restarted"])
             self.assertFalse(path.exists())
             self.assertTrue(any(command[2:4] == ["restart", "ollama.service"] for command in calls))
+
+    def test_restore_rolls_back_dropin_when_daemon_reload_fails(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary) / "home"
+            path = home / ".config/systemd/user/ollama.service.d" / tuning.DROPIN_NAME
+            path.parent.mkdir(parents=True)
+            original = tuning.render_dropin({"OLLAMA_FLASH_ATTENTION": "1"})
+            path.write_text(original, encoding="utf-8")
+            runner, _calls = self._runner(fail_reload=True)
+            with self.assertRaisesRegex(RuntimeError, "ollama_profile_daemon_reload_failed"):
+                tuning.restore_user_profile(home=home, runner=runner)
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
+
+    def test_restore_rolls_back_dropin_when_service_restart_fails(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary) / "home"
+            path = home / ".config/systemd/user/ollama.service.d" / tuning.DROPIN_NAME
+            path.parent.mkdir(parents=True)
+            original = tuning.render_dropin({"OLLAMA_FLASH_ATTENTION": "1"})
+            path.write_text(original, encoding="utf-8")
+            runner, _calls = self._runner(fail_restart=True)
+            with self.assertRaisesRegex(RuntimeError, "ollama_profile_restart_failed"):
+                tuning.restore_user_profile(home=home, runner=runner)
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
 
     def test_restore_refuses_unmanaged_dropin(self):
         with tempfile.TemporaryDirectory() as temporary:
