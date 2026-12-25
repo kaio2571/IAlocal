@@ -613,6 +613,13 @@ def main() -> int:
                     dockMaxHeight:style?.maxHeight??null,
                     dockPosition:style?.position??null,
                     dockTransform:style?.transform??null,
+                    dockInlineStyle:dock?.getAttribute("style")??null,
+                    inlineHeight:dock?.style.height??null,
+                    inlineHeightPriority:dock?.style.getPropertyPriority("height")??null,
+                    inlineMaxHeight:dock?.style.maxHeight??null,
+                    blockSize:style?.blockSize??null,
+                    heightTransition:style?.transitionProperty??null,
+                    heightTransitionDuration:style?.transitionDuration??null,
                     dockOffsetHeight:dock?.offsetHeight??null,
                     stylesheets:Array.from(document.styleSheets).map(sheet=>sheet.href),
                     matchingHeightRules:(()=> {
