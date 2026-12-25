@@ -683,7 +683,8 @@ def _run_playwright_probe(
                             and game_status_node.count() == 1
                             and reset_button.count() == 1
                             and all(
-                                cells.nth(index).get_attribute("data-mark") is not None
+                                cells.nth(index).get_attribute("data-cell") == str(index)
+                                and cells.nth(index).get_attribute("data-mark") is not None
                                 for index in range(9)
                             )
                             and game_state_node.first.get_attribute("data-winner") is not None
