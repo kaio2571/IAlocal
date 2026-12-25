@@ -27,6 +27,7 @@ O erro `ollama_output_token_limit` substitui a classificação imprecisa de trun
 ## Política de reparo
 
 - O modelo individual tem no máximo duas tentativas automáticas de reparo por solicitação.
+- Quando uma saída estruturada atinge `num_predict`, o fragmento JSON é descartado e o Agent pode fazer uma regeneração compacta, limitada ao mesmo número máximo de reparos. Ele não aumenta automaticamente `num_ctx` nem tenta continuar um JSON parcial.
 - Erros de sintaxe JavaScript com fonte disponível preferem patch cirúrgico; reconstruir um HTML inteiro para corrigir um caractere deixa de ser o primeiro recurso.
 - Se o patch for ambíguo, a âncora estiver ausente, a versão-base tiver mudado ou a alteração introduzir novos erros estáticos, o patch é rejeitado integralmente.
 - A regeneração de fallback usa os diagnósticos atuais e continua sujeita ao mesmo orçamento de contexto/saída.
