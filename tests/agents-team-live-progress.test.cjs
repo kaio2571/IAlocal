@@ -84,12 +84,13 @@ assert.match(styles, /grid-template-areas\s*:\s*"conversation monitor"/, "deskto
 assert.match(styles, /grid-template-areas\s*:\s*"conversation"\s*"monitor";/, "compact layouts must stack the team monitor below the chat");
 assert.match(styles, /grid-template-columns\s*:\s*minmax\(0,1fr\)\s+minmax\(300px,min\(540px,42%\)\)/, "desktop Agents must use the canonical two-column contract");
 assert.ok(styles.includes(".agents-team-monitor-dock"), "the team monitor must be styled as a Chat right dock");
-assert.match(styles, /height\s*:\s*calc\(100dvh\s*-\s*96px\)/, "the active team monitor must follow the desktop Chat-height dock contract");
-assert.match(styles, /max-height\s*:\s*900px/, "the team monitor must have an explicit desktop height ceiling");
+assert.match(styles, /height\s*:\s*min\(50dvh,\s*540px\)/, "the desktop progress monitor must reserve the upper half for the floating resource dock");
+assert.match(styles, /min-height\s*:\s*min\(420px,\s*calc\(100dvh\s*-\s*180px\)\)/, "the desktop progress monitor must remain usable in short viewports");
+assert.match(styles, /max-height\s*:\s*min\(540px,\s*calc\(100dvh\s*-\s*180px\)\)/, "the desktop progress monitor must leave a safe lower resource lane");
 assert.ok(resourceRuntime.includes("--agents-resource-monitor-max-height"), "the floating monitor must receive the remaining vertical lane");
 assert.ok(resourceRuntime.includes("--agents-resource-monitor-width"), "the floating monitor must fit the available team monitor lane width");
 assert.ok(appStyles.includes(".resource-monitor-dock[data-placement=\"side\"][data-agents-progress=\"true\"]"), "the floating monitor must not spill into the conversation column");
-assert.ok(resourceRuntime.includes("window.innerHeight-railRect.bottom-18-16"), "the floating monitor must start below the full-height team dock with a 16px gap");
+assert.ok(resourceRuntime.includes("window.innerHeight-railRect.bottom-18-16"), "the floating monitor must use the lower lane below the bounded team monitor");
 assert.ok(!resourceRuntime.includes("setProperty(\"--agents-resource-monitor-rail-max-height\""), "the resource dock must not reduce the team monitor height");
 assert.ok(appStyles.includes(".resource-monitor-dock[data-agents-progress=\"true\"].is-expanded"), "the floating monitor must scroll inside its available lane");
 assert.ok(styles.includes("#ialocalResourceMonitor.is-expanded #resourceMonitorToggle"), "the expanded monitor close control must remain above its content");
