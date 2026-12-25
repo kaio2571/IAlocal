@@ -469,15 +469,19 @@ const staticArtifactDiagnostic=formatArtifactReleaseGateDiagnostic({
 });
 assert.match(staticArtifactDiagnostic,/arquivo index\.html/i,
   "static artifact failures must identify the file that failed validation");
-assert.match(staticArtifactDiagnostic,/tentativa automática de reparo/i,
-  "the UI must disclose when the automatic repair attempt was exhausted");
+assert.doesNotMatch(staticArtifactDiagnostic,/tentativa automática de reparo|tentativa controlada de reparo/i,
+  "the formatter must not duplicate repair status inside validation diagnostics");
+assert.ok(app.includes("A tentativa controlada de reparo também falhou."),
+  "the streaming error handler must disclose an exhausted repair exactly once");
+assert.ok(app.includes('event.error==="ollama_artifact_bundle_validation_failed"'),
+  "the Chat must render the Ollama artifact-bundle validation error instead of a generic generation failure");
 assert.ok(app.includes('event.error==="chat_artifact_release_gate_failed"'),
   "single-model release-gate errors must render actionable diagnostics");
 assert.ok(app.includes('event.error==="development_pack_artifact_validation_failed"'),
   "five-specialist release-gate errors must render actionable diagnostics");
 assert.ok(app.includes('event.error==="chat_artifact_browser_verifier_unavailable"'),
   "missing Chromium must have an actionable user-facing message");
-assert.ok(html.includes("artifactGateDiagnostics=0.1.0")&&agentsHtml.includes("artifactGateDiagnostics=0.1.0"),
+assert.ok(html.includes("artifactGateDiagnostics=0.2.0")&&agentsHtml.includes("artifactGateDiagnostics=0.2.0"),
   "Chat and Agents must refresh the shared diagnostic renderer");
 
 console.log("Chat UI regression checks passed.");
