@@ -6257,6 +6257,23 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(502, {"error": "agent_team_execution_failed", "message": type(exc).__name__})
             return
 
+        if route in {"/v1/ollama/optimization/apply", "/v1/ollama/optimization/restore"}:
+            if payload:
+                self._json(400, {"error": "ollama_optimization_payload_must_be_empty"})
+                return
+            action = "apply" if route.endswith("/apply") else "restore"
+            try:
+                result = ollama_optimization_action(action)
+                self._json(200, result)
+            except RuntimeError as exc:
+                self._json(409, {"error": str(exc)[:160]})
+            except (OSError, ValueError) as exc:
+                self._json(400, {"error": "ollama_optimization_invalid", "detail": type(exc).__name__})
+            except Exception as exc:
+                logging.getLogger("ialocal.ollama").exception("Ollama optimization action failed")
+                self._json(500, {"error": "ollama_optimization_failed", "message": type(exc).__name__})
+            return
+
         if route.startswith("/v1/models/gguf/runtime/"):
             action = route.rsplit("/", 1)[-1]
             ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
