@@ -98,6 +98,14 @@ assert.ok(app.includes("const sideDockSharesComposerLane=Boolean(") &&
   "expanded Agents dock must reserve the visible composer lane before the height transition");
 assert.ok(app.includes('hoverSuppressed=root.matches(":hover");'),
   "closing the resource monitor must suppress hover only while the pointer is still inside it");
+assert.ok(resourceMonitorSource.includes("function pointInsideRect(rect,x,y)"),
+  "the resource monitor must validate pointer position against the current dock geometry");
+assert.ok(resourceMonitorSource.includes("hoverHandoffRect=unionRects(hoverOriginRect,currentRect);"),
+  "a hover-triggered dock relocation must preserve the old and new pointer regions");
+assert.ok(resourceMonitorSource.includes('document.addEventListener("pointermove",handleHoverHandoff,{passive:true});'),
+  "the hover handoff must close only after the pointer leaves the relocation region");
+assert.ok(resourceMonitorSource.includes("document.removeEventListener(\"pointermove\",handleHoverHandoff);"),
+  "the hover handoff listener must be cleaned up when the page unloads");
 assert.ok(app.includes("const availableHeight=Math.max(0,Math.floor(window.innerHeight-railRect.bottom-18-16));"), "the floating resource monitor must fit below the full 50vh team rail with a visible gap");
 assert.ok(app.includes("let pollTimer=null,requestController=null,resizeObserver=null;") &&
   app.includes("resizeObserver.observe(root);") && app.includes("resizeObserver.observe(progressRail);") &&
@@ -115,7 +123,7 @@ assert.ok(css.includes('.resource-monitor-dock.is-expanded .resource-monitor-clo
 assert.ok(app.includes("const RESOURCE_MONITOR_REFRESH_INTERVAL_MS = 1250;"), "resource telemetry must use a 1.25-second refresh interval");
 assert.ok(app.includes("window.setInterval(()=>void refresh(),RESOURCE_MONITOR_REFRESH_INTERVAL_MS)"), "resource telemetry polling must use the configured refresh interval");
 for(const pageHtml of [html,agentsHtml]){
-  assert.equal((pageHtml.match(/resourceMonitor=1\.0\.5/g)||[]).length,2,"each page must cache-bust both the shared resource CSS and runtime with the same version");
+  assert.equal((pageHtml.match(/resourceMonitor=1\.0\.6/g)||[]).length,2,"each page must cache-bust both the shared resource CSS and runtime with the same version");
 }
 assert.match(html, /data-lucide="mic"/, "the automatic speech control must show a microphone icon");
 assert.match(html, /data-auto-speak-label>Voz desligada/);
