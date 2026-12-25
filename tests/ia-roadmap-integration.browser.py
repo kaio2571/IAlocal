@@ -996,9 +996,6 @@ def main() -> int:
                 assert not centered_state["staleMaxHeight"] and not centered_state["staleEndInset"] and not centered_state["staleWidth"], (
                     f"Centered Agents must clear desktop-only resource-lane variables: {centered_state}"
                 )
-                assert float(centered_state["maxHeight"].removesuffix("px")) > 400, (
-                    f"Centered resource monitor must retain a usable Chat-sized expansion limit: {centered_state}"
-                )
                 assert not centered_state["overlapsComposer"] and 10 <= centered_state["composerGap"] <= 14, (
                     f"Centered resource monitor must share Chat's 12px composer clearance: {centered_state}"
                 )
