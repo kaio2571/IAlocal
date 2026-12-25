@@ -70,6 +70,45 @@ class OllamaProfileTests(unittest.TestCase):
         self.assertNotIn("OLLAMA_VULKAN", profile)
         self.assertEqual(profile["RADV_PERFTEST"], "wave32")
 
+    def test_advanced_profile_options_are_bounded_and_validated(self):
+        self.assertEqual(
+            tuning.validate_profile_options(),
+            {"kv_cache_type": "q8_0", "num_parallel": 1, "gpu_overhead_mib": 512},
+        )
+        self.assertEqual(
+            tuning.validate_profile_options({
+                "kv_cache_type": "q4_0",
+                "num_parallel": 2,
+                "gpu_overhead_mib": 768,
+            }),
+            {"kv_cache_type": "q4_0", "num_parallel": 2, "gpu_overhead_mib": 768},
+        )
+        invalid = [
+            {"unknown": True},
+            {"kv_cache_type": "q5_0"},
+            {"num_parallel": True},
+            {"num_parallel": 3},
+            {"gpu_overhead_mib": 512.0},
+            {"gpu_overhead_mib": 128},
+        ]
+        for options in invalid:
+            with self.subTest(options=options):
+                with self.assertRaises(ValueError):
+                    tuning.validate_profile_options(options)
+
+    def test_advanced_profile_options_change_only_the_selected_ollama_variables(self):
+        profile = tuning.recommend_environment(
+            {"available": True, "radv": True, "nogttspill_supported": False},
+            {"RADV_PERFTEST": "wave32"},
+            {"kv_cache_type": "f16", "num_parallel": 2, "gpu_overhead_mib": 768},
+        )
+        self.assertEqual(profile["OLLAMA_KV_CACHE_TYPE"], "f16")
+        self.assertEqual(profile["OLLAMA_NUM_PARALLEL"], "2")
+        self.assertEqual(profile["OLLAMA_GPU_OVERHEAD"], str(768 * 1024 * 1024))
+        self.assertEqual(profile["OLLAMA_FLASH_ATTENTION"], "1")
+        self.assertEqual(profile["OLLAMA_MAX_LOADED_MODELS"], "1")
+        self.assertEqual(profile["RADV_PERFTEST"], "wave32")
+
     def test_profile_preserves_existing_radv_flags_and_adds_only_gated_flag(self):
         profile = tuning.recommend_environment(
             {"available": True, "radv": True, "nogttspill_supported": True},
