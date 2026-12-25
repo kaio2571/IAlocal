@@ -274,7 +274,7 @@
           <button id="ollamaOptimizationApply" class="primary" type="button" disabled>Aplicar perfil recomendado</button>
           <button id="ollamaOptimizationRestore" type="button" disabled>Remover perfil do IAlocal</button>
         </div>
-        <p class="setup-note">O perfil usa Flash Attention + KV Cache Q8_0, solicita Vulkan quando RADV é confirmado e limita paralelismo e modelos residentes a um para proteger 8 GB de VRAM. A alteração do KV cache é global no Ollama e reinicia o serviço do usuário. Serviços globais do sistema não são modificados.</p>
+        <p class="setup-note">O perfil padrão usa Flash Attention + KV Cache Q8_0, solicita Vulkan quando RADV é confirmado e mantém uma solicitação paralela e um modelo residente; paralelismo 2 está disponível como experimento avançado. A alteração do KV cache é global no Ollama e reinicia o serviço do usuário. Serviços globais do sistema não são modificados.</p>
       </div>
     </section>
   </div>
