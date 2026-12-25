@@ -1085,10 +1085,49 @@ class AgentWorkspaceTests(unittest.TestCase):
             workspace.install_predefined_agents()
             profiles = workspace.list_agents()["agents"]
             by_preset = {item["preset_id"]: item for item in profiles}
+            # Team execution must pin the Coordinator's model even when each role
+            # profile carries a different, unavailable model preference.
+            for preset_id in (
+                "pesquisador-tecnico",
+                "engenheiro-software",
+                "analista-hardware",
+                "auditor-qualidade-seguranca",
+            ):
+                profile = dict(by_preset[preset_id])
+                profile["model"] = "role-specific-unavailable:latest"
+                workspace._write_json(
+                    workspace._profile_path(profile["id"]),
+                    profile,
+                    agents_runtime.MAX_PROFILE_BYTES,
+                )
             planner_calls = []
             worker_inputs = []
+            generated_models = []
+            gpu_layer_options = []
+            maximum_running_roles = 0
+            resource_snapshot_calls = 0
+
+            def sequential_resource_snapshot():
+                nonlocal resource_snapshot_calls
+                resource_snapshot_calls += 1
+                available_ram = 10 if resource_snapshot_calls == 1 else 6
+                return {
+                    "hardware": {
+                        "cpu": {"logical_threads": 12},
+                        "memory": {"available_bytes": available_ram * 1024**3},
+                        "gpus": [],
+                    }
+                }
 
             def fake_generate(model, messages, **kwargs):
+                nonlocal maximum_running_roles
+                generated_models.append(model)
+                gpu_layer_options.append(kwargs.get("options", {}).get("num_gpu"))
+                visible = workspace.list_team_sessions()["sessions"]
+                if visible:
+                    latest_session = workspace.get_team_session(visible[0]["id"])["session"]
+                    running_roles = sum(item.get("status") == "running" for item in latest_session.get("participants", []))
+                    maximum_running_roles = max(maximum_running_roles, running_roles)
                 system = messages[0]["content"]
                 latest = messages[-1]["content"]
                 if "Você é o Coordenador de uma equipe" in system:
@@ -1145,6 +1184,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                     "memory": {"available_bytes": 10 * 1024**3},
                     "gpus": [{"name": "AMD GPU", "vram_bytes": 8 * 1024**3}],
                 },
+                resource_snapshot_provider=sequential_resource_snapshot,
             )
             session = result["session"]
             self.assertTrue(result["success"])
@@ -1155,11 +1195,27 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["reviews"][0]["status"], "completed")
             self.assertIn("Síntese consolidada", session["final_output"])
             self.assertEqual(session["parallelism"]["effective"], 1)
+            self.assertEqual(session["parallelism"]["reason"], "single_shared_model_sequential_execution")
+            self.assertEqual(session["shared_model"], "qwen3:4b")
+            self.assertEqual(session["execution_mode"], "sequential")
+            self.assertEqual(session["model_execution"]["policy"], "single_shared_model_sequential_roles_v1")
+            self.assertEqual(session["model_execution"]["configured_roles"], 5)
+            self.assertEqual(session["model_execution"]["max_parallel_inferences"], 1)
+            self.assertEqual(session["model_execution"]["model_placement_mode"], "cpu_fallback")
+            self.assertEqual(session["model_execution"]["admission_context_tokens"], 8192)
+            self.assertEqual({item["model"] for item in session["participants"]}, {"qwen3:4b"})
+            self.assertEqual(session["reviews"][0]["model"], "qwen3:4b")
+            self.assertEqual(session["coordinator_model"], "qwen3:4b")
+            self.assertEqual(set(generated_models), {"qwen3:4b"})
+            self.assertGreater(len(generated_models), 1)
+            self.assertEqual(set(gpu_layer_options), {0})
+            self.assertLessEqual(maximum_running_roles, 1)
+            self.assertGreater(resource_snapshot_calls, 1)
             self.assertEqual(len(planner_calls), 1)
-            self.assertEqual(len(session["messages"]), 10)
+            self.assertEqual(len(session["messages"]), 11)
             self.assertEqual(
                 sum(item["stage"] == "execution_wave_started" for item in session["messages"]),
-                2,
+                3,
             )
             self.assertTrue(any(item["stage"] == "peer_review_started" for item in session["messages"]))
             self.assertTrue(any(item["stage"] == "synthesis_started" for item in session["messages"]))
@@ -1894,7 +1950,87 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["recovered_errors"][0]["error"], "ValueError: invalid_context_budget")
             self.assertIn("Síntese recuperada", session["final_output"])
 
-    def test_team_parallelism_remains_serial_until_backend_slots_are_confirmed(self):
+    def test_sequential_scheduler_propagates_failed_dependencies_through_the_dag(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            by_preset = {
+                item["preset_id"]: item
+                for item in workspace.list_agents()["agents"]
+            }
+            session_ids = []
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    visible = workspace.list_team_sessions()["sessions"]
+                    self.assertTrue(visible)
+                    session_ids.append(visible[0]["id"])
+                    return {
+                        "content": json.dumps({
+                            "objective": "Validar propagação de dependências.",
+                            "tasks": [
+                                {
+                                    "agent_id": by_preset["pesquisador-tecnico"]["id"],
+                                    "task": "Identifique a causa inicial.",
+                                },
+                                {
+                                    "agent_id": by_preset["engenheiro-software"]["id"],
+                                    "task": "Implemente após a pesquisa.",
+                                    "depends_on": [by_preset["pesquisador-tecnico"]["id"]],
+                                },
+                                {
+                                    "agent_id": by_preset["analista-hardware"]["id"],
+                                    "task": "Avalie o resultado da implementação.",
+                                    "depends_on": [by_preset["engenheiro-software"]["id"]],
+                                },
+                            ],
+                        }),
+                        "metrics": {},
+                    }
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in system.splitlines() if line.startswith("IDENTIDADE:")),
+                    "Agente",
+                )
+                if identity == "Pesquisador Técnico":
+                    raise RuntimeError("synthetic_research_failure")
+                return {
+                    "content": json.dumps({"action": "final", "content": "Etapa concluída."}),
+                    "metrics": {},
+                }
+
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                workspace.run_team(
+                    "Execute uma cadeia de três etapas com dependências.",
+                    available_models=[{
+                        "name": "qwen3:4b",
+                        "ready": True,
+                        "size_bytes": 2 * 1024**3,
+                        "backend": "ollama",
+                    }],
+                    generate=fake_generate,
+                    resource_snapshot={
+                        "cpu": {"logical_threads": 12},
+                        "memory": {"available_bytes": 10 * 1024**3},
+                        "gpus": [],
+                    },
+                )
+
+            self.assertEqual(caught.exception.code, "agent_team_no_specialist_completed")
+            self.assertEqual(len(session_ids), 1)
+            session = workspace.get_team_session(session_ids[0])["session"]
+            by_id = {item["agent_id"]: item for item in session["participants"]}
+            researcher_id = by_preset["pesquisador-tecnico"]["id"]
+            engineer_id = by_preset["engenheiro-software"]["id"]
+            analyst_id = by_preset["analista-hardware"]["id"]
+            self.assertEqual(by_id[researcher_id]["status"], "failed")
+            self.assertEqual(by_id[engineer_id]["error"], "agent_team_dependency_failed")
+            self.assertEqual(by_id[engineer_id]["error_details"]["blocked_by"], [researcher_id])
+            self.assertEqual(by_id[analyst_id]["error"], "agent_team_dependency_failed")
+            self.assertEqual(by_id[analyst_id]["error_details"]["blocked_by"], [engineer_id])
+            self.assertNotIn("agent_team_dependency_cycle", [item.get("error") for item in session["errors"]])
+
+    def test_team_uses_one_shared_model_and_never_runs_roles_in_parallel(self):
         high_resources = {
             "cpu": {"logical_threads": 16},
             "memory": {"available_bytes": 48 * 1024**3},
@@ -1905,7 +2041,7 @@ class AgentWorkspaceTests(unittest.TestCase):
         self.assertEqual(details["effective"], 1)
         self.assertEqual(details["automatic_limit"], 1)
         self.assertFalse(details["backend_parallelism_confirmed"])
-        self.assertEqual(details["reason"], "shared_ollama_model_serial_admission")
+        self.assertEqual(details["reason"], "single_shared_model_sequential_execution")
 
         workers, details = agents_runtime.AgentWorkspace._team_parallelism(high_resources, 4, 4)
         self.assertEqual(workers, 1)

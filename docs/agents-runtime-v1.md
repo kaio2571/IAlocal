@@ -1,6 +1,6 @@
 # Runtime de agentes — equipe colaborativa local
 
-**Contrato vigente:** IAlocal Agent **0.31.86** · manifesto **1.0.97**.
+**Contrato vigente:** IAlocal Agent **0.31.87** · manifesto **1.0.98**.
 
 ## Modelo de interação
 
@@ -21,18 +21,18 @@ As ferramentas CodeHub/RAG são somente de leitura. Os trechos recuperados são 
 ## DAG e execução
 
 1. **Bootstrap:** prepara os cinco papéis internos, faz a migração legada protegida e disponibiliza as conversas existentes.
-2. **Planejamento:** o Coordenador escolhe um modelo admitido e constrói um grafo acíclico. Um fallback determinístico é usado quando o plano do modelo é inválido.
-3. **Execução:** cada especialista recebe o pedido original, sua atribuição, critérios de aceitação e relatórios de dependências já concluídas.
-4. **Quadro compartilhado:** os estados e resultados são persistidos com revisão incremental.
-5. **Revisão:** o Auditor recebe os relatórios e as evidências disponíveis; para artefatos, dispõe de varredura determinística completa e leitura por intervalos com hashes.
-6. **Correção:** quando o Auditor solicita correções obrigatórias de software, o Engenheiro recebe uma rodada limitada de correção e o Auditor pode reavaliar.
-7. **Síntese:** o Coordenador produz a resposta final. Se a síntese falhar, os relatórios e resultados disponíveis são preservados e a sessão é marcada como parcial.
+2. **Planejamento e admissão única:** o Coordenador escolhe um modelo disponível e faz a admissão de recursos uma vez, considerando o maior contexto configurado entre os cinco papéis. A sessão fixa esse identificador em `session.shared_model`; um modelo por perfil não pode substituir a escolha.
+3. **Execução sequencial:** Pesquisador, Engenheiro e Analista recebem o pedido, a atribuição, os critérios de aceitação e os relatórios das dependências já concluídas. Uma etapa é executada e persistida antes de a próxima começar.
+4. **Quadro compartilhado:** os cinco papéis mantêm instruções, ferramentas, temperaturas e limites de contexto próprios, mas todas as inferências usam o mesmo modelo admitido. Os estados e resultados são persistidos com revisão incremental.
+5. **Revisão:** o Auditor usa o mesmo modelo compartilhado para revisar relatórios e evidências; para artefatos, dispõe de varredura determinística completa e leitura por intervalos com hashes.
+6. **Correção:** quando o Auditor solicita correções obrigatórias de software, o Engenheiro recebe uma rodada limitada usando o modelo compartilhado, e o Auditor pode reavaliar com o mesmo modelo.
+7. **Síntese:** o Coordenador usa o modelo compartilhado para produzir a resposta final. Se a síntese falhar, os relatórios e resultados disponíveis são preservados e a sessão é marcada como parcial.
 
-A equipe executa **serialmente** no runtime atual. O número de workers de um executor não prova que o Ollama tenha slots concorrentes, nem que haja VRAM reservada para cada inferência. O paralelismo só deve ser aumentado quando o backend oferecer evidência de slots e reservas reais.
+A política é **um único modelo carregado/selecionado por sessão e cinco papéis sequenciais**. Os papéis continuam sendo configurações distintas (instruções, ferramentas, temperatura e orçamento de contexto/saída), não cinco modelos independentes. A inferência de cada papel é concluída antes da próxima; a correção e a reauditoria também respeitam essa fila. A admissão é feita uma vez com o maior contexto necessário e cada etapa confirma que o mesmo modelo continua disponível e ainda cabe no orçamento atualizado de memória. Isso evita seleção acidental de outros modelos e não depende de slots concorrentes no Ollama.
 
 ## Admissão de modelos e memória
 
-A seleção automática usa telemetria renovada no início de cada etapa/inferência:
+A admissão inicial usa telemetria renovada no início da sessão:
 
 - RAM disponível do host, reservando o maior valor entre 2 GiB e 20% da RAM disponível;
 - estimativa conservadora de pesos (tamanho local × 1,25);

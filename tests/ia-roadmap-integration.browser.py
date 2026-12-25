@@ -134,7 +134,7 @@ def main() -> int:
         calls.append({"method": method, "path": url.path})
         payload: Any
         if method == "GET" and url.path == "/health":
-            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.86"}
+            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.87"}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/telemetry/resources":
             payload = {
@@ -776,14 +776,34 @@ def main() -> int:
                   const dock=document.querySelector("#ialocalResourceMonitor");
                   return dock && dock.dataset.placement === (innerWidth >= 960 ? "side" : "center");
                 }""", timeout=5000)
+                # A viewport resize can keep the same placement value (side -> side),
+                # so wait for the geometry pass, not merely the unchanged data attribute.
+                page.wait_for_function("""() => {
+                  const dock=document.querySelector("#ialocalResourceMonitor");
+                  const composer=document.querySelector("#agentTeamRunForm");
+                  if(!dock||!composer)return false;
+                  const d=dock.getBoundingClientRect();
+                  const c=composer.getBoundingClientRect();
+                  const overlapsX=d.left<c.right&&d.right>c.left;
+                  const overlapsY=d.top<c.bottom&&d.bottom>c.top;
+                  return innerWidth>=960
+                    ? !(overlapsX&&overlapsY)
+                    : d.bottom<=c.top+1;
+                }""", timeout=5000)
                 resource_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
                   const composerBox=document.querySelector("#agentTeamRunForm").getBoundingClientRect();
                   const fan=getComputedStyle(dock.querySelector("[data-resource-fan-compact]"));
                   return {
                     placement:dock.dataset.placement,
+                    dockTop:dockBox.top,
                     dockBottom:dockBox.bottom,
+                    dockLeft:dockBox.left,
+                    dockRight:dockBox.right,
                     composerTop:composerBox.top,
+                    composerBottom:composerBox.bottom,
+                    composerLeft:composerBox.left,
+                    composerRight:composerBox.right,
                     fanVisibility:fan.visibility,
                     fanDisplay:fan.display,
                     rightGap:window.innerWidth-dockBox.right,
