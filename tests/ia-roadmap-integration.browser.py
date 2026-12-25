@@ -564,15 +564,20 @@ def main() -> int:
                 composerGap:composer.top-box.bottom,
                 composerInView,
                 sharesComposerLane,
+                dockAboveComposer:box.bottom<=composer.top+1,
                 overlapsComposer:sharesComposerLane&&box.top<composer.bottom&&box.bottom>composer.top,
               };
             }""")
             assert not collapsed_position["overlapsComposer"], (
                 f"Collapsed resource monitor must not intersect the composer: {collapsed_position}"
             )
-            if collapsed_position["composerInView"] and collapsed_position["sharesComposerLane"]:
+            if (
+                collapsed_position["composerInView"]
+                and collapsed_position["sharesComposerLane"]
+                and collapsed_position["dockAboveComposer"]
+            ):
                 assert 10 <= collapsed_position["composerGap"] <= 14, (
-                    f"A side monitor sharing the visible composer lane must yield 12px clearance above it: {collapsed_position}"
+                    f"A side monitor moved above the composer must preserve 12px clearance: {collapsed_position}"
                 )
             else:
                 assert 12 <= collapsed_position["bottomGap"] <= 30, (
