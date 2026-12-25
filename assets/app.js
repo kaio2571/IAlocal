@@ -10659,28 +10659,32 @@ function setupFloatingResourceMonitor(){
     workbenchObserver.observe(workbench,{attributes:true,attributeFilter:["class"]});
   }
 
+  const readFiniteMetric=value=>{
+    if(value===null||value===undefined||value===""||(typeof value!=="number"&&typeof value!=="string"))return NaN;
+    return Number(value);
+  };
   const formatPercent=value=>{
-    const number=Number(value);
-    return value===null||value===undefined||value===""||!Number.isFinite(number)||number<0||number>100
+    const number=readFiniteMetric(value);
+    return !Number.isFinite(number)||number<0||number>100
       ?"—":Math.round(number)+"%";
   };
   const formatTemperature=value=>{
-    const number=Number(value);
-    return value===null||value===undefined||value===""||!Number.isFinite(number)||number<0||number>150
+    const number=readFiniteMetric(value);
+    return !Number.isFinite(number)||number<0||number>150
       ?"—":number.toLocaleString("pt-BR",{maximumFractionDigits:1})+"°C";
   };
   function renderPercent(key,value){
     const text=formatPercent(value);
     valueNodes.get(key).textContent=text;
     detailNodes.get(key).textContent=text;
-    const number=Number(value);
-    const valid=value!==null&&value!==undefined&&Number.isFinite(number)&&number>=0&&number<=100;
+    const number=readFiniteMetric(value);
+    const valid=Number.isFinite(number)&&number>=0&&number<=100;
     const card=root.querySelector('[data-resource-card="'+key+'"]');
     if(card)card.dataset.available=String(valid);
   }
   function renderFanSnapshot(fan){
-    const rpm=fan&&fan.rpm!==null&&fan.rpm!==undefined?Number(fan.rpm):NaN;
-    const maxRpm=fan&&fan.max_rpm!==null&&fan.max_rpm!==undefined?Number(fan.max_rpm):NaN;
+    const rpm=readFiniteMetric(fan&&fan.rpm);
+    const maxRpm=readFiniteMetric(fan&&fan.max_rpm);
     const hasRpm=Number.isFinite(rpm)&&rpm>=0;
     const hasCeiling=Number.isFinite(maxRpm)&&maxRpm>0;
     const percentage=hasRpm&&hasCeiling?(rpm/maxRpm)*100:NaN;
@@ -10710,11 +10714,13 @@ function setupFloatingResourceMonitor(){
     renderPercent("cpu",cpu.usage_percent);
     renderPercent("gpu",gpu?gpu.utilization_percent:null);
     renderPercent("memory",memory.usage_percent);
-    const temperature=formatTemperature(gpu&&gpu.temperature_celsius);
+    const rawTemperature=gpu&&gpu.temperature_celsius;
+    const temperatureValue=readFiniteMetric(rawTemperature);
+    const temperature=formatTemperature(rawTemperature);
     valueNodes.get("temperature").textContent=temperature;
     detailNodes.get("temperature").textContent=temperature;
     const tempCard=root.querySelector('[data-resource-card="temperature"]');
-    tempCard.dataset.available=String(Boolean(gpu&&gpu.temperature_celsius!==null&&gpu.temperature_celsius!==undefined));
+    tempCard.dataset.available=String(Number.isFinite(temperatureValue)&&temperatureValue>=0&&temperatureValue<=150);
     renderFanSnapshot(data.fan||null);
     const generated=Date.parse(data.generated_at||"");
     const time=Number.isFinite(generated)?new Date(generated).toLocaleTimeString("pt-BR"):"";
