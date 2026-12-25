@@ -10531,8 +10531,13 @@ function setupFloatingResourceMonitor(){
 
     const rect=composer&&composer.getBoundingClientRect();
     const dockRect=root.getBoundingClientRect();
+    // A side dock may share the same horizontal lane as the composer
+    // without covering it. Only move the dock when the two rectangles truly
+    // intersect on both axes; otherwise keep it anchored to the viewport edge.
     const sideDockOverlapsComposer=Boolean(
-      page==="agents"&&rect&&dockRect.left<rect.right&&dockRect.right>rect.left
+      page==="agents"&&rect&&
+      dockRect.left<rect.right&&dockRect.right>rect.left&&
+      dockRect.top<rect.bottom&&dockRect.bottom>rect.top
     );
     const composerInView=Boolean(rect&&rect.top>120&&rect.top<window.innerHeight-60);
     const shouldAvoid=composerInView&&(!sidePlacement||sideDockOverlapsComposer);
