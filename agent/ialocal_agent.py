@@ -6263,6 +6263,9 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
 
         if route in {"/v1/ollama/optimization/apply", "/v1/ollama/optimization/restore"}:
+            if not isinstance(payload, dict):
+                self._json(400, {"error": "ollama_profile_options_invalid"})
+                return
             action = "apply" if route.endswith("/apply") else "restore"
             if action == "restore" and payload:
                 self._json(400, {"error": "ollama_optimization_payload_must_be_empty"})
