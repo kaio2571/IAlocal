@@ -37,16 +37,40 @@ lembranças, decisões, valores ou tarefas anteriores. Se o histórico recente j
 contém o contexto, os IDs dessas mensagens são excluídos dos resultados para
 evitar duplicação. A recuperação usa FTS5/BM25 e, quando os vetores do modelo
 de embedding estão disponíveis, similaridade vetorial exata com fusão por
-reciprocidade de ranking. A pesquisa vetorial é limitada à conversa atual.
+reciprocidade de ranking. A pesquisa vetorial é limitada à conversa atual e
+somente é habilitada quando existe um threshold validado por conjunto humano
+independente, vinculado ao digest e ao perfil do modelo. Sem calibração válida,
+a recuperação permanece lexical (BM25); os vizinhos vetoriais mais próximos
+não são usados por padrão.
+
+O arquivo de calibração é:
+`$IALOCAL_AI_ROOT/Agents/ialocal-agent/state/chat-memory/conversation-relevance-calibration.json`.
+Ele usa o schema 2 do calibrador semântico existente. Para criá-lo, prepare dois
+arquivos JSON independentes com `{"judgments":[{"query":"...","text":"...","relevant":true}]}`,
+cada um com pelo menos 30 exemplos, 10 positivos e 10 negativos; nenhuma consulta
+pode aparecer nos dois conjuntos. Execute:
+
+```bash
+python agent/embedding_threshold_calibration.py \
+  --judgments conversation-calibration.json \
+  --validation-judgments conversation-validation.json \
+  --model embeddinggemma:latest \
+  --output "$IALOCAL_AI_ROOT/Agents/ialocal-agent/state/chat-memory/conversation-relevance-calibration.json"
+```
+
+O threshold só é aceito após atingir a precisão-alvo também no conjunto
+independente. As linhas de embedding são cacheadas por modelo, digest e perfil;
+uma atualização do modelo invalida o cache sem reaproveitar vetores antigos.
 
 ## Embeddings
 
 O modelo padrão continua sendo `embeddinggemma:latest`, configurável por
 `IALOCAL_CONVERSATION_EMBEDDING_MODEL` ou `IALOCAL_EMBEDDING_MODEL`.
-Um worker em segundo plano processa fragmentos pendentes em lotes pequenos e
-adquire `exclusive_runtime_lease`. Se o runtime estiver ocupado ou o serviço
-de embedding indisponível, o worker tenta novamente; a recuperação lexical
-permanece disponível e o Chat não falha.
+Com calibração válida, um worker em segundo plano processa fragmentos pendentes
+em lotes pequenos e adquire `exclusive_runtime_lease`. Sem calibração válida,
+o worker não carrega o modelo de embedding nem constrói o índice vetorial. Se o
+runtime estiver ocupado ou o serviço de embedding indisponível, o worker tenta
+novamente; a recuperação lexical permanece disponível e o Chat não falha.
 
 ## Streaming e exclusão
 

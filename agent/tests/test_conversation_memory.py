@@ -12,6 +12,10 @@ import conversation_memory
 
 class FakeEmbeddingClient:
     model = "fake-embedding"
+    embedding_profile = "fake-profile"
+
+    def model_identity(self):
+        return {"model": self.model, "digest": "a" * 64, "size_bytes": 1024}
 
     def embed(self, texts, *, task="document", title=None):
         vectors = []
@@ -175,12 +179,70 @@ class ConversationMemoryTests(unittest.TestCase):
         result = self.store.search(
             "conversation-1", "placa de vídeo GPU",
             embedding_model="fake-embedding",
+            embedding_index_key="f".repeat(64),
+            semantic_threshold=0.5,
             embedding_client=FakeEmbeddingClient(),
             lease_factory=lambda: nullcontext(),
         )
         self.assertEqual(result["retriever"], "hybrid_conversation")
         self.assertTrue(result["results"])
         self.assertEqual(result["results"][0]["message_id"], "gpu-message")
+
+    def test_semantic_search_is_disabled_without_a_calibrated_threshold(self):
+        self.store.persist_messages("conversation-1", [
+            {"id": "gpu-message", "role": "assistant", "content": "GPU e aceleração gráfica."},
+        ])
+        self.store.index_pending_embeddings(
+            model="f".repeat(64), client=FakeEmbeddingClient(),
+            lease_factory=lambda: nullcontext(),
+        )
+        result = self.store.search(
+            "conversation-1", "unrelated astronomy question",
+            embedding_model="fake-embedding",
+            embedding_client=FakeEmbeddingClient(),
+            lease_factory=lambda: nullcontext(),
+        )
+        self.assertEqual(result["retriever"], "bm25_conversation")
+        self.assertEqual(result["semantic_results"], 0)
+        self.assertEqual(result["results"], [])
+
+    def test_semantic_search_rejects_candidates_below_calibrated_threshold(self):
+        self.store.persist_messages("conversation-1", [
+            {"id": "gpu-message", "role": "assistant", "content": "GPU e aceleração gráfica."},
+        ])
+        self.store.index_pending_embeddings(
+            model="f".repeat(64), client=FakeEmbeddingClient(),
+            lease_factory=lambda: nullcontext(),
+        )
+        result = self.store.search(
+            "conversation-1", "unrelated astronomy question",
+            embedding_model="fake-embedding",
+            embedding_index_key="f".repeat(64),
+            semantic_threshold=0.5,
+            embedding_client=FakeEmbeddingClient(),
+            lease_factory=lambda: nullcontext(),
+        )
+        self.assertEqual(result["semantic_results"], 0)
+        self.assertEqual(result["results"], [])
+
+    def test_manager_requires_digest_pinned_calibration(self):
+        self.manager.calibration_path.write_text("{}", encoding="utf-8")
+        from unittest import mock
+        with mock.patch.object(
+            conversation_memory.attachment_semantic,
+            "load_relevance_calibration",
+            return_value={"threshold": 0.72},
+        ) as loader:
+            config = self.manager._semantic_configuration()
+        self.assertEqual(config["threshold"], 0.72)
+        self.assertEqual(config["model_digest"], "a" * 64)
+        self.assertRegex(config["index_key"], r"^[a-f0-9]{64}$")
+        loader.assert_called_once_with(
+            self.manager.calibration_path,
+            model="fake-embedding",
+            model_digest="a" * 64,
+            embedding_profile="fake-profile",
+        )
 
     def test_retrieval_can_exclude_already_active_messages(self):
         self.store.persist_messages("conversation-1", [

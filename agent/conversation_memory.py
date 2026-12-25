@@ -34,6 +34,7 @@ MAX_CHUNKS_PER_MESSAGE = 128
 MAX_MESSAGE_CHARS = 4_000_000
 MAX_EMBEDDING_BATCH = 8
 DEFAULT_EMBEDDING_MODEL = attachment_semantic.DEFAULT_EMBEDDING_MODEL
+DEFAULT_CONVERSATION_CALIBRATION_FILENAME = "conversation-relevance-calibration.json"
 _EMBEDDING_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$")
 _CONVERSATION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _MESSAGE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
@@ -491,6 +492,8 @@ class ConversationStore:
         limit: int = RETRIEVAL_LIMIT,
         embedding_model: str = DEFAULT_EMBEDDING_MODEL,
         embedding_client: Any | None = None,
+        embedding_index_key: str | None = None,
+        semantic_threshold: float | None = None,
         lease_factory: Callable[[], Any] | None = None,
         exclude_message_ids: Iterable[str] = (),
     ) -> dict[str, Any]:
@@ -504,21 +507,27 @@ class ConversationStore:
         excluded = {str(item) for item in exclude_message_ids}
         lexical = self._lexical_search(conversation, query, limit, excluded)
         semantic: list[dict[str, Any]] = []
-        client = embedding_client
-        if client is None:
-            try:
-                client = attachment_semantic.OllamaEmbeddingClient(embedding_model)
-            except Exception:
-                client = None
-        if client is not None and self._has_embeddings(conversation, embedding_model):
+        calibrated_semantics_enabled = (
+            embedding_client is not None
+            and isinstance(embedding_index_key, str)
+            and bool(re.fullmatch(r"[0-9a-f]{64}", embedding_index_key))
+            and isinstance(semantic_threshold, (int, float))
+            and not isinstance(semantic_threshold, bool)
+            and math.isfinite(float(semantic_threshold))
+            and -1.0 <= float(semantic_threshold) <= 1.0
+        )
+        if calibrated_semantics_enabled and self._has_embeddings(
+            conversation, embedding_index_key
+        ):
             try:
                 factory = lease_factory or (
                     lambda: model_runtime_lifecycle.exclusive_runtime_lease(timeout=1.0)
                 )
                 with factory():
-                    query_vector = client.embed([query], task="query")[0]
+                    query_vector = embedding_client.embed([query], task="query")[0]
                 semantic = self._semantic_search(
-                    conversation, query_vector, embedding_model, limit, excluded
+                    conversation, query_vector, embedding_index_key, limit, excluded,
+                    minimum_similarity=float(semantic_threshold),
                 )
             except Exception as exc:
                 LOGGER.debug(
@@ -554,7 +563,7 @@ class ConversationStore:
                 SELECT 1 FROM embeddings e JOIN chunks c ON c.chunk_id=e.chunk_id
                 WHERE c.conversation_id=? AND e.model=? LIMIT 1
                 """,
-                (conversation_id, model),
+                (conversation_id, embedding_index_key),
             ).fetchone()
         return row is not None
 
@@ -616,9 +625,11 @@ class ConversationStore:
         self,
         conversation_id: str,
         query_vector: list[float],
-        model: str,
+        embedding_index_key: str,
         limit: int,
         excluded: set[str],
+        *,
+        minimum_similarity: float,
     ) -> list[dict[str, Any]]:
         with self._connect() as db:
             rows = db.execute(
@@ -632,7 +643,7 @@ class ConversationStore:
                 WHERE c.conversation_id=? AND e.model=?
                 ORDER BY c.chunk_id DESC LIMIT 8192
                 """,
-                (conversation_id, model),
+                (conversation_id, embedding_index_key),
             ).fetchall()
         scored: list[tuple[float, sqlite3.Row]] = []
         for row in rows:
@@ -647,7 +658,7 @@ class ConversationStore:
             except Exception:
                 continue
             score = sum(a * b for a, b in zip(query_vector, vector))
-            if math.isfinite(score):
+            if math.isfinite(score) and score >= minimum_similarity:
                 scored.append((score, row))
         scored.sort(key=lambda item: item[0], reverse=True)
         return [{
@@ -807,6 +818,43 @@ class ConversationMemoryManager:
             raise ValueError("conversation_memory_invalid_embedding_model")
         self.embedding_model = selected_model
         self.embedding_client = embedding_client
+        self.calibration_path = (
+            self.store.state_root / DEFAULT_CONVERSATION_CALIBRATION_FILENAME
+        )
+
+    def _semantic_configuration(self) -> dict[str, Any] | None:
+        """Return semantic settings only when an independently validated threshold exists."""
+        if not self.calibration_path.is_file():
+            return None
+        try:
+            client = self.embedding_client or attachment_semantic.OllamaEmbeddingClient(
+                self.embedding_model
+            )
+            identity = client.model_identity()
+            calibration = attachment_semantic.load_relevance_calibration(
+                self.calibration_path,
+                model=self.embedding_model,
+                model_digest=str(identity["digest"]),
+                embedding_profile=str(client.embedding_profile),
+            )
+            cache_material = "\0".join((
+                self.embedding_model,
+                str(identity["digest"]),
+                str(client.embedding_profile),
+            ))
+            index_key = hashlib.sha256(cache_material.encode("utf-8")).hexdigest()
+            return {
+                "client": client,
+                "index_key": index_key,
+                "threshold": float(calibration["threshold"]),
+                "model_digest": str(identity["digest"]),
+            }
+        except Exception as exc:
+            LOGGER.debug(
+                "Conversation semantic retrieval remains disabled: %s",
+                type(exc).__name__,
+            )
+            return None
 
     def persist_incoming(
         self, conversation_id: str, messages: list[dict[str, Any]], *, model: str = ""
@@ -878,12 +926,21 @@ class ConversationMemoryManager:
             "lexical_results": 0, "semantic_results": 0,
         }
         if retrieval_performed:
+            semantic_configuration = self._semantic_configuration()
             retrieval = self.store.search(
                 conversation_id,
                 latest_text,
                 limit=RETRIEVAL_LIMIT,
                 embedding_model=self.embedding_model,
-                embedding_client=self.embedding_client,
+                embedding_client=(
+                    semantic_configuration["client"] if semantic_configuration else None
+                ),
+                embedding_index_key=(
+                    semantic_configuration["index_key"] if semantic_configuration else None
+                ),
+                semantic_threshold=(
+                    semantic_configuration["threshold"] if semantic_configuration else None
+                ),
                 exclude_message_ids=recent_ids,
             )
             evidence = self._format_evidence(
@@ -978,24 +1035,21 @@ class ConversationMemoryManager:
 
 
 def _index_worker_loop(ai_root: str, worker_key: str) -> None:
-    """Retry pending embeddings without competing with an active generation lease."""
+    """Index only with a digest-pinned, independently validated relevance threshold."""
     # Give a queued follow-up chat request priority over background embedding work.
     time.sleep(3.0)
-    store: ConversationStore | None = None
-    client: Any | None = None
-    model = os.environ.get(
-        "IALOCAL_CONVERSATION_EMBEDDING_MODEL",
-        os.environ.get("IALOCAL_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL),
-    )
+    manager = ConversationMemoryManager(ai_root)
+    semantic_configuration = manager._semantic_configuration()
+    if semantic_configuration is None:
+        # BM25 remains fully functional. Avoid loading a second model to create an
+        # index that the query path is deliberately not allowed to use.
+        return
+    store = manager.store
     while True:
         try:
-            if store is None:
-                store = ConversationStore(ai_root)
-            if client is None:
-                client = attachment_semantic.OllamaEmbeddingClient(model)
             indexed = store.index_pending_embeddings(
-                model=model,
-                client=client,
+                model=semantic_configuration["index_key"],
+                client=semantic_configuration["client"],
                 lease_factory=lambda: model_runtime_lifecycle.exclusive_runtime_lease(
                     timeout=1.0
                 ),
