@@ -1319,6 +1319,45 @@ class AgentWorkspaceTests(unittest.TestCase):
         self.assertEqual(metrics["selected_model"], "qwen3:4b")
         self.assertEqual(plan["assignments"][0]["agent_id"], engineer["id"])
 
+    def test_team_manual_model_memory_failure_is_specific_and_never_falls_back(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                workspace.run_team(
+                    "Use exatamente o modelo selecionado.",
+                    available_models=[
+                        {
+                            "name": "qwen3:4b",
+                            "ready": True,
+                            "size_bytes": 2 * 1024**3,
+                            "backend": "ollama",
+                        },
+                        {
+                            "name": "qwen3:14b",
+                            "ready": True,
+                            "size_bytes": 8 * 1024**3,
+                            "backend": "ollama",
+                        },
+                    ],
+                    requested_model="qwen3:14b",
+                    generate=lambda *args, **kwargs: self.fail(
+                        "An unsafe explicit selection must fail before inference, not fall back to qwen3:4b"
+                    ),
+                    resource_snapshot={
+                        "cpu": {"logical_threads": 12},
+                        "memory": {"available_bytes": 8 * 1024**3},
+                        "gpus": [],
+                    },
+                )
+            self.assertEqual(
+                caught.exception.code,
+                "agent_selected_model_exceeds_safe_memory_budget",
+            )
+            self.assertEqual(
+                caught.exception.diagnostics["requested_model"],
+                "qwen3:14b",
+            )
+
     def test_team_rejects_unavailable_manual_model_without_fallback(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
