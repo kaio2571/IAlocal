@@ -94,8 +94,11 @@ assert.ok(app.includes('const sidePlacement=(page==="chat"&&desktopDock)||agents
 assert.ok(app.includes('root.dataset.agentsMode=String(page==="agents");'), "Agent dock sizing and fan behavior must be scoped to Agents");
 assert.ok(app.includes('root.dataset.agentsProgress=String(hasTeamProgress);'), "the shared dock must respond to the Agent progress rail without changing placement");
 assert.ok(app.includes("const sideDockSharesComposerLane=Boolean(") &&
-  app.includes("expandedDock\n          ?composerInView\n          :dockRect.top<rect.bottom&&dockRect.bottom>rect.top"),
-  "expanded Agents dock must reserve the visible composer lane before the height transition");
+  app.includes("let bottom=18;") &&
+  app.includes("applyDockBottom();\\n    const dockRect=root.getBoundingClientRect();") &&
+  app.includes("expandedDock||dockRect.top<rect.bottom&&dockRect.bottom>rect.top") &&
+  app.includes("if(shouldAvoid)bottom=Math.max(18,window.innerHeight-rect.top+composerClearance);"),
+  "Agents dock must measure overlap from its natural bottom anchor and reserve the composer lane before expanding");
 assert.ok(app.includes('hoverSuppressed=root.matches(":hover");'),
   "closing the resource monitor must suppress hover only while the pointer is still inside it");
 assert.ok(resourceMonitorSource.includes("function pointInsideRect(rect,x,y)"),
