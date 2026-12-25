@@ -134,7 +134,7 @@ def main() -> int:
         calls.append({"method": method, "path": url.path})
         payload: Any
         if method == "GET" and url.path == "/health":
-            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.86"}
+            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.87"}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/telemetry/resources":
             payload = {
