@@ -10531,28 +10531,21 @@ function setupFloatingResourceMonitor(){
 
     const rect=composer&&composer.getBoundingClientRect();
     const dockRect=root.getBoundingClientRect();
-    const dockStyle=getComputedStyle(root);
-    const expandedDock=root.classList.contains("is-expanded");
-    const requestedExpandedHeight=Number.parseFloat(
-      dockStyle.getPropertyValue("--resource-monitor-expanded-height")
-    );
-    const expandedMaxHeight=Number.parseFloat(dockStyle.maxHeight);
-    const collisionHeight=expandedDock&&Number.isFinite(requestedExpandedHeight)
-      ?Math.min(
-        requestedExpandedHeight,
-        Number.isFinite(expandedMaxHeight)?expandedMaxHeight:requestedExpandedHeight
-      )
-      :dockRect.height;
-    const collisionTop=dockRect.bottom-collisionHeight;
-    // During the opening transition, getBoundingClientRect() still reports
-    // the starting 58px height. Use the final, max-height-bounded expanded
-    // height so the dock is moved before it grows over the composer.
-    const sideDockOverlapsComposer=Boolean(
-      page==="agents"&&rect&&
-      dockRect.left<rect.right&&dockRect.right>rect.left&&
-      collisionTop<rect.bottom&&dockRect.bottom>rect.top
-    );
     const composerInView=Boolean(rect&&rect.top>120&&rect.top<window.innerHeight-60);
+    const expandedDock=root.classList.contains("is-expanded");
+    const sideDockSharesComposerLane=Boolean(
+      page==="agents"&&rect&&dockRect.left<rect.right&&dockRect.right>rect.left
+    );
+    // A collapsed pill only moves when it truly intersects the composer.
+    // An expanded dock reserves the composer lane before its height transition
+    // starts, avoiding a frame where its growing panel covers the input.
+    const sideDockOverlapsComposer=Boolean(
+      sideDockSharesComposerLane&&(
+        expandedDock
+          ?composerInView
+          :dockRect.top<rect.bottom&&dockRect.bottom>rect.top
+      )
+    );
     const shouldAvoid=composerInView&&(!sidePlacement||sideDockOverlapsComposer);
     const composerClearance=page==="agents"?52:12;
     let bottom=shouldAvoid?Math.max(18,window.innerHeight-rect.top+composerClearance):18;
