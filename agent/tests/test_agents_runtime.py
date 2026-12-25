@@ -1201,6 +1201,8 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["model_execution"]["policy"], "single_shared_model_sequential_roles_v1")
             self.assertEqual(session["model_execution"]["configured_roles"], 5)
             self.assertEqual(session["model_execution"]["max_parallel_inferences"], 1)
+            self.assertEqual(session["model_execution"]["model_placement_mode"], "cpu_fallback")
+            self.assertEqual(session["model_execution"]["admission_context_tokens"], 8192)
             self.assertEqual({item["model"] for item in session["participants"]}, {"qwen3:4b"})
             self.assertEqual(session["reviews"][0]["model"], "qwen3:4b")
             self.assertEqual(session["coordinator_model"], "qwen3:4b")
