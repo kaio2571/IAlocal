@@ -1950,6 +1950,86 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["recovered_errors"][0]["error"], "ValueError: invalid_context_budget")
             self.assertIn("Síntese recuperada", session["final_output"])
 
+    def test_sequential_scheduler_propagates_failed_dependencies_through_the_dag(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            by_preset = {
+                item["preset_id"]: item
+                for item in workspace.list_agents()["agents"]
+            }
+            session_ids = []
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    visible = workspace.list_team_sessions()["sessions"]
+                    self.assertTrue(visible)
+                    session_ids.append(visible[0]["id"])
+                    return {
+                        "content": json.dumps({
+                            "objective": "Validar propagação de dependências.",
+                            "tasks": [
+                                {
+                                    "agent_id": by_preset["pesquisador-tecnico"]["id"],
+                                    "task": "Identifique a causa inicial.",
+                                },
+                                {
+                                    "agent_id": by_preset["engenheiro-software"]["id"],
+                                    "task": "Implemente após a pesquisa.",
+                                    "depends_on": [by_preset["pesquisador-tecnico"]["id"]],
+                                },
+                                {
+                                    "agent_id": by_preset["analista-hardware"]["id"],
+                                    "task": "Avalie o resultado da implementação.",
+                                    "depends_on": [by_preset["engenheiro-software"]["id"]],
+                                },
+                            ],
+                        }),
+                        "metrics": {},
+                    }
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in system.splitlines() if line.startswith("IDENTIDADE:")),
+                    "Agente",
+                )
+                if identity == "Pesquisador Técnico":
+                    raise RuntimeError("synthetic_research_failure")
+                return {
+                    "content": json.dumps({"action": "final", "content": "Etapa concluída."}),
+                    "metrics": {},
+                }
+
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                workspace.run_team(
+                    "Execute uma cadeia de três etapas com dependências.",
+                    available_models=[{
+                        "name": "qwen3:4b",
+                        "ready": True,
+                        "size_bytes": 2 * 1024**3,
+                        "backend": "ollama",
+                    }],
+                    generate=fake_generate,
+                    resource_snapshot={
+                        "cpu": {"logical_threads": 12},
+                        "memory": {"available_bytes": 10 * 1024**3},
+                        "gpus": [],
+                    },
+                )
+
+            self.assertEqual(caught.exception.code, "agent_team_no_specialist_completed")
+            self.assertEqual(len(session_ids), 1)
+            session = workspace.get_team_session(session_ids[0])["session"]
+            by_id = {item["agent_id"]: item for item in session["participants"]}
+            researcher_id = by_preset["pesquisador-tecnico"]["id"]
+            engineer_id = by_preset["engenheiro-software"]["id"]
+            analyst_id = by_preset["analista-hardware"]["id"]
+            self.assertEqual(by_id[researcher_id]["status"], "failed")
+            self.assertEqual(by_id[engineer_id]["error"], "agent_team_dependency_failed")
+            self.assertEqual(by_id[engineer_id]["error_details"]["blocked_by"], [researcher_id])
+            self.assertEqual(by_id[analyst_id]["error"], "agent_team_dependency_failed")
+            self.assertEqual(by_id[analyst_id]["error_details"]["blocked_by"], [engineer_id])
+            self.assertNotIn("agent_team_dependency_cycle", [item.get("error") for item in session["errors"]])
+
     def test_team_uses_one_shared_model_and_never_runs_roles_in_parallel(self):
         high_resources = {
             "cpu": {"logical_threads": 16},
