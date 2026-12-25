@@ -46,6 +46,8 @@ assert.ok(styles.includes(".agents-team-model-picker"));
 assert.ok(runtime.includes("TEAM_MODEL_STORAGE_KEY"));
 assert.ok(runtime.includes("function populateTeamModelSelector(models)"));
 assert.ok(runtime.includes("state.availableTeamModels.includes(selectedModel)"));
+assert.ok(runtime.includes('modelSelect.disabled = state.busy || !state.ready || !state.availableTeamModels.length'));
+assert.ok(runtime.includes('addField(overviewGrid, "Escolha do modelo"'));
 assert.ok(runtime.includes('const requestBody = { message, model: selectedModel };'));
 assert.ok(agent.includes('requested_model=requested_model'));
 assert.ok(agent.includes('"message", "conversation_id", "model"'));
