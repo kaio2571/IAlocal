@@ -3403,7 +3403,7 @@ function formatArtifactReleaseGateDiagnostic(details){
   }
   let result=messages.slice(0,4).join(" | ");
   if(!result)result="O Agent não forneceu achados específicos. Consulte o log do IAlocal Agent para o relatório completo.";
-  if(root.repair_attempted===true)result+=" A tentativa automática de reparo também falhou.";
+  
   return result;
 }
 
@@ -5782,7 +5782,7 @@ function setupChat(){
             errorMessage=baseError+" A tentativa controlada de reparo também falhou. "+diagnostic;
           }else if(event.error==="ollama_file_generation_failed"&&event.details){
             errorMessage="A geração não foi aprovada após a tentativa controlada de reparo. "+formatArtifactReleaseGateDiagnostic(event.details);
-          }else if(event.error==="chat_artifact_release_gate_failed"||event.error==="development_pack_artifact_validation_failed"||event.error==="development_pack_artifact_repair_failed"){
+          }else if(event.error==="chat_artifact_release_gate_failed"||event.error==="ollama_artifact_bundle_validation_failed"||event.error==="development_pack_artifact_validation_failed"||event.error==="development_pack_artifact_repair_failed"){
             const diagnostic=formatArtifactReleaseGateDiagnostic(event.details);
             errorMessage="O artefato foi bloqueado pela validação independente. "+diagnostic;
           }else if(event.error==="chat_artifact_browser_verifier_unavailable"||event.error==="development_pack_browser_verifier_unavailable"){
