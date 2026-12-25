@@ -4912,16 +4912,49 @@ class AgentWorkspace:
                 shared_candidate = next((item for item in ready_models if item["name"] == model_override), None)
                 if shared_candidate is None:
                     raise AgentWorkspaceError("agent_team_shared_model_unavailable", 409)
-                model_admission = self._select_auto_model(
-                    [shared_candidate],
-                    resource_snapshot=model_admission_snapshot,
-                    context_window_resolver=context_window_resolver,
-                    context_tokens=context_tokens_override or profile["context_tokens"],
-                    return_details=True,
+                # The session-level admission already charged model weights.
+                # Re-admit only the incremental context/runtime headroom here;
+                # charging resident weights again would double-count the model
+                # on every sequential role and could reject a valid shared run.
+                model = model_override
+                configured_context = context_tokens_override or profile["context_tokens"]
+                maximum_context_tokens, context_window_source = _resolve_model_context_window(
+                    context_window_resolver, model, configured_context,
                 )
-                model = str(model_admission.get("name") or "")
-                if model != model_override:
-                    raise AgentWorkspaceError("agent_team_shared_model_changed", 409)
+                selected_context = min(configured_context, maximum_context_tokens)
+                estimated_kv = max(512 * 1024**2, selected_context * 256 * 1024)
+                runtime_headroom = 512 * 1024**2
+                snapshot = model_admission_snapshot if isinstance(model_admission_snapshot, dict) else {}
+                memory = snapshot.get("memory") if isinstance(snapshot.get("memory"), dict) else {}
+                available_ram = memory.get("available_bytes")
+                if type(available_ram) is int and available_ram > 0:
+                    system_reserve = max(2 * 1024**3, int(available_ram * 0.20))
+                    incremental_budget = max(0, available_ram - system_reserve)
+                    incremental_required = estimated_kv + runtime_headroom
+                    if incremental_required > incremental_budget:
+                        raise AgentWorkspaceError(
+                            "agent_team_shared_model_context_memory_pressure",
+                            409,
+                            diagnostics={
+                                "model": model,
+                                "available_ram_bytes": available_ram,
+                                "system_reserve_bytes": system_reserve,
+                                "incremental_required_bytes": incremental_required,
+                                "incremental_budget_bytes": incremental_budget,
+                                "context_tokens": selected_context,
+                            },
+                        )
+                model_admission = {
+                    "name": model,
+                    "policy": "shared_model_session_admission_v1",
+                    "context_tokens": selected_context,
+                    "context_source": context_window_source,
+                    "estimated_weights_bytes": 0,
+                    "estimated_kv_bytes": estimated_kv,
+                    "runtime_headroom_bytes": runtime_headroom,
+                    "execution_mode": "shared_model_resident",
+                    "weights_admitted_at_session_start": True,
+                }
             elif profile["model"] == "auto":
                 model_admission = self._select_auto_model(
                     ready_models,
