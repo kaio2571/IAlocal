@@ -544,6 +544,40 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertNotIn('"--moe-cache-mib"', unit)
         self.assertNotIn('"--moe-cache-cpu-share"', unit)
 
+    def test_qwen3next_gpu_runtime_unit_leaves_batch_and_ubatch_to_fit(self):
+        roots = [self.ai_root / "Models"]
+        roots[0].mkdir()
+        model = roots[0] / "Qwen3-Coder-Next-00001-of-00004.gguf"
+        model.write_bytes(b"GGUF-fixture")
+        plan = {
+            "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+            "batch_size": 0,
+            "ubatch_size": 0,
+            "batch_strategy": "llama_cpp_fit",
+            "lazy_mode": "on",
+            "kv_cache_type": "q8_0",
+            "flash_attention": "auto",
+            "runtime_memory_high_bytes": 4 * 1024 ** 3,
+            "runtime_memory_swap_max_bytes": 1024 * 1024 * 1024,
+            "moe_cache_mib": 256,
+            "moe_cache_cpu_share": 0.0,
+        }
+        self.manager._write_runtime_unit(
+            model, roots, 4096, 4, 5 * 1024 ** 3, execution_plan=plan
+        )
+        unit = self.manager.unit_path.read_text(encoding="utf-8")
+        for option in (
+            '"--n-gpu-layers" "4"',
+            '"--fit" "on"',
+            '"--flash-attn" "auto"',
+            '"--cache-type-k" "q8_0"',
+            '"--cache-type-v" "q8_0"',
+            '"--moe-cache-mib" "256"',
+        ):
+            self.assertIn(option, unit)
+        self.assertNotIn('"--batch-size"', unit)
+        self.assertNotIn('"--ubatch-size"', unit)
+
     def test_generic_vulkan_runtime_unit_uses_fit_flash_attention_q8_kv_and_radv(self):
         ai_root = self.home / "AI Workspace"
         ai_root.mkdir()
@@ -605,6 +639,85 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertNotIn("RADV_PERFTEST", unit)
         self.assertIn('"--batch-size" "512"', unit)
         self.assertIn('"--ubatch-size" "128"', unit)
+
+    def test_speculative_mode_is_opt_in_and_validated(self):
+        self.assertEqual(runtime._validate_speculative_mode("off"), "off")
+        self.assertEqual(runtime._validate_speculative_mode("ngram-mod"), "ngram-mod")
+        for value in (True, "draft-model", "mtp", "unknown", 1):
+            with self.subTest(mode=value):
+                with self.assertRaisesRegex(ValueError, "llama_invalid_speculative_mode"):
+                    runtime._validate_speculative_mode(value)
+
+    def test_ngram_speculation_reserves_host_memory_in_preflight(self):
+        gib = 1024 ** 3
+        original = {
+            "runtime_memory_max_bytes": 4 * gib,
+            "runtime_memory_high_bytes": 3 * gib,
+            "memory_reserve_bytes": 512 * 1024 ** 2,
+        }
+        unchanged = runtime._apply_speculative_capacity_reserve(original, "off")
+        self.assertEqual(unchanged["runtime_memory_max_bytes"], 4 * gib)
+        self.assertEqual(unchanged["speculative_memory_reserve_bytes"], 0)
+        selected = runtime._apply_speculative_capacity_reserve(original, "ngram-mod")
+        self.assertEqual(
+            selected["runtime_memory_max_bytes"],
+            4 * gib - runtime.SPECULATIVE_NGRAM_MEMORY_RESERVE_BYTES,
+        )
+        self.assertEqual(
+            selected["memory_reserve_bytes"],
+            512 * 1024 ** 2 + runtime.SPECULATIVE_NGRAM_MEMORY_RESERVE_BYTES,
+        )
+        self.assertEqual(selected["speculative_settings"]["type"], "ngram-mod")
+        self.assertLessEqual(
+            selected["runtime_memory_high_bytes"],
+            selected["runtime_memory_max_bytes"],
+        )
+
+    def test_ngram_speculation_requires_remaining_service_memory(self):
+        with self.assertRaisesRegex(RuntimeError, "llama_memory_budget_below_safe_minimum"):
+            runtime._apply_speculative_capacity_reserve({
+                "runtime_memory_max_bytes": 1536 * 1024 ** 2,
+                "runtime_memory_high_bytes": 1400 * 1024 ** 2,
+            }, "ngram-mod")
+
+    def test_generic_runtime_unit_enables_only_requested_ngram_speculation(self):
+        roots = [self.ai_root / "Models"]
+        roots[0].mkdir()
+        model = roots[0] / "generic.gguf"
+        model.write_bytes(b"GGUF-fixture")
+        plan = {
+            "execution_profile": "generic_gguf_resident",
+            "batch_size": 512,
+            "ubatch_size": 128,
+            "speculative_mode": "ngram-mod",
+        }
+        self.manager._write_runtime_unit(
+            model, roots, 2048, 0, 4 * 1024 ** 3, execution_plan=plan
+        )
+        unit = self.manager.unit_path.read_text(encoding="utf-8")
+        for option in (
+            '"--spec-type" "ngram-mod"',
+            f'"--spec-ngram-mod-n-match" "{runtime.SPECULATIVE_MOD_N_MATCH}"',
+            f'"--spec-ngram-mod-n-min" "{runtime.SPECULATIVE_MOD_N_MIN}"',
+            f'"--spec-ngram-mod-n-max" "{runtime.SPECULATIVE_MOD_N_MAX}"',
+        ):
+            self.assertIn(option, unit)
+
+    def test_generic_runtime_unit_keeps_speculative_decoding_disabled_by_default(self):
+        roots = [self.ai_root / "Models"]
+        roots[0].mkdir()
+        model = roots[0] / "generic.gguf"
+        model.write_bytes(b"GGUF-fixture")
+        plan = {
+            "execution_profile": "generic_gguf_resident",
+            "batch_size": 512,
+            "ubatch_size": 128,
+        }
+        self.manager._write_runtime_unit(
+            model, roots, 2048, 0, 4 * 1024 ** 3, execution_plan=plan
+        )
+        unit = self.manager.unit_path.read_text(encoding="utf-8")
+        self.assertNotIn("--spec-type", unit)
 
     def test_moe_cache_options_are_opt_in_bounded_and_require_gpu_layers(self):
         self.assertEqual(
@@ -1397,10 +1510,12 @@ class LlamaCppRuntimeTests(unittest.TestCase):
 
         self.assertEqual(preflight.call_count, 2)
         self.assertEqual(preflight.call_args_list[0].kwargs, {
-            "context_size": 2048, "gpu_layers": 0, "moe_cache_mib": 0, "moe_cache_cpu_share": 0.0,
+            "context_size": 2048, "gpu_layers": 0, "moe_cache_mib": 0,
+            "moe_cache_cpu_share": 0.0, "speculative_mode": "off",
         })
         self.assertEqual(preflight.call_args_list[1].kwargs, {
-            "context_size": 2048, "gpu_layers": 4, "moe_cache_mib": 256, "moe_cache_cpu_share": 0.0,
+            "context_size": 2048, "gpu_layers": 4, "moe_cache_mib": 256,
+            "moe_cache_cpu_share": 0.0, "speculative_mode": "off",
         })
         self.assertEqual(result["recommendation"]["profile_id"], "qwen3next-vulkan-moe-cache")
         self.assertEqual(result["recommendation"]["gpu_layers"], 4)

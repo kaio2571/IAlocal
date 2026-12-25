@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=environment-provisioner-0.3.0&llamaRuntime=adaptive-0.5.0&sidebarBrand=geometric-logo-centered-0.3.0">
+<title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=environment-provisioner-0.4.0&llamaRuntime=adaptive-0.5.0&sidebarBrand=geometric-logo-centered-0.3.0">
 <link rel="stylesheet" href="../assets/avatar/avatar.css?v=0.6.3">
 <link rel="stylesheet" href="../assets/settings.css?v=settings-think-profiles-0.3.0&gpuFan=adaptive-0.1.0">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","@pixiv/three-vrm":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.5.0/lib/three-vrm.module.js"}}</script>
@@ -236,6 +236,46 @@
         <button id="setupStopButton" type="button" disabled><span data-lucide="square" aria-hidden="true"></span> Parar</button>
         <a href="chat.html"><span data-lucide="message-circle" aria-hidden="true"></span> Abrir Chat</a>
       </div>
+      <div class="settings-runtime-info ollama-optimization-panel">
+        <div class="settings-card-heading">
+          <div><span class="settings-card-index">PERFIL DE DESEMPENHO</span><h4>Otimização Vulkan · RADV</h4></div>
+          <span id="ollamaOptimizationStatus" class="status">Não verificado</span>
+        </div>
+        <p id="ollamaOptimizationInfo" class="panel-description">O IAlocal verificará o driver Vulkan e as variáveis efetivamente usadas pelo processo Ollama.</p>
+        <details class="ollama-optimization-advanced">
+          <summary>Controles avançados</summary>
+          <div class="ollama-optimization-options">
+            <label class="settings-field">Precisão do KV Cache
+              <select id="ollamaKvCacheType">
+                <option value="f16">F16 · maior precisão/consumo</option>
+                <option value="q8_0" selected>Q8_0 · recomendado</option>
+                <option value="q4_0">Q4_0 · menor memória/maior perda potencial</option>
+              </select>
+            </label>
+            <label class="settings-field">Solicitações paralelas
+              <select id="ollamaNumParallel">
+                <option value="1" selected>1 · menor latência/memória</option>
+                <option value="2">2 · maior concorrência/consumo</option>
+              </select>
+            </label>
+            <label class="settings-field">Reserva de VRAM por GPU
+              <select id="ollamaGpuOverhead">
+                <option value="256">256 MiB · maior espaço para modelos</option>
+                <option value="384">384 MiB</option>
+                <option value="512" selected>512 MiB · equilibrado</option>
+                <option value="768">768 MiB · maior margem do driver</option>
+                <option value="1024">1024 MiB · margem conservadora</option>
+              </select>
+            </label>
+          </div>
+          <p class="setup-note">Q8_0 e Q4_0 dependem de Flash Attention. O paralelismo pode multiplicar o KV Cache simultâneo e reduzir a velocidade de cada resposta. A reserva OLLAMA_GPU_OVERHEAD é descontada da VRAM disponível pelo scheduler do Ollama.</p>
+        </details>
+        <div class="setup-actions settings-runtime-actions">
+          <button id="ollamaOptimizationApply" class="primary" type="button" disabled>Aplicar perfil recomendado</button>
+          <button id="ollamaOptimizationRestore" type="button" disabled>Remover perfil do IAlocal</button>
+        </div>
+        <p class="setup-note">O perfil padrão usa Flash Attention + KV Cache Q8_0, solicita Vulkan quando RADV é confirmado e mantém uma solicitação paralela e um modelo residente; paralelismo 2 está disponível como experimento avançado. A alteração do KV cache é global no Ollama e reinicia o serviço do usuário. Serviços globais do sistema não são modificados.</p>
+      </div>
     </section>
   </div>
   <section class="panel settings-card environment-provisioner-card" id="environmentProvisionerPanel" aria-labelledby="environmentProvisionerTitle">
@@ -401,6 +441,6 @@
 </section>
 <footer><span>Gerenciamento executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=nanbeige43-catalog-0.1.0&rev=environment-provisioner-compact-ui-0.1.0&gpuFan=adaptive-0.3.0&modelCatalog=ollama-code-text-0.1.0&thinkProfiles=global-0.1.0" defer></script>
+<script src="../assets/app.js?v=nanbeige43-catalog-0.1.0&rev=environment-provisioner-compact-ui-0.1.0&gpuFan=adaptive-0.3.0&modelCatalog=ollama-code-text-0.1.0&thinkProfiles=global-0.1.0&ollamaProfile=adaptive-radv-q8-0.4.0" defer></script>
 <script type="module" src="../assets/avatar/avatar-settings.mjs?v=0.7.5"></script>
 </body></html>

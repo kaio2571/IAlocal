@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Modelos</title><link rel="stylesheet" href="../assets/app.css?v=llama-cpp-runtime-0.1.0&llamaRuntime=adaptive-0.8.0&sidebarBrand=geometric-logo-centered-0.3.0">
+<title>IAlocal — Modelos</title><link rel="stylesheet" href="../assets/app.css?v=llama-cpp-runtime-0.1.0&llamaRuntime=adaptive-0.9.0&sidebarBrand=geometric-logo-centered-0.3.0">
 </head><body data-page="models">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -59,6 +59,13 @@
         <label class="llama-runtime-field">Cache MoE GPU (MiB)<input id="llamaMoeCacheMiB" type="number" min="0" max="4096" step="64" value="0"></label>
         <label class="llama-runtime-field">Faltas do cache na CPU<input id="llamaMoeCacheCpuShare" type="number" min="0" max="1" step="0.05" value="0"></label>
       </fieldset>
+      <label class="llama-runtime-field">Speculative Decoding
+        <select id="llamaSpeculativeMode">
+          <option value="off" selected>Desativado · padrão seguro</option>
+          <option value="ngram-mod">N-gram mod · experimental</option>
+        </select>
+      </label>
+      <p class="note">N-gram speculative não carrega um segundo modelo, mas reserva até 32 MiB e pode não acelerar respostas sem repetições aproveitáveis. Inicia desativado; selecione N-gram mod para ativá-lo e o pré-flight validará o orçamento de memória. Draft Model/MTP não é ativado automaticamente.</p>
       <p class="note">Cache MoE é experimental e restrito ao perfil Qwen3-Next. Primeiro ensaio documentado: 4 camadas GPU · 256 MiB · CPU share 0,0. A configuração só será considerada quando Vulkan, VRAM mensurável e pré-flight aprovarem. Contexto, camadas e cache nunca são ajustados silenciosamente depois da escolha manual.</p>
       <div class="llama-runtime-actions">
         <button id="llamaRuntimeBuildButton" class="uninstall-button" type="button" data-llama-runtime-action>Preparar llama.cpp</button>
@@ -73,5 +80,5 @@
 </div>
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=nanbeige43-catalog-0.1.0&llamaRuntime=adaptive-0.8.0&gpuFan=adaptive-0.1.0&modelCatalog=ollama-code-text-0.1.0" defer></script>
+<script src="../assets/app.js?v=nanbeige43-catalog-0.1.0&llamaRuntime=adaptive-0.9.0&gpuFan=adaptive-0.1.0&modelCatalog=ollama-code-text-0.1.0" defer></script>
 </body></html>

@@ -57,6 +57,10 @@ RUNTIME_HOST_OVERHEAD_BYTES = 512 * 1024 * 1024
 MOE_CACHE_MIN_MIB = 64
 MOE_CACHE_MAX_MIB = 4096
 MOE_CACHE_VRAM_GUARD_BYTES = 256 * 1024 * 1024
+SPECULATIVE_MOD_N_MATCH = 24
+SPECULATIVE_MOD_N_MIN = 48
+SPECULATIVE_MOD_N_MAX = 64
+SPECULATIVE_NGRAM_MEMORY_RESERVE_BYTES = 32 * 1024 * 1024
 _CHAT_SLOT = threading.BoundedSemaphore(value=1)
 _CHAT_ADMISSION = threading.BoundedSemaphore(value=3)  # one active request plus two queued
 _CHAT_QUEUE_WAIT_SECONDS = 180.0
@@ -114,6 +118,50 @@ def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
         except OSError:
             pass
         raise
+
+
+def _validate_speculative_mode(value: Any) -> str:
+    """Accept only explicitly supported speculative modes."""
+    if value is None or value == "" or value is False:
+        return "off"
+    if value in {"off", "none"}:
+        return "off"
+    if value == "ngram-mod":
+        return "ngram-mod"
+    raise ValueError("llama_invalid_speculative_mode")
+
+
+def _apply_speculative_capacity_reserve(
+    capacity: dict[str, Any], mode: str
+) -> dict[str, Any]:
+    """Reserve bounded host memory for N-gram state before approving a profile."""
+    selected = _validate_speculative_mode(mode)
+    result = dict(capacity)
+    reserve = SPECULATIVE_NGRAM_MEMORY_RESERVE_BYTES if selected == "ngram-mod" else 0
+    memory_max = int(result.get("runtime_memory_max_bytes") or 0)
+    memory_high = int(result.get("runtime_memory_high_bytes") or 0)
+    if reserve:
+        if memory_max <= 0:
+            raise RuntimeError("llama_memory_capacity_unavailable")
+        minimum = 1536 * 1024 * 1024
+        if memory_max - reserve < minimum:
+            raise RuntimeError("llama_memory_budget_below_safe_minimum")
+        memory_max -= reserve
+        memory_high = min(memory_high, memory_max) if memory_high else memory_max * 85 // 100
+        result["runtime_memory_max_bytes"] = memory_max
+        result["runtime_memory_high_bytes"] = memory_high
+        result["memory_reserve_bytes"] = int(result.get("memory_reserve_bytes") or 0) + reserve
+    result["speculative_mode"] = selected
+    result["speculative_memory_reserve_bytes"] = reserve
+    result["speculative_settings"] = (
+        {
+            "type": "ngram-mod",
+            "n_match": SPECULATIVE_MOD_N_MATCH,
+            "n_min": SPECULATIVE_MOD_N_MIN,
+            "n_max": SPECULATIVE_MOD_N_MAX,
+        } if selected == "ngram-mod" else {"type": "none"}
+    )
+    return result
 
 
 class LlamaCppRuntimeManager:
@@ -684,6 +732,8 @@ class LlamaCppRuntimeManager:
                 "kv_cache": "host_ram_dynamic_budget_40_percent",
                 "batching": "one_active_request_two_waiting_slots",
                 "gpu_offload_layers": state.get("gpu_layers", 0),
+                "speculative_mode": state.get("speculative_mode", "off"),
+                "speculative_settings": capacity_preflight.get("speculative_settings", {"type": "none"}),
                 "kv_cache_type": capacity_preflight.get("kv_cache_type", "f16"),
                 "flash_attention": capacity_preflight.get("flash_attention", "auto"),
                 "moe_gpu_cache_mib": state.get("moe_cache_mib", 0),
@@ -755,6 +805,7 @@ class LlamaCppRuntimeManager:
             "last_gpu_layers": state.get("gpu_layers"),
             "last_moe_cache_mib": state.get("moe_cache_mib", 0),
             "last_moe_cache_cpu_share": state.get("moe_cache_cpu_share", 0.0),
+            "last_speculative_mode": state.get("speculative_mode", "off"),
             "last_smoke_test": last_smoke_test,
             "resident_enable_error": str(state.get("resident_enable_error") or ""),
             "capacity_preflight": state.get("capacity_preflight", {}),
@@ -1478,9 +1529,9 @@ class LlamaCppRuntimeManager:
             "status": "pressure" if pressure else "pass",
             "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
             "execution_mode": "demand_paged_sparse_moe",
-            "batch_size": 128,
-            "ubatch_size": 32,
-            "batch_strategy": "qwen3next_conservative",
+            "batch_size": 0 if gpu_layers else 128,
+            "ubatch_size": 0 if gpu_layers else 32,
+            "batch_strategy": "llama_cpp_fit" if gpu_layers else "qwen3next_conservative",
             "flash_attention": "auto",
             "radv_perftest": self._radv_perftest_value(prerequisites, gpu_layers),
             "model_storage_bytes": total_bytes,
@@ -1536,8 +1587,6 @@ class LlamaCppRuntimeManager:
             "lazy_mode": "on",
             "source_patch_version": QWEN3NEXT_PATCH_VERSION,
             "moe_placement": "cpu",
-            "batch_size": 128,
-            "ubatch_size": 32,
             "kv_estimate_confidence": "architecture_profile",
             "working_set_estimate_confidence": "low_average_layer_estimate",
             "resource_state": "pressure" if pressure else "available",
@@ -1695,7 +1744,9 @@ class LlamaCppRuntimeManager:
         self, first_shard_path: str | Path, roots: list[Path], *,
         context_size: int = 4096, gpu_layers: int = 0,
         moe_cache_mib: int = 0, moe_cache_cpu_share: float = 0.0,
+        speculative_mode: str = "off",
     ) -> dict[str, Any]:
+        speculative_mode = _validate_speculative_mode(speculative_mode)
         if isinstance(context_size, bool) or not isinstance(context_size, int) or not adaptive_memory_controller.LLAMA_CPP_MIN_CONTEXT_TOKENS <= context_size <= adaptive_memory_controller.LLAMA_CPP_MAX_CONTEXT_TOKENS:
             raise ValueError("llama_invalid_context_size")
         if isinstance(gpu_layers, bool) or not isinstance(gpu_layers, int) or not 0 <= gpu_layers <= 256:
@@ -1718,6 +1769,7 @@ class LlamaCppRuntimeManager:
             inspection, context_size, gpu_layers, prerequisites,
             moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
         )
+        capacity = _apply_speculative_capacity_reserve(capacity, speculative_mode)
         if capacity.get("execution_profile") == "qwen3next_mmap_cpu_moe_demand_paged":
             capacity["source_patch_version"] = QWEN3NEXT_PATCH_VERSION
             capacity["source_patch_ready"] = state.get("build_patch_version") == QWEN3NEXT_PATCH_VERSION
@@ -1737,7 +1789,9 @@ class LlamaCppRuntimeManager:
         self, first_shard_path: str | Path, roots: list[Path], *,
         context_size: int = 2048,
         max_context_size: int | None = None,
+        speculative_mode: str = "off",
     ) -> dict[str, Any]:
+        speculative_mode = _validate_speculative_mode(speculative_mode)
         """Choose a conservative local profile from current capacity evidence.
 
         Qwen3-Next may use the documented 4-layer/256-MiB MoE cache experiment
@@ -1781,6 +1835,7 @@ class LlamaCppRuntimeManager:
                     gpu_layers=0,
                     moe_cache_mib=0,
                     moe_cache_cpu_share=0.0,
+                    speculative_mode=speculative_mode,
                 )
                 baseline = candidate
                 if (candidate.get("capacity") or {}).get("status") == "pass":
@@ -1824,6 +1879,7 @@ class LlamaCppRuntimeManager:
                     gpu_layers=4,
                     moe_cache_mib=256,
                     moe_cache_cpu_share=0.0,
+                    speculative_mode=speculative_mode,
                 )
                 gpu_capacity = gpu_candidate.get("capacity") if isinstance(gpu_candidate.get("capacity"), dict) else {}
                 if (
@@ -1879,6 +1935,7 @@ class LlamaCppRuntimeManager:
                         gpu_layers=candidate_layers,
                         moe_cache_mib=0,
                         moe_cache_cpu_share=0.0,
+                        speculative_mode=speculative_mode,
                     )
                 except (RuntimeError, ValueError) as exc:
                     if str(exc) not in capacity_errors:
@@ -1934,6 +1991,9 @@ class LlamaCppRuntimeManager:
             "capacity_status": str(selected_capacity.get("status") or "unknown"),
             "reason": reason,
             "optimization": optimization,
+            "speculative_mode": speculative_mode,
+            "speculative_settings": selected_capacity.get("speculative_settings", {"type": "none"}),
+            "speculative_memory_reserve_bytes": int(selected_capacity.get("speculative_memory_reserve_bytes") or 0),
             "estimate_only": True,
             "requires_host_measurement": True,
         }
@@ -2002,6 +2062,14 @@ class LlamaCppRuntimeManager:
             arguments.extend(["--cache-type-k", kv_cache_type, "--cache-type-v", kv_cache_type])
         if use_fit:
             arguments.extend(["--fit", "on"])
+        speculative_mode = _validate_speculative_mode(profile.get("speculative_mode", "off"))
+        if speculative_mode == "ngram-mod":
+            arguments.extend([
+                "--spec-type", "ngram-mod",
+                "--spec-ngram-mod-n-match", str(SPECULATIVE_MOD_N_MATCH),
+                "--spec-ngram-mod-n-min", str(SPECULATIVE_MOD_N_MIN),
+                "--spec-ngram-mod-n-max", str(SPECULATIVE_MOD_N_MAX),
+            ])
         if qwen3next_profile:
             arguments.extend([
                 "--load-mode", "mmap",
@@ -2098,7 +2166,9 @@ class LlamaCppRuntimeManager:
         moe_cache_mib: int = 0,
         moe_cache_cpu_share: float = 0.0,
         resident_mode: bool = False,
+        speculative_mode: str = "off",
     ) -> dict[str, Any]:
+        speculative_mode = _validate_speculative_mode(speculative_mode)
         if not isinstance(resident_mode, bool):
             raise ValueError("llama_invalid_resident_mode")
         if isinstance(context_size, bool) or not isinstance(context_size, int) or not 512 <= context_size <= 8192:
@@ -2146,6 +2216,7 @@ class LlamaCppRuntimeManager:
                 and current.get("gpu_layers") == gpu_layers
                 and int(current.get("moe_cache_mib") or 0) == moe_cache_mib
                 and float(current.get("moe_cache_cpu_share") or 0.0) == moe_cache_cpu_share
+                and current.get("speculative_mode", "off") == speculative_mode
                 and current.get("inventory_fingerprint") == requested_fingerprint
                 and current.get("model_shards") == (inspection.get("shards") or [])
                 and bool(current.get("resident_mode")) == resident_mode
@@ -2169,6 +2240,7 @@ class LlamaCppRuntimeManager:
             inspection, context_size, gpu_layers, prerequisites,
             moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
         )
+        preflight = _apply_speculative_capacity_reserve(preflight, speculative_mode)
         if preflight.get("status") == "pressure":
             raise RuntimeError("llama_adaptive_capacity_pressure")
         if preflight.get("execution_profile") == "qwen3next_mmap_cpu_moe_demand_paged":
@@ -2204,6 +2276,7 @@ class LlamaCppRuntimeManager:
             inventory_fingerprint=stat_fingerprint,
             context_size=context_size, gpu_layers=gpu_layers,
             moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
+            speculative_mode=speculative_mode,
             capacity_preflight=preflight,
             execution_profile=str(preflight.get("execution_profile") or "generic_gguf_resident"),
             last_smoke_test={"status": "not_run", "model_relative_path": relative_path},

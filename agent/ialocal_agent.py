@@ -77,6 +77,7 @@ import gguf_inspector
 import gguf_integrity
 import llama_cpp_runtime
 import ollama_download_manager
+import ollama_runtime_tuning
 import experimental_runtime_manager
 import rustingstrata_runtime
 import model_runtime_lifecycle
@@ -199,6 +200,8 @@ _POST_ROUTES = frozenset({
     "/v1/models/media/uninstall",
     "/v1/voice/activate",
     "/v1/chat/model/switch",
+    "/v1/ollama/optimization/apply",
+    "/v1/ollama/optimization/restore",
     "/v1/chat",
     "/v1/chat/context/forget",
     "/v1/chat/files",
@@ -1208,32 +1211,33 @@ def _ollama_model_placement_and_unload(model: str) -> dict[str, Any]:
 
 
 def _ollama_server_memory_settings() -> dict[str, Any]:
-    """Read only Ollama's KV-related environment values from its local server process."""
+    """Read performance-related environment values from the actual Ollama server."""
+    observed = ollama_runtime_tuning.read_server_environment()
+    if observed.get("readable") is not True:
+        return {"readable": False, "running": bool(observed.get("running"))}
+    selected = observed.get("environment") if isinstance(observed.get("environment"), dict) else {}
+    overhead_raw = selected.get("OLLAMA_GPU_OVERHEAD", "")
     try:
-        process_entries = Path("/proc").iterdir()
-    except OSError:
-        return {"readable": False}
-    for entry in process_entries:
-        if not entry.name.isdigit():
-            continue
-        try:
-            arguments = entry.joinpath("cmdline").read_bytes().decode("utf-8", errors="replace").split("\x00")
-            if not arguments or Path(arguments[0]).name != "ollama" or len(arguments) < 2 or arguments[1] != "serve":
-                continue
-            raw_environment = entry.joinpath("environ").read_bytes().decode("utf-8", errors="replace")
-        except (OSError, ValueError):
-            continue
-        selected: dict[str, str] = {}
-        for item in raw_environment.split("\x00"):
-            key, separator, value = item.partition("=")
-            if separator and key in {"OLLAMA_KV_CACHE_TYPE", "OLLAMA_FLASH_ATTENTION"}:
-                selected[key] = value
-        return {
-            "readable": True,
-            "kv_cache_type": selected.get("OLLAMA_KV_CACHE_TYPE") or "f16",
-            "flash_attention": selected.get("OLLAMA_FLASH_ATTENTION") or "automatic",
-        }
-    return {"readable": False}
+        overhead_bytes = int(overhead_raw) if overhead_raw else 0
+    except (TypeError, ValueError):
+        overhead_bytes = 0
+    return {
+        "readable": True,
+        "running": True,
+        "pid": observed.get("pid"),
+        "kv_cache_type": selected.get("OLLAMA_KV_CACHE_TYPE") or "f16",
+        "flash_attention": selected.get("OLLAMA_FLASH_ATTENTION") or "automatic",
+        "vulkan": selected.get("OLLAMA_VULKAN") or "automatic",
+        "num_parallel": selected.get("OLLAMA_NUM_PARALLEL") or "backend_default",
+        "max_loaded_models": selected.get("OLLAMA_MAX_LOADED_MODELS") or "backend_default",
+        "gpu_overhead_bytes": max(0, overhead_bytes),
+        "radv_perftest": selected.get("RADV_PERFTEST") or "",
+        "context_length_environment": selected.get("OLLAMA_CONTEXT_LENGTH") or "backend_default",
+        "llm_library": selected.get("OLLAMA_LLM_LIBRARY") or "automatic",
+        "visible_vulkan_devices": selected.get("GGML_VK_VISIBLE_DEVICES") or "automatic",
+    }
+
+
 
 
 def _chat_memory_snapshot() -> dict[str, Any]:
@@ -1434,6 +1438,11 @@ def _chat_kv_cache_policy(backend: str, ai_root: Path) -> dict[str, Any]:
             "flash_attention": settings.get("flash_attention", "unknown"),
             "server_environment_readable": bool(settings.get("readable")),
             "host_ram_placement_control": "not_exposed_by_ollama_chat_api",
+            "vulkan": settings.get("vulkan", "unknown"),
+            "radv_perftest": settings.get("radv_perftest", ""),
+            "num_parallel": settings.get("num_parallel", "unknown"),
+            "max_loaded_models": settings.get("max_loaded_models", "unknown"),
+            "gpu_overhead_bytes": int(settings.get("gpu_overhead_bytes") or 0),
         }
     return {
         "placement": "executor_managed",
@@ -4789,6 +4798,7 @@ def ollama_service_status() -> dict[str, Any]:
         "manager": manager,
         "state": unit.get("activestate", "unknown"),
         "enabled": unit.get("unitfilestate") in {"enabled", "enabled-runtime", "linked", "linked-runtime"},
+        "unit_file_state": unit.get("unitfilestate", "unknown"),
         "online": online,
         "binary": shutil.which("ollama") or "",
         "model_count": len(api_models),
@@ -4797,10 +4807,46 @@ def ollama_service_status() -> dict[str, Any]:
 
 
 def ollama_setup_status() -> dict[str, Any]:
+    service = ollama_service_status()
     return {
         "agent": {"name": "IAlocal Agent", "version": VERSION, "platform": platform.platform()},
-        "ollama": ollama_service_status(),
+        "ollama": service,
+        "optimization": ollama_runtime_tuning.status(service_manager=str(service.get("manager") or "unknown")),
     }
+
+
+def ollama_optimization_action(
+    action: str, profile_options: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    if action not in {"apply", "restore"}:
+        raise ValueError("invalid_ollama_optimization_action")
+    if action == "restore" and profile_options:
+        raise ValueError("ollama_optimization_payload_must_be_empty")
+    options = ollama_runtime_tuning.validate_profile_options(profile_options)
+    service = ollama_service_status()
+    manager = str(service.get("manager") or "missing")
+    if manager == "system":
+        raise RuntimeError("ollama_service_admin_required")
+    if manager != "user":
+        raise RuntimeError("ollama_user_service_not_managed")
+    if service.get("online") is True and service.get("state") != "active":
+        raise RuntimeError("ollama_external_process_active")
+    try:
+        with model_runtime_lifecycle.exclusive_runtime_lease(timeout=10.0):
+            if action == "apply":
+                result = ollama_runtime_tuning.apply_user_profile(profile_options=options)
+            else:
+                result = ollama_runtime_tuning.restore_user_profile()
+    except RuntimeError:
+        raise
+    except (OSError, ValueError):
+        raise RuntimeError("ollama_optimization_action_failed") from None
+    return {
+        **result,
+        "setup": ollama_setup_status(),
+    }
+
+
 
 
 def ollama_runtime_action(action: str) -> dict[str, Any]:
@@ -5905,7 +5951,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 2 * 1024 * 1024 if route == "/v1/images/generate" else 64 * 1024 if upload_json_route else 131072 if route == "/v1/agents/team/run" else 8192 if route in {"/v1/chat/model/switch", "/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/recommend", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test", "/v1/models/gguf/runtime/warmup", "/v1/models/gguf/runtime/residency/enable"} else 32768 if route == "/v1/speech" else 16384 if route == "/v1/settings/preferences" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 8192 if route == "/v1/codehub/agent/inspect" else 4096 if route == "/v1/codehub/approvals/decide" else 73728 if route == "/v1/codehub/broker/execute" else 8192 if route == "/v1/codehub/projects/create" else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 2 * 1024 * 1024 if route == "/v1/images/generate" else 64 * 1024 if upload_json_route else 131072 if route == "/v1/agents/team/run" else 8192 if route in {"/v1/chat/model/switch", "/v1/ollama/optimization/apply", "/v1/ollama/optimization/restore", "/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/recommend", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test", "/v1/models/gguf/runtime/warmup", "/v1/models/gguf/runtime/residency/enable"} else 32768 if route == "/v1/speech" else 16384 if route == "/v1/settings/preferences" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 8192 if route == "/v1/codehub/agent/inspect" else 4096 if route == "/v1/codehub/approvals/decide" else 73728 if route == "/v1/codehub/broker/execute" else 8192 if route == "/v1/codehub/projects/create" else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -6216,6 +6262,29 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(502, {"error": "agent_team_execution_failed", "message": type(exc).__name__})
             return
 
+        if route in {"/v1/ollama/optimization/apply", "/v1/ollama/optimization/restore"}:
+            if not isinstance(payload, dict):
+                self._json(400, {"error": "ollama_profile_options_invalid"})
+                return
+            action = "apply" if route.endswith("/apply") else "restore"
+            if action == "restore" and payload:
+                self._json(400, {"error": "ollama_optimization_payload_must_be_empty"})
+                return
+            if action == "apply" and set(payload) - {"kv_cache_type", "num_parallel", "gpu_overhead_mib"}:
+                self._json(400, {"error": "ollama_profile_options_invalid"})
+                return
+            try:
+                result = ollama_optimization_action(action, payload if action == "apply" else None)
+                self._json(200, result)
+            except RuntimeError as exc:
+                self._json(409, {"error": str(exc)[:160]})
+            except (OSError, ValueError) as exc:
+                self._json(400, {"error": "ollama_optimization_invalid", "detail": type(exc).__name__})
+            except Exception as exc:
+                logging.getLogger("ialocal.ollama").exception("Ollama optimization action failed")
+                self._json(500, {"error": "ollama_optimization_failed", "message": type(exc).__name__})
+            return
+
         if route.startswith("/v1/models/gguf/runtime/"):
             action = route.rsplit("/", 1)[-1]
             ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -6248,7 +6317,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                     moe_cache_mib = payload.get("moe_cache_mib", 0)
                     moe_cache_cpu_share = payload.get("moe_cache_cpu_share", 0.0)
                     resident_mode = payload.get("resident_mode", False)
-                    if not isinstance(resident_mode, bool):
+                    speculative_mode = payload.get("speculative_mode", "off")
+                    if (
+                        not isinstance(resident_mode, bool)
+                        or not isinstance(speculative_mode, str)
+                        or speculative_mode not in {"off", "ngram-mod"}
+                    ):
                         self._json(400, {"error": "invalid_resident_mode"})
                         return
                     if (
@@ -6277,17 +6351,19 @@ class AgentHandler(BaseHTTPRequestHandler):
                             record["path"], roots,
                             context_size=recommendation_context,
                             max_context_size=recommendation_max_context,
+                            speculative_mode=speculative_mode,
                         ))
                     elif action == "preflight":
                         self._json(200, manager.preflight(
                             record["path"], roots, context_size=context_size, gpu_layers=gpu_layers,
                             moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
+                            speculative_mode=speculative_mode,
                         ))
                     else:
                         self._json(202, manager.start(
                             record["path"], roots, context_size=context_size, gpu_layers=gpu_layers,
                             moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
-                            resident_mode=resident_mode,
+                            resident_mode=resident_mode, speculative_mode=speculative_mode,
                         ))
                     return
                 if action == "stop":

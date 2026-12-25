@@ -245,6 +245,7 @@ const CHAT_SYSTEM_PROMPT = [
   "Quando o usuário pedir somente uma explicação ou um pequeno trecho, responda normalmente sem criar um arquivo desnecessário."
 ].join("\n");
 const SETUP_STATUS_URL = "http://127.0.0.1:47653/v1/setup/status";
+const OLLAMA_OPTIMIZATION_URL = "http://127.0.0.1:47653/v1/ollama/optimization";
 const ENVIRONMENT_STATUS_URL = "http://127.0.0.1:47653/v1/environment/status";
 const GPU_POWER_URL = "http://127.0.0.1:47653/v1/settings/gpu";
 const GPU_FAN_URL = "http://127.0.0.1:47653/v1/settings/gpu-fan";
@@ -981,6 +982,8 @@ function llamaRuntimeErrorLabel(code){
     llama_invalid_moe_cache_mib:"O tamanho do cache MoE deve ser 0 ou entre 64 e 4096 MiB",
     llama_moe_cache_mib_below_minimum:"O cache MoE mínimo é de 64 MiB",
     llama_invalid_moe_cache_cpu_share:"A proporção de faltas calculadas pela CPU deve estar entre 0 e 1",
+    llama_invalid_speculative_mode:"Modo de speculative decoding não suportado",
+    llama_speculative_mode_requires_reload:"O perfil speculative mudou. Descarregue o modelo ativo e carregue-o novamente para aplicar a nova configuração.",
     llama_moe_cache_share_requires_cache:"A proporção de CPU só pode ser definida com o cache MoE habilitado",
     llama_moe_cache_requires_gpu_layers:"O cache MoE exige pelo menos uma camada na GPU",
     llama_moe_cache_model_unsupported:"O cache experimental desta etapa só aceita Qwen3-Coder-Next/Qwen3Next com 512 especialistas",
@@ -1047,7 +1050,8 @@ function llamaRuntimeManualOptions(){
     context_size:Number($("llamaContextSize")?.value||2048),
     gpu_layers:Number($("llamaGpuLayers")?.value||0),
     moe_cache_mib:Number($("llamaMoeCacheMiB")?.value||0),
-    moe_cache_cpu_share:Number($("llamaMoeCacheCpuShare")?.value||0)
+    moe_cache_cpu_share:Number($("llamaMoeCacheCpuShare")?.value||0),
+    speculative_mode:String($("llamaSpeculativeMode")?.value||"off")
   };
 }
 function llamaRuntimeSetBusy(value){
@@ -1061,6 +1065,8 @@ function llamaRuntimeSetBusy(value){
   if(resident)resident.disabled=Boolean(value);
   const model=$("llamaModelSelect");
   if(model)model.disabled=Boolean(value)||!model.value;
+  const speculative=$("llamaSpeculativeMode");
+  if(speculative)speculative.disabled=Boolean(value);
   const refresh=$("llamaRuntimeRefreshButton");
   if(refresh)refresh.disabled=Boolean(value);
   const fields=$("llamaManualProfileFields");
@@ -1125,6 +1131,8 @@ function llamaRuntimeRecommendationText(result){
     "Flash Attention: "+String(capacity.flash_attention||"auto").toUpperCase(),
     "Batch/ubatch: "+String(capacity.batch_size??"auto")+"/"+String(capacity.ubatch_size??"auto"),
     "RADV_PERFTEST: "+String(capacity.radv_perftest||"padrão"),
+    "Speculative Decoding: "+String(capacity.speculative_mode||plan.speculative_mode||"off"),
+    "Reserva de speculative: "+(Number(capacity.speculative_memory_reserve_bytes||plan.speculative_memory_reserve_bytes)>0?bytes(Number(capacity.speculative_memory_reserve_bytes||plan.speculative_memory_reserve_bytes)):"nenhuma"),
     "Pré-flight: "+String(plan.capacity_status||"desconhecido").toUpperCase(),
     "Motivo: "+String(plan.reason||"não informado"),
     "Estimativa, não medição: "+(plan.estimate_only===true?"sim":"não confirmado"),
@@ -1216,6 +1224,7 @@ function renderLlamaRuntimeStatus(status){
     "Pré-aquecimento: "+String(lastWarmup.status||"não executado"),
     "TTFT do warm-up: "+(Number.isFinite(Number(lastWarmup.first_fragment_ms))?String(lastWarmup.first_fragment_ms)+" ms":"não medido"),
     "Residência na sessão: "+(status.resident_enabled?"habilitada":"desabilitada"),
+    "Speculative Decoding ativo: "+String(status.last_speculative_mode||"off"),
     (activeManaged?"Modelo ativo: ":"Último modelo configurado: ")+String(status.last_model||"nenhum"),
     "Motivo/bloqueio: "+(status.reason?llamaRuntimeErrorLabel(status.reason):"nenhum informado")
   ];
@@ -1358,12 +1367,16 @@ async function llamaRuntimeRunSmokeAndConfirm(selected,residentMode){
 async function runLlamaRuntimeWorkflow(){
   const selected=llamaRuntimeSelectedModel();
   if(!selected.path||!selected.relativePath)throw new Error("gguf_model_not_found_in_inventory");
+  const speculativeMode=String($("llamaSpeculativeMode")?.value||"off");
   const manual=Boolean($("llamaManualProfileToggle")?.checked);
   const residentMode=$("llamaResidentMode")?.checked===true;
   let status=await llamaRuntimeFetch();
 
   if(status.server_healthy||status.service_active){
     if(!status.managed)throw new Error("llama_external_server_not_managed");
+    if(status.available&&status.last_smoke_test?.status==="passed"&&String(status.last_speculative_mode||"off")!==speculativeMode){
+      throw new Error("llama_speculative_mode_requires_reload");
+    }
     if(status.last_model!==selected.relativePath)throw new Error("llama_runtime_other_model_active");
     if(status.available&&status.last_smoke_test?.status==="passed"){
       if(residentMode&&!status.resident_mode){
@@ -1374,7 +1387,8 @@ async function runLlamaRuntimeWorkflow(){
           gpu_layers:Number(status.last_gpu_layers||0),
           moe_cache_mib:Number(status.last_moe_cache_mib||0),
           moe_cache_cpu_share:Number(status.last_moe_cache_cpu_share||0),
-          resident_mode:true
+          resident_mode:true,
+          speculative_mode:String(status.last_speculative_mode||"off")
         }});
         status=await llamaRuntimeWaitForModel(selected.relativePath,()=>llamaRuntimeState("Recarregando modelo para residência"));
         status=await llamaRuntimeRunSmokeAndConfirm(selected,true);
@@ -1433,13 +1447,14 @@ async function runLlamaRuntimeWorkflow(){
     if(capacity.status!=="pass")throw new Error("llama_adaptive_capacity_pressure");
     profile=config;
   }else{
-    const recommendation=await llamaRuntimeFetch("/recommend",{method:"POST",body:{model_path:selected.path,context_size:2048}});
+    const recommendation=await llamaRuntimeFetch("/recommend",{method:"POST",body:{model_path:selected.path,context_size:2048,speculative_mode:speculativeMode}});
     llamaRuntimeRenderRecommendation(recommendation);
     const plan=recommendation.recommendation||{};
     if(plan.capacity_status!=="pass")throw new Error("llama_adaptive_capacity_pressure");
     profile={
       context_size:Number(plan.context_size),gpu_layers:Number(plan.gpu_layers||0),
-      moe_cache_mib:Number(plan.moe_cache_mib||0),moe_cache_cpu_share:Number(plan.moe_cache_cpu_share||0)
+      moe_cache_mib:Number(plan.moe_cache_mib||0),moe_cache_cpu_share:Number(plan.moe_cache_cpu_share||0),
+      speculative_mode:String(plan.speculative_mode||"off")
     };
   }
 
@@ -1464,6 +1479,7 @@ async function runLlamaRuntimeWorkflow(){
     "Camadas GPU: "+profile.gpu_layers,
     "Cache MoE: "+profile.moe_cache_mib+" MiB",
     "CPU share: "+profile.moe_cache_cpu_share,
+     "Speculative Decoding: "+String(profile.speculative_mode||"off"),
     "Smoke test: PASS",
     residentMode?"Warm-up: PASS · TTFT "+String(status.last_warmup?.first_fragment_ms??"n/d")+" ms":"Residência: não solicitada",
     residentMode?"Autoinicialização na sessão: habilitada":"Autoinicialização na sessão: desabilitada",
@@ -1497,8 +1513,8 @@ async function runLlamaRuntimeAction(action){
       const result=Boolean($("llamaManualProfileToggle")?.checked)
         ?await llamaRuntimeFetch("/preflight",{method:"POST",body})
         :await llamaRuntimeFetch("/recommend",{method:"POST",body:{
-          model_path:selected.path,context_size:2048
-        }});
+          model_path:selected.path,context_size:2048,speculative_mode:String($("llamaSpeculativeMode")?.value||"off")
+         }});
       const plan=result.recommendation||{};
       const config=result.capacity||{};
       if(plan.profile_id)llamaRuntimeRenderRecommendation(result);
@@ -6819,6 +6835,14 @@ function setupSetupPage(){
   const notice=$("setupNotice"),checks=$("setupChecks"),runtimeStatus=$("setupRuntimeStatus");
   const runtimeInfo=$("setupRuntimeInfo"),refresh=$("setupRefreshButton");
   const start=$("setupStartButton"),stop=$("setupStopButton"),restart=$("setupRestartButton");
+  const ollamaOptimizationInfo=$("ollamaOptimizationInfo");
+  const ollamaOptimizationStatus=$("ollamaOptimizationStatus");
+  const ollamaOptimizationApply=$("ollamaOptimizationApply");
+  const ollamaOptimizationRestore=$("ollamaOptimizationRestore");
+  const ollamaKvCacheType=$("ollamaKvCacheType");
+  const ollamaNumParallel=$("ollamaNumParallel");
+  const ollamaGpuOverhead=$("ollamaGpuOverhead");
+  let ollamaOptimizationBusy=false;
   const copy=$("setupCopyInstall"),command=$("setupInstallCommand");
   const gpuStatus=$("gpuPowerStatus"),gpuValue=$("gpuPowerValue"),gpuWatts=$("gpuPowerWatts");
   const gpuRange=$("gpuPowerRange"),gpuDetail=$("gpuPowerDetail"),gpuApply=$("gpuPowerApply");
@@ -7635,6 +7659,7 @@ function setupSetupPage(){
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
       const agent=data.agent||{},ollama=data.ollama||{};
+      const optimization=data.optimization||{};
       const manager=ollama.manager||"missing";
       const state=ollama.state||"unknown";
       const managerLabel={user:"systemd do usuário",system:"systemd do sistema",external:"processo externo/manual",manual:"instalado, sem serviço",missing:"não instalado"};
@@ -7678,6 +7703,56 @@ function setupSetupPage(){
         runtimeInfo.appendChild(note);
       }
       const controllable=manager==="user";
+      const activeEnvironment=optimization.active_environment||{};
+      const vulkan=optimization.vulkan||{};
+      if(ollamaKvCacheType&&!ollamaKvCacheType.dataset.initialized){
+        const value=activeEnvironment.OLLAMA_KV_CACHE_TYPE;
+        if(["f16","q8_0","q4_0"].includes(value))ollamaKvCacheType.value=value;
+        ollamaKvCacheType.dataset.initialized="true";
+      }
+      if(ollamaNumParallel&&!ollamaNumParallel.dataset.initialized){
+        const value=activeEnvironment.OLLAMA_NUM_PARALLEL;
+        if(["1","2"].includes(value))ollamaNumParallel.value=value;
+        ollamaNumParallel.dataset.initialized="true";
+      }
+      if(ollamaGpuOverhead&&!ollamaGpuOverhead.dataset.initialized){
+        const value=Number(activeEnvironment.OLLAMA_GPU_OVERHEAD);
+        if(Number.isFinite(value)&&value>0){
+          const mib=Math.round(value/(1024*1024));
+          if(["256","384","512","768","1024"].includes(String(mib)))ollamaGpuOverhead.value=String(mib);
+        }
+        ollamaGpuOverhead.dataset.initialized="true";
+      }
+      const process=optimization.process||{};
+      if(ollamaOptimizationStatus){
+        const managed=optimization.managed_dropin_present===true;
+        ollamaOptimizationStatus.textContent=managed?"Perfil do IAlocal instalado":vulkan.available?"RADV detectado":"Vulkan não confirmado";
+        ollamaOptimizationStatus.className="status "+(managed?"ok":vulkan.available?"warn":"");
+      }
+      if(ollamaOptimizationInfo){
+        const lines=[
+          "GPU: "+((Array.isArray(vulkan.devices)&&vulkan.devices.length)?vulkan.devices.join(", "):"não detectada"),
+          "Driver: "+String(vulkan.driver_name||"não identificado")+" · Mesa "+String(vulkan.mesa_version||"não identificada"),
+          "RADV_PERFTEST ativo: "+String(activeEnvironment.RADV_PERFTEST||"padrão"),
+          "Vulkan Ollama: "+String(activeEnvironment.OLLAMA_VULKAN||"padrão"),
+          "Flash Attention: "+String(activeEnvironment.OLLAMA_FLASH_ATTENTION||"padrão"),
+          "KV Cache: "+String(activeEnvironment.OLLAMA_KV_CACHE_TYPE||"F16/padrão"),
+          "Paralelismo: "+String(activeEnvironment.OLLAMA_NUM_PARALLEL||"padrão"),
+          "Modelos residentes: "+String(activeEnvironment.OLLAMA_MAX_LOADED_MODELS||"padrão"),
+          "GPU overhead: "+(Number(activeEnvironment.OLLAMA_GPU_OVERHEAD)>0?bytes(Number(activeEnvironment.OLLAMA_GPU_OVERHEAD)):"padrão"),
+          "Perfil selecionado: KV "+String(ollamaKvCacheType?.value||"q8_0")+
+            " · paralelismo "+String(ollamaNumParallel?.value||"1")+
+            " · reserva VRAM "+String(ollamaGpuOverhead?.value||"512")+" MiB/GPU"
+        ];
+        if(!process.readable)lines.push("Ambiente efetivo do processo: indisponível (permissão de leitura /proc ou processo ausente).");
+        if(optimization.context_policy)lines.push(String(optimization.context_policy));
+        if(optimization.managed_dropin_conflict)lines.push("Conflito: existe um arquivo com o nome do perfil, mas ele não pertence ao IAlocal; nada foi sobrescrito.");
+        ollamaOptimizationInfo.textContent=lines.join("\n");
+      }
+      const profileEditable=!ollamaOptimizationBusy&&optimization.apply_supported===true&&optimization.managed_dropin_conflict!==true;
+      [ollamaKvCacheType,ollamaNumParallel,ollamaGpuOverhead].forEach(control=>{if(control)control.disabled=!profileEditable;});
+      if(ollamaOptimizationApply)ollamaOptimizationApply.disabled=!profileEditable;
+      if(ollamaOptimizationRestore)ollamaOptimizationRestore.disabled=ollamaOptimizationBusy||optimization.apply_supported!==true||optimization.managed_dropin_present!==true;
       if(start)start.disabled=!controllable||state==="active"||ollama.online;
       if(stop)stop.disabled=!controllable||state!=="active";
       if(restart)restart.disabled=!controllable||state!=="active";
@@ -7696,12 +7771,71 @@ function setupSetupPage(){
       note.textContent="Execute o instalador e permita a conexão local do navegador. Depois atualize esta verificação. ("+(error.message||"falha de conexão")+")";
       runtimeInfo.appendChild(note);
       if(start)start.disabled=true;
+      if(ollamaOptimizationApply)ollamaOptimizationApply.disabled=true;
+      if(ollamaOptimizationRestore)ollamaOptimizationRestore.disabled=true;
       if(stop)stop.disabled=true;
       if(restart)restart.disabled=true;
       setAgentStatus(false,"","","Agente offline");
       setNotice("O IAlocal Agent não está respondendo. Instale ou atualize o ambiente abaixo.");
     }finally{
       refresh.disabled=false;
+    }
+  }
+  async function ollamaOptimizationAction(action){
+    if(!["apply","restore"].includes(action)||ollamaOptimizationBusy)return;
+    const applying=action==="apply";
+    const profileOptions=applying?{
+      kv_cache_type:String(ollamaKvCacheType?.value||"q8_0"),
+      num_parallel:Number(ollamaNumParallel?.value||1),
+      gpu_overhead_mib:Number(ollamaGpuOverhead?.value||512)
+    }:null;
+    if(applying){
+      const precision=profileOptions.kv_cache_type==="q4_0"
+        ?" Q4_0 economiza mais memória, mas pode causar perda numérica mais perceptível."
+        :profileOptions.kv_cache_type==="f16"
+          ?" F16 mantém maior precisão, mas usa aproximadamente o dobro da memória de Q8_0."
+          :" Q8_0 reduz aproximadamente pela metade o KV Cache com pequena perda de precisão.";
+      const parallel=profileOptions.num_parallel===2
+        ?" Duas solicitações simultâneas podem aumentar a pressão de RAM/VRAM e reduzir tokens/s por resposta."
+        :" Paralelismo 1 prioriza latência e margem de memória.";
+      const overhead=" Reserva VRAM: "+profileOptions.gpu_overhead_mib+" MiB por GPU.";
+      if(!window.confirm("Aplicar o perfil Ollama selecionado? O serviço do usuário será reiniciado. O tipo de KV Cache é global para todos os modelos."+precision+parallel+overhead+" Nenhuma unidade systemd global será modificada."))return;
+    }
+    if(!applying&&!window.confirm("Remover apenas o perfil gerenciado pelo IAlocal e restaurar as configurações anteriores do serviço Ollama?"))return;
+    ollamaOptimizationBusy=true;
+    if(ollamaOptimizationApply)ollamaOptimizationApply.disabled=true;
+    if(ollamaOptimizationRestore)ollamaOptimizationRestore.disabled=true;
+    [ollamaKvCacheType,ollamaNumParallel,ollamaGpuOverhead].forEach(control=>{if(control)control.disabled=true;});
+    setNotice(applying?"Aplicando perfil Vulkan/RADV ao Ollama…":"Restaurando as configurações anteriores do Ollama…");
+    try{
+      const response=await fetch(OLLAMA_OPTIMIZATION_URL+"/"+action,{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",body:JSON.stringify(profileOptions||{})
+      });
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok){
+        const errors={
+          ollama_service_admin_required:"Ollama usa um serviço systemd global. O IAlocal não o altera automaticamente; configure-o manualmente com privilégios administrativos.",
+          ollama_user_service_not_managed:"Ollama não está sob uma unidade systemd do usuário gerenciada. Nenhuma configuração foi alterada.",
+          ollama_external_process_active:"Foi detectado um processo Ollama externo/manual. Encerre-o ou gerencie o serviço antes de aplicar o perfil.",
+          ollama_profile_dropin_conflict:"Já existe um drop-in com o nome reservado, mas ele não pertence ao IAlocal. Ele foi preservado.",
+          ollama_profile_restart_failed:"O serviço não reiniciou com o novo perfil. A configuração anterior foi restaurada."
+        };
+        throw new Error(errors[data.error]||data.error||("HTTP "+response.status));
+      }
+      await refreshStatus();
+      setNotice(applying
+        ?(data.restart_required
+          ?"Perfil salvo. O Ollama estava inativo; as opções serão usadas na próxima inicialização."
+          :"Perfil aplicado. Confirme no diagnóstico se o processo Ollama já está usando as novas variáveis.")
+        :"Perfil removido. As configurações originais do Ollama foram restauradas.");
+    }catch(error){
+      await refreshStatus();
+      setNotice("Não foi possível "+(applying?"aplicar":"restaurar")+" o perfil: "+(error.message||"falha de conexão"));
+    }finally{
+      ollamaOptimizationBusy=false;
+      await refreshStatus();
     }
   }
   async function runtimeAction(action){
@@ -7762,6 +7896,8 @@ function setupSetupPage(){
     try{await navigator.clipboard.writeText(gpuPermissionCommand.textContent);gpuCopyPermission.textContent="Comando copiado";}
     catch{gpuCopyPermission.textContent="Selecione e copie o comando acima";}
   });
+  if(ollamaOptimizationApply)ollamaOptimizationApply.addEventListener("click",()=>ollamaOptimizationAction("apply"));
+  if(ollamaOptimizationRestore)ollamaOptimizationRestore.addEventListener("click",()=>ollamaOptimizationAction("restore"));
   if(start)start.addEventListener("click",()=>runtimeAction("start"));
   if(stop)stop.addEventListener("click",()=>runtimeAction("stop"));
   if(restart)restart.addEventListener("click",()=>runtimeAction("restart"));
