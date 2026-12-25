@@ -94,6 +94,87 @@ CALCULATOR_HTML = """<!doctype html>
 </html>"""
 
 
+
+TIC_TAC_TOE_HTML = """<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jogo da velha de teste</title>
+  <style>
+    body { font: 16px sans-serif; margin: 24px; }
+    .board { display: grid; grid-template-columns: repeat(3, 64px); gap: 6px; }
+    [data-cell] { width: 64px; height: 64px; font-size: 28px; }
+  </style>
+</head>
+<body>
+  <main data-game-state="playing" data-winner="">
+    <p data-game-status aria-live="polite">Vez de X</p>
+    <section class="board" aria-label="Tabuleiro">
+      <button type="button" data-cell="0" data-mark="" aria-label="Célula 1"></button>
+      <button type="button" data-cell="1" data-mark="" aria-label="Célula 2"></button>
+      <button type="button" data-cell="2" data-mark="" aria-label="Célula 3"></button>
+      <button type="button" data-cell="3" data-mark="" aria-label="Célula 4"></button>
+      <button type="button" data-cell="4" data-mark="" aria-label="Célula 5"></button>
+      <button type="button" data-cell="5" data-mark="" aria-label="Célula 6"></button>
+      <button type="button" data-cell="6" data-mark="" aria-label="Célula 7"></button>
+      <button type="button" data-cell="7" data-mark="" aria-label="Célula 8"></button>
+      <button type="button" data-cell="8" data-mark="" aria-label="Célula 9"></button>
+    </section>
+    <button type="button" data-game-reset>Reiniciar</button>
+  </main>
+  <script>
+    const board = document.querySelector("[data-game-state]");
+    const status = document.querySelector("[data-game-status]");
+    const cells = [...document.querySelectorAll("[data-cell]")];
+    const reset = document.querySelector("[data-game-reset]");
+    const winningLines = [
+      [0,1,2], [3,4,5], [6,7,8],
+      [0,3,6], [1,4,7], [2,5,8],
+      [0,4,8], [2,4,6]
+    ];
+    let marks = Array(9).fill("");
+    let current = "X";
+
+    function setState(state, winner = "") {
+      board.dataset.gameState = state;
+      board.dataset.winner = winner;
+    }
+    function checkWinner(mark) {
+      return winningLines.some(line => line.every(index => marks[index] === mark));
+    }
+    function play(index) {
+      if (board.dataset.gameState !== "playing" || marks[index]) return;
+      marks[index] = current;
+      cells[index].dataset.mark = current;
+      cells[index].textContent = current;
+      if (checkWinner(current)) {
+        setState("won", current);
+        status.textContent = current + " venceu";
+      } else if (marks.every(Boolean)) {
+        setState("draw");
+        status.textContent = "Empate";
+      } else {
+        current = current === "X" ? "O" : "X";
+        status.textContent = "Vez de " + current;
+      }
+    }
+    cells.forEach((cell, index) => cell.addEventListener("click", () => play(index)));
+    reset.addEventListener("click", () => {
+      marks = Array(9).fill("");
+      current = "X";
+      cells.forEach(cell => {
+        cell.dataset.mark = "";
+        cell.textContent = "";
+      });
+      setState("playing");
+      status.textContent = "Vez de X";
+    });
+  </script>
+</body>
+</html>"""
+
+
 def main() -> int:
     messages = [{
         "role": "user",
@@ -143,7 +224,49 @@ def main() -> int:
         print(json.dumps(invalid, ensure_ascii=False, indent=2))
         return 1
 
-    print("Generated artifact Chromium acceptance passed: valid calculator accepted; broken addition rejected.")
+    game_messages = [{
+        "role": "user",
+        "content": "Crie um jogo da velha em HTML.",
+    }]
+    valid_game = artifact_runtime_verifier.verify_artifact_bundle(
+        [{"filename": "index.html", "content": TIC_TAC_TOE_HTML}],
+        messages=game_messages,
+        timeout_seconds=25,
+    )
+    if valid_game.get("status") != "passed":
+        print("VALID TIC-TAC-TOE GAME FAILED:")
+        print(json.dumps(valid_game, ensure_ascii=False, indent=2))
+        return 1
+    required_game_checks = {
+        "tic_tac_toe_test_contract",
+        "tic_tac_toe_x_wins_first_row",
+        "tic_tac_toe_moves_blocked_after_win",
+        "tic_tac_toe_reset",
+        "tic_tac_toe_draw",
+    }
+    missing_game = required_game_checks.difference((valid_game.get("checks") or {}).keys())
+    if missing_game:
+        print("MISSING TIC-TAC-TOE CHECKS:", sorted(missing_game))
+        print(json.dumps(valid_game, ensure_ascii=False, indent=2))
+        return 1
+
+    broken_game = TIC_TAC_TOE_HTML.replace(
+        "return winningLines.some",
+        "return false && winningLines.some",
+    )
+    invalid_game = artifact_runtime_verifier.verify_artifact_bundle(
+        [{"filename": "index.html", "content": broken_game}],
+        messages=game_messages,
+        timeout_seconds=25,
+    )
+    if invalid_game.get("status") != "failed" or "tic_tac_toe_horizontal_win_not_detected" not in {
+        item.get("code") for item in invalid_game.get("findings", [])
+    }:
+        print("BROKEN TIC-TAC-TOE GAME WAS NOT REJECTED:")
+        print(json.dumps(invalid_game, ensure_ascii=False, indent=2))
+        return 1
+
+    print("Generated artifact Chromium acceptance passed: valid calculator and tic-tac-toe accepted; broken arithmetic and game logic rejected.")
     return 0
 
 
