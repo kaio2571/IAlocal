@@ -1350,6 +1350,42 @@ class AgentWorkspaceTests(unittest.TestCase):
                 )
             self.assertEqual(invalid.exception.code, "invalid_agent_team_model")
 
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as unsafe:
+                workspace.run_team(
+                    "Teste de limite de memória para modelo fixado.",
+                    available_models=[
+                        {
+                            "name": "qwen3:4b",
+                            "ready": True,
+                            "size_bytes": 2 * 1024**3,
+                            "backend": "ollama",
+                        },
+                        {
+                            "name": "qwen3:14b",
+                            "ready": True,
+                            "size_bytes": 8 * 1024**3,
+                            "backend": "ollama",
+                        },
+                    ],
+                    requested_model="qwen3:14b",
+                    generate=lambda *args, **kwargs: self.fail(
+                        "A model pinned by the user must not silently fall back to a smaller model"
+                    ),
+                    resource_snapshot={
+                        "cpu": {"logical_threads": 12},
+                        "memory": {"available_bytes": 8 * 1024**3},
+                        "gpus": [],
+                    },
+                )
+            self.assertEqual(
+                unsafe.exception.code,
+                "agent_selected_model_exceeds_safe_memory_budget",
+            )
+            self.assertEqual(
+                unsafe.exception.diagnostics["requested_model"],
+                "qwen3:14b",
+            )
+
 
     def test_team_rejects_ready_models_from_other_backends(self):
         with tempfile.TemporaryDirectory() as temporary:
