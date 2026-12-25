@@ -32,7 +32,7 @@ assert.ok(workspace.includes('"conversation_id": item.get("conversation_id")'));
 assert.ok(runtime.includes("state.activeConversationId = String(session.conversation_id)"));
 assert.ok(runtime.includes('item.disabled = state.busy && item.dataset.deleteTeamConversationId === state.activeConversationId'));
 assert.ok(page.includes("team-chat-workspace-0.16.0"));
-assert.ok(page.includes("agents-responsive-1.18.2"));
+assert.ok(page.includes("agents-responsive-1.18.3"));
 
 assert.match(runtime, /MINIMUM_AGENT_VERSION = "[0-9]+\.[0-9]+\.[0-9]+"/);
 assert.ok(runtime.includes("function renderTeamLiveProgress(session)"));
@@ -99,6 +99,8 @@ assert.ok(!resourceRuntime.includes("setProperty(\"--agents-resource-monitor-rai
 assert.ok(appStyles.includes(".resource-monitor-dock[data-agents-progress=\"true\"].is-expanded"), "the floating monitor must scroll inside its available lane");
 assert.ok(styles.includes("#ialocalResourceMonitor.is-expanded #resourceMonitorToggle"), "the expanded monitor close control must remain above its content");
 assert.ok(styles.includes(".agents-chat-workbench:not(.has-team-progress)"), "idle Agents must retain the single-column conversation layout");
+assert.match(styles, /\.agents-chat-workbench:has\(> \.agents-team-monitor-dock:not\(\[hidden\]\)\)/, "the optional monitor column must follow the actual visible dock, not a stale state class");
+assert.ok(resourceRuntime.includes('workbench.querySelector(".agents-team-progress-rail:not([hidden])")'), "resource dock placement must use the same visible team-rail state");
 assert.match(styles, /body\[data-page="agents"\]\s+\.agents-chat-content\s*\{[^}]*max-width\s*:\s*1080px/, "idle desktop chat must stay centered and bounded at the shared Chat width");
 assert.match(styles, /body\[data-page="agents"\]\s+\.agents-chat-content:has\(\.agents-team-monitor-dock:not\(\[hidden\]\)\)\s*\{[^}]*max-width\s*:\s*1320px/, "active Agents workspace must expand to the shared Chat runtime width");
 assert.ok(runtime.includes("state.currentMessage.startsWith(messagePreview)"), "the monitor must match the truncated session preview for long prompts");
