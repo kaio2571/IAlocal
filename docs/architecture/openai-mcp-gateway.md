@@ -21,7 +21,7 @@ Unready models and agent-pack capability entries are omitted from `/v1/models`. 
 
 ## OpenAI compatibility subset
 
-Supported: text messages, `temperature`, `top_p`, `seed`, `stop`, `max_tokens` / `max_completion_tokens`, SSE streaming, and non-streaming function tools on Ollama where the existing Agent tool registry and policy allow them.
+Supported: text messages, `temperature`, `top_p`, `seed`, `stop`, `max_tokens` / `max_completion_tokens`, SSE streaming, and non-streaming function-tool schemas forwarded to Ollama. The gateway returns model-generated `tool_calls` to the API consumer; it does not execute client-defined functions. The consumer is responsible for execution and must send the result correlated by `tool_call_id` in the next request. MCP separately exposes a fixed set of IAlocal-owned tools with explicit local handlers.
 
 Explicitly rejected rather than silently ignored:
 - Streaming tool calls.
@@ -31,7 +31,7 @@ Explicitly rejected rather than silently ignored:
 - Tool calling on llama.cpp and RustingStrata.
 - Sampling options unsupported by a selected executor adapter.
 
-Tool results must reference a preceding assistant tool call through `tool_call_id`, and tool names must match the call declaration.
+Tool results must reference a preceding assistant tool call through `tool_call_id`, and tool names must match the call declaration. The gateway validates the conversation and forwards tool results to Ollama; it does not execute the external function itself.
 
 If `IALOCAL_API_KEY` is set, non-browser clients must send `Authorization: Bearer <key>`. Browser requests are accepted only from configured local origins and are still bound to loopback Host validation. The compatibility CORS preflight is narrowly allowlisted; legacy routes retain their existing client-header/session requirements.
 

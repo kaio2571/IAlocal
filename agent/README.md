@@ -551,7 +551,7 @@ para o comando de calibração.
 The current Agent adds an interoperable API surface without replacing native routes or NDJSON streams:
 
 - `GET /v1/models`
-- `POST /v1/chat/completions` (text, SSE; tools only for non-streaming Ollama requests)
+- `POST /v1/chat/completions` (text, SSE; client-defined tool schemas forwarded to Ollama in non-streaming requests; execution remains with the API consumer)
 - `GET /v1/openapi.json`
 - `POST /v1/mcp` (stateless MCP Streamable HTTP 2026-07-28)
 - `python agent/ialocal_agent.py --mcp-stdio` (MCP stdio with legacy initialize support)
