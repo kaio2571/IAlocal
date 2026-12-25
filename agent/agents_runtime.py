@@ -3582,7 +3582,7 @@ class AgentWorkspace:
             })
 
             requested_parallel = max_parallel if max_parallel is not None else "auto"
-            workers, parallelism = self._team_parallelism(resource_snapshot or {}, requested_parallel, len(plan["assignments"]))
+            _workers, parallelism = self._team_parallelism(resource_snapshot or {}, requested_parallel, len(plan["assignments"]))
             session["parallelism"] = parallelism
             session["status"] = "executing"
             profiles_by_id = {item["id"]: item for item in specialists}
