@@ -1479,6 +1479,7 @@ async function runLlamaRuntimeWorkflow(){
     "Camadas GPU: "+profile.gpu_layers,
     "Cache MoE: "+profile.moe_cache_mib+" MiB",
     "CPU share: "+profile.moe_cache_cpu_share,
+     "Speculative Decoding: "+String(profile.speculative_mode||"off"),
     "Smoke test: PASS",
     residentMode?"Warm-up: PASS · TTFT "+String(status.last_warmup?.first_fragment_ms??"n/d")+" ms":"Residência: não solicitada",
     residentMode?"Autoinicialização na sessão: habilitada":"Autoinicialização na sessão: desabilitada",
@@ -1512,8 +1513,8 @@ async function runLlamaRuntimeAction(action){
       const result=Boolean($("llamaManualProfileToggle")?.checked)
         ?await llamaRuntimeFetch("/preflight",{method:"POST",body})
         :await llamaRuntimeFetch("/recommend",{method:"POST",body:{
-          model_path:selected.path,context_size:2048
-        }});
+          model_path:selected.path,context_size:2048,speculative_mode:String($("llamaSpeculativeMode")?.value||"off")
+         }});
       const plan=result.recommendation||{};
       const config=result.capacity||{};
       if(plan.profile_id)llamaRuntimeRenderRecommendation(result);
