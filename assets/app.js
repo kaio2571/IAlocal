@@ -7739,14 +7739,19 @@ function setupSetupPage(){
           "KV Cache: "+String(activeEnvironment.OLLAMA_KV_CACHE_TYPE||"F16/padrão"),
           "Paralelismo: "+String(activeEnvironment.OLLAMA_NUM_PARALLEL||"padrão"),
           "Modelos residentes: "+String(activeEnvironment.OLLAMA_MAX_LOADED_MODELS||"padrão"),
-          "GPU overhead: "+(Number(activeEnvironment.OLLAMA_GPU_OVERHEAD)>0?bytes(Number(activeEnvironment.OLLAMA_GPU_OVERHEAD)):"padrão")
+          "GPU overhead: "+(Number(activeEnvironment.OLLAMA_GPU_OVERHEAD)>0?bytes(Number(activeEnvironment.OLLAMA_GPU_OVERHEAD)):"padrão"),
+          "Perfil selecionado: KV "+String(ollamaKvCacheType?.value||"q8_0")+
+            " · paralelismo "+String(ollamaNumParallel?.value||"1")+
+            " · reserva VRAM "+String(ollamaGpuOverhead?.value||"512")+" MiB/GPU"
         ];
         if(!process.readable)lines.push("Ambiente efetivo do processo: indisponível (permissão de leitura /proc ou processo ausente).");
         if(optimization.context_policy)lines.push(String(optimization.context_policy));
         if(optimization.managed_dropin_conflict)lines.push("Conflito: existe um arquivo com o nome do perfil, mas ele não pertence ao IAlocal; nada foi sobrescrito.");
         ollamaOptimizationInfo.textContent=lines.join("\n");
       }
-      if(ollamaOptimizationApply)ollamaOptimizationApply.disabled=ollamaOptimizationBusy||optimization.apply_supported!==true||optimization.managed_dropin_conflict===true;
+      const profileEditable=!ollamaOptimizationBusy&&optimization.apply_supported===true&&optimization.managed_dropin_conflict!==true;
+      [ollamaKvCacheType,ollamaNumParallel,ollamaGpuOverhead].forEach(control=>{if(control)control.disabled=!profileEditable;});
+      if(ollamaOptimizationApply)ollamaOptimizationApply.disabled=!profileEditable;
       if(ollamaOptimizationRestore)ollamaOptimizationRestore.disabled=ollamaOptimizationBusy||optimization.apply_supported!==true||optimization.managed_dropin_present!==true;
       if(start)start.disabled=!controllable||state==="active"||ollama.online;
       if(stop)stop.disabled=!controllable||state!=="active";
