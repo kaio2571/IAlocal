@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-only
 """IAlocal MCP server: stateless 2026-07-28 Streamable HTTP and stdio.
 
 HTTP requests require MCP-Protocol-Version, Mcp-Method and (when applicable)

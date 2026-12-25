@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-only
 """Streaming local and upstream integrity verification for downloaded artifacts.
 
 A locally computed digest proves only the current bytes' identity. Source
