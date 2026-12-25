@@ -1072,6 +1072,7 @@
     addField(overviewGrid, "Estado", statusLabel(session.status));
     addField(overviewGrid, "Origem do planejamento", String(session.plan_source || "Não informada"));
     addField(overviewGrid, "Modelo compartilhado", String(session.shared_model || session.model_execution?.shared_model || session.coordinator_model || ""));
+    addField(overviewGrid, "Escolha do modelo", session.model_execution?.selection_mode === "manual" ? "Manual" : "Automática");
     addField(overviewGrid, "Papéis configurados", String(session.model_execution?.configured_roles || ""));
     addField(overviewGrid, "Modo de execução", session.execution_mode === "sequential" ? "Sequencial" : "");
     addField(overviewGrid, "Concorrência efetiva", session.parallelism?.effective ? String(session.parallelism.effective) : "");
