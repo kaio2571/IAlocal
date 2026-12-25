@@ -3021,9 +3021,9 @@ def ollama_chat_files(
     )
     if artifact_runtime_verifier.tic_tac_toe_requested(messages):
         system_prompt += (
-            "\\n\\nCONTRATO FUNCIONAL DO JOGO DA VELHA (VERIFICADO PELO CHROMIUM): "
-            "crie nove botões de célula com atributos data-cell=\\"0\\" até data-cell=\\"8\\" "
-            "e data-mark vazio, \\"X\\" ou \\"O\\"; exponha o estado do tabuleiro em um elemento "
+            "\n\nCONTRATO FUNCIONAL DO JOGO DA VELHA (VERIFICADO PELO CHROMIUM): "
+            "crie nove botões de célula com atributos data-cell 0 até 8 "
+            "e data-mark vazio, X ou O; exponha o estado do tabuleiro em um elemento "
             "com data-game-state (playing, won ou draw) e data-winner; exponha a mensagem em "
             "data-game-status com aria-live=polite; e crie um botão data-game-reset. "
             "Implemente X começando, alternância X/O, bloqueio de células ocupadas, vitória nas "
