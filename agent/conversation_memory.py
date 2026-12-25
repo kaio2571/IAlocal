@@ -846,18 +846,23 @@ class ConversationStore:class ConversationStore:
         } for row in rows]
 
 
-    def _semantic_search(
+    def _semantic_search_many(
         self,
         conversation_id: str,
-        query_vector: list[float],
+        query_vectors: list[list[float]],
         embedding_index_key: str,
         limit: int,
         excluded: set[str],
         *,
         minimum_similarity: float,
-    ) -> list[dict[str, Any]]:
-        """Exact bounded-memory scan; older chunks are not silently dropped."""
+    ) -> list[list[dict[str, Any]]]:
+        """Score all conversation vectors once for several query rewrites."""
+        if not query_vectors:
+            return []
         requested = max(1, min(int(limit), 64))
+        dimensions = len(query_vectors[0])
+        if not dimensions or any(len(vector) != dimensions for vector in query_vectors):
+            return [[] for _ in query_vectors]
         with self._connect() as db:
             cursor = db.execute(
                 """
@@ -872,43 +877,72 @@ class ConversationStore:class ConversationStore:
                 """,
                 (conversation_id, embedding_index_key),
             )
-            best: list[tuple[float, int, sqlite3.Row]] = []
+            best: list[list[tuple[float, int, sqlite3.Row]]] = [
+                [] for _ in query_vectors
+            ]
             scanned = 0
             for row in cursor:
                 scanned += 1
                 if str(row["message_id"]) in excluded:
                     continue
-                if int(row["dimensions"]) != len(query_vector):
+                if int(row["dimensions"]) != dimensions:
                     continue
                 try:
-                    vector = attachment_semantic._unpack_vector(
+                    stored_vector = attachment_semantic._unpack_vector(
                         bytes(row["vector"]), int(row["dimensions"])
                     )
                 except Exception:
                     continue
-                score = sum(a * b for a, b in zip(query_vector, vector))
-                if not math.isfinite(score) or score < minimum_similarity:
-                    continue
-                item = (float(score), scanned, row)
-                if len(best) < requested:
-                    heapq.heappush(best, item)
-                elif item[0] > best[0][0]:
-                    heapq.heapreplace(best, item)
-        best.sort(key=lambda item: item[0], reverse=True)
-        return [{
-            "chunk_id": int(row["chunk_id"]),
-            "message_id": str(row["message_id"]),
-            "role": str(row["role"]),
-            "ordinal": int(row["ordinal"]),
-            "sequence": int(row["sequence"]),
-            "content": str(row["content"]),
-            "created_at": float(row["created_at"]),
-            "similarity": float(score),
-            "retrieval": "semantic",
-        } for score, _scan_order, row in best]
+                for index, query_vector in enumerate(query_vectors):
+                    score = sum(a * b for a, b in zip(query_vector, stored_vector))
+                    if not math.isfinite(score) or score < minimum_similarity:
+                        continue
+                    item = (float(score), scanned, row)
+                    heap = best[index]
+                    if len(heap) < requested:
+                        heapq.heappush(heap, item)
+                    elif item[0] > heap[0][0]:
+                        heapq.heapreplace(heap, item)
+
+        output: list[list[dict[str, Any]]] = []
+        for heap in best:
+            heap.sort(key=lambda item: item[0], reverse=True)
+            output.append([{
+                "chunk_id": int(row["chunk_id"]),
+                "message_id": str(row["message_id"]),
+                "role": str(row["role"]),
+                "ordinal": int(row["ordinal"]),
+                "sequence": int(row["sequence"]),
+                "content": str(row["content"]),
+                "created_at": float(row["created_at"]),
+                "similarity": float(score),
+                "retrieval": "semantic",
+            } for score, _scan_order, row in heap])
+        return output
 
 
-    def index_pending_embeddings(    def index_pending_embeddings(
+    def _semantic_search(
+        self,
+        conversation_id: str,
+        query_vector: list[float],
+        embedding_index_key: str,
+        limit: int,
+        excluded: set[str],
+        *,
+        minimum_similarity: float,
+    ) -> list[dict[str, Any]]:
+        results = self._semantic_search_many(
+            conversation_id,
+            [query_vector],
+            embedding_index_key,
+            limit,
+            excluded,
+            minimum_similarity=minimum_similarity,
+        )
+        return results[0] if results else []
+
+
+    def index_pending_embeddings(    def index_pending_embeddings(    def index_pending_embeddings(
         self,
         *,
         model: str = DEFAULT_EMBEDDING_MODEL,
