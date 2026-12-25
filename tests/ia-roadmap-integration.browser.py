@@ -503,6 +503,36 @@ def main() -> int:
             assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
             assert page.locator("#agentTeamProgress").is_hidden(), "The team monitor must stay closed before a task/session exists"
             assert "has-team-progress" not in page.locator(".agents-chat-workbench").get_attribute("class"), "Idle Agents must not reserve the monitor column"
+            # The visible rail, not a stale workbench class, owns the second grid track.
+            page.locator(".agents-chat-workbench").evaluate("(workbench) => workbench.classList.add('has-team-progress')")
+            page.wait_for_timeout(50)
+            hidden_rail_columns = page.locator(".agents-chat-workbench").evaluate(
+                "workbench => getComputedStyle(workbench).gridTemplateColumns.trim().split(/\\s+/).length"
+            )
+            hidden_rail_state = page.locator("#ialocalResourceMonitor").get_attribute("data-agents-progress")
+            assert hidden_rail_columns == 1, (
+                f"Hidden team monitor must not reserve an empty second column: {hidden_rail_columns}"
+            )
+            assert hidden_rail_state == "false", (
+                "The floating resource monitor must treat the hidden team rail as inactive."
+            )
+            page.locator("#agentTeamProgress").evaluate("(rail) => rail.hidden = false")
+            page.wait_for_function(
+                "document.querySelector('#ialocalResourceMonitor')?.dataset.agentsProgress === 'true'",
+                timeout=5000,
+            )
+            visible_rail_columns = page.locator(".agents-chat-workbench").evaluate(
+                "workbench => getComputedStyle(workbench).gridTemplateColumns.trim().split(/\\s+/).length"
+            )
+            assert visible_rail_columns == 2, (
+                f"A visible team monitor must activate the desktop second column: {visible_rail_columns}"
+            )
+            page.locator("#agentTeamProgress").evaluate("(rail) => rail.hidden = true")
+            page.locator(".agents-chat-workbench").evaluate("(workbench) => workbench.classList.remove('has-team-progress')")
+            page.wait_for_function(
+                "document.querySelector('#ialocalResourceMonitor')?.dataset.agentsProgress === 'false'",
+                timeout=5000,
+            )
             page.locator("#ialocalResourceMonitor").wait_for(state="visible", timeout=10000)
             page.locator('[data-resource-value="cpu"]').wait_for(state="visible", timeout=10000)
             assert page.locator('[data-resource-value="cpu"]').inner_text() == "38%"
