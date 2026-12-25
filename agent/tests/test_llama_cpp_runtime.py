@@ -798,9 +798,9 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "total_size_bytes": 100 * 1024 ** 2,
             "header": {
                 "block_count": 32,
-                "embedding_length": 2048,
-                "attention_head_count": 32,
-                "attention_head_count_kv": 40,
+                "embedding_length": 8192,
+                "attention_head_count": 64,
+                "attention_head_count_kv": 64,
             },
         }
         with mock.patch.object(self.manager, "_memory_snapshot", return_value={

@@ -340,12 +340,12 @@ class LlamaCppRuntimeManager:
             "backend": backend,
             "vulkan_ready": backend == "vulkan",
             "vulkan_devices": vulkan["devices"],
-            "vulkan_driver_name": vulkan["driver_name"],
-            "vulkan_driver_info": vulkan["driver_info"],
-            "vulkan_driver_id": vulkan["driver_id"],
-            "vulkan_mesa_version": vulkan["mesa_version"],
-            "vulkan_radv": vulkan["radv"],
-            "radv_nogttspill_supported": vulkan["radv_nogttspill_supported"],
+            "vulkan_driver_name": vulkan.get("driver_name", ""),
+            "vulkan_driver_info": vulkan.get("driver_info", ""),
+            "vulkan_driver_id": vulkan.get("driver_id", ""),
+            "vulkan_mesa_version": vulkan.get("mesa_version", ""),
+            "vulkan_radv": bool(vulkan.get("radv")),
+            "radv_nogttspill_supported": bool(vulkan.get("radv_nogttspill_supported")),
             "checks": checks,
             "missing": missing,
             "parallelism": BUILD_PARALLELISM,
@@ -2000,7 +2000,7 @@ class LlamaCppRuntimeManager:
             if kv_cache_type not in {"q8_0"}:
                 raise RuntimeError("llama_kv_cache_type_unsupported")
             arguments.extend(["--cache-type-k", kv_cache_type, "--cache-type-v", kv_cache_type])
-        if use_fit and not qwen3next_profile:
+        if use_fit:
             arguments.extend(["--fit", "on"])
         if qwen3next_profile:
             arguments.extend([
