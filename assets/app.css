@@ -373,6 +373,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   .chat-composer textarea{min-height:52px}
   .chat-send span:last-child{display:none}
   .chat-think-toggle{min-height:36px;padding:0 8px}
+  .chat-think-current-mode,.chat-think-chevron{display:none}
   .chat-messages{min-height:300px;max-height:calc(100vh - 340px)}
   .chat-panel{min-height:500px}
 }
