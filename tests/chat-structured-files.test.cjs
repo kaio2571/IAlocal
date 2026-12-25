@@ -385,6 +385,10 @@ assert.ok(agentSource.includes("artifact_validator.contains_javascript_syntax_er
 assert.ok(agentSource.includes("ollama_chat_file_edits("));
 assert.ok(agentSource.includes('"strategy": "surgical_patch"'));
 assert.ok(agentSource.includes("partial_artifact_discarded"));
+assert.ok(artifactRuntimeSource.includes("def tic_tac_toe_requested("));
+assert.ok(artifactRuntimeSource.includes("tic_tac_toe=payload.get(\"tic_tac_toe\") is True"));
+assert.ok(agentSource.includes("data-game-reset"));
+assert.ok(developmentPackSource.includes("data-game-reset"));
 assert.ok(agentSource.includes("max_generation_attempts = 1 + max_repair_attempts"),
   "single-model artifact repair must permit at most two bounded evidence-guided retries");
 assert.ok(agentSource.includes('"attempt": int(feedback.get("repair_attempt", 1))'));
