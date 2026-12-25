@@ -1083,3 +1083,26 @@ body[data-page="agents"] .agents-team-history-view {
   width: 100%;
   min-width: 0;
 }
+
+
+/* Keep the team availability status inside the chat toolbar on narrow screens. */
+body[data-page="agents"] .agents-chat-toolbar-status {
+  min-width: 0;
+  max-width: 100%;
+}
+
+body[data-page="agents"] #agentTeamAvailability.status {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+body[data-page="agents"] #agentTeamAvailability.status::before {
+  flex: 0 0 6px;
+  margin-top: .35em;
+}
