@@ -31,8 +31,8 @@ assert.ok(workspace.includes("recovered_after_restart"));
 assert.ok(workspace.includes('"conversation_id": item.get("conversation_id")'));
 assert.ok(runtime.includes("state.activeConversationId = String(session.conversation_id)"));
 assert.ok(runtime.includes('item.disabled = state.busy && item.dataset.deleteTeamConversationId === state.activeConversationId'));
-assert.ok(page.includes("team-chat-workspace-0.14.0"));
-assert.ok(page.includes("agents-responsive-1.15.0"));
+assert.ok(page.includes("team-chat-workspace-0.15.0"));
+assert.ok(page.includes("agents-responsive-1.16.0"));
 
 assert.match(runtime, /MINIMUM_AGENT_VERSION = "[0-9]+\.[0-9]+\.[0-9]+"/);
 assert.ok(runtime.includes("function renderTeamLiveProgress(session)"));
@@ -82,10 +82,10 @@ assert.ok(page.includes('class="chat-runtime-dock agents-team-monitor-dock agent
 assert.ok(page.includes('id="agentTeamProgressEmpty"'), "the dock must retain its accessible fallback placeholder");
 assert.ok(styles.includes('grid-template-areas: "conversation monitor"'), "desktop Agents must mirror the two-track Chat workbench when monitoring a session");
 assert.ok(/grid-template-areas:\s*"conversation"\s*"monitor";/.test(styles), "compact layouts must stack the team monitor below the chat");
-assert.ok(styles.includes("grid-template-columns: minmax(0, 1.08fr) minmax(320px, .92fr);"), "desktop Agents must reuse the Chat column proportions");
+assert.ok(styles.includes("grid-template-columns: minmax(0, 1fr) minmax(260px, min(540px, 28vw, 45%));"), "desktop Agents must use the consolidated two-column contract");
 assert.ok(styles.includes(".agents-team-monitor-dock"), "the team monitor must be styled as a Chat right dock");
-assert.ok(styles.includes("height: 50dvh;"), "the active team monitor must occupy half the viewport height");
-assert.ok(styles.includes("max-height: 50dvh;"), "the team monitor must not be shrunk by the floating resource dock");
+assert.ok(styles.includes("height: min(68dvh, 760px);"), "the active team monitor must have a viewport-bounded desktop height");
+assert.ok(styles.includes("max-height: calc(100dvh - 120px);"), "the team monitor must remain inside the visible viewport");
 assert.ok(resourceRuntime.includes("--agents-resource-monitor-max-height"), "the floating monitor must receive the remaining vertical lane");
 assert.ok(resourceRuntime.includes("--agents-resource-monitor-width"), "the floating monitor must fit the available team monitor lane width");
 assert.ok(appStyles.includes(".resource-monitor-dock[data-placement=\"side\"][data-agents-progress=\"true\"]"), "the floating monitor must not spill into the conversation column");

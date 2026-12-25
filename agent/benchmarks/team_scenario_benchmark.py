@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import statistics
 import sys
 import tempfile
@@ -119,7 +120,7 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
         if set(by_preset) != set(agents_runtime.PREDEFINED_AGENT_PRESET_IDS):
             raise RuntimeError("team_benchmark_requires_five_internal_roles")
 
-        model = {"name": "benchmark-qwen:latest", "ready": True, "backend": "ollama"}
+        model = {"name": "benchmark-qwen:latest", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}
 
         def fake_generate(_model: str, messages: list[dict[str, str]], **kwargs: Any) -> dict[str, Any]:
             nonlocal protocol_repairs, synthesis_retries
@@ -188,7 +189,69 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
                     "metrics": {"eval_count": 20},
                 }
 
+
+            if identity == "Auditor de Qualidade e Segurança" and latest.startswith("RESULTADO DA FERRAMENTA artifact_inspect: "):
+                inspection = json.loads(latest.split(": ", 1)[1])
+                artifacts = inspection.get("artifacts", [])
+                if artifacts:
+                    artifact = artifacts[0]
+                    return {
+                        "content": json.dumps({
+                            "action": "tool",
+                            "tool": "artifact_read",
+                            "arguments": {
+                                "artifact_id": artifact["artifact_id"],
+                                "offset": 0,
+                                "length": min(3000, int(artifact["characters_scanned"])),
+                            },
+                        }),
+                        "metrics": {"eval_count": 8},
+                    }
+
+            if identity == "Auditor de Qualidade e Segurança" and latest.startswith("RESULTADO DA FERRAMENTA artifact_read: "):
+                read_result = json.loads(latest.split(": ", 1)[1])
+                next_offset = read_result.get("next_offset")
+                if next_offset is not None:
+                    remaining = int(read_result["total_characters"]) - int(next_offset)
+                    return {
+                        "content": json.dumps({
+                            "action": "tool",
+                            "tool": "artifact_read",
+                            "arguments": {
+                                "artifact_id": read_result["artifact_id"],
+                                "offset": int(next_offset),
+                                "length": min(3000, remaining),
+                            },
+                        }),
+                        "metrics": {"eval_count": 8},
+                    }
+                review = {
+                    "verdict": "approve",
+                    "summary": f"Revisão integral do artefato e evidências do cenário {active_step}.",
+                    "findings": [],
+                    "must_fix": [],
+                }
+                return {
+                    "content": json.dumps({
+                        "action": "final",
+                        "content": json.dumps(review, ensure_ascii=False),
+                    }, ensure_ascii=False),
+                    "metrics": {"eval_count": 18},
+                }
+
             if "REVISÃO CRUZADA DA EQUIPE" in latest:
+                has_artifact = "VARREDURA DETERMINÍSTICA INTEGRAL" in latest
+                if has_artifact:
+                    artifact_match = re.search(r'"artifact_id":"([a-f0-9]{32})"', latest)
+                    if artifact_match:
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_inspect",
+                                "arguments": {},
+                            }),
+                            "metrics": {"eval_count": 8},
+                        }
                 review = {
                     "verdict": "approve",
                     "summary": f"Revisão independente do cenário {active_step}: evidências e lacunas registradas.",
@@ -224,11 +287,12 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
                 "metrics": {"eval_count": 14},
             }
 
-        # Low-resource snapshot forces a single worker and avoids nondeterministic
-        # resource contention in this CPU-only correctness campaign.
+        # Valid host telemetry lets the conservative admission controller assess
+        # the benchmark model. Team inference remains serial until backend slots
+        # and reservations are proven by the inference runtime.
         resource_snapshot = {
             "cpu": {"logical_threads": 2},
-            "memory": {"available_bytes": 2 * 1024**3},
+            "memory": {"available_bytes": 16 * 1024**3},
             "gpus": [],
         }
 
@@ -249,7 +313,36 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
                 if result.get("success") is not True:
                     raise AssertionError("team_run_did_not_return_success")
                 if session.get("status") != "completed":
-                    raise AssertionError(f"unexpected_session_status:{session.get('status')}")
+                    review_summary = [
+                        {
+                            "status": item.get("status"),
+                            "verdict": item.get("verdict"),
+                            "summary": str(item.get("summary") or "")[:300],
+                            "artifact_coverage": item.get("artifact_coverage"),
+                        }
+                        for item in session.get("reviews", [])
+                        if isinstance(item, dict)
+                    ]
+                    participant_summary = [
+                        {
+                            "agent": item.get("name"),
+                            "status": item.get("status"),
+                            "error": str(item.get("error") or "")[:240],
+                            "phase": item.get("stage"),
+                        }
+                        for item in session.get("participants", [])
+                        if isinstance(item, dict) and item.get("status") != "completed"
+                    ]
+                    diagnostics = {
+                        "errors": session.get("errors", [])[:8],
+                        "reviews": review_summary[:4],
+                        "failed_participants": participant_summary[:6],
+                        "plan_source": session.get("plan_source"),
+                        "finalization_mode": session.get("finalization_mode"),
+                    }
+                    raise AssertionError(
+                        f"unexpected_session_status:{session.get('status')}:{json.dumps(diagnostics, ensure_ascii=False)[:2400]}"
+                    )
                 minimum_specialists = 1 if session.get("plan_source") == "policy_direct_engineer" else 2
                 if len(session.get("participants", [])) < minimum_specialists:
                     raise AssertionError("too_few_specialist_participants")

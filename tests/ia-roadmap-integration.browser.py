@@ -134,7 +134,7 @@ def main() -> int:
         calls.append({"method": method, "path": url.path})
         payload: Any
         if method == "GET" and url.path == "/health":
-            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.46"}
+            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.86"}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/telemetry/resources":
             payload = {
@@ -612,9 +612,9 @@ def main() -> int:
                     assert abs(layout["rail"]["right"] - layout["workbench"]["right"]) < 2, (
                         f"Desktop monitor must remain right-aligned: {layout}"
                     )
-                    expected_height = page.evaluate("window.innerHeight * 0.5")
+                    expected_height = page.evaluate("Math.min(window.innerHeight * 0.68, 760)")
                     assert abs(layout["rail"]["height"] - expected_height) <= 2, (
-                        f"Active team monitor must use 50% of viewport height: {layout}"
+                        f"Active team monitor must use min(68dvh, 760px): {layout}"
                     )
                 else:
                     assert main_ratio >= 0.94, (
