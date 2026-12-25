@@ -608,6 +608,7 @@ class ConversationStore:class ConversationStore:
         semantic_threshold: float | None = None,
         lease_factory: Callable[[], Any] | None = None,
         exclude_message_ids: Iterable[str] = (),
+        query_variants: Iterable[str] | None = None,
     ) -> dict[str, Any]:
         conversation = _validate_identifier(
             conversation_id, "conversation_id", _CONVERSATION_ID_RE
@@ -617,9 +618,37 @@ class ConversationStore:class ConversationStore:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 16:
             raise ValueError("conversation_memory_invalid_limit")
         excluded = {str(item) for item in exclude_message_ids}
-        lexical = self._lexical_search(conversation, query, limit, excluded)
-        semantic: list[dict[str, Any]] = []
-        calibrated_semantics_enabled = (
+        variants = [query]
+        if query_variants is not None:
+            if isinstance(query_variants, (str, bytes)):
+                raise ValueError("conversation_memory_invalid_query_variants")
+            for item in query_variants:
+                if not isinstance(item, str) or not item.strip() or len(item) > 12_000:
+                    continue
+                if all(_strip_diacritics(item).lower() != _strip_diacritics(old).lower()
+                       for old in variants):
+                    variants.append(item)
+                if len(variants) >= 4:
+                    break
+
+        candidate_limit = min(64, max(16, limit * 4))
+        fused: dict[int, dict[str, Any]] = {}
+        lexical_ids: set[int] = set()
+        semantic_ids: set[int] = set()
+        for variant in variants:
+            lexical = self._lexical_search(
+                conversation, variant, candidate_limit, excluded
+            )
+            for rank, item in enumerate(lexical, start=1):
+                key = int(item["chunk_id"])
+                lexical_ids.add(key)
+                candidate = fused.setdefault(key, {
+                    **item, "fusion_score": 0.0, "lexical_hits": 0, "semantic_hits": 0,
+                })
+                candidate["fusion_score"] += 1.0 / (60 + rank)
+                candidate["lexical_hits"] += 1
+
+        semantic_enabled = (
             embedding_client is not None
             and isinstance(embedding_index_key, str)
             and bool(re.fullmatch(r"[0-9a-f]{64}", embedding_index_key))
@@ -628,47 +657,117 @@ class ConversationStore:class ConversationStore:
             and math.isfinite(float(semantic_threshold))
             and -1.0 <= float(semantic_threshold) <= 1.0
         )
-        if calibrated_semantics_enabled and self._has_embeddings(
-            conversation, embedding_index_key
-        ):
+        if semantic_enabled and self._has_embeddings(conversation, embedding_index_key):
             try:
                 factory = lease_factory or (
                     lambda: model_runtime_lifecycle.exclusive_runtime_lease(timeout=1.0)
                 )
                 with factory():
-                    query_vector = embedding_client.embed([query], task="query")[0]
-                semantic = self._semantic_search(
-                    conversation, query_vector, embedding_index_key, limit, excluded,
-                    minimum_similarity=float(semantic_threshold),
-                )
+                    vectors = embedding_client.embed(variants, task="query")
+                for variant, query_vector in zip(variants, vectors):
+                    semantic = self._semantic_search(
+                        conversation, query_vector, embedding_index_key,
+                        candidate_limit, excluded,
+                        minimum_similarity=float(semantic_threshold),
+                    )
+                    for rank, item in enumerate(semantic, start=1):
+                        key = int(item["chunk_id"])
+                        semantic_ids.add(key)
+                        candidate = fused.setdefault(key, {
+                            **item, "fusion_score": 0.0, "lexical_hits": 0, "semantic_hits": 0,
+                        })
+                        candidate["fusion_score"] += 1.0 / (60 + rank)
+                        candidate["semantic_hits"] += 1
             except Exception as exc:
                 LOGGER.debug(
                     "Conversation semantic retrieval skipped: %s", type(exc).__name__
                 )
-        fused: dict[int, dict[str, Any]] = {}
-        for rank, item in enumerate(lexical, start=1):
-            key = int(item["chunk_id"])
-            fused[key] = {**item, "fusion_score": 1.0 / (60 + rank)}
-        for rank, item in enumerate(semantic, start=1):
-            key = int(item["chunk_id"])
-            if key in fused:
-                fused[key]["fusion_score"] += 1.0 / (60 + rank)
-                fused[key]["retrieval"] = "hybrid"
-            else:
-                fused[key] = {**item, "fusion_score": 1.0 / (60 + rank),
-                              "retrieval": "semantic"}
-        results = sorted(
-            fused.values(), key=lambda item: float(item["fusion_score"]), reverse=True
-        )[:limit]
+
+        if not fused:
+            return {
+                "status": "empty", "retriever": "bm25_conversation",
+                "results": [], "lexical_results": 0, "semantic_results": 0,
+                "candidate_count": 0, "query_count": len(variants),
+                "fusion": "rrf", "reranker": "term_coverage_temporal",
+            }
+
+        ranked_query_terms = _query_terms(" ".join(variants), limit=48)
+        query_term_set = set(ranked_query_terms)
+        identifier_terms = {
+            term for term in query_term_set
+            if any(char.isdigit() for char in term) or any(mark in term for mark in (".", "/", ":", "_", "-"))
+        }
+        temporal_query = bool(re.search(
+            r"\b(mais recente|mais novo|atual|atualmente|agora|depois|recentemente|"
+            r"ultima|ultimo|ultimos|ultimas|mais atual)\b",
+            _strip_diacritics(query).lower(),
+        ))
+        now = time.time()
+        maximum_rrf = max(1, len(variants) * 2) / 61.0
+        for item in fused.values():
+            content_terms = set(_query_terms(str(item.get("content") or ""), limit=256))
+            coverage = (
+                len(query_term_set & content_terms) / len(query_term_set)
+                if query_term_set else 0.0
+            )
+            identifier_coverage = (
+                len(identifier_terms & content_terms) / len(identifier_terms)
+                if identifier_terms else 0.0
+            )
+            age_days = max(0.0, (now - float(item.get("created_at") or now)) / 86400.0)
+            recency = 1.0 / (1.0 + age_days / (30.0 if temporal_query else 180.0))
+            rrf_normalized = min(1.0, float(item["fusion_score"]) / maximum_rrf)
+            item["rerank_score"] = (
+                0.62 * rrf_normalized
+                + 0.25 * coverage
+                + 0.08 * identifier_coverage
+                + 0.05 * recency
+            )
+            item["term_coverage"] = round(coverage, 4)
+            item["recency_score"] = round(recency, 4)
+            item["retrieval"] = (
+                "hybrid" if item["semantic_hits"] and item["lexical_hits"]
+                else "semantic" if item["semantic_hits"] else "lexical"
+            )
+
+        ordered = sorted(
+            fused.values(),
+            key=lambda item: (
+                float(item["rerank_score"]),
+                float(item["fusion_score"]),
+                int(item["sequence"]),
+                -int(item["ordinal"]),
+            ),
+            reverse=True,
+        )
+        # Prevent overlapping fragments from one long message monopolising the prompt.
+        results: list[dict[str, Any]] = []
+        per_message: dict[str, int] = {}
+        for item in ordered:
+            message_id = str(item["message_id"])
+            count = per_message.get(message_id, 0)
+            if count >= 2:
+                continue
+            per_message[message_id] = count + 1
+            results.append(item)
+            if len(results) >= limit:
+                break
+
+        semantic_used = bool(semantic_ids)
         return {
             "status": "ok" if results else "empty",
-            "retriever": "hybrid_conversation" if semantic else "bm25_conversation",
+            "retriever": "hybrid_conversation" if semantic_used else "bm25_conversation",
             "results": results,
-            "lexical_results": len(lexical),
-            "semantic_results": len(semantic),
+            "lexical_results": len(lexical_ids),
+            "semantic_results": len(semantic_ids),
+            "candidate_count": len(fused),
+            "query_count": len(variants),
+            "fusion": "rrf",
+            "reranker": "term_coverage_temporal",
         }
 
-    def _has_embeddings(self, conversation_id: str, model: str) -> bool:
+
+    def _has_embeddings(self, conversation_id: str, model: str) -> bool:    def _has_embeddings(self, conversation_id: str, model: str) -> bool:
         with self._connect() as db:
             row = db.execute(
                 """
