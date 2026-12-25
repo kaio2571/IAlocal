@@ -538,9 +538,38 @@ def main() -> int:
                 f"Idle Agents must preserve Chat's 24px viewport-edge inset: {collapsed_position}"
             )
             toggle = page.locator("#resourceMonitorToggle")
+            collapsed_toggle = toggle.bounding_box()
+            assert collapsed_toggle, "Idle Agents collapsed monitor toggle must be measurable"
+            page.mouse.move(
+                collapsed_toggle["x"] + collapsed_toggle["width"] / 2,
+                collapsed_toggle["y"] + collapsed_toggle["height"] / 2,
+            )
+            page.wait_for_timeout(100)
+            assert toggle.get_attribute("aria-expanded") == "true", (
+                "Hovering the idle Agents resource monitor must expand it"
+            )
+            page.wait_for_timeout(120)
+            assert toggle.get_attribute("aria-expanded") == "true", (
+                "Composer-avoidance repositioning must not immediately collapse the hovered resource monitor"
+            )
+            hovered_box = page.locator("#ialocalResourceMonitor").bounding_box()
+            assert hovered_box, "Expanded resource monitor must remain measurable during hover"
+            page.mouse.move(
+                hovered_box["x"] + hovered_box["width"] / 2,
+                hovered_box["y"] + 28,
+            )
+            page.wait_for_timeout(60)
+            assert toggle.get_attribute("aria-expanded") == "true", (
+                "Moving the pointer from the old trigger position to the relocated panel must preserve hover"
+            )
+            page.mouse.move(0, 0)
+            page.wait_for_timeout(100)
+            assert toggle.get_attribute("aria-expanded") == "false", (
+                "Leaving the relocated resource monitor must collapse it"
+            )
             toggle.dispatch_event("click")
             assert toggle.get_attribute("aria-expanded") == "true", (
-                "Activating the collapsed resource monitor must expand it"
+                "Activating the collapsed resource monitor must still expand it after a hover exit"
             )
             # The browser context requests reduced motion, so the width
             # transition completes immediately; avoid CSP-blocked eval polling.
