@@ -373,23 +373,28 @@ assert.ok(artifactValidatorSource.includes("artifact_placeholder_or_instruction"
 assert.ok(artifactValidatorSource.includes("def prefers_single_html_output("));
 assert.ok(artifactValidatorSource.includes("def artifact_validation_is_acceptable("));
 assert.ok(artifactValidatorSource.includes("def contains_javascript_syntax_error("),
-  "a second repair is permitted only for repeated JavaScript parser failures");
+  "nested JavaScript parser diagnostics must remain detectable");
 assert.ok(artifactValidatorSource.includes("[:640]"),
   "repair feedback must retain actionable parser diagnostics");
 assert.ok(artifactValidatorSource.includes("single_html_contract_violated"));
 assert.ok(agentSource.includes("artifact_runtime_verifier.verify_artifact_bundle("));
 assert.ok(agentSource.includes("chat_artifact_browser_verifier_unavailable"));
-assert.ok(agentSource.includes("max_generation_attempts = ("),
-  "single-model artifact repair must bound a second syntax-only retry");
+assert.ok(agentSource.includes("max_repair_attempts = 2"));
+assert.ok(agentSource.includes("max_generation_attempts = 1 + max_repair_attempts"),
+  "single-model artifact repair must permit at most two bounded evidence-guided retries");
+assert.ok(agentSource.includes('"attempt": int(feedback.get("repair_attempt", 1))'));
+assert.ok(agentSource.includes('"max_attempts": int(feedback.get("max_repair_attempts", 2))'));
+assert.match(agentSource, /"ollama_artifact_bundle_validation_failed",\\s*"chat_artifact_release_gate_invalid_result"/,
+  "streaming must preserve the original artifact validation error code");
 assert.ok(developmentPackSource.includes("runtime_verifier=runtime_verifier"));
 assert.ok(developmentPackSource.includes("merge_runtime_report"));
 assert.ok(artifactRuntimeSource.includes("def runtime_verification_required("));
 assert.ok(artifactRuntimeSource.includes("blockedbyclient"));
 assert.ok(environmentManifest.agent_python_modules.includes("artifact_runtime_verifier.py"));
 assert.ok(environmentManifest.agent_support_files.includes("install-artifact-browser-runtime.sh"));
-assert.ok(environmentManifest.agent_version === "0.31.81");
-assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.81"'));
-assert.equal(agentVersion, "0.31.81");
-assert.equal(environmentManifest.manifest_version, "1.0.92");
+assert.ok(environmentManifest.agent_version === "0.31.82");
+assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.82"'));
+assert.equal(agentVersion, "0.31.82");
+assert.equal(environmentManifest.manifest_version, "1.0.93");
 
 console.log("Structured file generation frontend contract tests passed.");
