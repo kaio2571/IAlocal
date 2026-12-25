@@ -580,9 +580,10 @@ def main() -> int:
                           if(!dock||dock.hidden)return false;
                           const desktop=window.matchMedia("(min-width: 851px)").matches;
                           const phone=window.matchMedia("(max-width: 560px)").matches;
-                          const target=desktop?window.innerHeight-96:window.innerHeight*(phone?0.70:0.72);
-                          const minimum=desktop?540:(phone?460:500);
-                          const maximum=desktop?900:760;
+                          const available= Math.max(0,window.innerHeight-180);
+                          const target=desktop?Math.min(window.innerHeight*0.50,540):window.innerHeight*(phone?0.70:0.72);
+                          const minimum=desktop?Math.min(420,available):(phone?460:500);
+                          const maximum=desktop?Math.min(540,available):760;
                           const expected=Math.min(Math.max(target,minimum),maximum);
                           return Math.abs(dock.getBoundingClientRect().height-expected)<=2;
                         }""",
@@ -638,9 +639,15 @@ def main() -> int:
                     assert abs(layout["rail"]["right"] - layout["workbench"]["right"]) < 2, (
                         f"Desktop monitor must remain right-aligned: {layout}"
                     )
-                    expected_height = page.evaluate("Math.min(Math.max(window.innerHeight - 96, 540), 900)")
+                    expected_height = page.evaluate("""() => {
+                        const available = Math.max(0, window.innerHeight - 180);
+                        const minimum = Math.min(420, available);
+                        const maximum = Math.min(540, available);
+                        const preferred = Math.min(window.innerHeight * 0.50, 540);
+                        return Math.min(Math.max(preferred, minimum), maximum);
+                    }""")
                     assert abs(layout["rail"]["height"] - expected_height) <= 2, (
-                        f"Active desktop team monitor must follow Chat's runtime dock height: {layout}; viewport={viewport}"
+                        f"Active desktop team monitor must reserve the lower resource lane: {layout}; viewport={viewport}"
                     )
                 elif is_desktop_layout:
                     expected_width = min(layout["workbench"]["width"], 1080)
