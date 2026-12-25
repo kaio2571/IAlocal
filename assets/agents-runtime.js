@@ -1981,7 +1981,7 @@
         setNotice("Papéis internos prontos. Nenhum modelo Ollama está pronto para inferência.", "warn");
       } else {
         state.ready = true;
-        $("agentTeamAvailability").textContent = "Equipe pronta · concorrência adaptativa conforme CPU, RAM e VRAM.";
+        $("agentTeamAvailability").textContent = "Equipe pronta · um modelo compartilhado, cinco papéis em sequência.";
         $("agentTeamStatus").textContent = "A equipe está pronta para receber sua solicitação.";
         const removed = Number(bootstrap.removed_legacy_count) || 0;
         const cleanup = removed ? " " + removed + " perfil(is) legado(s) removido(s)." : "";
