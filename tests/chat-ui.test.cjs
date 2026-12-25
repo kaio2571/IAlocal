@@ -67,7 +67,7 @@ assert.ok(app.includes('root.dataset.placement=sidePlacement?"side":"center";'),
 assert.ok(css.includes('.resource-monitor-dock.is-expanded .resource-monitor-close-mark{inset:0;width:100%;height:100%;'), "the expanded close glyph must stay inside its own toggle");
 assert.ok(app.includes("const RESOURCE_MONITOR_REFRESH_INTERVAL_MS = 1250;"), "resource telemetry must use a 1.25-second refresh interval");
 assert.ok(app.includes("window.setInterval(()=>void refresh(),RESOURCE_MONITOR_REFRESH_INTERVAL_MS)"), "resource telemetry polling must use the configured refresh interval");
-assert.ok(html.includes("resourceMonitor=1.0.0") && agentsHtml.includes("resourceMonitor=1.0.0"), "both pages must cache-bust the shared-width monitor assets");
+assert.ok(html.includes("resourceMonitor=1.0.1") && agentsHtml.includes("resourceMonitor=1.0.1"), "both pages must cache-bust the shared resource monitor runtime");
 assert.match(html, /data-lucide="mic"/, "the automatic speech control must show a microphone icon");
 assert.match(html, /data-auto-speak-label>Voz desligada/);
 assert.match(html, /class="chat-composer-primary-tools" role="group" aria-label="Modelo e anexos"/,
