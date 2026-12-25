@@ -81,6 +81,8 @@ assert.match(responsiveStyles, /Unified Agents layout contract/);
 assert.match(responsiveStyles, /\.agents-team-monitor-dock/);
 assert.match(responsiveStyles, /agents-chat-workbench\.has-team-progress \.agents-team-progress-rail/);
 assert.match(responsiveStyles, /grid-area: monitor;/);
+assert.match(responsiveStyles, /agents-chat-workbench\.agents-chat-workbench\.has-team-progress/);
+assert.match(responsiveStyles, /grid-template-areas: "conversation monitor"/);
 assert.match(responsiveStyles, /justify-self: stretch;/);
 
 assert.match(page, /id="agentTeamProgressList"/);

@@ -1141,3 +1141,27 @@ body[data-page="agents"] #agentTeamAvailability.status::before {
     overscroll-behavior: contain;
   }
 }
+
+
+/* Win over the older app.css 960–1239 / 1240+ grid tracks. */
+body[data-page="agents"] .agents-chat-content .agents-chat-workbench.agents-chat-workbench.has-team-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, clamp(320px, 28vw, 420px));
+  grid-template-areas: "conversation monitor";
+  grid-auto-columns: minmax(0, 0);
+  justify-content: stretch;
+  align-items: start;
+  gap: clamp(12px, 1.4vw, 20px);
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+body[data-page="agents"] .agents-chat-content .agents-chat-workbench.agents-chat-workbench:not(.has-team-progress) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "conversation";
+  grid-auto-columns: minmax(0, 0);
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
