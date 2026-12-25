@@ -4815,9 +4815,14 @@ def ollama_setup_status() -> dict[str, Any]:
     }
 
 
-def ollama_optimization_action(action: str) -> dict[str, Any]:
+def ollama_optimization_action(
+    action: str, profile_options: dict[str, Any] | None = None
+) -> dict[str, Any]:
     if action not in {"apply", "restore"}:
         raise ValueError("invalid_ollama_optimization_action")
+    if action == "restore" and profile_options:
+        raise ValueError("ollama_optimization_payload_must_be_empty")
+    options = ollama_runtime_tuning.validate_profile_options(profile_options)
     service = ollama_service_status()
     manager = str(service.get("manager") or "missing")
     if manager == "system":
@@ -4829,7 +4834,7 @@ def ollama_optimization_action(action: str) -> dict[str, Any]:
     try:
         with model_runtime_lifecycle.exclusive_runtime_lease(timeout=10.0):
             if action == "apply":
-                result = ollama_runtime_tuning.apply_user_profile()
+                result = ollama_runtime_tuning.apply_user_profile(profile_options=options)
             else:
                 result = ollama_runtime_tuning.restore_user_profile()
     except RuntimeError:
@@ -6258,12 +6263,15 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
 
         if route in {"/v1/ollama/optimization/apply", "/v1/ollama/optimization/restore"}:
-            if payload:
+            action = "apply" if route.endswith("/apply") else "restore"
+            if action == "restore" and payload:
                 self._json(400, {"error": "ollama_optimization_payload_must_be_empty"})
                 return
-            action = "apply" if route.endswith("/apply") else "restore"
+            if action == "apply" and set(payload) - {"kv_cache_type", "num_parallel", "gpu_overhead_mib"}:
+                self._json(400, {"error": "ollama_profile_options_invalid"})
+                return
             try:
-                result = ollama_optimization_action(action)
+                result = ollama_optimization_action(action, payload if action == "apply" else None)
                 self._json(200, result)
             except RuntimeError as exc:
                 self._json(409, {"error": str(exc)[:160]})
