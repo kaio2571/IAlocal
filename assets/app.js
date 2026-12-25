@@ -10604,7 +10604,10 @@ function setupFloatingResourceMonitor(){
     if(expanded!==wasExpanded)syncDockPosition();
   }
   function closePanel(){
-    pinned=false;hovered=false;focused=false;hoverSuppressed=true;
+    pinned=false;hovered=false;focused=false;
+    // Suppress hover only while the pointer is physically inside the panel.
+    // Programmatic and keyboard closes must not leave hover disabled forever.
+    hoverSuppressed=root.matches(":hover");
     if(document.activeElement&&root.contains(document.activeElement))document.activeElement.blur();
     syncExpanded();
   }
