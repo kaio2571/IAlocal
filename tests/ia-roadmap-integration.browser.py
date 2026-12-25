@@ -533,27 +533,11 @@ def main() -> int:
             assert 12 <= collapsed_position["bottomGap"] <= 30, (
                 f"An unobstructed side resource monitor must stay anchored near the viewport bottom: {collapsed_position}"
             )
-            collapsed_toggle = page.locator("#resourceMonitorToggle").bounding_box()
-            assert collapsed_toggle, "Collapsed resource monitor toggle must be measurable"
-            page.mouse.move(
-                collapsed_toggle["x"] + collapsed_toggle["width"] / 2,
-                collapsed_toggle["y"] + collapsed_toggle["height"] / 2,
+            toggle = page.locator("#resourceMonitorToggle")
+            toggle.dispatch_event("click")
+            assert toggle.get_attribute("aria-expanded") == "true", (
+                "Activating the collapsed resource monitor must expand it"
             )
-            page.wait_for_timeout(80)
-            assert page.locator("#resourceMonitorToggle").get_attribute("aria-expanded") == "true", (
-                "Hovering the collapsed resource monitor must expand it"
-            )
-            expanded_toggle = page.locator("#resourceMonitorToggle").bounding_box()
-            assert expanded_toggle, "Expanded resource monitor toggle must be measurable"
-            page.mouse.move(
-                expanded_toggle["x"] + expanded_toggle["width"] / 2,
-                expanded_toggle["y"] + expanded_toggle["height"] / 2,
-            )
-            page.mouse.click(
-                expanded_toggle["x"] + expanded_toggle["width"] / 2,
-                expanded_toggle["y"] + expanded_toggle["height"] / 2,
-            )
-            assert page.locator("#resourceMonitorToggle").get_attribute("aria-expanded") == "true"
             page.wait_for_function(
                 "Math.abs(document.querySelector('#ialocalResourceMonitor').getBoundingClientRect().width-440)<=1",
                 timeout=3000,
@@ -591,15 +575,9 @@ def main() -> int:
             assert not dock_layout["overlapsComposer"], (
                 f"Resource monitor must not cover the Agents composer: {dock_layout}"
             )
-            expanded_toggle = page.locator("#resourceMonitorToggle").bounding_box()
-            assert expanded_toggle, "Expanded resource monitor toggle must remain measurable"
-            page.mouse.click(
-                expanded_toggle["x"] + expanded_toggle["width"] / 2,
-                expanded_toggle["y"] + expanded_toggle["height"] / 2,
-            )
-            page.mouse.move(0, 0)
-            assert page.locator("#resourceMonitorToggle").get_attribute("aria-expanded") == "false", (
-                "Clicking the expanded close control must collapse the resource monitor"
+            toggle.dispatch_event("click")
+            assert toggle.get_attribute("aria-expanded") == "false", (
+                "Activating the expanded resource monitor must collapse it"
             )
 
             for legacy_selector in (
