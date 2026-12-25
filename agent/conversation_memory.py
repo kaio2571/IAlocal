@@ -203,7 +203,7 @@ def _message_tokens(message: dict[str, Any]) -> int:
 
 
 def _normalize_text(value: str) -> str:
-    return re.sub(r"\\s+", " ", value or "").strip()
+    return re.sub(r"\s+", " ", value or "").strip()
 
 
 def _message_identifier(conversation_id: str, message: dict[str, Any], index: int) -> str:
