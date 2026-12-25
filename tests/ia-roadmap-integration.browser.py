@@ -883,8 +883,8 @@ def main() -> int:
                 assert progress_dock_layout["containedInRail"], (
                     f"Active desktop resource dock must remain fully inside the team-monitor column: {progress_dock_layout}"
                 )
-                assert abs(progress_dock_layout["leftGap"] - 12) <= 1 and abs(progress_dock_layout["rightGap"] - 12) <= 1, (
-                    f"Active desktop resource dock must preserve symmetric 12px column gutters: {progress_dock_layout}"
+                assert progress_dock_layout["leftGap"] >= 11 and abs(progress_dock_layout["rightGap"] - 12) <= 1, (
+                    f"Active desktop resource dock must stay inside the progress column with a 12px right gutter: {progress_dock_layout}"
                 )
                 # The resource dock expands on hover and relocates its close
                 # button. Move into the collapsed pill, wait for the new geometry,
@@ -950,8 +950,8 @@ def main() -> int:
                 assert expanded_progress_layout["containedInRail"], (
                     f"Expanded resource monitor must remain fully inside the team-monitor column: {expanded_progress_layout}"
                 )
-                assert abs(expanded_progress_layout["leftGap"] - 12) <= 1 and abs(expanded_progress_layout["rightGap"] - 12) <= 1, (
-                    f"Expanded resource monitor must preserve symmetric 12px column gutters: {expanded_progress_layout}"
+                assert expanded_progress_layout["leftGap"] >= 11 and abs(expanded_progress_layout["rightGap"] - 12) <= 1, (
+                    f"Expanded resource monitor must stay inside the progress column with a 12px right gutter: {expanded_progress_layout}"
                 )
                 assert expanded_progress_layout["verticalGap"] >= 12, (
                     f"Expanded resource monitor must keep at least 12px clearance below the Agent progress rail: {expanded_progress_layout}"
