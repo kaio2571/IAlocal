@@ -6,6 +6,7 @@ Retrieval is deliberately gated by explicit references to earlier conversation s
 from __future__ import annotations
 
 import hashlib
+import heapq
 import json
 import logging
 import math
@@ -14,6 +15,7 @@ import re
 import sqlite3
 import threading
 import time
+import unicodedata
 import uuid
 from contextlib import nullcontext
 from pathlib import Path
