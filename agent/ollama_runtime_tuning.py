@@ -55,10 +55,11 @@ def _run(
 def detect_vulkan(
     *,
     runner: Callable[..., Any] = subprocess.run,
-    which: Callable[[str], str | None] = shutil.which,
+    which: Callable[[str], str | None] | None = None,
 ) -> dict[str, Any]:
     """Detect a real RADV device and whether Mesa exposes nogttspill."""
-    if not which("vulkaninfo"):
+    executable_lookup = which or shutil.which
+    if not executable_lookup("vulkaninfo"):
         return {
             "available": False, "radv": False, "devices": [],
             "driver_name": "", "driver_info": "", "driver_id": "",
@@ -263,9 +264,13 @@ def _atomic_write(path: Path, content: str, home: Path) -> None:
 
 
 def _systemd_quote(value: str) -> str:
-    if not re.fullmatch(r"[A-Za-z0-9_.,+-]{1,256}", value):
+    # One allowlisted KEY=VALUE assignment; '=' is required by systemd syntax.
+    # Shell and systemd metacharacters remain forbidden by the strict character set.
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[A-Z0-9_]{1,64}=[A-Za-z0-9_.,+-]{1,256}", value
+    ):
         raise ValueError("ollama_profile_environment_value_invalid")
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return '"' + value + '"'
 
 
 def render_dropin(environment: dict[str, str]) -> str:
