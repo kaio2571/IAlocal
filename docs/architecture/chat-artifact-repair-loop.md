@@ -44,6 +44,12 @@ O erro `ollama_output_token_limit` substitui a classificação imprecisa de trun
 
 O IAlocal não instala ESLint, HTML-Validate ou Node.js silenciosamente no sistema do usuário. Ferramentas opcionais precisam ser instaladas e disponibilizadas no PATH. A verificação nativa Node continua sendo a base mínima de sintaxe.
 
+## Testes funcionais por categoria
+
+Pedidos explícitos de jogo da velha em português ou inglês ativam um perfil Chromium determinístico. O contrato do artefato exige nove células `data-cell` com `data-mark`, estado `data-game-state`/`data-winner`, mensagem acessível `data-game-status` e reinício `data-game-reset`. O navegador verifica início com X, alternância, célula ocupada, vitória horizontal, bloqueio após vitória, reinício e empate. Uma fixture defeituosa com a lógica de vitória desabilitada precisa ser reprovada. O contrato também é inserido nos prompts da geração individual e da equipe de cinco especialistas.
+
+O perfil só se aplica quando o pedido do usuário identifica explicitamente jogo da velha/tic-tac-toe. Outras aplicações continuam usando a verificação genérica e os perfis existentes; o contrato não é inferido de qualquer página que contenha nove botões.
+
 ## Observabilidade
 
 A interface registra a etapa `repairing`, estratégia escolhida, número de tentativas e achados. Métricas de tokens distinguem prompt e saída. Uma resposta truncada informa o orçamento de saída, os tokens observados e a janela configurada; não recomenda aumentar contexto sem evidência.
