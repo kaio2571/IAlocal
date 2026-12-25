@@ -140,7 +140,9 @@ def _apply_speculative_capacity_reserve(
     reserve = SPECULATIVE_NGRAM_MEMORY_RESERVE_BYTES if selected == "ngram-mod" else 0
     memory_max = int(result.get("runtime_memory_max_bytes") or 0)
     memory_high = int(result.get("runtime_memory_high_bytes") or 0)
-    if reserve and memory_max:
+    if reserve:
+        if memory_max <= 0:
+            raise RuntimeError("llama_memory_capacity_unavailable")
         minimum = 1536 * 1024 * 1024
         if memory_max - reserve < minimum:
             raise RuntimeError("llama_memory_budget_below_safe_minimum")
