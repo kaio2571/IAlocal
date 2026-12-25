@@ -4069,7 +4069,7 @@ class AgentWorkspace:
                         audit_result = self.run_agent(
                             audit_profile["id"], audit_input,
                             available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
-                        model_override=selected_shared_model,
+                            model_override=selected_shared_model,
                             context_tokens_override=8192,
                             output_tokens_override=1024,
                             include_memory_context=False,
@@ -4297,7 +4297,7 @@ class AgentWorkspace:
                                     audit_result = self.run_agent(
                                         audit_profile["id"], build_audit_input(2),
                                         available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
-                        model_override=selected_shared_model,
+                                        model_override=selected_shared_model,
                                         context_tokens_override=8192,
                                         output_tokens_override=1024,
                                         include_memory_context=False,
@@ -4513,7 +4513,7 @@ class AgentWorkspace:
                         final_result = self.run_agent(
                             coordinator["id"], final_input,
                             available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
-                        model_override=selected_shared_model,
+                            model_override=selected_shared_model,
                             context_tokens_override=8192,
                             output_tokens_override=512,
                             include_memory_context=False,
