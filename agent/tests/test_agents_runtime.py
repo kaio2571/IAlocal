@@ -1104,6 +1104,19 @@ class AgentWorkspaceTests(unittest.TestCase):
             worker_inputs = []
             generated_models = []
             maximum_running_roles = 0
+            resource_snapshot_calls = 0
+
+            def sequential_resource_snapshot():
+                nonlocal resource_snapshot_calls
+                resource_snapshot_calls += 1
+                available_ram = 10 if resource_snapshot_calls == 1 else 6
+                return {
+                    "hardware": {
+                        "cpu": {"logical_threads": 12},
+                        "memory": {"available_bytes": available_ram * 1024**3},
+                        "gpus": [],
+                    }
+                }
 
             def fake_generate(model, messages, **kwargs):
                 nonlocal maximum_running_roles
@@ -1169,6 +1182,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                     "memory": {"available_bytes": 10 * 1024**3},
                     "gpus": [{"name": "AMD GPU", "vram_bytes": 8 * 1024**3}],
                 },
+                resource_snapshot_provider=sequential_resource_snapshot,
             )
             session = result["session"]
             self.assertTrue(result["success"])
@@ -1191,6 +1205,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(set(generated_models), {"qwen3:4b"})
             self.assertGreater(len(generated_models), 1)
             self.assertLessEqual(maximum_running_roles, 1)
+            self.assertGreater(resource_snapshot_calls, 1)
             self.assertEqual(len(planner_calls), 1)
             self.assertEqual(len(session["messages"]), 11)
             self.assertEqual(
