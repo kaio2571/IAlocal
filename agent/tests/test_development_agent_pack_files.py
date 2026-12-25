@@ -66,6 +66,45 @@ document.getElementById("digit").addEventListener("click", () => {
         self.assertEqual(result["files"][0]["filename"], "index.html")
         self.assertEqual(result["validation"]["status"], "passed")
 
+    def test_tic_tac_toe_request_adds_deterministic_browser_contract_to_team(self):
+        calls = []
+
+        def fake_generate(model, messages, **kwargs):
+            calls.append({"model": model, "messages": messages, **kwargs})
+            if "format_schema" in kwargs:
+                return {"content": json.dumps({
+                    "summary": "Jogo da velha pronto.",
+                    "files": [{
+                        "filename": "index.html",
+                        "language": "html",
+                        "content": self.valid_html(),
+                    }],
+                })}
+            return {"content": "handoff"}
+
+        pack.run_pack_files(
+            [{"role": "user", "content": "Me faça um jogo da velha em HTML."}],
+            self.models(),
+            generate=fake_generate,
+            gpu_snapshot_provider=lambda: {"detected": False},
+            runtime_verifier=lambda files, messages=None: {
+                "status": "passed", "required": True, "browser": "Chromium",
+                "checks": {}, "findings": [],
+            },
+        )
+
+        self.assertEqual(len(calls), 5)
+        for call in calls:
+            prompt = "\n".join(
+                str(item.get("content") or "")
+                for item in call["messages"]
+                if isinstance(item, dict)
+            )
+            self.assertIn("data-cell", prompt)
+            self.assertIn("data-game-state", prompt)
+            self.assertIn("data-game-status", prompt)
+            self.assertIn("data-game-reset", prompt)
+
     def test_explicit_single_python_file_keeps_python_format(self):
         calls = []
 
