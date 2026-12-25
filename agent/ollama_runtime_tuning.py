@@ -158,6 +158,8 @@ def recommend_environment(
     if vulkan.get("available") is True and vulkan.get("radv") is True:
         result["OLLAMA_VULKAN"] = "1"
     existing_radv = current.get("RADV_PERFTEST", "").strip()
+    if existing_radv:
+        result["RADV_PERFTEST"] = existing_radv
     if vulkan.get("nogttspill_supported") is True:
         flags = [part.strip() for part in existing_radv.split(",") if part.strip()]
         if "nogttspill" not in flags:
@@ -171,7 +173,9 @@ def _home_path(home: str | Path | None = None) -> Path:
 
 
 def _dropin_path(home: Path) -> Path:
-    config_home = Path(os.environ.get("XDG_CONFIG_HOME", str(home / ".config")))
+    # Test/custom homes must not be redirected by the current process XDG env.
+    config_value = os.environ.get("XDG_CONFIG_HOME") if home == Path.home().expanduser().absolute() else None
+    config_home = Path(config_value) if config_value else home / ".config"
     if not config_home.is_absolute():
         config_home = home / config_home
     return config_home / "systemd" / "user" / "ollama.service.d" / DROPIN_NAME
