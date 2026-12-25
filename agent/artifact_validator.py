@@ -591,6 +591,7 @@ def single_file_output_requested(messages: list[dict[str, Any]]) -> bool:
 
 
 ARTIFACT_REPAIRABLE_ERROR_CODES = frozenset({
+    "ollama_output_token_limit",
     "ollama_artifact_bundle_validation_failed",
     "chat_artifact_release_gate_failed",
     "chat_artifact_single_file_contract_violated",
@@ -690,10 +691,24 @@ def build_artifact_repair_feedback(error_code: Any, details: Any) -> dict[str, A
                     break
 
     if not findings:
+        if code == "ollama_output_token_limit":
+            fallback_code = "output_token_budget_reached"
+            fallback_detail = (
+                "A geração atingiu o limite de saída e o JSON parcial foi descartado. "
+                "Gere novamente o artefato COMPLETO em uma versão mais compacta: reduza comentários, "
+                "espaços e estilos redundantes, mas preserve os requisitos e as funcionalidades. "
+                "Nunca omita blocos obrigatórios nem retorne somente um fragmento."
+            )
+        else:
+            fallback_code = re.sub(r"[^a-zA-Z0-9_.-]", "_", code)[:120]
+            fallback_detail = (
+                "A saída anterior não satisfez o contrato estruturado. "
+                "Reproduza o artefato completo e corrija a causa."
+            )
         findings.append({
-            "code": re.sub(r"[^a-zA-Z0-9_.-]", "_", code)[:120],
+            "code": fallback_code,
             "filename": "",
-            "detail": "A saída anterior não satisfez o contrato estruturado. Reproduza o artefato completo e corrija a causa.",
+            "detail": fallback_detail,
         })
     return {
         "schema_version": 1,
