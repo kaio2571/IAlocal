@@ -2853,16 +2853,7 @@ body[data-page="agents"] .agents-runtime-page footer{margin-top:18px}
 
 
 
-/* Agents workspace — chat-native layout with a dedicated team result monitor */
-body[data-page="agents"] .agents-chat-content{
-  display:flex;flex-direction:column;width:calc(100% - 48px);max-width:none;
-  min-height:calc(100vh - 76px);padding:16px 24px 18px;
-}
-body[data-page="agents"] .agents-chat-workbench{display:flex;flex:1;min-height:0;width:100%}
-body[data-page="agents"] .agents-chat-panel{
-  display:flex;flex:1;flex-direction:column;min-width:0;min-height:520px;
-  height:calc(100vh - 112px);overflow:hidden;border-radius:9px;
-}
+/* Agents workspace shared visual primitives; geometry is centralized in agents-responsive.css. */
 body[data-page="agents"] .agents-chat-toolbar{
   flex:0 0 auto;min-height:58px;padding:10px 16px;background:#111;
 }
@@ -2921,21 +2912,11 @@ body[data-page="agents"] .agents-chat-toolbar{
 .agents-chat-send:disabled{opacity:.45}
 .agents-chat-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 body[data-page="agents"] .agents-chat-content footer{display:none}
-@media(max-width:850px){
-  body[data-page="agents"] .agents-chat-content{width:calc(100% - 32px);padding:13px 16px 16px}
-  body[data-page="agents"] .agents-chat-panel{height:calc(100vh - 100px);min-height:480px}
-  .agents-chat-monitor{padding:18px 16px}
-  .agents-chat-history-panel .agents-team-history{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
 @media(max-width:560px){
-  body[data-page="agents"] .agents-chat-content{width:calc(100% - 20px);padding:9px 10px 12px}
-  body[data-page="agents"] .agents-chat-panel{height:calc(100vh - 82px);min-height:430px}
-  body[data-page="agents"] .agents-chat-toolbar{align-items:flex-start;flex-direction:column;gap:9px;padding:10px}
   .agents-chat-toolbar-actions{width:100%;justify-content:space-between;gap:8px}
   .agents-chat-availability{white-space:normal}
   .agents-chat-monitor{padding:16px 11px}
   .agents-chat-user-message{max-width:96%}
-  .agents-chat-composer{margin:0 8px 9px;padding:8px}
   .agents-chat-composer-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
   .agents-chat-composer-meta{max-width:calc(100% - 92px)}
   .agents-chat-composer-meta small{max-width:100%}
@@ -2945,7 +2926,6 @@ body[data-page="agents"] .agents-chat-content footer{display:none}
   .agents-chat-timeline-details>summary{align-items:flex-start;flex-direction:column;gap:4px}
   .agents-chat-timeline-details>summary span{margin-left:0}
 }
-
 
 /* Live team monitoring and readable Markdown output */
 .agents-team-progress{display:grid;gap:9px;padding:12px;border:1px solid #303b48;border-radius:8px;background:linear-gradient(145deg,rgba(42,61,82,.13),rgba(10,10,10,.25))}
