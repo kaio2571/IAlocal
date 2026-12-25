@@ -123,7 +123,7 @@ assert.ok(css.includes('.resource-monitor-dock.is-expanded .resource-monitor-clo
 assert.ok(app.includes("const RESOURCE_MONITOR_REFRESH_INTERVAL_MS = 1250;"), "resource telemetry must use a 1.25-second refresh interval");
 assert.ok(app.includes("window.setInterval(()=>void refresh(),RESOURCE_MONITOR_REFRESH_INTERVAL_MS)"), "resource telemetry polling must use the configured refresh interval");
 for(const pageHtml of [html,agentsHtml]){
-  assert.equal((pageHtml.match(/resourceMonitor=1\.0\.5/g)||[]).length,2,"each page must cache-bust both the shared resource CSS and runtime with the same version");
+  assert.equal((pageHtml.match(/resourceMonitor=1\.0\.6/g)||[]).length,2,"each page must cache-bust both the shared resource CSS and runtime with the same version");
 }
 assert.match(html, /data-lucide="mic"/, "the automatic speech control must show a microphone icon");
 assert.match(html, /data-auto-speak-label>Voz desligada/);
