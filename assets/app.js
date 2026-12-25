@@ -10547,15 +10547,15 @@ function setupFloatingResourceMonitor(){
     const desktopDock=window.matchMedia("(min-width: 1240px)").matches;
     const agentsDock=page==="agents"&&window.matchMedia("(min-width: 960px)").matches;
     const sidePlacement=(page==="chat"&&desktopDock)||agentsDock;
+    const progressRail=page==="agents"&&workbench
+      ?workbench.querySelector(".agents-team-progress-rail:not([hidden])"):null;
+    const hasTeamProgress=Boolean(progressRail);
     root.dataset.placement=sidePlacement?"side":"center";
     root.dataset.agentsMode=String(page==="agents");
     root.dataset.agentsProgress=String(hasTeamProgress);
 
     // On active Agent sessions, fit the floating resource dock inside the
     // monitor's right-hand lane so it never spills over the conversation.
-    const progressRail=page==="agents"&&workbench
-      ?workbench.querySelector(".agents-team-progress-rail:not([hidden])"):null;
-    const hasTeamProgress=Boolean(progressRail);
     // The lower resource lane exists only while the team rail is beside the
     // conversation. On stacked/mobile layouts, the resource dock follows the
     // same centered sizing and viewport clearance as the normal Chat page.
