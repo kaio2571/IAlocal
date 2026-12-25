@@ -76,7 +76,7 @@ assert.match(runtime, /emptyState\.hidden = true;/);
 assert.match(runtime, /chatPanel\.hidden = state\.historyViewOpen;/);
 assert.match(styles, /agents-chat-workbench\.has-team-progress/);
 assert.match(responsiveStyles, /grid-template-areas: "conversation monitor"/);
-assert.match(responsiveStyles, /grid-template-columns: minmax\(0, 1fr\) minmax\(360px, clamp\(360px, 30vw, 420px\)\)/);
+assert.match(responsiveStyles, /grid-template-columns: minmax\(0, 1fr\) minmax\(320px, clamp\(320px, 28vw, 420px\)\)/);
 assert.match(responsiveStyles, /Unified Agents layout contract/);
 assert.match(responsiveStyles, /\.agents-team-monitor-dock/);
 

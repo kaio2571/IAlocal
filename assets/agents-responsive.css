@@ -979,9 +979,9 @@ body[data-page="agents"] .agents-team-history-load-more[hidden] {
   display: none !important;
 }
 
-@media (min-width: 1180px) {
+@media (min-width: 851px) {
   body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
-    grid-template-columns: minmax(0, 1fr) minmax(360px, clamp(360px, 30vw, 420px));
+    grid-template-columns: minmax(0, 1fr) minmax(320px, clamp(320px, 28vw, 420px));
     grid-template-areas: "conversation monitor";
     align-items: start;
   }

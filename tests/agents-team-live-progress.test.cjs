@@ -82,7 +82,7 @@ assert.ok(page.includes('class="chat-runtime-dock agents-team-monitor-dock agent
 assert.ok(page.includes('id="agentTeamProgressEmpty"'), "the dock must retain its accessible fallback placeholder");
 assert.ok(styles.includes('grid-template-areas: "conversation monitor"'), "desktop Agents must mirror the two-track Chat workbench when monitoring a session");
 assert.ok(/grid-template-areas:\s*"conversation"\s*"monitor";/.test(styles), "compact layouts must stack the team monitor below the chat");
-assert.ok(styles.includes("grid-template-columns: minmax(0, 1fr) minmax(360px, clamp(360px, 30vw, 420px));"), "desktop Agents must use the consolidated two-column contract");
+assert.ok(styles.includes("grid-template-columns: minmax(0, 1fr) minmax(320px, clamp(320px, 28vw, 420px));"), "desktop Agents must use the consolidated two-column contract");
 assert.ok(styles.includes(".agents-team-monitor-dock"), "the team monitor must be styled as a Chat right dock");
 assert.ok(styles.includes("height: min(68dvh, 760px);"), "the active team monitor must have a viewport-bounded desktop height");
 assert.ok(styles.includes("max-height: calc(100dvh - 120px);"), "the team monitor must remain inside the visible viewport");
