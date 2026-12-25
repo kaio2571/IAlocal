@@ -59,6 +59,13 @@
         <label class="llama-runtime-field">Cache MoE GPU (MiB)<input id="llamaMoeCacheMiB" type="number" min="0" max="4096" step="64" value="0"></label>
         <label class="llama-runtime-field">Faltas do cache na CPU<input id="llamaMoeCacheCpuShare" type="number" min="0" max="1" step="0.05" value="0"></label>
       </fieldset>
+      <label class="llama-runtime-field">Speculative Decoding
+        <select id="llamaSpeculativeMode">
+          <option value="off" selected>Desativado · padrão seguro</option>
+          <option value="ngram-mod">N-gram mod · experimental</option>
+        </select>
+      </label>
+      <p class="note">N-gram speculative não carrega um segundo modelo, mas reserva até 32 MiB e pode não acelerar respostas sem repetições aproveitáveis. Inicia desativado; selecione N-gram mod para ativá-lo e o pré-flight validará o orçamento de memória. Draft Model/MTP não é ativado automaticamente.</p>
       <p class="note">Cache MoE é experimental e restrito ao perfil Qwen3-Next. Primeiro ensaio documentado: 4 camadas GPU · 256 MiB · CPU share 0,0. A configuração só será considerada quando Vulkan, VRAM mensurável e pré-flight aprovarem. Contexto, camadas e cache nunca são ajustados silenciosamente depois da escolha manual.</p>
       <div class="llama-runtime-actions">
         <button id="llamaRuntimeBuildButton" class="uninstall-button" type="button" data-llama-runtime-action>Preparar llama.cpp</button>
