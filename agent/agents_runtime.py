@@ -3719,31 +3719,36 @@ class AgentWorkspace:
             execution_wave = 0
             while pending:
                 ensure_not_cancelled()
-                blocked = [
-                    item for item in pending.values()
-                    if set(item.get("depends_on", [])) & failed_ids
-                ]
-                for assignment in blocked:
-                    agent_id = assignment["agent_id"]
-                    dependencies = sorted(set(assignment.get("depends_on", [])) & failed_ids)
-                    def mark_dependency_blocked() -> None:
-                        participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
-                        participant["status"] = "failed"
-                        participant["error"] = "agent_team_dependency_failed"
-                        participant["error_details"] = {
-                            "phase": "dependency_resolution",
-                            "blocked_by": dependencies,
-                            "retry_policy": "not_retried",
-                        }
-                        participant["finished_at"] = _now()
-                        session["errors"].append({
-                            "agent_id": agent_id,
-                            "error": "agent_team_dependency_failed",
-                            **participant["error_details"],
-                        })
-                    persist_progress(mark_dependency_blocked)
-                    failed_ids.add(agent_id)
-                    pending.pop(agent_id, None)
+                # Propagate failed dependencies through the entire DAG before
+                # deciding whether any remaining nodes are genuinely cyclic.
+                while True:
+                    blocked = [
+                        item for item in pending.values()
+                        if set(item.get("depends_on", [])) & failed_ids
+                    ]
+                    if not blocked:
+                        break
+                    for assignment in blocked:
+                        agent_id = assignment["agent_id"]
+                        dependencies = sorted(set(assignment.get("depends_on", [])) & failed_ids)
+                        def mark_dependency_blocked() -> None:
+                            participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
+                            participant["status"] = "failed"
+                            participant["error"] = "agent_team_dependency_failed"
+                            participant["error_details"] = {
+                                "phase": "dependency_resolution",
+                                "blocked_by": dependencies,
+                                "retry_policy": "not_retried",
+                            }
+                            participant["finished_at"] = _now()
+                            session["errors"].append({
+                                "agent_id": agent_id,
+                                "error": "agent_team_dependency_failed",
+                                **participant["error_details"],
+                            })
+                        persist_progress(mark_dependency_blocked)
+                        failed_ids.add(agent_id)
+                        pending.pop(agent_id, None)
 
                 ready_assignments = [
                     item for item in pending.values()
