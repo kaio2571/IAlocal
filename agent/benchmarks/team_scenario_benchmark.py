@@ -312,7 +312,36 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
                 if result.get("success") is not True:
                     raise AssertionError("team_run_did_not_return_success")
                 if session.get("status") != "completed":
-                    raise AssertionError(f"unexpected_session_status:{session.get('status')}")
+                    review_summary = [
+                        {
+                            "status": item.get("status"),
+                            "verdict": item.get("verdict"),
+                            "summary": str(item.get("summary") or "")[:300],
+                            "artifact_coverage": item.get("artifact_coverage"),
+                        }
+                        for item in session.get("reviews", [])
+                        if isinstance(item, dict)
+                    ]
+                    participant_summary = [
+                        {
+                            "agent": item.get("name"),
+                            "status": item.get("status"),
+                            "error": str(item.get("error") or "")[:240],
+                            "phase": item.get("stage"),
+                        }
+                        for item in session.get("participants", [])
+                        if isinstance(item, dict) and item.get("status") != "completed"
+                    ]
+                    diagnostics = {
+                        "errors": session.get("errors", [])[:8],
+                        "reviews": review_summary[:4],
+                        "failed_participants": participant_summary[:6],
+                        "plan_source": session.get("plan_source"),
+                        "finalization_mode": session.get("finalization_mode"),
+                    }
+                    raise AssertionError(
+                        f"unexpected_session_status:{session.get('status')}:{json.dumps(diagnostics, ensure_ascii=False)[:2400]}"
+                    )
                 minimum_specialists = 1 if session.get("plan_source") == "policy_direct_engineer" else 2
                 if len(session.get("participants", [])) < minimum_specialists:
                     raise AssertionError("too_few_specialist_participants")

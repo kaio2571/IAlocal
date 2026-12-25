@@ -1075,3 +1075,11 @@ body[data-page="agents"] #ialocalResourceMonitor.is-expanded #resourceMonitorTog
   position: relative;
   z-index: 4;
 }
+
+
+body[data-page="agents"] .agents-team-history-view {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
