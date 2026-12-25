@@ -27,6 +27,31 @@ class VulkanDetectionTests(unittest.TestCase):
         self.assertEqual(detected["mesa_version"], "25.2")
         self.assertTrue(detected["nogttspill_supported"])
 
+    def test_detects_radv_on_second_vulkan_device_and_uses_its_mesa_version(self):
+        result = SimpleNamespace(
+            returncode=0,
+            stdout=(
+                "GPU0:\\n"
+                "  deviceName = Intel UHD Graphics\\n"
+                "  driverName = intel\\n"
+                "  driverInfo = Mesa 26.0.0\\n"
+                "  driverID = DRIVER_ID_INTEL_OPEN_SOURCE_MESA\\n"
+                "GPU1:\\n"
+                "  deviceName = AMD Radeon RX 5700 XT\\n"
+                "  driverName = radv\\n"
+                "  driverInfo = Mesa 25.2.1\\n"
+                "  driverID = DRIVER_ID_MESA_RADV\\n"
+            ),
+        )
+        with mock.patch.object(tuning.shutil, "which", return_value="/usr/bin/vulkaninfo"):
+            detected = tuning.detect_vulkan(runner=lambda *_args, **_kwargs: result)
+        self.assertTrue(detected["available"])
+        self.assertTrue(detected["radv"])
+        self.assertEqual(detected["driver_name"], "radv")
+        self.assertEqual(detected["mesa_version"], "25.2")
+        self.assertTrue(detected["nogttspill_supported"])
+        self.assertEqual(detected["devices"], ["Intel UHD Graphics", "AMD Radeon RX 5700 XT"])
+
     def test_old_mesa_does_not_enable_nogttspill(self):
         result = SimpleNamespace(
             returncode=0,
