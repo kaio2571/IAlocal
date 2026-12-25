@@ -31,16 +31,16 @@ class VulkanDetectionTests(unittest.TestCase):
         result = SimpleNamespace(
             returncode=0,
             stdout=(
-                "GPU0:\\n"
-                "  deviceName = Intel UHD Graphics\\n"
-                "  driverName = intel\\n"
-                "  driverInfo = Mesa 26.0.0\\n"
-                "  driverID = DRIVER_ID_INTEL_OPEN_SOURCE_MESA\\n"
-                "GPU1:\\n"
-                "  deviceName = AMD Radeon RX 5700 XT\\n"
-                "  driverName = radv\\n"
-                "  driverInfo = Mesa 25.2.1\\n"
-                "  driverID = DRIVER_ID_MESA_RADV\\n"
+                "GPU0:\n"
+                "  deviceName = Intel UHD Graphics\n"
+                "  driverName = intel\n"
+                "  driverInfo = Mesa 26.0.0\n"
+                "  driverID = DRIVER_ID_INTEL_OPEN_SOURCE_MESA\n"
+                "GPU1:\n"
+                "  deviceName = AMD Radeon RX 5700 XT\n"
+                "  driverName = radv\n"
+                "  driverInfo = Mesa 25.2.1\n"
+                "  driverID = DRIVER_ID_MESA_RADV\n"
             ),
         )
         with mock.patch.object(tuning.shutil, "which", return_value="/usr/bin/vulkaninfo"):
