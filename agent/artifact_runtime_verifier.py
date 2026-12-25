@@ -785,6 +785,43 @@ def _run_playwright_probe(
                                 else:
                                     checks["tic_tac_toe_reset"] = "passed"
 
+                                def test_win_pattern(label: str, moves: tuple[tuple[int, str], ...]) -> None:
+                                    reset_button.click()
+                                    for index, expected in moves:
+                                        cells.nth(index).click()
+                                        if mark(index) != expected:
+                                            add_game_failure(
+                                                "tic_tac_toe_" + label + "_turn_order_failed",
+                                                f"cell {index} expected {expected}, received {mark(index)}",
+                                            )
+                                            return
+                                    if game_state() != "won" or winner() != "X":
+                                        add_game_failure(
+                                            "tic_tac_toe_" + label + "_not_detected",
+                                            f"state={game_state()}, winner={winner()}",
+                                        )
+                                    elif not re.search(r"venceu|vitoria|wins|won", status_text()):
+                                        add_game_failure(
+                                            "tic_tac_toe_" + label + "_status_missing",
+                                            "status must announce the winning player",
+                                        )
+                                    else:
+                                        checks["tic_tac_toe_" + label] = "passed"
+
+                                test_win_pattern(
+                                    "vertical_win",
+                                    ((0, "X"), (1, "O"), (3, "X"), (2, "O"), (6, "X")),
+                                )
+                                test_win_pattern(
+                                    "diagonal_win",
+                                    ((0, "X"), (1, "O"), (4, "X"), (2, "O"), (8, "X")),
+                                )
+                                test_win_pattern(
+                                    "anti_diagonal_win",
+                                    ((2, "X"), (0, "O"), (4, "X"), (1, "O"), (6, "X")),
+                                )
+                                reset_button.click()
+
                                 draw_moves = (
                                     (0, "X"), (1, "O"), (2, "X"),
                                     (4, "O"), (3, "X"), (5, "O"),
