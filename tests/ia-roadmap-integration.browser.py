@@ -517,6 +517,31 @@ def main() -> int:
             assert abs(collapsed_width - 400) <= 1, (
                 f"Agents collapsed monitor must use the same 400px width as Chat: {collapsed_width}"
             )
+            page.wait_for_function("""() => {
+              const dock=document.querySelector("#ialocalResourceMonitor");
+              const composer=document.querySelector("#agentTeamRunForm");
+              if(!dock||!composer)return false;
+              const a=dock.getBoundingClientRect();
+              const b=composer.getBoundingClientRect();
+              const overlaps=a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+              const bottomGap=window.innerHeight-a.bottom;
+              return !overlaps&&bottomGap>=12&&bottomGap<=30;
+            }""", timeout=5000)
+            collapsed_position = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
+              const box=dock.getBoundingClientRect();
+              const composer=document.querySelector("#agentTeamRunForm").getBoundingClientRect();
+              return {
+                bottomGap:window.innerHeight-box.bottom,
+                overlapsComposer:box.left<composer.right&&box.right>composer.left
+                  &&box.top<composer.bottom&&box.bottom>composer.top,
+              };
+            }""")
+            assert not collapsed_position["overlapsComposer"], (
+                f"Collapsed resource monitor must not intersect the composer: {collapsed_position}"
+            )
+            assert 12 <= collapsed_position["bottomGap"] <= 30, (
+                f"An unobstructed side resource monitor must stay anchored near the viewport bottom: {collapsed_position}"
+            )
             page.locator("#resourceMonitorToggle").click()
             assert page.locator("#resourceMonitorToggle").get_attribute("aria-expanded") == "true"
             page.wait_for_function(
