@@ -2982,6 +2982,10 @@ body[data-page="agents"] .agents-chat-content footer{display:none}
 
 /* Shared Chat + Agents floating resource monitor. */
 .resource-monitor-dock{
+  --resource-cpu:#72aaff;
+  --resource-gpu:#b699ff;
+  --resource-memory:#62d5a2;
+  --resource-temperature:#ffad66;
   position:fixed;inset-inline-start:50%;inset-block-end:calc(18px + env(safe-area-inset-bottom,0px));
   z-index:90;width:min(500px,calc(100vw - 28px));height:58px;max-height:58px;overflow:visible;
   margin:0;padding:0;border:1px solid #333;border-radius:999px;color:#f2f2f2;
@@ -3006,6 +3010,7 @@ body[data-page="agents"] .agents-chat-content footer{display:none}
   width:min(440px,calc(100vw - 36px));
 }
 .resource-monitor-dock[data-placement="side"][data-agents-progress="true"]{
+  inset-inline-end:var(--agents-resource-monitor-end-inset,24px);
   width:min(400px,var(--agents-resource-monitor-width,400px)) !important;
   min-width:0 !important;
   max-width:var(--agents-resource-monitor-width,400px);
@@ -3076,14 +3081,14 @@ body[data-page="agents"] .agents-chat-content footer{display:none}
 .resource-monitor-live{display:inline-flex;align-items:center;gap:6px;color:#bdbdbd;font-size:.56rem;font-weight:700;letter-spacing:.08em}
 .resource-monitor-live i{width:6px;height:6px;border-radius:50%;background:#ddd;}
 .resource-monitor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.resource-monitor-card{min-width:0;padding:13px 14px 12px;border:1px solid #292929;border-radius:11px;background:#101010;}
-.resource-monitor-card-heading{display:flex;align-items:center;gap:9px;min-width:0}
+.resource-monitor-card{display:flex;align-items:center;min-width:0;min-height:76px;padding:14px 16px;border:1px solid #292929;border-radius:11px;background:#101010;}
+.resource-monitor-card-heading{display:flex;align-items:center;gap:12px;width:100%;min-width:0}
 .resource-monitor-card-heading>div{display:grid;gap:3px;min-width:0}
 .resource-monitor-card-heading small{color:#888;font-size:.52rem;font-weight:650;letter-spacing:.08em}
-.resource-monitor-card-heading strong{color:#e7e7e7;font-size:.75rem;font-weight:650}
-.resource-monitor-card-heading>b{margin-left:auto;color:#f1f1f1;font-size:1rem;font-weight:700;font-variant-numeric:tabular-nums}
-.resource-monitor-card-icon{display:grid;place-items:center;width:30px;height:30px;border:1px solid #333;border-radius:8px;
-  color:#ddd;background:#171717;font-size:.75rem;font-weight:750}
+.resource-monitor-card-heading strong{min-width:0;color:#dedede;font-size:.82rem;font-weight:650;letter-spacing:.01em}
+.resource-monitor-card-heading>b{margin-left:auto;font-size:1.08rem;font-weight:750;font-variant-numeric:tabular-nums}
+.resource-monitor-card-icon{display:grid;place-items:center;width:34px;height:34px;flex:0 0 34px;border:1px solid #333;border-radius:9px;
+  color:#ddd;background:#171717;font-size:.85rem;font-weight:750}
 .resource-monitor-card-icon.gpu,.resource-monitor-card-icon.memory,.resource-monitor-card-icon.temperature{color:#ddd}
 .resource-monitor-track{height:5px;margin-top:13px;overflow:hidden;border-radius:99px;background:#303030}
 .resource-monitor-track span{display:block;width:0;height:100%;border-radius:inherit;background:#d0d0d0;transition:width .32s ease}
@@ -3128,21 +3133,10 @@ body[data-page="agents"] .agents-chat-content footer{display:none}
 
 
 /* Individual resource accents: minimal monochrome surfaces, colored identifiers and values. */
-.resource-monitor-dock{
-  --resource-cpu:#72aaff;
-  --resource-gpu:#b699ff;
-  --resource-memory:#62d5a2;
-  --resource-temperature:#ffad66;
-}
 .resource-monitor-pill-metric[data-resource-tone="cpu"] strong{color:var(--resource-cpu)}
 .resource-monitor-pill-metric[data-resource-tone="gpu"] strong{color:var(--resource-gpu)}
 .resource-monitor-pill-metric[data-resource-tone="memory"] strong{color:var(--resource-memory)}
 .resource-monitor-pill-metric[data-resource-tone="temperature"] strong{color:var(--resource-temperature)}
-.resource-monitor-card{display:flex;align-items:center;min-height:76px;padding:14px 16px}
-.resource-monitor-card-heading{display:flex;align-items:center;gap:12px;width:100%;min-width:0}
-.resource-monitor-card-heading strong{min-width:0;color:#dedede;font-size:.82rem;font-weight:650;letter-spacing:.01em}
-.resource-monitor-card-heading>b{margin-left:auto;font-size:1.08rem;font-weight:750;font-variant-numeric:tabular-nums}
-.resource-monitor-card-icon{width:34px;height:34px;flex:0 0 34px;border-radius:9px;font-size:.85rem}
 .resource-monitor-card[data-resource-card="cpu"] .resource-monitor-card-icon,
 .resource-monitor-card[data-resource-card="cpu"] .resource-monitor-card-heading>b{color:var(--resource-cpu)}
 .resource-monitor-card[data-resource-card="cpu"] .resource-monitor-card-icon{border-color:#344966;background:#141d2a}
@@ -3155,7 +3149,6 @@ body[data-page="agents"] .agents-chat-content footer{display:none}
 .resource-monitor-card[data-resource-card="temperature"] .resource-monitor-card-icon,
 .resource-monitor-card[data-resource-card="temperature"] .resource-monitor-card-heading>b{color:var(--resource-temperature)}
 .resource-monitor-card[data-resource-card="temperature"] .resource-monitor-card-icon{border-color:#66472f;background:#281e15}
-.resource-monitor-card[data-available="false"] .resource-monitor-card-heading>b{color:#777}
 @media(max-width:560px){
   .resource-monitor-card{min-height:68px;padding:11px 10px}
   .resource-monitor-card-heading{gap:8px}

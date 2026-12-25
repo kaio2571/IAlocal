@@ -91,6 +91,10 @@ assert.ok(resourceRuntime.includes("--agents-resource-monitor-max-height"), "the
 assert.ok(resourceRuntime.includes("--agents-resource-monitor-width"), "the floating monitor must fit the available team monitor lane width");
 assert.ok(appStyles.includes(".resource-monitor-dock[data-placement=\"side\"][data-agents-progress=\"true\"]"), "the floating monitor must not spill into the conversation column");
 assert.ok(resourceRuntime.includes("window.innerHeight-railRect.bottom-18-16"), "the floating monitor must use the lower lane below the bounded team monitor");
+assert.ok(resourceRuntime.includes("const sideProgressRail=sidePlacement?progressRail:null;"), "stacked/tablet layouts must not inherit the desktop lower-lane height limit");
+assert.ok(resourceRuntime.includes("const resourceWidth=Math.max(180,Math.floor(railRect.width-24));"), "the active side dock must preserve a 12px gutter inside the team-monitor column");
+assert.ok(resourceRuntime.includes('document.body.style.setProperty("--agents-resource-monitor-end-inset",endInset+"px");'), "the active side dock must align to the team-monitor column rather than the viewport edge");
+assert.ok(resourceRuntime.includes('document.body.style.removeProperty("--agents-resource-monitor-max-height");'), "the center layout must clear a stale desktop lower-lane limit");
 assert.ok(!resourceRuntime.includes("setProperty(\"--agents-resource-monitor-rail-max-height\""), "the resource dock must not reduce the team monitor height");
 assert.ok(appStyles.includes(".resource-monitor-dock[data-agents-progress=\"true\"].is-expanded"), "the floating monitor must scroll inside its available lane");
 assert.ok(styles.includes("#ialocalResourceMonitor.is-expanded #resourceMonitorToggle"), "the expanded monitor close control must remain above its content");

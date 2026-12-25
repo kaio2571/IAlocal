@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -19,6 +20,9 @@ const resourceMonitorSource = app.slice(resourceMonitorStart, resourceMonitorEnd
 assert.ok(app.includes("function setupFloatingResourceMonitor()"), "Chat and Agents must share one monitor initializer");
 assert.ok(app.includes("http://127.0.0.1:47653/v1/telemetry/resources"), "the floating monitor must use the Agent resource telemetry endpoint");
 assert.ok(app.includes('if(page==="chat"||page==="agents")setupFloatingResourceMonitor();'), "the monitor must initialize on Chat and Agents");
+assert.equal((app.match(/function setupFloatingResourceMonitor\(\)/g)||[]).length,1,"the shared monitor initializer must exist exactly once");
+assert.equal((app.match(/if\(page==="chat"\|\|page==="agents"\)setupFloatingResourceMonitor\(\);/g)||[]).length,1,"the shared monitor must have exactly one page initialization call");
+assert.ok(resourceMonitorSource.includes('if(document.getElementById("ialocalResourceMonitor")||!["chat","agents"].includes(page))return;'),"the monitor initializer must be idempotent and page-scoped");
 assert.ok(css.includes(".resource-monitor-dock.is-expanded"), "the shared monitor must use the Store-style expandable dock");
 assert.ok(app.includes('window.requestAnimationFrame(()=>root.classList.add("is-visible"));'), "the shared monitor must fade in after mounting");
 assert.ok(resourceMonitorCss.includes(".resource-monitor-dock.is-visible{opacity:1}"), "the mounted dock must transition to visible");
@@ -30,6 +34,29 @@ assert.doesNotMatch(resourceMonitorSource, /PROCESSADOR|PROCESSAMENTO GRÁFICO|M
 assert.ok(resourceMonitorSource.includes('<strong>CPU</strong>') && resourceMonitorSource.includes('<strong>GPU</strong>') && resourceMonitorSource.includes('<strong>RAM</strong>') && resourceMonitorSource.includes('<strong>TEMP. GPU</strong>'), "each resource card must show only its short name");
 assert.ok(css.includes("--resource-cpu:#72aaff") && css.includes("--resource-gpu:#b699ff") && css.includes("--resource-memory:#62d5a2") && css.includes("--resource-temperature:#ffad66"), "CPU, GPU, RAM and GPU temperature must each have a distinct accent color");
 assert.ok(resourceMonitorSource.includes('data-resource-tone="cpu"') && resourceMonitorSource.includes('data-resource-tone="gpu"') && resourceMonitorSource.includes('data-resource-tone="memory"') && resourceMonitorSource.includes('data-resource-tone="temperature"'), "the compact monitor strip must use the same four resource accents");
+const metricParserStart=resourceMonitorSource.indexOf("const readFiniteMetric=value=>");
+const metricParserEnd=resourceMonitorSource.indexOf("function renderPercent",metricParserStart);
+assert.ok(metricParserStart>=0&&metricParserEnd>metricParserStart,"the shared monitor must expose one pure telemetry validation block");
+const metricValidators=vm.runInNewContext(
+  resourceMonitorSource.slice(metricParserStart,metricParserEnd)+";({readFiniteMetric,formatPercent,formatTemperature})"
+);
+assert.ok(Number.isNaN(metricValidators.readFiniteMetric(null)));
+assert.ok(Number.isNaN(metricValidators.readFiniteMetric(undefined)));
+assert.ok(Number.isNaN(metricValidators.readFiniteMetric("")));
+assert.ok(Number.isNaN(metricValidators.readFiniteMetric(false)));
+assert.equal(metricValidators.readFiniteMetric("38"),38);
+assert.equal(metricValidators.readFiniteMetric(0),0);
+assert.equal(metricValidators.formatPercent(""),"—");
+assert.equal(metricValidators.formatPercent(101),"—");
+assert.equal(metricValidators.formatPercent(0),"0%");
+assert.equal(metricValidators.formatTemperature(""),"—");
+assert.equal(metricValidators.formatTemperature(151),"—");
+assert.equal(metricValidators.formatTemperature(0),"0°C");
+assert.ok(resourceMonitorSource.includes("const readFiniteMetric=value=>"), "all resource telemetry must use a single strict numeric parser");
+assert.ok(resourceMonitorSource.includes('if(value===null||value===undefined||value===""||(typeof value!=="number"&&typeof value!=="string"))return NaN;'), "empty, missing and non-numeric telemetry values must not be converted to zero");
+assert.ok(resourceMonitorSource.includes("const number=readFiniteMetric(value);"), "formatted values and availability states must share the same parsed numeric value");
+assert.ok(resourceMonitorSource.includes("const hasRpm=Number.isFinite(rpm)&&rpm>=0;") && resourceMonitorSource.includes("const hasCeiling=Number.isFinite(maxRpm)&&maxRpm>0;"), "the fan gauge must distinguish absent RPM data from a real 0 RPM reading");
+assert.ok(resourceMonitorSource.includes("Number.isFinite(temperatureValue)&&temperatureValue>=0&&temperatureValue<=150"), "GPU temperature availability must match the displayed safe range");
 assert.ok(resourceMonitorSource.includes("function renderFanSnapshot(fan)"), "the shared monitor must render live GPU fan RPM telemetry");
 assert.ok(resourceMonitorSource.includes('data-resource-fan-compact'), "the collapsed dock must retain a compact fan gauge above the resource strip");
 assert.ok(resourceMonitorSource.includes("compactFanGauge=expandedFanGauge.cloneNode(true)"), "the collapsed gauge must reuse the expanded fan gauge markup");
@@ -53,7 +80,13 @@ assert.doesNotMatch(resourceMonitorCss, /\.resource-monitor-dock\[data-agents-(?
 assert.ok(css.includes('.resource-monitor-dock[data-placement="center"]{'), "the dock must reset side styles when a viewport becomes narrow");
 assert.ok(resourceMonitorCss.includes('.resource-monitor-dock[data-placement="side"][data-agents-progress="true"]{'),
   "only an active Agent progress session may adapt the resource dock to its own column width");
-assert.ok(css.includes('.resource-monitor-dock[data-agents-mode="true"] .resource-monitor-fan-compact{'), "Agent fan preview must not float over conversation content");
+assert.ok(resourceMonitorCss.includes('inset-inline-end:var(--agents-resource-monitor-end-inset,24px);'),"the active Agent side dock must stay within the progress column");
+assert.ok(resourceMonitorCss.includes("width:34px;height:34px;flex:0 0 34px;"),"the consolidated resource-card icon base style must retain its final dimensions");
+assert.ok(!resourceMonitorCss.includes(".resource-monitor-card{min-width:0;padding:13px 14px 12px"),"the obsolete duplicate resource-card shell rule must be removed");
+assert.ok(!resourceMonitorCss.includes(".resource-monitor-card-heading{display:flex;align-items:center;gap:9px;min-width:0}"),"the obsolete duplicate resource-card heading rule must be removed");
+assert.ok(!resourceMonitorCss.includes(".resource-monitor-card-heading strong{color:#e7e7e7;font-size:.75rem"),"the obsolete duplicate resource-card title rule must be removed");
+assert.equal((resourceMonitorCss.match(/\.resource-monitor-dock\{\s*--resource-cpu/g)||[]).length,1,"resource accent variables must be declared only once");
+assert.ok(resourceMonitorCss.includes('.resource-monitor-dock[data-agents-mode="true"] .resource-monitor-fan-compact{'), "Agent fan preview must stay hidden so it never floats over conversation content");
 assert.ok(resourceMonitorCss.includes('.resource-monitor-dock[data-agents-progress="true"].is-expanded{'), "the floating resource monitor must use the lower lane while preserving the team rail");
 assert.ok(resourceMonitorCss.includes('@media(max-width:1239px)') && resourceMonitorCss.includes('visibility:hidden;opacity:0;'), "the compact fan preview must leave the conversation area on narrower screens");
 assert.ok(app.includes('const agentsDock=page==="agents"&&window.matchMedia("(min-width: 960px)").matches;'), "Agents must use the right-side dock from the medium-desktop breakpoint");
@@ -66,13 +99,24 @@ assert.ok(app.includes("const sideDockSharesComposerLane=Boolean(") &&
 assert.ok(app.includes('hoverSuppressed=root.matches(":hover");'),
   "closing the resource monitor must suppress hover only while the pointer is still inside it");
 assert.ok(app.includes("const availableHeight=Math.max(0,Math.floor(window.innerHeight-railRect.bottom-18-16));"), "the floating resource monitor must fit below the full 50vh team rail with a visible gap");
-assert.ok(app.includes("observer.observe(root);") && app.includes("observer.observe(progressRail);"), "ResizeObserver must track both the monitor and the Agent progress rail");
+assert.ok(app.includes("let pollTimer=null,requestController=null,resizeObserver=null;") &&
+  app.includes("resizeObserver.observe(root);") && app.includes("resizeObserver.observe(progressRail);") &&
+  app.includes("if(resizeObserver)resizeObserver.disconnect();"),
+  "the shared ResizeObserver must track the monitor and progress rail and disconnect on unload");
 assert.ok(app.includes("if(root.classList.contains(\"is-expanded\"))measureExpandedHeight();\n      syncDockPosition();"), "ResizeObserver must measure the expanded panel before recalculating rail geometry");
 assert.ok(app.includes('root.dataset.placement=sidePlacement?"side":"center";'), "side placement must track the page layout");
+assert.ok(app.includes("const sideProgressRail=sidePlacement?progressRail:null;"),"the lower progress lane must only constrain a desktop side dock");
+assert.ok(app.includes("const resourceWidth=Math.max(180,Math.floor(railRect.width-24));"),"the Agent dock width must fit inside the progress column with both horizontal gutters");
+assert.ok(app.includes('document.body.style.setProperty("--agents-resource-monitor-end-inset",endInset+"px");'),"the active Agent dock must align to the progress column's right edge");
+assert.ok(app.includes('document.body.style.removeProperty("--agents-resource-monitor-end-inset");'),"leaving the active side lane must clear its dynamic right inset");
+assert.ok(app.includes("const composerClearance=12;"),"Agents and Chat must share the same composer clearance");
+assert.ok(app.includes("if(resizeObserver)resizeObserver.disconnect();"),"the shared resize observer must be disconnected when the page unloads");
 assert.ok(css.includes('.resource-monitor-dock.is-expanded .resource-monitor-close-mark{inset:0;width:100%;height:100%;'), "the expanded close glyph must stay inside its own toggle");
 assert.ok(app.includes("const RESOURCE_MONITOR_REFRESH_INTERVAL_MS = 1250;"), "resource telemetry must use a 1.25-second refresh interval");
 assert.ok(app.includes("window.setInterval(()=>void refresh(),RESOURCE_MONITOR_REFRESH_INTERVAL_MS)"), "resource telemetry polling must use the configured refresh interval");
-assert.ok(html.includes("resourceMonitor=1.0.4") && agentsHtml.includes("resourceMonitor=1.0.4"), "both pages must cache-bust the hover suppression fix");
+for(const pageHtml of [html,agentsHtml]){
+  assert.equal((pageHtml.match(/resourceMonitor=1\.0\.5/g)||[]).length,2,"each page must cache-bust both the shared resource CSS and runtime with the same version");
+}
 assert.match(html, /data-lucide="mic"/, "the automatic speech control must show a microphone icon");
 assert.match(html, /data-auto-speak-label>Voz desligada/);
 assert.match(html, /class="chat-composer-primary-tools" role="group" aria-label="Modelo e anexos"/,

@@ -10496,7 +10496,7 @@ function setupFloatingResourceMonitor(){
   const composer=document.getElementById(page==="agents"?"agentTeamRunForm":"chatForm");
   const workbench=page==="agents"?document.getElementById("agentTeamConsole"):null;
   let hovered=false,focused=false,pinned=false,hoverSuppressed=false,refreshing=false;
-  let pollTimer=null,requestController=null;
+  let pollTimer=null,requestController=null,resizeObserver=null;
   const valueNodes=new Map(Array.from(root.querySelectorAll("[data-resource-value]")).map(node=>[node.dataset.resourceValue,node]));
   const detailNodes=new Map(Array.from(root.querySelectorAll("[data-resource-detail]")).map(node=>[node.dataset.resourceDetail,node]));
   const statusNode=root.querySelector("[data-resource-status]");
@@ -10521,12 +10521,22 @@ function setupFloatingResourceMonitor(){
     // monitor's right-hand lane so it never spills over the conversation.
     const progressRail=page==="agents"&&hasTeamProgress&&workbench
       ?workbench.querySelector(".agents-team-progress-rail"):null;
-    if(progressRail){
-      const railWidth=progressRail.getBoundingClientRect().width;
-      const resourceWidth=Math.max(180,Math.floor(railWidth-16));
+    // The lower resource lane exists only while the team rail is beside the
+    // conversation. On stacked/mobile layouts, the resource dock follows the
+    // same centered sizing and viewport clearance as the normal Chat page.
+    const sideProgressRail=sidePlacement?progressRail:null;
+    if(sideProgressRail){
+      const railRect=sideProgressRail.getBoundingClientRect();
+      const viewportRight=document.documentElement.clientWidth||window.innerWidth;
+      const resourceWidth=Math.max(180,Math.floor(railRect.width-24));
+      const endInset=Math.max(12,Math.ceil(viewportRight-railRect.right+12));
       document.body.style.setProperty("--agents-resource-monitor-width",resourceWidth+"px");
+      document.body.style.setProperty("--agents-resource-monitor-end-inset",endInset+"px");
     }else if(page==="agents"){
       document.body.style.removeProperty("--agents-resource-monitor-width");
+      document.body.style.removeProperty("--agents-resource-monitor-end-inset");
+      document.body.style.removeProperty("--agents-resource-monitor-max-height");
+      document.body.style.removeProperty("--agents-resource-monitor-rail-max-height");
     }
 
     const rect=composer&&composer.getBoundingClientRect();
@@ -10547,7 +10557,7 @@ function setupFloatingResourceMonitor(){
       )
     );
     const shouldAvoid=composerInView&&(!sidePlacement||sideDockOverlapsComposer);
-    const composerClearance=page==="agents"?52:12;
+    const composerClearance=12;
     let bottom=shouldAvoid?Math.max(18,window.innerHeight-rect.top+composerClearance):18;
     const applyDockBottom=()=>{
       root.style.insetBlockEnd="calc("+bottom+"px + env(safe-area-inset-bottom,0px))";
@@ -10566,9 +10576,9 @@ function setupFloatingResourceMonitor(){
 
     // Preserve the team's 50vh upper lane. The floating resource monitor
     // yields the lower lane and scrolls internally if its content is taller.
-    if(progressRail){
+    if(sideProgressRail){
       const dockAfterPlacement=root.getBoundingClientRect();
-      const railRect=progressRail.getBoundingClientRect();
+      const railRect=sideProgressRail.getBoundingClientRect();
       const overlapsHorizontally=dockAfterPlacement.left<railRect.right&&dockAfterPlacement.right>railRect.left;
       if(overlapsHorizontally){
         const availableHeight=Math.max(0,Math.floor(window.innerHeight-railRect.bottom-18-16));
@@ -10576,10 +10586,6 @@ function setupFloatingResourceMonitor(){
       }else{
         document.body.style.removeProperty("--agents-resource-monitor-max-height");
       }
-      document.body.style.removeProperty("--agents-resource-monitor-rail-max-height");
-    }else if(page==="agents"){
-      document.body.style.removeProperty("--agents-resource-monitor-width");
-      document.body.style.removeProperty("--agents-resource-monitor-max-height");
       document.body.style.removeProperty("--agents-resource-monitor-rail-max-height");
     }
   }
@@ -10635,15 +10641,15 @@ function setupFloatingResourceMonitor(){
     if(!root.contains(event.target)&&root.classList.contains("is-expanded"))closePanel();
   });
   if(typeof ResizeObserver==="function"){
-    const observer=new ResizeObserver(()=>{
+    resizeObserver=new ResizeObserver(()=>{
       if(root.classList.contains("is-expanded"))measureExpandedHeight();
       syncDockPosition();
     });
-    observer.observe(root);
-    observer.observe(content);
-    if(composer)observer.observe(composer);
+    resizeObserver.observe(root);
+    resizeObserver.observe(content);
+    if(composer)resizeObserver.observe(composer);
     const progressRail=workbench&&workbench.querySelector(".agents-team-progress-rail");
-    if(progressRail)observer.observe(progressRail);
+    if(progressRail)resizeObserver.observe(progressRail);
   }
   window.addEventListener("resize",syncDockPosition,{passive:true});
   window.addEventListener("scroll",syncDockPosition,{passive:true,capture:true});
@@ -10653,28 +10659,32 @@ function setupFloatingResourceMonitor(){
     workbenchObserver.observe(workbench,{attributes:true,attributeFilter:["class"]});
   }
 
+  const readFiniteMetric=value=>{
+    if(value===null||value===undefined||value===""||(typeof value!=="number"&&typeof value!=="string"))return NaN;
+    return Number(value);
+  };
   const formatPercent=value=>{
-    const number=Number(value);
-    return value===null||value===undefined||value===""||!Number.isFinite(number)||number<0||number>100
+    const number=readFiniteMetric(value);
+    return !Number.isFinite(number)||number<0||number>100
       ?"—":Math.round(number)+"%";
   };
   const formatTemperature=value=>{
-    const number=Number(value);
-    return value===null||value===undefined||value===""||!Number.isFinite(number)||number<0||number>150
+    const number=readFiniteMetric(value);
+    return !Number.isFinite(number)||number<0||number>150
       ?"—":number.toLocaleString("pt-BR",{maximumFractionDigits:1})+"°C";
   };
   function renderPercent(key,value){
     const text=formatPercent(value);
     valueNodes.get(key).textContent=text;
     detailNodes.get(key).textContent=text;
-    const number=Number(value);
-    const valid=value!==null&&value!==undefined&&Number.isFinite(number)&&number>=0&&number<=100;
+    const number=readFiniteMetric(value);
+    const valid=Number.isFinite(number)&&number>=0&&number<=100;
     const card=root.querySelector('[data-resource-card="'+key+'"]');
     if(card)card.dataset.available=String(valid);
   }
   function renderFanSnapshot(fan){
-    const rpm=fan&&fan.rpm!==null&&fan.rpm!==undefined?Number(fan.rpm):NaN;
-    const maxRpm=fan&&fan.max_rpm!==null&&fan.max_rpm!==undefined?Number(fan.max_rpm):NaN;
+    const rpm=readFiniteMetric(fan&&fan.rpm);
+    const maxRpm=readFiniteMetric(fan&&fan.max_rpm);
     const hasRpm=Number.isFinite(rpm)&&rpm>=0;
     const hasCeiling=Number.isFinite(maxRpm)&&maxRpm>0;
     const percentage=hasRpm&&hasCeiling?(rpm/maxRpm)*100:NaN;
@@ -10704,11 +10714,13 @@ function setupFloatingResourceMonitor(){
     renderPercent("cpu",cpu.usage_percent);
     renderPercent("gpu",gpu?gpu.utilization_percent:null);
     renderPercent("memory",memory.usage_percent);
-    const temperature=formatTemperature(gpu&&gpu.temperature_celsius);
+    const rawTemperature=gpu&&gpu.temperature_celsius;
+    const temperatureValue=readFiniteMetric(rawTemperature);
+    const temperature=formatTemperature(rawTemperature);
     valueNodes.get("temperature").textContent=temperature;
     detailNodes.get("temperature").textContent=temperature;
     const tempCard=root.querySelector('[data-resource-card="temperature"]');
-    tempCard.dataset.available=String(Boolean(gpu&&gpu.temperature_celsius!==null&&gpu.temperature_celsius!==undefined));
+    tempCard.dataset.available=String(Number.isFinite(temperatureValue)&&temperatureValue>=0&&temperatureValue<=150);
     renderFanSnapshot(data.fan||null);
     const generated=Date.parse(data.generated_at||"");
     const time=Number.isFinite(generated)?new Date(generated).toLocaleTimeString("pt-BR"):"";
@@ -10751,6 +10763,7 @@ function setupFloatingResourceMonitor(){
   window.addEventListener("beforeunload",()=>{
     if(pollTimer!==null)window.clearInterval(pollTimer);
     if(requestController)requestController.abort();
+    if(resizeObserver)resizeObserver.disconnect();
     if(workbenchObserver)workbenchObserver.disconnect();
   },{once:true});
   syncExpanded();
