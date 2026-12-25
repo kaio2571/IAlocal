@@ -1982,6 +1982,10 @@
         setNotice("Papéis internos prontos. Nenhum modelo Ollama está pronto para inferência.", "warn");
       } else {
         state.ready = true;
+        const modelSelect = $("agentTeamModelSelect");
+        if (modelSelect) {
+          modelSelect.disabled = state.busy || !state.availableTeamModels.length;
+        }
         $("agentTeamAvailability").textContent = "Equipe pronta · um modelo compartilhado, cinco papéis em sequência.";
         $("agentTeamStatus").textContent = "A equipe está pronta para receber sua solicitação.";
         const removed = Number(bootstrap.removed_legacy_count) || 0;
