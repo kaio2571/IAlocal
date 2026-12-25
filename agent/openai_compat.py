@@ -444,14 +444,22 @@ def handle_completions(handler: Any, _params: dict[str, str], agent_mod: Any) ->
             handler._json(502, error_payload("Local inference failed: " + type(exc).__name__, error_type="server_error", code="inference_failed"), cors=use_cors)
         return
 
-    stream_options = body.get("stream_options") if isinstance(body.get("stream_options"), dict) else {}
-    if set(stream_options).difference({"include_usage"}) or stream_options.get("include_usage", False) not in {True, False}:
+    raw_stream_options = body.get("stream_options")
+    if raw_stream_options is not None and not isinstance(raw_stream_options, dict):
+        handler._json(400, error_payload("stream_options must be an object.", code="invalid_stream_options"), cors=use_cors)
+        return
+    stream_options: dict[str, Any] = raw_stream_options if isinstance(raw_stream_options, dict) else {}
+    if set(stream_options.keys()).difference({"include_usage"}):
         handler._json(400, error_payload("Unsupported stream_options.", code="invalid_stream_options"), cors=use_cors)
+        return
+    include_usage_value = stream_options.get("include_usage", False)
+    if not isinstance(include_usage_value, bool):
+        handler._json(400, error_payload("include_usage must be boolean.", code="invalid_stream_options"), cors=use_cors)
         return
     if stream_options and not stream:
         handler._json(400, error_payload("stream_options require stream=true.", code="invalid_stream_options"), cors=use_cors)
         return
-    include_usage = stream_options.get("include_usage") is True
+    include_usage = include_usage_value
     handler.send_response(200)
     handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
     handler.send_header("Cache-Control", "no-store, no-transform")

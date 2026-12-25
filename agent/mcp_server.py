@@ -174,7 +174,9 @@ class MCPServer:
         requested_version = self._meta_version(params)
         if requested_version == PROTOCOL_VERSION:
             meta = params.get("_meta")
-            capabilities = meta.get(_META_CLIENT_CAPABILITIES) if isinstance(meta, dict) else None
+            if not isinstance(meta, dict):
+                return _failure(req_id, ERR_INVALID_PARAMS, "Modern MCP requests require _meta.")
+            capabilities = meta.get(_META_CLIENT_CAPABILITIES)
             if not isinstance(capabilities, dict):
                 return _failure(req_id, ERR_INVALID_PARAMS, "Modern MCP requests require clientCapabilities in _meta.")
             client_info = meta.get(_META_CLIENT_INFO)
@@ -381,6 +383,7 @@ def run_stdio_server(agent_mod: Any, *, stdin: TextIO | None = None, stdout: Tex
         raw = line.strip()
         if not raw:
             continue
+        response: dict[str, Any] | None
         try:
             message = json.loads(raw)
         except json.JSONDecodeError:
