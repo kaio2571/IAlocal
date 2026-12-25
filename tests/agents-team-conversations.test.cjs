@@ -79,7 +79,7 @@ assert.match(runtime, /const latest = await request\("\/v1\/agents\/team\/conver
 assert.match(styles, /\.agents-team-history-view\s*\{[\s\S]*?width: 100%;/);
 assert.match(styles, /\.agents-team-monitor-dock/);
 assert.match(styles, /grid-template-areas\s*:\s*"conversation monitor"/);
-assert.match(styles, /@media \(max-width: 850px\)[\s\S]*?grid-template-areas:[\s\S]*?"conversation"[\s\S]*?"monitor"/);
+assert.match(styles, /@media\s*\(\s*max-width:\s*850px\s*\)[\s\S]*?grid-template-areas\s*:[\s\S]*?"conversation"[\s\S]*?"monitor"/);
 assert.match(runtime, /agent_storage_fallback_unavailable/);
 assert.match(runtime, /MINIMUM_AGENT_VERSION = "[0-9]+\.[0-9]+\.[0-9]+"/);
 const agentVersionMatch = agent.match(/^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$/m);
