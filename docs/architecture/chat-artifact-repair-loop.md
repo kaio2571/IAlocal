@@ -1,37 +1,75 @@
-# IAlocal — ciclo adaptativo de geração e reparo de artefatos
+# IAlocal — geração, diagnóstico e reparo controlado de artefatos
 
 ## Objetivo
 
-A geração de arquivos não deve terminar no primeiro defeito encontrado, mas também não pode publicar conteúdo que falhou na validação. O modelo individual pode realizar até duas tentativas de reparo orientadas pelos diagnósticos mais recentes, independentemente da categoria do defeito reparável. O limite é fixo; falhas de infraestrutura não acionam reparo. O artefato só é liberado depois de passar novamente pela validação independente.
+Gerar arquivos locais sem publicar saídas incompletas, preservar o artefato original durante o reparo e recuperar defeitos com o menor custo de contexto possível. A geração, a validação e a aprovação são etapas distintas: uma resposta do modelo nunca equivale, por si só, a um artefato aprovado.
 
-## Fluxo
+## Pipeline
 
-1. **Planejamento e geração:** o modelo recebe o pedido original e o JSON Schema do artefato.
-2. **Validação estática:** o Agent verifica estrutura, sintaxe, nomes, referências entre arquivos e contratos de saída.
-3. **Validação dinâmica:** quando exigida pelo tipo de artefato, o Chromium isolado executa a aplicação e verifica interações observáveis.
-4. **Reparo limitado:** somente falhas explicitamente classificadas como reparáveis podem disparar uma nova geração. A mensagem contém códigos e diagnósticos dos validadores, com até 640 caracteres por achado; não retransmite o código-fonte rejeitado nem aceita instruções embutidas nos achados. O modelo individual pode executar até duas correções: cada nova tentativa recebe os achados atuais, inclusive quando a correção anterior resolve um erro e revela outro, como um placeholder remanescente.
-5. **Revalidação:** o resultado corrigido passa novamente pelo mesmo release gate independente.
-6. **Entrega:** somente um resultado aprovado é enviado como completo e persistido na Biblioteca.
+1. **Admissão de contexto:** o Agent seleciona a janela de contexto e a reserva de saída por meio do planejador adaptativo. O orçamento é validado antes da inferência.
+2. **Geração estruturada:** o modelo recebe o pedido original e um JSON Schema. A saída precisa satisfazer o contrato de arquivos.
+3. **Validação estática independente:** o Agent valida JSON, nomes, tamanhos, estrutura HTML, JavaScript inline/externo, CSS, placeholders e dependências entre arquivos. Node.js verifica sintaxe JavaScript. Quando o executável local `html-validate` está disponível no PATH, o Agent também executa a validação HTML5 offline com a configuração recomendada; sua ausência é registrada como etapa opcional ignorada.
+4. **Verificação dinâmica:** quando exigida, o Chromium isolado abre o artefato, coleta exceções JavaScript, erros de console e falhas de recursos locais. A origem de teste é loopback e as requisições externas são bloqueadas.
+5. **Reparo com evidência:** falhas reparáveis recebem códigos e diagnósticos delimitados. Para `javascript_syntax_error`, o Agent tenta primeiro um patch localizado usando `ollama_chat_file_edits()` e `artifact_editing.apply_surgical_edits()`. O conteúdo-base é enviado ao editor como dado não confiável; as alterações usam âncoras exatas, únicas e não sobrepostas, conferência de hash e aplicação transacional. Se o patch não puder ser aplicado com segurança ou a revalidação revelar outra falha, pode ocorrer uma regeneração estruturada de fallback.
+6. **Revalidação e release gate:** toda alteração passa novamente pela validação de bundle e pelo verificador de runtime exigido. Nenhuma regra é relaxada para obter aprovação.
+7. **Entrega:** somente um resultado aprovado é disponibilizado como completo. O arquivo rejeitado permanece preservado e não é substituído por uma tentativa incompleta.
 
-## Limites e segurança
+## Orçamento de contexto e saída
 
-- Máximo de duas tentativas automáticas de reparo no modelo individual para qualquer falha classificada como reparável (três gerações no total, incluindo a inicial). A equipe de cinco especialistas mantém sua política própria de uma tentativa de reparo.
-- Não há relaxamento de critérios para obter aprovação.
-- Falhas de infraestrutura, como Chromium indisponível, não são tratadas como defeitos de código e não disparam reparo.
-- A versão anterior e os checkpoints persistidos não são substituídos por uma geração reprovada.
-- A saída continua limitada pelos orçamentos de contexto, tokens e tempo já definidos pelo Agent.
-- A falha final preserva a causa inicial, os diagnósticos de cada reparo e os achados da validação final.
-- O reparo não constitui prova de funcionamento: apenas a reexecução independente pode aprovar as verificações previstas.
+O Agent distingue três condições que não devem ser apresentadas como o mesmo erro:
+
+- **Prompt excede o orçamento:** falha de admissão antes da inferência; o contexto de entrada precisa ser reduzido ou reorganizado.
+- **Geração termina com `done_reason: length`:** a resposta atingiu o limite de tokens de saída configurado. O Agent registra `num_predict`, `eval_count`, `prompt_eval_count`, janela configurada e estágio. Isso não prova, isoladamente, que o prompt excedeu a janela de contexto.
+- **Resposta/JSON incompleto por outra causa:** o contrato de saída é reprovado e o fragmento não é entregue.
+
+O erro `ollama_output_token_limit` substitui a classificação imprecisa de truncamento como `ollama_output_context_limit`. Respostas parciais não são interpretadas como arquivos válidos.
+
+## Política de reparo
+
+- O modelo individual tem no máximo duas tentativas automáticas de reparo por solicitação.
+- Erros de sintaxe JavaScript com fonte disponível preferem patch cirúrgico; reconstruir um HTML inteiro para corrigir um caractere deixa de ser o primeiro recurso.
+- Se o patch for ambíguo, a âncora estiver ausente, a versão-base tiver mudado ou a alteração introduzir novos erros estáticos, o patch é rejeitado integralmente.
+- A regeneração de fallback usa os diagnósticos atuais e continua sujeita ao mesmo orçamento de contexto/saída.
+- Falhas de infraestrutura — runtime Chromium indisponível, timeout de processo, ferramenta local ausente ou falha do backend — não são disfarçadas como defeitos de código nem como aprovação.
+- O pacote de cinco especialistas mantém seu coordenador e política próprios; esta alteração do reparo patch-first aplica-se ao caminho de geração estruturada de modelo individual.
+- A tentativa de reparo não prova funcionamento. Somente a reexecução independente pode aprovar os checks declarados.
+
+## Ferramentas e versões verificadas
+
+- **Node.js `--check`:** verificação de sintaxe de JavaScript sem executar o artefato.
+- **HTML-Validate 11.30.0:** verificador HTML5 offline opcional. É detectado somente quando instalado pelo usuário no PATH; não é baixado silenciosamente nem torna Node.js obrigatório para o runtime.
+- **Playwright 1.66.1 + Chromium correspondente:** navegador isolado para verificação dinâmica. O instalador dedicado e o workflow de navegador usam a mesma versão Python.
+- **Artifact Editing:** editor já existente do IAlocal, aplicado como patch transacional em memória.
+
+O IAlocal não instala ESLint, HTML-Validate ou Node.js silenciosamente no sistema do usuário. Ferramentas opcionais precisam ser instaladas e disponibilizadas no PATH. A verificação nativa Node continua sendo a base mínima de sintaxe.
 
 ## Observabilidade
 
-A interface recebe a etapa repairing, registra se houve reparo e apresenta os achados de validação quando a tentativa não é suficiente. Taxa de geração estimada durante o streaming permanece identificada como estimativa; métricas reais só são confirmadas com os contadores e duração finais fornecidos pelo runtime.
+A interface registra a etapa `repairing`, estratégia escolhida, número de tentativas e achados. Métricas de tokens distinguem prompt e saída. Uma resposta truncada informa o orçamento de saída, os tokens observados e a janela configurada; não recomenda aumentar contexto sem evidência.
 
-## Validação
+Os relatórios finais preservam erro inicial, erros de revalidação e histórico dos reparos. O código-fonte rejeitado é mantido apenas no fluxo interno de reparo, não copiado para o payload de erro enviado à interface.
 
-Os testes unitários cobrem classificação de falhas, normalização de evidências, reparo individual, limite global de duas tentativas de reparo e preservação do histórico de diagnósticos, diferenciação entre SyntaxError e outros erros do navegador, não repetição em falhas de infraestrutura e preservação dos diagnósticos após esgotamento.
+## Fundamentação científica e práticas de mercado
 
-O Chromium real continua sendo o critério de validação funcional. CI e testes simulados não substituem homologação física no Zyphon com o modelo instalado e a versão atual do Agent.
+- Madaan et al., **Self-Refine: Iterative Refinement with Self-Feedback**, NeurIPS 2023. DOI: https://doi.org/10.52202/075280-2019 — fundamenta refinamento iterativo por feedback, sem justificar repetição ilimitada.
+- Shinn et al., **Reflexion: Language Agents with Verbal Reinforcement Learning**, NeurIPS 2023. DOI: https://doi.org/10.52202/075280-0377 — fundamenta uso de sinais observáveis e memória textual de falhas.
+- Zhang et al., **RepoCoder: Repository-Level Code Completion Through Iterative Retrieval and Generation**, EMNLP 2023. DOI: https://doi.org/10.18653/v1/2023.emnlp-main.151 — fundamenta fornecer contexto relevante, em vez de enviar indiscriminadamente todo o repositório.
+- Yang et al., **SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering**, NeurIPS 2024. DOI: https://doi.org/10.52202/079017-1601 — sustenta interfaces de agente que inspecionam, editam e executam testes como ferramentas explícitas.
+- Xia et al., **Agentless: Demystifying LLM-based Software Engineering Agents**, FSE 2025. https://arxiv.org/abs/2407.01489 — sustenta a sequência interpretável de localização, reparo e validação de patch. A implementação do IAlocal adapta esse padrão ao seu editor transacional existente.
+
+Esses estudos justificam as decisões de arquitetura, não garantem uma taxa específica de sucesso no IAlocal. A eficácia deverá ser medida na suíte de regressão do próprio projeto, com pedidos e defeitos que não sejam apenas cópias de benchmarks conhecidos.
+
+## Validação e gates
+
+Os testes unitários cobrem:
+- classificação de limite de saída e preservação das métricas;
+- tentativa de reparo cirúrgico em falha JavaScript;
+- fallback limitado quando a edição não pode ser aplicada ou falha na revalidação;
+- preservação de histórico e causa original após esgotamento;
+- skip explícito quando HTML-Validate não está instalado;
+- validação estática e dinâmica e bloqueio quando Chromium é obrigatório mas indisponível.
+
+CI não substitui homologação física/visual no Zyphon com os modelos, drivers e hardware efetivamente instalados. Essa etapa continua separada.
 
 ## Licença
 
