@@ -10,6 +10,17 @@ import artifact_runtime_verifier as runtime
 
 
 class ArtifactRuntimeVerifierTests(unittest.TestCase):
+    def test_tic_tac_toe_intent_is_recognized_in_portuguese_and_english(self):
+        self.assertTrue(runtime.tic_tac_toe_requested([
+            {"role": "user", "content": "me faça um jogo da velha em html"}
+        ]))
+        self.assertTrue(runtime.tic_tac_toe_requested([
+            {"role": "user", "content": "Build a tic-tac-toe game"}
+        ]))
+        self.assertFalse(runtime.tic_tac_toe_requested([
+            {"role": "user", "content": "Create a calendar in HTML"}
+        ]))
+
     def test_static_html_does_not_require_browser_runtime(self):
         files = [{
             "filename": "index.html",
