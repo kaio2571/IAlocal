@@ -18,7 +18,6 @@ from datetime import datetime, timezone
 from pathlib import PurePosixPath
 from pathlib import Path
 from typing import Any, Callable
-from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import adaptive_token_manager
 import artifact_validator
@@ -1280,16 +1279,9 @@ class AgentWorkspace:
         gpus = hardware.get("gpus") if isinstance(hardware.get("gpus"), list) else []
         logical_threads = cpu.get("logical_threads")
         available_ram = memory.get("available_bytes")
-        # Executor worker count does not prove inference slots in Ollama.
-        workers = max(1, min(task_count, MAX_TEAM_PARALLELISM))
+        # The five role profiles share one model and execute strictly in sequence.
         workers = 1
-        high_utilization = any(
-            isinstance(item, dict)
-            and isinstance(item.get("utilization_percent"), (int, float))
-            and item["utilization_percent"] >= 85
-            for item in gpus
-        )
-        reason = "gpu_utilization_high" if high_utilization else "shared_ollama_model_serial_admission"
+        reason = "single_shared_model_sequential_execution"
         return workers, {
             "requested": requested if requested is not None else "auto",
             "effective": workers,
@@ -2004,6 +1996,7 @@ class AgentWorkspace:
         context_window_resolver: Callable[[str], int] | None = None,
         resource_snapshot: Any = None,
         cancel_event: threading.Event | None = None,
+        admission_context_tokens: int | None = None,
     ) -> tuple[dict[str, Any], str, dict[str, Any]]:
         ready = [
             item for item in available_models
@@ -2013,20 +2006,31 @@ class AgentWorkspace:
         if not ready:
             raise AgentWorkspaceError("agent_ollama_model_unavailable", 503)
         configured_model = coordinator.get("model", "auto")
-        model_admission = None
+        admission_tokens = admission_context_tokens or int(coordinator.get("context_tokens", 4096))
+        if type(admission_tokens) is not int or not 2048 <= admission_tokens <= 16384:
+            raise AgentWorkspaceError("invalid_agent_context_tokens", 400)
         if configured_model == "auto":
             model_admission = self._select_auto_model(
                 ready,
                 resource_snapshot=resource_snapshot,
                 context_window_resolver=context_window_resolver,
-                context_tokens=int(coordinator.get("context_tokens", 4096)),
+                context_tokens=admission_tokens,
                 return_details=True,
             )
-            model = str(model_admission["name"])
-        elif not any(item["name"] == configured_model for item in ready):
-            raise AgentWorkspaceError("agent_model_not_available", 409)
         else:
-            model = str(configured_model)
+            configured = next((item for item in ready if item["name"] == configured_model), None)
+            if configured is None:
+                raise AgentWorkspaceError("agent_model_not_available", 409)
+            model_admission = self._select_auto_model(
+                [configured],
+                resource_snapshot=resource_snapshot,
+                context_window_resolver=context_window_resolver,
+                context_tokens=admission_tokens,
+                return_details=True,
+            )
+        model = str(model_admission.get("name") or "")
+        if not MODEL_RE.fullmatch(model):
+            raise AgentWorkspaceError("agent_model_not_available", 409)
 
         if self._is_simple_software_request(user_message):
             engineer = next(
@@ -2336,6 +2340,7 @@ class AgentWorkspace:
         metrics["model_selection_policy"] = (
             model_admission.get("policy") if isinstance(model_admission, dict) else "configured_model"
         )
+        metrics["selected_model"] = model
         return {"objective": plan_objective, "assignments": assignments}, plan_source, metrics
 
     def _team_session_path(self, session_id: str) -> Path:
@@ -3066,8 +3071,11 @@ class AgentWorkspace:
             "plan": {},
             "plan_source": "",
             "planner_metrics": {},
-            "model_selection_policy": "host_ram_vram_kv_and_runtime_admission_v1",
+            "model_selection_policy": "single_shared_model_sequential_roles_v1",
             "model_admission": {},
+            "shared_model": "",
+            "model_execution": {},
+            "execution_mode": "sequential",
             "resource_admission_history": [],
             "parallelism": {},
             "participants": [],
@@ -3520,14 +3528,43 @@ class AgentWorkspace:
                 raise AgentWorkspaceError("agent_team_specialists_missing", 409)
 
             ensure_not_cancelled()
+            configured_profiles = [coordinator, *specialists] + ([audit_profile] if audit_profile else [])
+            team_model_context_tokens = max(
+                [
+                    int(item.get("context_tokens", 4096))
+                    for item in configured_profiles
+                    if isinstance(item.get("context_tokens"), int)
+                    and not isinstance(item.get("context_tokens"), bool)
+                ] or [8192]
+            )
+            if self._is_html_artifact_request(user_message):
+                team_model_context_tokens = max(team_model_context_tokens, 12288)
+            team_model_context_tokens = min(16384, max(2048, team_model_context_tokens))
             plan, plan_source, planner_metrics = self._plan_team(
                 coordinator, specialists, user_message,
                 available_models=available_models, generate=generate,
                 context_window_resolver=context_window_resolver,
                 resource_snapshot=current_resource_snapshot(),
                 cancel_event=cancel_event,
+                admission_context_tokens=team_model_context_tokens,
             )
             ensure_not_cancelled()
+            selected_shared_model = (
+                planner_metrics.get("selected_model")
+                if isinstance(planner_metrics, dict) else None
+            )
+            if not isinstance(selected_shared_model, str) or not MODEL_RE.fullmatch(selected_shared_model):
+                raise AgentWorkspaceError("agent_team_shared_model_selection_failed", 503)
+            session["shared_model"] = selected_shared_model
+            session["execution_mode"] = "sequential"
+            session["model_execution"] = {
+                "policy": "single_shared_model_sequential_roles_v1",
+                "shared_model": selected_shared_model,
+                "configured_roles": len(agents),
+                "role_ids": [str(item.get("preset_id") or "") for item in agents if isinstance(item, dict)],
+                "max_parallel_inferences": 1,
+                "admission_context_tokens": team_model_context_tokens,
+            }
             session["plan"] = plan
             session["plan_source"] = plan_source
             session["planner_metrics"] = planner_metrics
@@ -3562,7 +3599,7 @@ class AgentWorkspace:
                     "acceptance_criteria": list(assignment.get("acceptance_criteria", [])),
                     "status": "queued",
                     "run_id": "",
-                    "model": "",
+                    "model": selected_shared_model,
                     "output": "",
                     "error": "",
                 })
@@ -3633,6 +3670,7 @@ class AgentWorkspace:
                     result = self.run_agent(
                         profile["id"], task_input,
                         available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
+                        model_override=selected_shared_model,
                         context_tokens_override=8192 if software_artifact else None,
                         output_tokens_override=2048 if html_artifact else 4096 if software_artifact else None,
                         include_memory_context=not software_artifact,
@@ -3669,130 +3707,129 @@ class AgentWorkspace:
             completed_ids: set[str] = set()
             failed_ids: set[str] = set()
             execution_wave = 0
-            with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="ialocal-agent-team") as executor:
-                while pending:
-                    ensure_not_cancelled()
-                    blocked = [
-                        item for item in pending.values()
-                        if set(item.get("depends_on", [])) & failed_ids
-                    ]
-                    for assignment in blocked:
+            while pending:
+                ensure_not_cancelled()
+                blocked = [
+                    item for item in pending.values()
+                    if set(item.get("depends_on", [])) & failed_ids
+                ]
+                for assignment in blocked:
+                    agent_id = assignment["agent_id"]
+                    dependencies = sorted(set(assignment.get("depends_on", [])) & failed_ids)
+                    def mark_dependency_blocked() -> None:
+                        participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
+                        participant["status"] = "failed"
+                        participant["error"] = "agent_team_dependency_failed"
+                        participant["error_details"] = {
+                            "phase": "dependency_resolution",
+                            "blocked_by": dependencies,
+                            "retry_policy": "not_retried",
+                        }
+                        participant["finished_at"] = _now()
+                        session["errors"].append({
+                            "agent_id": agent_id,
+                            "error": "agent_team_dependency_failed",
+                            **participant["error_details"],
+                        })
+                    persist_progress(mark_dependency_blocked)
+                    failed_ids.add(agent_id)
+                    pending.pop(agent_id, None)
+
+                ready_assignments = [
+                    item for item in pending.values()
+                    if set(item.get("depends_on", [])).issubset(completed_ids)
+                ]
+                if not ready_assignments:
+                    for assignment in list(pending.values()):
                         agent_id = assignment["agent_id"]
-                        dependencies = sorted(set(assignment.get("depends_on", [])) & failed_ids)
-                        def mark_dependency_blocked() -> None:
+                        def mark_invalid_graph() -> None:
                             participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
                             participant["status"] = "failed"
-                            participant["error"] = "agent_team_dependency_failed"
-                            participant["error_details"] = {
-                                "phase": "dependency_resolution",
-                                "blocked_by": dependencies,
-                                "retry_policy": "not_retried",
-                            }
+                            participant["error"] = "agent_team_dependency_cycle"
                             participant["finished_at"] = _now()
                             session["errors"].append({
                                 "agent_id": agent_id,
-                                "error": "agent_team_dependency_failed",
-                                **participant["error_details"],
+                                "error": "agent_team_dependency_cycle",
+                                "phase": "dependency_resolution",
                             })
-                        persist_progress(mark_dependency_blocked)
+                        persist_progress(mark_invalid_graph)
                         failed_ids.add(agent_id)
                         pending.pop(agent_id, None)
+                    break
 
-                    ready_assignments = [
-                        item for item in pending.values()
-                        if set(item.get("depends_on", [])).issubset(completed_ids)
-                    ]
-                    if not ready_assignments:
-                        for assignment in list(pending.values()):
-                            agent_id = assignment["agent_id"]
-                            def mark_invalid_graph() -> None:
-                                participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
-                                participant["status"] = "failed"
-                                participant["error"] = "agent_team_dependency_cycle"
-                                participant["finished_at"] = _now()
-                                session["errors"].append({
-                                    "agent_id": agent_id,
-                                    "error": "agent_team_dependency_cycle",
-                                    "phase": "dependency_resolution",
-                                })
-                            persist_progress(mark_invalid_graph)
-                            failed_ids.add(agent_id)
-                            pending.pop(agent_id, None)
-                        break
-
-                    execution_wave += 1
-                    wave_ids = {item["agent_id"] for item in ready_assignments}
-                    def mark_wave_started() -> None:
-                        session["messages"].append({
-                            "stage": "execution_wave_started",
-                            "from_agent_id": coordinator["id"],
-                            "from_agent": coordinator["name"],
-                            "to_agent_ids": sorted(wave_ids),
-                            "content": (
-                                "Iniciando etapa de execução " + str(execution_wave)
-                                + "; os relatórios das dependências concluídas foram disponibilizados."
-                            ),
-                            "created_at": _now(),
+                # Keep the planner's stable order. Persist one role before
+                # starting the next, then re-evaluate the dependency graph.
+                assignment = ready_assignments[0]
+                agent_id = assignment["agent_id"]
+                execution_wave += 1
+                dependency_reports = []
+                for dependency_id in assignment.get("depends_on", []):
+                    dependency = execution_results.get(dependency_id)
+                    if dependency is not None:
+                        dependency_reports.append({
+                            "agent": dependency["profile"]["name"],
+                            "role": dependency["profile"]["role"],
+                            "agent_id": dependency_id,
+                            "run_id": dependency["run"].get("id", ""),
+                            "report": str(dependency["run"].get("output", ""))[:12000],
                         })
-                    persist_progress(mark_wave_started)
 
-                    futures = {}
-                    for assignment in ready_assignments:
-                        dependency_reports = []
-                        for dependency_id in assignment.get("depends_on", []):
-                            dependency = execution_results.get(dependency_id)
-                            if dependency is not None:
-                                dependency_reports.append({
-                                    "agent": dependency["profile"]["name"],
-                                    "role": dependency["profile"]["role"],
-                                    "agent_id": dependency_id,
-                                    "run_id": dependency["run"].get("id", ""),
-                                    "report": str(dependency["run"].get("output", ""))[:12000],
-                                })
-                        future = executor.submit(execute_assignment, assignment, dependency_reports)
-                        futures[future] = assignment
+                def mark_step_started() -> None:
+                    session["messages"].append({
+                        "stage": "execution_wave_started",
+                        "from_agent_id": coordinator["id"],
+                        "from_agent": coordinator["name"],
+                        "to_agent_ids": [agent_id],
+                        "content": (
+                            "Iniciando etapa sequencial " + str(execution_wave)
+                            + " de " + str(len(plan["assignments"]))
+                            + "; somente este papel está ativo e os relatórios das dependências concluídas foram disponibilizados."
+                        ),
+                        "created_at": _now(),
+                    })
+                persist_progress(mark_step_started)
 
-                    for future in as_completed(futures):
-                        agent_id, result, error, error_details = future.result()
+                result_id, result, error, error_details = execute_assignment(assignment, dependency_reports)
+                ensure_not_cancelled()
 
-                        def record_specialist_result() -> None:
-                            participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
-                            if result is None:
-                                participant["status"] = "failed"
-                                participant["error"] = error
-                                participant["error_details"] = error_details
-                                participant["finished_at"] = _now()
-                                session["errors"].append({
-                                    "agent_id": agent_id,
-                                    "error": error,
-                                    **error_details,
-                                })
-                                return
-                            run = result["run"]
-                            participant.update({
-                                "status": "completed",
-                                "run_id": run.get("id", ""),
-                                "model": run.get("model", ""),
-                                "metrics": run.get("metrics", {}) if isinstance(run.get("metrics"), dict) else {},
-                                "output": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
-                                "finished_at": _now(),
-                            })
-                            execution_results[agent_id] = {
-                                "profile": profiles_by_id[agent_id],
-                                "run": run,
-                            }
-                            session["messages"].append({
-                                "stage": "specialist_report",
-                                "from_agent_id": agent_id,
-                                "from_agent": profiles_by_id[agent_id]["name"],
-                                "to_agent_ids": [coordinator["id"]],
-                                "content": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
-                                "created_at": _now(),
-                            })
+                def record_specialist_result() -> None:
+                    participant = next(item for item in session["participants"] if item["agent_id"] == result_id)
+                    if result is None:
+                        participant["status"] = "failed"
+                        participant["error"] = error
+                        participant["error_details"] = error_details
+                        participant["finished_at"] = _now()
+                        session["errors"].append({
+                            "agent_id": result_id,
+                            "error": error,
+                            **error_details,
+                        })
+                        return
+                    run = result["run"]
+                    participant.update({
+                        "status": "completed",
+                        "run_id": run.get("id", ""),
+                        "model": run.get("model", ""),
+                        "metrics": run.get("metrics", {}) if isinstance(run.get("metrics"), dict) else {},
+                        "output": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                        "finished_at": _now(),
+                    })
+                    execution_results[result_id] = {
+                        "profile": profiles_by_id[result_id],
+                        "run": run,
+                    }
+                    session["messages"].append({
+                        "stage": "specialist_report",
+                        "from_agent_id": result_id,
+                        "from_agent": profiles_by_id[result_id]["name"],
+                        "to_agent_ids": [coordinator["id"]],
+                        "content": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                        "created_at": _now(),
+                    })
 
-                        persist_progress(record_specialist_result)
-                        (completed_ids if result is not None else failed_ids).add(agent_id)
-                        pending.pop(agent_id, None)
+                persist_progress(record_specialist_result)
+                (completed_ids if result is not None else failed_ids).add(result_id)
+                pending.pop(result_id, None)
 
             ensure_not_cancelled()
             if not execution_results:
@@ -3948,25 +3985,7 @@ class AgentWorkspace:
                     previous_attempt_output: str = "",
                     current_contract: str = "",
                 ) -> str:
-                    ready_for_audit = [
-                        item for item in available_models
-                        if isinstance(item, dict)
-                        and item.get("ready") is True
-                        and item.get("backend") != "llama.cpp"
-                        and isinstance(item.get("name"), str)
-                        and MODEL_RE.fullmatch(item["name"])
-                    ]
-                    configured_model = audit_profile.get("model", "auto")
-                    audit_model = (
-                        self._select_auto_model(
-                            ready_for_audit,
-                            resource_snapshot=current_resource_snapshot(),
-                            context_window_resolver=context_window_resolver,
-                            context_tokens=int(audit_profile.get("context_tokens", 8192)),
-                        )
-                        if configured_model == "auto"
-                        else str(configured_model)
-                    )
+                    audit_model = selected_shared_model
                     maximum_context, _context_source = _resolve_model_context_window(
                         context_window_resolver,
                         audit_model,
@@ -4050,6 +4069,7 @@ class AgentWorkspace:
                         audit_result = self.run_agent(
                             audit_profile["id"], audit_input,
                             available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
+                        model_override=selected_shared_model,
                             context_tokens_override=8192,
                             output_tokens_override=1024,
                             include_memory_context=False,
@@ -4150,6 +4170,7 @@ class AgentWorkspace:
                                 revised = self.run_agent(
                                     engineer["id"], revision_input,
                                     available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
+                                    model_override=selected_shared_model,
                                     context_tokens_override=12288 if html_artifact_requested else 8192,
                                     output_tokens_override=2048 if html_artifact_requested else 4096,
                                     include_memory_context=False,
@@ -4276,6 +4297,7 @@ class AgentWorkspace:
                                     audit_result = self.run_agent(
                                         audit_profile["id"], build_audit_input(2),
                                         available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
+                        model_override=selected_shared_model,
                                         context_tokens_override=8192,
                                         output_tokens_override=1024,
                                         include_memory_context=False,
@@ -4457,6 +4479,7 @@ class AgentWorkspace:
                 final_result = self.run_agent(
                     coordinator["id"], final_input,
                     available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
+                    model_override=selected_shared_model,
                     context_tokens_override=8192,
                     output_tokens_override=768,
                     include_memory_context=False,
@@ -4490,6 +4513,7 @@ class AgentWorkspace:
                         final_result = self.run_agent(
                             coordinator["id"], final_input,
                             available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
+                        model_override=selected_shared_model,
                             context_tokens_override=8192,
                             output_tokens_override=512,
                             include_memory_context=False,
@@ -4841,6 +4865,7 @@ class AgentWorkspace:
         max_tool_calls_override: int | None = None,
         model_admission_snapshot: Any = None,
         cancel_event: threading.Event | None = None,
+        model_override: str | None = None,
     ) -> dict[str, Any]:
         user_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_message")
         if context_tokens_override is not None and (
@@ -4869,6 +4894,10 @@ class AgentWorkspace:
         ):
             raise AgentWorkspaceError("invalid_agent_tool_budget", 400)
         maximum_tool_calls = MAX_TOOL_CALLS if max_tool_calls_override is None else max_tool_calls_override
+        if model_override is not None and (
+            not isinstance(model_override, str) or not MODEL_RE.fullmatch(model_override)
+        ):
+            raise AgentWorkspaceError("invalid_agent_model_override", 400)
         with _agent_lock(agent_id):
             profile = self._read_profile(agent_id)
             ready_models = [
@@ -4879,7 +4908,21 @@ class AgentWorkspace:
             if not ready_models:
                 raise AgentWorkspaceError("agent_ollama_model_unavailable", 503)
             model_admission = None
-            if profile["model"] == "auto":
+            if model_override is not None:
+                shared_candidate = next((item for item in ready_models if item["name"] == model_override), None)
+                if shared_candidate is None:
+                    raise AgentWorkspaceError("agent_team_shared_model_unavailable", 409)
+                model_admission = self._select_auto_model(
+                    [shared_candidate],
+                    resource_snapshot=model_admission_snapshot,
+                    context_window_resolver=context_window_resolver,
+                    context_tokens=context_tokens_override or profile["context_tokens"],
+                    return_details=True,
+                )
+                model = str(model_admission.get("name") or "")
+                if model != model_override:
+                    raise AgentWorkspaceError("agent_team_shared_model_changed", 409)
+            elif profile["model"] == "auto":
                 model_admission = self._select_auto_model(
                     ready_models,
                     resource_snapshot=model_admission_snapshot,
