@@ -712,6 +712,10 @@ class ConversationStore:class ConversationStore:
             r"ultima|ultimo|ultimos|ultimas|mais atual)\b",
             _strip_diacritics(query).lower(),
         ))
+        historical_query = bool(re.search(
+            r"\b(antes|anterior|antigamente|na epoca|naquele periodo|historico|em 20[0-9]{2}|era|foi)\b",
+            _strip_diacritics(query).lower(),
+        ))
         now = time.time()
         semantic_legs = len(variants) if semantic_ids else 0
         maximum_rrf = max(1, len(variants) + semantic_legs) / 61.0
@@ -726,7 +730,8 @@ class ConversationStore:class ConversationStore:
                 if identifier_terms else 0.0
             )
             age_days = max(0.0, (now - float(item.get("created_at") or now)) / 86400.0)
-            recency = 1.0 / (1.0 + age_days / (30.0 if temporal_query else 180.0))
+            recency_scale = 30.0 if temporal_query else 3650.0 if historical_query else 180.0
+            recency = 1.0 / (1.0 + age_days / recency_scale)
             rrf_normalized = min(1.0, float(item["fusion_score"]) / maximum_rrf)
             item["rerank_score"] = (
                 0.62 * rrf_normalized
