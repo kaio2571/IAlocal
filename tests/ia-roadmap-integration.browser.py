@@ -647,7 +647,7 @@ def main() -> int:
                             return Math.min(Math.max(target, minimum), 760);
                         }""")
                         assert abs(layout["rail"]["height"] - expected_height) <= 2, (
-                            f"Compact team monitor must follow Chat's 72dvh dock sizing: {layout}"
+                            f"Compact team monitor must follow its 70/72dvh breakpoint sizing: {layout}"
                         )
                 assert not layout["emptyVisible"], (
                     "The empty placeholder must never look like an active team monitor."
