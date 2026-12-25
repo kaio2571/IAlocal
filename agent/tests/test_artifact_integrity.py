@@ -116,6 +116,8 @@ class ArtifactIntegrityTests(unittest.TestCase):
             proof = manifest["source_verification"]["files"][0]
             self.assertEqual(proof["source_algorithm"], "git_blob_sha1")
             self.assertTrue(manifest["source_integrity_verified"])
+            verified = artifact_integrity.verify_directory_manifest(root)
+            self.assertTrue(verified["source_integrity_verified"])
 
     def test_manifest_writer_verifies_source_digest_during_one_pass(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -158,20 +160,48 @@ class ArtifactIntegrityTests(unittest.TestCase):
             root = Path(temporary)
             data = b"weight payload"
             (root / "weights.safetensors").write_bytes(data)
-            source_check = artifact_integrity.verify_source_files(root, [{
-                "path": "weights.safetensors",
-                "size_bytes": len(data),
-                "source_sha256": hashlib.sha256(data).hexdigest(),
-            }])
             manifest = artifact_integrity.write_directory_manifest(
                 root,
                 source_info={"provider": "huggingface", "revision": "immutable-revision"},
-                source_verification={"ok": source_check["ok"], "sources": [{"ok": True}]},
+                source_files=[{
+                    "path": "weights.safetensors",
+                    "size_bytes": len(data),
+                    "source_sha256": hashlib.sha256(data).hexdigest(),
+                }],
             )
             verified = artifact_integrity.verify_directory_manifest(root)
             self.assertTrue(manifest["source_integrity_verified"])
             self.assertTrue(verified["ok"])
             self.assertTrue(verified["source_integrity_verified"])
+
+    def test_source_verified_manifest_rejects_unplanned_extra_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data = b"expected weights"
+            (root / "weights.safetensors").write_bytes(data)
+            (root / "stale-weight.safetensors").write_bytes(b"stale bytes")
+            with self.assertRaises(artifact_integrity.IntegrityError) as raised:
+                artifact_integrity.write_directory_manifest(
+                    root,
+                    source_files=[{
+                        "path": "weights.safetensors",
+                        "size_bytes": len(data),
+                        "source_sha256": hashlib.sha256(data).hexdigest(),
+                    }],
+                )
+            self.assertEqual(raised.exception.code, "source_unplanned_file")
+            self.assertFalse((root / artifact_integrity.MANIFEST_FILENAME).exists())
+
+    def test_manifest_without_upstream_file_hashes_never_claims_source_verified(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "asset.bin").write_bytes(b"asset")
+            manifest = artifact_integrity.write_directory_manifest(
+                root, source_verification={"ok": True, "files": []}
+            )
+            verified = artifact_integrity.verify_directory_manifest(root)
+            self.assertFalse(manifest["source_integrity_verified"])
+            self.assertFalse(verified["source_integrity_verified"])
 
     def test_local_manifest_detects_post_publication_modification(self):
         with tempfile.TemporaryDirectory() as temporary:

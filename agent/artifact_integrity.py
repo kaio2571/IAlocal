@@ -158,6 +158,8 @@ def write_directory_manifest(
     if not root.is_dir():
         raise IntegrityError("directory_invalid")
 
+    if source_files is not None and not source_files:
+        raise IntegrityError("source_file_plan_empty")
     source_map: dict[str, dict[str, Any]] = {}
     for item in source_files or []:
         if not isinstance(item, dict):
@@ -238,15 +240,22 @@ def write_directory_manifest(
     missing = sorted(set(source_map).difference(seen_sources))
     if missing:
         raise IntegrityError("source_file_missing", ",".join(missing[:8]))
+    if source_files is not None:
+        manifested_paths = {item["path"] for item in entries}
+        unplanned = sorted(manifested_paths.difference(source_map))
+        if unplanned:
+            raise IntegrityError("source_unplanned_file", ",".join(unplanned[:8]))
+        if manifested_paths != set(source_map):
+            raise IntegrityError("source_file_set_mismatch")
     upstream = dict(source_verification or {})
     if source_files is not None:
         upstream = {
-            "ok": len(verified_sources) == len(source_map),
+            "ok": len(verified_sources) == len(source_map) == len(entries),
             "expected_files": len(source_map),
             "verified_files": len(verified_sources),
             "files": verified_sources,
         }
-    source_ok = upstream.get("ok") is True
+    source_ok = source_files is not None and upstream.get("ok") is True
     manifest = {
         "schema_version": 2,
         "kind": "directory",
@@ -292,7 +301,11 @@ def verify_directory_manifest(directory: Path) -> dict[str, Any]:
     if manifest_path.is_symlink() or not manifest_path.is_file():
         raise IntegrityError("manifest_missing")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if not isinstance(manifest, dict) or manifest.get("schema_version") != 2:
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("schema_version") != 2
+        or manifest.get("local_integrity_verified") is not True
+    ):
         raise IntegrityError("manifest_invalid")
     files = manifest.get("files")
     if not isinstance(files, list) or manifest.get("file_count") != len(files):
@@ -300,6 +313,7 @@ def verify_directory_manifest(directory: Path) -> dict[str, Any]:
     checked = 0
     mismatches: list[str] = []
     seen: set[str] = set()
+    entries_by_path: dict[str, dict[str, Any]] = {}
     aggregate = hashlib.sha256()
     for item in files:
         if not isinstance(item, dict):
@@ -318,6 +332,7 @@ def verify_directory_manifest(directory: Path) -> dict[str, Any]:
             or any(character not in "0123456789abcdef" for character in expected_digest)
         ):
             raise IntegrityError("manifest_invalid_entry")
+        entries_by_path[relative] = item
         target = root / rel
         try:
             target.resolve(strict=True).relative_to(root)
@@ -336,12 +351,72 @@ def verify_directory_manifest(directory: Path) -> dict[str, Any]:
         and len(manifest_digest) == 64
         and aggregate.hexdigest() == manifest_digest
     )
+
+    source_claim = manifest.get("source_integrity_verified") is True
+    source_details = manifest.get("source_verification")
+    source_proofs: dict[str, dict[str, Any]] = {}
+    source_proof_ok = False
+    if source_claim and isinstance(source_details, dict):
+        proof_items = source_details.get("files")
+        expected_count = len(entries_by_path)
+        if (
+            source_details.get("ok") is True
+            and source_details.get("expected_files") == expected_count
+            and source_details.get("verified_files") == expected_count
+            and isinstance(proof_items, list)
+            and len(proof_items) == expected_count
+        ):
+            valid = True
+            for proof in proof_items:
+                if not isinstance(proof, dict) or not isinstance(proof.get("path"), str):
+                    valid = False
+                    break
+                relative = proof["path"]
+                if relative in source_proofs or relative not in entries_by_path:
+                    valid = False
+                    break
+                entry = entries_by_path[relative]
+                proof_size = proof.get("size_bytes")
+                source_digest = proof.get("source_digest")
+                algorithm = proof.get("source_algorithm")
+                if (
+                    isinstance(proof_size, bool)
+                    or not isinstance(proof_size, int)
+                    or proof_size != entry.get("size_bytes")
+                    or proof.get("local_sha256") != entry.get("sha256")
+                    or not isinstance(source_digest, str)
+                ):
+                    valid = False
+                    break
+                if algorithm == "sha256":
+                    if source_digest != entry.get("sha256"):
+                        valid = False
+                        break
+                elif algorithm == "git_blob_sha1":
+                    suffix = Path(relative).suffix.lower()
+                    target = root / Path(relative)
+                    if (
+                        len(source_digest) != 40
+                        or any(character not in "0123456789abcdef" for character in source_digest)
+                        or proof_size >= LARGE_ARTIFACT_THRESHOLD
+                        or suffix in WEIGHT_SUFFIXES
+                        or _git_blob_sha1(target, proof_size) != source_digest
+                    ):
+                        valid = False
+                        break
+                else:
+                    valid = False
+                    break
+                source_proofs[relative] = proof
+            source_proof_ok = valid and set(source_proofs) == set(entries_by_path)
+
     return {
         "ok": checked == len(files) and not mismatches and aggregate_ok,
         "verified_files": checked,
         "expected_files": len(files),
         "mismatches": mismatches,
         "manifest_digest_valid": aggregate_ok,
-        "source_integrity_verified": manifest.get("source_integrity_verified") is True,
+        "source_integrity_verified": source_proof_ok,
+        "source_proof_valid": source_proof_ok if source_claim else False,
         "manifest_digest": manifest_digest,
     }

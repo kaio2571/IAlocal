@@ -58,9 +58,9 @@ Tools exposed: `ialocal_health`, `ialocal_list_models`, `ialocal_hardware_diagno
 
 The manifest separates:
 1. `local_integrity_verified`: current bytes match the local SHA-256 directory manifest.
-2. `source_integrity_verified`: each selected file was checked against the immutable Hugging Face revision's LFS SHA-256 or canonical Git blob SHA-1 for small, non-weight files.
+2. `source_integrity_verified`: every regular file in the selected snapshot directory matches the immutable Hugging Face revision's LFS SHA-256 or canonical Git blob SHA-1 for small, non-weight files. The directory file set must match the download plan exactly; stale or unplanned files block completion.
 
-Git blob SHA-1 is not accepted for model weights or files at least 64 MiB. Missing source hashes block completion. The source hashes and local SHA-256 are recorded in the manifest. Download completion polling checks the manifest and metadata without re-reading multi-gigabyte weights on every UI update. A deep re-check remains available.
+Git blob SHA-1 is not accepted for model weights or files at least 64 MiB. Missing source hashes block completion. Source hashes and local SHA-256 are recorded per file. Download completion polling checks the manifest and metadata without re-reading multi-gigabyte weights on every UI update. A deep re-check validates local hashes, the aggregate manifest digest and persisted per-file source proof. The manifest is local evidence, not a cryptographically signed statement; protect the model directory with OS filesystem permissions.
 
 The managed download target is not yet swapped atomically as a whole directory. Partial bytes from a failed transfer can remain in the managed download area, but they are not recorded as completed/ready. A staging-directory swap is a separate future hardening step.
 
