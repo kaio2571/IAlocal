@@ -10531,13 +10531,26 @@ function setupFloatingResourceMonitor(){
 
     const rect=composer&&composer.getBoundingClientRect();
     const dockRect=root.getBoundingClientRect();
-    // A side dock may share the same horizontal lane as the composer
-    // without covering it. Only move the dock when the two rectangles truly
-    // intersect on both axes; otherwise keep it anchored to the viewport edge.
+    const dockStyle=getComputedStyle(root);
+    const expandedDock=root.classList.contains("is-expanded");
+    const requestedExpandedHeight=Number.parseFloat(
+      dockStyle.getPropertyValue("--resource-monitor-expanded-height")
+    );
+    const expandedMaxHeight=Number.parseFloat(dockStyle.maxHeight);
+    const collisionHeight=expandedDock&&Number.isFinite(requestedExpandedHeight)
+      ?Math.min(
+        requestedExpandedHeight,
+        Number.isFinite(expandedMaxHeight)?expandedMaxHeight:requestedExpandedHeight
+      )
+      :dockRect.height;
+    const collisionTop=dockRect.bottom-collisionHeight;
+    // During the opening transition, getBoundingClientRect() still reports
+    // the starting 58px height. Use the final, max-height-bounded expanded
+    // height so the dock is moved before it grows over the composer.
     const sideDockOverlapsComposer=Boolean(
       page==="agents"&&rect&&
       dockRect.left<rect.right&&dockRect.right>rect.left&&
-      dockRect.top<rect.bottom&&dockRect.bottom>rect.top
+      collisionTop<rect.bottom&&dockRect.bottom>rect.top
     );
     const composerInView=Boolean(rect&&rect.top>120&&rect.top<window.innerHeight-60);
     const shouldAvoid=composerInView&&(!sidePlacement||sideDockOverlapsComposer);
