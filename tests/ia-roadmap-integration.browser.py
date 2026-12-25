@@ -612,9 +612,9 @@ def main() -> int:
                     assert abs(layout["rail"]["right"] - layout["workbench"]["right"]) < 2, (
                         f"Desktop monitor must remain right-aligned: {layout}"
                     )
-                    expected_height = page.evaluate("window.innerHeight * 0.5")
+                    expected_height = page.evaluate("Math.min(window.innerHeight * 0.68, 760)")
                     assert abs(layout["rail"]["height"] - expected_height) <= 2, (
-                        f"Active team monitor must use 50% of viewport height: {layout}"
+                        f"Active team monitor must use min(68dvh, 760px): {layout}"
                     )
                 else:
                     assert main_ratio >= 0.94, (
