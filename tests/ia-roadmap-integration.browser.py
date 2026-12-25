@@ -509,6 +509,12 @@ def main() -> int:
             assert page.locator('[data-resource-value="gpu"]').inner_text() == "57%"
             assert page.locator('[data-resource-value="memory"]').inner_text() == "43%"
             assert page.locator('[data-resource-value="temperature"]').inner_text() == "68°C"
+            idle_fan_visibility = page.locator("[data-resource-fan-compact]").evaluate(
+                "host => getComputedStyle(host).visibility === 'visible' && Number(getComputedStyle(host).opacity) > 0.9"
+            )
+            assert idle_fan_visibility, (
+                "Idle Agents must mirror Chat by showing the collapsed GPU fan gauge"
+            )
             page.wait_for_function(
                 "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'side'",
                 timeout=5000,
@@ -865,10 +871,14 @@ def main() -> int:
                     overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
                       &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
                     agentsProgress:dock.dataset.agentsProgress,
+                    compactFanVisibility:getComputedStyle(dock.querySelector("[data-resource-fan-compact]")).visibility,
                     expanded,
                   };
                 }""")
                 assert progress_dock_layout["agentsProgress"] == "true", progress_dock_layout
+                assert progress_dock_layout["compactFanVisibility"] == "hidden", (
+                    f"Active team progress must reserve the fan preview space for the progress rail: {progress_dock_layout}"
+                )
                 expected_progress_width = progress_dock_layout["expectedWidth"]
                 assert abs(progress_dock_layout["width"] - expected_progress_width) <= 1, (
                     f"Progress mode must retain the shared dock width for its current state: {progress_dock_layout}"
