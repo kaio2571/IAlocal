@@ -95,7 +95,7 @@ assert.ok(app.includes('root.dataset.agentsMode=String(page==="agents");'), "Age
 assert.ok(app.includes('root.dataset.agentsProgress=String(hasTeamProgress);'), "the shared dock must respond to the Agent progress rail without changing placement");
 assert.ok(app.includes("const sideDockSharesComposerLane=Boolean(") &&
   app.includes("let bottom=18;") &&
-  app.includes("applyDockBottom();\\n    const dockRect=root.getBoundingClientRect();") &&
+  app.includes("applyDockBottom();\n    const dockRect=root.getBoundingClientRect();") &&
   app.includes("expandedDock||dockRect.top<rect.bottom&&dockRect.bottom>rect.top") &&
   app.includes("if(shouldAvoid)bottom=Math.max(18,window.innerHeight-rect.top+composerClearance);"),
   "Agents dock must measure overlap from its natural bottom anchor and reserve the composer lane before expanding");
