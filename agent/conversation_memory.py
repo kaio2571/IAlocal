@@ -1266,7 +1266,6 @@ class ConversationMemoryManager:
 
 
     @staticmethod
-    def _format_evidence(    @staticmethod
     def _format_evidence(
         results: list[dict[str, Any]], *, token_budget: int
     ) -> str:
@@ -1278,29 +1277,36 @@ class ConversationMemoryManager:
             content = str(item.get("content") or "").strip()
             if not content:
                 continue
+            created_at = float(item.get("created_at") or 0)
+            try:
+                timestamp = time.strftime(
+                    "%Y-%m-%d %H:%M:%S", time.localtime(created_at)
+                )
+            except (OverflowError, OSError, ValueError):
+                timestamp = "data desconhecida"
             header = (
                 "Fonte: mensagem " + str(item.get("message_id") or "desconhecida")
                 + " · papel " + str(item.get("role") or "desconhecido")
-                + " · data " + time.strftime(
-                    "%Y-%m-%d %H:%M:%S",
-                    time.localtime(float(item.get("created_at") or 0)),
-                )
+                + " · data " + timestamp
             )
             remaining = token_budget - used - _estimate_tokens(header)
             if remaining <= 0:
                 break
-            max_chars = max(80, int(remaining * 1.35))
+            max_chars = max(1, int(remaining * 1.35))
             excerpt = content[:max_chars]
-            cost = _estimate_tokens(header + "\n" + excerpt)
-            if cost > remaining + _estimate_tokens(header):
-                excerpt = excerpt[: max(80, int(len(excerpt) * remaining / max(1, cost)))]
-            lines.extend([header, excerpt, ""])
-            used += _estimate_tokens(header + "\n" + excerpt)
-            if used >= token_budget:
+            while excerpt and _estimate_tokens(header + "\n" + excerpt) > remaining + _estimate_tokens(header):
+                excerpt = excerpt[: max(1, int(len(excerpt) * 0.8))]
+            if not excerpt:
                 break
+            cost = _estimate_tokens(header + "\n" + excerpt)
+            if used + cost > token_budget:
+                break
+            lines.extend([header, excerpt, ""])
+            used += cost
         return "\n".join(lines).strip()
 
-    def start_indexer(self) -> bool:
+
+    def start_indexer(    def start_indexer(self) -> bool:
         """Start one best-effort worker only when semantic retrieval is calibrated."""
         if not self.calibration_path.is_file():
             return False
