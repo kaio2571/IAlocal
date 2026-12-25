@@ -612,6 +612,29 @@ def main() -> int:
                     dockHeight:style?.height??null,
                     dockMaxHeight:style?.maxHeight??null,
                     dockPosition:style?.position??null,
+                    dockTransform:style?.transform??null,
+                    dockOffsetHeight:dock?.offsetHeight??null,
+                    stylesheets:Array.from(document.styleSheets).map(sheet=>sheet.href),
+                    matchingHeightRules:(()=> {
+                      const matches=[];
+                      const visit=(rules,source,conditions=[])=>{
+                        for(const rule of rules){
+                          if(rule.type===CSSRule.MEDIA_RULE){
+                            if(window.matchMedia(rule.conditionText).matches) visit(rule.cssRules,source,[...conditions,rule.conditionText]);
+                          }else if(rule.type===CSSRule.STYLE_RULE&&dock){
+                            try{
+                              if(dock.matches(rule.selectorText)&&(rule.style.height||rule.style.maxHeight)){
+                                matches.push({source,conditions,selector:rule.selectorText,height:rule.style.height,maxHeight:rule.style.maxHeight});
+                              }
+                            }catch(_error){}
+                          }
+                        }
+                      };
+                      for(const sheet of document.styleSheets){
+                        try{visit(sheet.cssRules,sheet.href??"inline");}catch(_error){}
+                      }
+                      return matches;
+                    })(),
                   };
                 }""")
                 viewport_width = viewport["innerWidth"]
