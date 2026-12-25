@@ -258,3 +258,21 @@ A indicação de espera pelo primeiro fragmento não é uma medição de progres
 ## Residência opcional do modelo
 
 O modo de residência é opt-in (`resident_mode=true` na API de start). Ele configura supervisão `Restart=on-failure` e um alvo de instalação na sessão systemd do usuário. O modo padrão continua manual e não habilita autostart. O processo persistente mantém o contexto e as alocações do runtime; ele não faz `mlock` de todo o GGUF e não garante que todas as páginas de arquivo permaneçam em RAM. O kernel ainda pode recuperar páginas frias sob pressão. O warm-up é uma requisição curta em streaming após o smoke test. São registrados TTFT observado, duração total e quantidade de tokens quando o servidor fornece usage; prompt e resposta não são persistidos. Na inicialização de cada sessão, `ExecStartPre` invalida a validação anterior; depois que `/health` responde, `ExecStartPost` executa smoke test e warm-up antes de o serviço concluir sua ativação. A habilitação do alvo `default.target` é realizada pelo Agent fora do sandbox do servidor, somente após os dois gates passarem. Isso não habilita `loginctl linger`: o serviço começa na sessão do usuário. Falhas de warm-up deixam a inferência diagnóstica disponível, mas não marcam o modelo como `resident_ready`.
+
+
+## Speculative decoding N-gram (opt-in)
+
+O runtime pode iniciar o servidor com `--spec-type ngram-mod` e os parâmetros do modo N-gram quando `speculative_mode="ngram-mod"` for selecionado na interface/API. O modo padrão é `off`; nenhum segundo modelo draft é baixado ou carregado.
+
+Perfil atual:
+- `--spec-ngram-mod-n-match 24`;
+- `--spec-ngram-mod-n-min 48`;
+- `--spec-ngram-mod-n-max 64`;
+- reserva adicional de 32 MiB no limite de memória do serviço;
+- o pré-flight rejeita a opção quando essa reserva deixaria menos que o piso de memória gerenciada.
+
+A opção é repassada por `preflight`, `recommend_profile` e `start`, é persistida em estado e aparece nos diagnósticos. Alterar o modo de um modelo já carregado exige descarregar/recarregar para não apresentar um perfil desejado como se estivesse ativo.
+
+N-gram speculation reutiliza sequências que aparecem no contexto; por isso pode ajudar em padrões repetitivos, mas pode não acelerar geração de texto novo. O modo não é tratado como melhoria garantida: PP tok/s, TG tok/s, TTFT, memória e qualidade precisam ser comparados com o mesmo prompt e modelo, usando várias execuções. Draft model e MTP permanecem fora desta implementação até que haja validação independente de compatibilidade, taxa de aceitação e orçamento simultâneo de memória.
+
+A implementação usa a versão já fixada no repositório, sem atualizar a origem externa: [llama.cpp b13024, commit 2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737 — server options](https://github.com/ggml-org/llama.cpp/blob/2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737/tools/server/README.md).
