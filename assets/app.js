@@ -5807,10 +5807,13 @@ function setupChat(){
             const limit=Number(diagnostic.output_token_limit)||0;
             const generated=Number(diagnostic.generated_tokens)||0;
             const context=Number(diagnostic.context_window_tokens)||0;
+            const repairs=Number(event.details.repair_attempts)||0;
             errorMessage="A geração estruturada atingiu o limite de saída"+(limit?" ("+limit.toLocaleString("pt-BR")+" tokens)":"")+
               (generated?" após gerar "+generated.toLocaleString("pt-BR")+" tokens":"")+
               (context?" dentro de uma janela configurada de "+context.toLocaleString("pt-BR")+" tokens":"")+
-              ". Isso não comprova estouro do contexto de entrada. O JSON incompleto foi descartado; reduza o escopo ou divida a entrega em etapas.";
+              ". Isso não comprova estouro do contexto de entrada. O JSON incompleto foi descartado."+
+              (repairs?" O IAlocal tentou "+repairs.toLocaleString("pt-BR")+" recuperação(ões) compacta(s), mas o limite continuou sendo atingido.":"")+
+              " Reduza o escopo ou divida a entrega em etapas.";
           }
           if(event.error==="attachment_context_budget_exceeded"&&event.details){
             const estimated=Number(event.details.estimated_total_with_reserve)||0;
