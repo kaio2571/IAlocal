@@ -694,14 +694,27 @@ def main() -> int:
             page.locator("#chatImageReferenceBar").wait_for(state="visible",timeout=5000)
             assert page.locator(".chat-image-edit-reference").get_attribute("aria-pressed")=="true"
 
-            # Verify actual client-side state changes without requiring an installed Agent.
+            # Verify the Think popover and its four choices without requiring an installed Agent.
             think = page.locator("#chatThinkToggle")
+            think_panel = page.locator("#chatThinkPanel")
             assert think.get_attribute("aria-pressed") == "false"
+            assert think.get_attribute("aria-expanded") == "false"
             think.click()
-            assert think.get_attribute("aria-pressed") == "true", "Think did not activate"
+            assert think.get_attribute("aria-expanded") == "true", "Think mode panel did not open"
+            assert think_panel.is_visible(), "Think mode panel stayed hidden"
+            assert think_panel.locator("[data-think-mode]").count() == 4, "Think must expose all four modes"
+            think_panel.locator('[data-think-mode="extended"]').click()
+            assert think.get_attribute("aria-pressed") == "true", "Extended did not activate Think"
+            assert think.get_attribute("aria-expanded") == "false", "Selecting Extended did not close the panel"
+            assert think.locator("#chatThinkModeLabel").inner_text() == "Extended", "The active Think level is not shown"
+            assert think_panel.locator('[data-think-mode="extended"]').get_attribute("aria-pressed") == "true"
             assert "is-active" in (think.get_attribute("class") or ""), "Think active styling did not update"
             think.click()
-            assert think.get_attribute("aria-pressed") == "false", "Think did not deactivate"
+            assert think_panel.is_visible(), "Think panel did not reopen"
+            think_panel.locator('[data-think-mode="off"]').click()
+            assert think.get_attribute("aria-pressed") == "false", "Off did not deactivate Think"
+            assert think.locator("#chatThinkModeLabel").inner_text() == "Desligado", "Off state is not shown"
+            assert think.get_attribute("aria-expanded") == "false", "Selecting Off did not close the panel"
 
             model_button = page.locator("#chatModelPickerButton")
             model_button.click()
