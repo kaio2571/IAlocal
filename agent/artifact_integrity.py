@@ -72,7 +72,7 @@ def verify_source_files(directory: Path, files: list[dict[str, Any]]) -> dict[st
     root = requested_root.resolve(strict=True)
     if not root.is_dir():
         raise IntegrityError("directory_invalid")
-    verified: list[dict[str, Any]] =
+    verified: list[dict[str, Any]] = []
     mismatches: list[dict[str, str]] = []
     missing: list[str] = []
     unavailable: list[str] = []
