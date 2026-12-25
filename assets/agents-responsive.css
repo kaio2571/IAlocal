@@ -1207,3 +1207,13 @@ body[data-page="agents"] .agents-chat-content .agents-chat-workbench.agents-chat
     overflow-y: auto;
   }
 }
+
+
+/* Keep the idle conversation visually balanced when the execution dock is hidden. */
+@media (min-width: 851px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.agents-chat-workbench:not(.has-team-progress) {
+    grid-template-columns: minmax(0, min(100%, 920px));
+    grid-template-areas: "conversation";
+    justify-content: center;
+  }
+}
