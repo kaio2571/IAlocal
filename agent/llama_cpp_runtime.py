@@ -2390,7 +2390,8 @@ class LlamaCppRuntimeManager:
     def chat_completion(
         self, model_id: str, messages: list[dict[str, str]], *,
         think: bool = False, on_chunk: Any = None, on_wait: Any = None,
-        timeout: float = 180.0, max_tokens: int | None = None
+        timeout: float = 180.0, max_tokens: int | None = None,
+        sampling_options: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         state = self._read_state()
         relative_path = str(state.get("model_relative_path") or "")
@@ -2452,6 +2453,36 @@ class LlamaCppRuntimeManager:
             "max_tokens": effective_max_tokens,
             "stream": on_chunk is not None,
         }
+        if sampling_options is not None:
+            if not isinstance(sampling_options, dict):
+                raise ValueError("llama_invalid_sampling_options")
+            allowed_sampling = {"temperature", "top_p", "seed", "stop"}
+            unsupported_sampling = set(sampling_options).difference(allowed_sampling)
+            if unsupported_sampling:
+                raise ValueError("llama_unsupported_sampling_options:" + ",".join(sorted(unsupported_sampling)))
+            if "temperature" in sampling_options:
+                temperature = sampling_options["temperature"]
+                if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not math.isfinite(float(temperature)) or not 0.0 <= float(temperature) <= 2.0:
+                    raise ValueError("llama_invalid_temperature")
+                payload["temperature"] = float(temperature)
+            if "top_p" in sampling_options:
+                top_p = sampling_options["top_p"]
+                if isinstance(top_p, bool) or not isinstance(top_p, (int, float)) or not math.isfinite(float(top_p)) or not 0.0 < float(top_p) <= 1.0:
+                    raise ValueError("llama_invalid_top_p")
+                payload["top_p"] = float(top_p)
+            if "seed" in sampling_options:
+                seed = sampling_options["seed"]
+                if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= 2**31 - 1:
+                    raise ValueError("llama_invalid_seed")
+                payload["seed"] = seed
+            if "stop" in sampling_options:
+                stop = sampling_options["stop"]
+                if isinstance(stop, str) and stop:
+                    payload["stop"] = [stop]
+                elif isinstance(stop, list) and 1 <= len(stop) <= 4 and all(isinstance(item, str) and item for item in stop):
+                    payload["stop"] = stop
+                else:
+                    raise ValueError("llama_invalid_stop_sequences")
         if think:
             payload["chat_template_kwargs"] = {"enable_thinking": True}
         if on_chunk is not None:

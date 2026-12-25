@@ -545,3 +545,23 @@ Sem calibração, usa BM25 e não carrega o embedding model. A indexação vetor
 utiliza uma chave derivada de modelo + digest + perfil, evitando misturar vetores
 após atualizações do modelo. Consulte `docs/architecture/conversation-memory-rag.md`
 para o comando de calibração.
+
+## OpenAI-compatible and MCP interfaces
+
+The current Agent adds an interoperable API surface without replacing native routes or NDJSON streams:
+
+- `GET /v1/models`
+- `POST /v1/chat/completions` (text, SSE; tools only for non-streaming Ollama requests)
+- `GET /v1/openapi.json`
+- `POST /v1/mcp` (stateless MCP Streamable HTTP 2026-07-28)
+- `python agent/ialocal_agent.py --mcp-stdio` (MCP stdio with legacy initialize support)
+
+Model identifiers are dispatched to their actual executor: `llama.cpp:` to managed llama.cpp, `rustingstrata:` to managed RustingStrata, and exact Ollama model IDs to Ollama. Unready models and agent-pack capability entries are not published as inferable models.
+
+The compatibility gateway intentionally rejects unsupported OpenAI fields, multiple completions, function-specific `tool_choice`, streaming tool calls, multimodal message parts, and tool execution on adapters that do not implement it. Tool results must correlate with a preceding assistant `tool_call_id`. This avoids silently claiming full OpenAI parity.
+
+If `IALOCAL_API_KEY` is configured, non-browser clients must provide a Bearer token. The server remains loopback-bound; browser CORS is limited to configured origins. Legacy routes retain their existing client/session policy.
+
+The Hugging Face download path now checks source LFS SHA-256 for model weights and source Git blob SHA-1 only for small non-weight files. A local directory SHA-256 manifest is written only after upstream verification. Local and source integrity are reported as separate facts.
+
+See [OpenAI/MCP gateway and integrity contract](../docs/architecture/openai-mcp-gateway.md).

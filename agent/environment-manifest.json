@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.95",
-  "agent_version": "0.31.84",
+  "manifest_version": "1.0.96",
+  "agent_version": "0.31.85",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -73,7 +73,11 @@
     "project_semantic.py",
     "vector_ann.py",
     "development_agent_pack.py",
-    "artifact_runtime_verifier.py"
+    "artifact_runtime_verifier.py",
+    "http_router.py",
+    "openai_compat.py",
+    "mcp_server.py",
+    "artifact_integrity.py"
   ],
   "agent_support_files": [
     "configure-gpu-power-permissions.sh",

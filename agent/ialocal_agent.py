@@ -82,8 +82,12 @@ import rustingstrata_runtime
 import model_runtime_lifecycle
 import launcher_bridge
 import openani_runtime
+import http_router
+import openai_compat
+import mcp_server
+import artifact_integrity
 
-VERSION = "0.31.84"
+VERSION = "0.31.85"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -200,6 +204,8 @@ _POST_ROUTES = frozenset({
     "/v1/chat/files",
     "/v1/chat/stream",
     "/v1/chat/files/stream",
+    "/v1/chat/completions",
+    "/v1/mcp",
     "/v1/chat/attachments/ingest",
     "/v1/chat/attachments/delete",
     "/v1/chat/uploads/init",
@@ -5122,6 +5128,48 @@ def _voice_runtime_upstream(ai_root: Path, text: str):
     except (urllib.error.URLError, TimeoutError, OSError):
         raise RuntimeError("voice_runtime_unavailable") from None
 
+
+_COMPAT_ROUTE_REGISTRY: http_router.RouteRegistry | None = None
+_COMPAT_ROUTE_LOCK = threading.Lock()
+
+
+def _compat_openapi_document(handler: Any, _params: dict[str, str], registry: http_router.RouteRegistry) -> None:
+    allowed, status, error = openai_compat.authorize(handler)
+    if not allowed:
+        handler._json(status, error or openai_compat.error_payload("Unauthorized"), cors=bool(handler.headers.get("Origin")))
+        return
+    handler._json(200, registry.openapi_spec(version=VERSION), cors=bool(handler.headers.get("Origin")))
+
+
+def _compat_route_registry() -> http_router.RouteRegistry:
+    global _COMPAT_ROUTE_REGISTRY
+    if _COMPAT_ROUTE_REGISTRY is not None:
+        return _COMPAT_ROUTE_REGISTRY
+    with _COMPAT_ROUTE_LOCK:
+        if _COMPAT_ROUTE_REGISTRY is not None:
+            return _COMPAT_ROUTE_REGISTRY
+        registry = http_router.RouteRegistry()
+        agent_module = sys.modules[__name__]
+        openai_compat.register_routes(registry, agent_module)
+        mcp_server.register_routes(registry, agent_module)
+        registry.register(
+            "GET", "/v1/openapi.json",
+            lambda handler, params: _compat_openapi_document(handler, params, registry),
+            summary="OpenAPI 3.1 document for compatibility endpoints",
+            tags=("OpenAPI",),
+            auth="bearer_or_loopback",
+        )
+        _COMPAT_ROUTE_REGISTRY = registry
+        return registry
+
+
+_COMPAT_DIRECT_GET_ROUTES = frozenset({"/v1/models", "/v1/openapi.json"})
+_COMPAT_DIRECT_POST_ROUTES = frozenset({"/v1/chat/completions", "/v1/mcp"})
+_COMPAT_CORS_ROUTES = frozenset({
+    "/v1/models", "/v1/openapi.json", "/v1/chat/completions", "/v1/mcp",
+})
+
+
 class AgentHandler(BaseHTTPRequestHandler):
     server_version = "IAlocalAgent/" + VERSION
 
@@ -5142,7 +5190,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", CLIENT_HEADER + ", Content-Type, X-IAlocal-Chunk-SHA256, X-IAlocal-Codehub-Session")
+            self.send_header("Access-Control-Allow-Headers", CLIENT_HEADER + ", Authorization, Content-Type, MCP-Protocol-Version, Mcp-Method, Mcp-Name, X-IAlocal-Chunk-SHA256, X-IAlocal-Codehub-Session")
             self.send_header("Access-Control-Max-Age", "600")
 
     def _codehub_session_principal(self) -> str | None:
@@ -5207,10 +5255,18 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "method_not_allowed"}, cors=False)
             return
         requested = {item.strip().lower() for item in self.headers.get("Access-Control-Request-Headers", "").split(",") if item.strip()}
-        required_headers = {CLIENT_HEADER.lower()}
+        requested_path = urlparse(self.path).path
+        compat_preflight = requested_path in _COMPAT_CORS_ROUTES
+        required_headers = set() if compat_preflight else {CLIENT_HEADER.lower()}
+        allowed_compat_headers = {
+            CLIENT_HEADER.lower(), "authorization", "content-type",
+            "mcp-protocol-version", "mcp-method", "mcp-name",
+        }
+        if compat_preflight and not requested.issubset(allowed_compat_headers):
+            self._json(403, {"error": "compatibility_request_header_not_allowed"}, cors=False)
+            return
         if requested_method == "POST":
             required_headers.add("content-type")
-            requested_path = urlparse(self.path).path
             if re.fullmatch(r"/v1/chat/uploads/[0-9a-f]{32}/chunks/[0-9]+", requested_path):
                 required_headers.add("x-ialocal-chunk-sha256")
             elif requested_path.startswith("/v1/codehub/"):
@@ -5237,6 +5293,13 @@ class AgentHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         route = urlparse(self.path).path
+        if route in _COMPAT_DIRECT_GET_ROUTES:
+            if not self._host_allowed() or (self.headers.get("Origin") and not self._origin_allowed()):
+                self._json(403, {"error": "origin_or_host_not_allowed"}, cors=False)
+                return
+            if not _compat_route_registry().dispatch("GET", route, self):
+                self._json(404, {"error": "route_not_found"})
+            return
         # Native clients may inspect only the non-sensitive health document.
         # A native marker never grants access to the inventory or management API.
         native_health_probe = (
@@ -5736,6 +5799,14 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(500, {"error": "agent_team_conversation_delete_failed", "message": type(exc).__name__})
 
     def do_POST(self) -> None:
+        route = urlparse(self.path).path
+        if route in _COMPAT_DIRECT_POST_ROUTES:
+            if not self._host_allowed() or (self.headers.get("Origin") and not self._origin_allowed()):
+                self._json(403, {"error": "origin_or_host_not_allowed"}, cors=False)
+                return
+            if not _compat_route_registry().dispatch("POST", route, self):
+                self._json(404, {"error": "route_not_found"})
+            return
         if not self._host_allowed() or not self._origin_allowed():
             self._json(403, {"error": "origin_or_host_not_allowed"}, cors=False)
             return
@@ -8437,7 +8508,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="IAlocal local inventory agent")
     parser.add_argument("--serve", action="store_true", help="run the local read-only API")
     parser.add_argument("--once", action="store_true", help="print a local inventory JSON snapshot and exit")
+    parser.add_argument("--mcp-stdio", action="store_true", help="run the MCP stdio server")
     args = parser.parse_args()
+    if args.mcp_stdio:
+        return mcp_server.run_stdio_server(sys.modules[__name__])
     if args.once:
         print(json.dumps(collect_inventory(), ensure_ascii=False, indent=2))
         return 0

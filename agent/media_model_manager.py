@@ -28,6 +28,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import artifact_integrity
+
 MAX_DOWNLOAD_BYTES = 100 * 1024**3
 MAX_CONCURRENT_DOWNLOADS = 2
 MEDIA_CATEGORY_FOLDERS = {"tts": "TTS", "image": "Image", "vision": "Vision"}
@@ -475,14 +477,21 @@ def _assert_confined_path(root: Path, path: Path, *, directory: bool = False) ->
 
 
 def _download_plan_complete(target: Path, plan: list[dict[str, Any]]) -> bool:
-    """Return true only when every metadata-verified payload file exists at its expected size."""
+    """Fast completion gate backed by a freshly source-verified local manifest.
+
+    It deliberately avoids re-hashing multi-gigabyte weights during UI polling.
+    A deep re-check is available through artifact_integrity.verify_directory_manifest.
+    """
     if not plan:
         return False
+    expected_source_files: dict[str, dict[str, Any]] = {}
+    requires_source_manifest = False
     for source in plan:
         if not isinstance(source, dict) or not isinstance(source.get("files"), list) or not source["files"]:
             return False
-        subdir = Path(str(source.get("target_subdir") or ""))
-        if subdir.is_absolute() or any(part in {"", ".", ".."} for part in subdir.parts if str(source.get("target_subdir") or "")):
+        subdir_text = str(source.get("target_subdir") or "")
+        subdir = Path(subdir_text)
+        if subdir.is_absolute() or any(part in {"", ".", ".."} for part in subdir.parts if subdir_text):
             return False
         source_root = target / subdir
         for item in source["files"]:
@@ -493,7 +502,7 @@ def _download_plan_complete(target: Path, plan: list[dict[str, Any]]) -> bool:
             expected_size = item.get("size_bytes")
             if (not relative_text or "\\" in relative_text or relative.is_absolute()
                     or any(part in {"", ".", ".."} for part in relative.parts)
-                    or not isinstance(expected_size, int) or expected_size < 0):
+                    or isinstance(expected_size, bool) or not isinstance(expected_size, int) or expected_size < 0):
                 return False
             candidate = source_root / relative
             try:
@@ -506,7 +515,99 @@ def _download_plan_complete(target: Path, plan: list[dict[str, Any]]) -> bool:
                     return False
             except (OSError, RuntimeError):
                 return False
-    return True
+            source_sha256 = item.get("source_sha256")
+            source_sha1 = item.get("source_git_blob_sha1")
+            requires_source_manifest = requires_source_manifest or bool(source_sha256 or source_sha1)
+            root_relative = (subdir / relative).as_posix() if subdir_text else relative.as_posix()
+            expected_source_files[root_relative] = {
+                "size_bytes": expected_size,
+                "source_sha256": source_sha256,
+                "source_git_blob_sha1": item.get("source_git_blob_sha1"),
+            }
+
+    manifest_path = target / artifact_integrity.MANIFEST_FILENAME
+    if not manifest_path.exists() and not manifest_path.is_symlink():
+        return not requires_source_manifest
+    try:
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            return False
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if (
+            not isinstance(manifest, dict)
+            or manifest.get("schema_version") != 2
+            or manifest.get("local_integrity_verified") is not True
+            or manifest.get("source_integrity_verified") is not True and requires_source_manifest
+            or not isinstance(manifest.get("manifest_digest"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", manifest["manifest_digest"])
+            or not isinstance(manifest.get("files"), list)
+        ):
+            return False
+        entries = manifest["files"]
+        if manifest.get("file_count") != len(entries):
+            return False
+        entry_map: dict[str, dict[str, Any]] = {}
+        aggregate = hashlib.sha256()
+        for item in entries:
+            if not isinstance(item, dict):
+                return False
+            relative_text = str(item.get("path") or "")
+            relative = Path(relative_text)
+            size = item.get("size_bytes")
+            digest = item.get("sha256")
+            if (
+                not relative_text or "\\" in relative_text or relative.is_absolute()
+                or any(part in {"", ".", ".."} for part in relative.parts)
+                or isinstance(size, bool) or not isinstance(size, int) or size < 0
+                or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                or relative_text in entry_map
+            ):
+                return False
+            entry_map[relative_text] = item
+            aggregate.update(f"{relative_text}:{size}:{digest}\n".encode("utf-8"))
+        if aggregate.hexdigest() != manifest["manifest_digest"]:
+            return False
+        source_summary = manifest.get("source_verification")
+        source_proofs: dict[str, dict[str, Any]] = {}
+        if requires_source_manifest:
+            if (
+                not isinstance(source_summary, dict)
+                or source_summary.get("ok") is not True
+                or source_summary.get("expected_files") != len(expected_source_files)
+                or source_summary.get("verified_files") != len(expected_source_files)
+                or not isinstance(source_summary.get("files"), list)
+            ):
+                return False
+            for item in source_summary["files"]:
+                if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+                    return False
+                if item["path"] in source_proofs:
+                    return False
+                source_proofs[item["path"]] = item
+            if set(source_proofs) != set(expected_source_files):
+                return False
+        for relative, expected in expected_source_files.items():
+            entry = entry_map.get(relative)
+            if not isinstance(entry, dict) or entry.get("size_bytes") != expected["size_bytes"]:
+                return False
+            proof = source_proofs.get(relative)
+            upstream_sha = expected.get("source_sha256")
+            upstream_git_sha1 = expected.get("source_git_blob_sha1")
+            if requires_source_manifest and not isinstance(proof, dict):
+                return False
+            if upstream_sha and entry.get("sha256") != upstream_sha:
+                return False
+            if proof is not None:
+                expected_algorithm = "sha256" if upstream_sha else "git_blob_sha1"
+                expected_digest = upstream_sha or upstream_git_sha1
+                if (
+                    proof.get("source_algorithm") != expected_algorithm
+                    or proof.get("local_sha256") != entry.get("sha256")
+                    or proof.get("source_digest") != expected_digest
+                ):
+                    return False
+        return True
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return False
 
 
 class MediaDownloadManager:
@@ -1110,6 +1211,7 @@ class MediaDownloadManager:
 def _inspect_repo(
     repo_id: str, token: str | None, allow_patterns: list[str] | None = None
 ) -> dict[str, Any]:
+    """Inspect immutable HF metadata, retaining source digests per snapshot file."""
     try:
         from huggingface_hub import HfApi
         info = HfApi(token=token).model_info(repo_id, files_metadata=True)
@@ -1124,28 +1226,51 @@ def _inspect_repo(
         unknown = 0
         selected_files: list[dict[str, Any]] = []
         for item in siblings:
+            lfs = getattr(item, "lfs", None)
+            lfs_oid = lfs.get("oid") if isinstance(lfs, dict) else getattr(lfs, "oid", None)
+            lfs_size = lfs.get("size") if isinstance(lfs, dict) else getattr(lfs, "size", None)
             size = getattr(item, "size", None)
             if size is None:
-                lfs = getattr(item, "lfs", None)
-                size = lfs.get("size") if isinstance(lfs, dict) else getattr(lfs, "size", None)
+                size = lfs_size
             filename = str(getattr(item, "rfilename", ""))
             relative = Path(filename)
             safe_name = (
-                bool(filename) and not filename.startswith(("/", "\\")) and
-                "\\" not in filename and not relative.is_absolute() and
-                all(part not in {"", ".", ".."} for part in relative.parts)
+                bool(filename) and not filename.startswith(("/", "\\"))
+                and "\\" not in filename and not relative.is_absolute()
+                and all(part not in {"", ".", ".."} for part in relative.parts)
             )
-            if isinstance(size, int) and size > 0 and safe_name:
+            source_sha256 = None
+            if isinstance(lfs_oid, str):
+                candidate = lfs_oid.removeprefix("sha256:").lower()
+                if re.fullmatch(r"[0-9a-f]{64}", candidate):
+                    source_sha256 = candidate
+            blob_id = getattr(item, "blob_id", None)
+            if not isinstance(blob_id, str):
+                blob_id = getattr(item, "blobId", None)
+            source_git_blob_sha1 = (
+                blob_id.lower()
+                if isinstance(blob_id, str) and re.fullmatch(r"[0-9a-fA-F]{40}", blob_id)
+                else None
+            )
+            has_source_digest = bool(source_sha256 or source_git_blob_sha1)
+            if (isinstance(size, int) and not isinstance(size, bool) and size > 0
+                    and safe_name and has_source_digest):
                 total += size
-                selected_files.append({"path": filename, "size_bytes": size})
+                selected_files.append({
+                    "path": filename,
+                    "size_bytes": size,
+                    "source_sha256": source_sha256,
+                    "source_git_blob_sha1": source_git_blob_sha1,
+                })
             else:
                 unknown += 1
         if not siblings or total <= 0 or unknown or len(selected_files) != len(siblings):
-            return {"ok": False, "error": "huggingface_metadata_incomplete"}
+            return {"ok": False, "error": "huggingface_source_integrity_metadata_incomplete"}
         return {
             "ok": True, "revision": str(info.sha), "total_bytes": total,
             "file_count": len(siblings), "files": selected_files,
             "selected_files": [item["path"] for item in selected_files],
+            "source_integrity": "per_file_lfs_sha256_or_git_blob_sha1",
         }
     except Exception as exc:
         name = type(exc).__name__
@@ -1154,7 +1279,6 @@ def _inspect_repo(
         if name in {"ConnectError", "ConnectionError", "Timeout", "LocalEntryNotFoundError"}:
             return {"ok": False, "error": "huggingface_connection_failed"}
         return {"ok": False, "error": "huggingface_inspection_failed"}
-
 
 def _worker_download(repo_id: str, revision: str, destination: Path, state_path: Path) -> int:
     try:
@@ -1194,6 +1318,7 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
         last_write = 0.0
         last_bytes = 0
         state_lock = threading.Lock()
+        source_verifications: list[dict[str, Any]] = []
 
         def persist_progress(source_index: int, source_count: int, source_repo: str,
                              source_total: int, transfer_bytes: int, written_bytes: int,
@@ -1321,8 +1446,60 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
         has_exact_manifest = bool(plan) and all(
             isinstance(source, dict) and bool(source.get("files")) for source in plan
         )
-        if has_exact_manifest and not _download_plan_complete(destination, plan):
-            raise RuntimeError("media_download_artifacts_incomplete")
+        if not has_exact_manifest:
+            raise RuntimeError("media_download_source_integrity_metadata_missing")
+        source_files: list[dict[str, Any]] = []
+        source_repositories: list[dict[str, str]] = []
+        for source in plan:
+            if not isinstance(source, dict):
+                raise RuntimeError("invalid_media_model_download_plan")
+            subdir = Path(str(source.get("target_subdir") or ""))
+            if subdir.is_absolute() or any(part in {"", ".", ".."} for part in subdir.parts if str(source.get("target_subdir") or "")):
+                raise RuntimeError("invalid_media_model_download_plan")
+            for item in source.get("files") or []:
+                if not isinstance(item, dict):
+                    raise RuntimeError("invalid_media_model_download_plan")
+                relative = Path(str(item.get("path") or ""))
+                if (
+                    not str(item.get("path") or "") or relative.is_absolute()
+                    or "\\" in str(item.get("path") or "")
+                    or any(part in {"", ".", ".."} for part in relative.parts)
+                ):
+                    raise RuntimeError("invalid_media_model_download_plan")
+                root_relative = (subdir / relative).as_posix() if str(source.get("target_subdir") or "") else relative.as_posix()
+                source_files.append({
+                    "path": root_relative,
+                    "size_bytes": item.get("size_bytes"),
+                    "source_sha256": item.get("source_sha256"),
+                    "source_git_blob_sha1": item.get("source_git_blob_sha1"),
+                })
+            source_repositories.append({
+                "repo_id": str(source.get("repo_id") or ""),
+                "revision": str(source.get("revision") or ""),
+            })
+        try:
+            manifest = artifact_integrity.write_directory_manifest(
+                destination,
+                source_info={"provider": "huggingface", "repositories": source_repositories},
+                source_files=source_files,
+            )
+        except artifact_integrity.IntegrityError as exc:
+            raise RuntimeError("media_download_source_integrity_failed") from exc
+        if manifest.get("source_integrity_verified") is not True:
+            raise RuntimeError("media_download_source_integrity_failed")
+        if not _download_plan_complete(destination, plan):
+            raise RuntimeError("media_download_artifact_manifest_verification_failed")
+        source_summary = manifest.get("source_verification") or {}
+        source_verifications = [
+            {
+                "repo_id": item["repo_id"],
+                "revision": item["revision"],
+                "ok": True,
+                "verified_files": int(source_summary.get("verified_files") or 0),
+                "expected_files": int(source_summary.get("expected_files") or 0),
+            }
+            for item in source_repositories
+        ]
         final_bytes = total_bytes or int(state.get("downloaded_bytes") or 0)
         state.update({
             "status": "completed", "stage": "download_complete",
@@ -1331,6 +1508,12 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
             "progress": 100.0, "downloaded_bytes": final_bytes,
             "progress_indeterminate": False, "progress_schema_version": 2,
             "path": str(destination), "completed_at": _now(), "updated_at": _now(),
+            "integrity": {
+                "local_integrity_verified": True,
+                "source_integrity_verified": True,
+                "verified_file_count": int(manifest.get("file_count") or 0),
+                "source_repositories": source_verifications,
+            },
         })
         _write_json(state_path, state)
         return 0
@@ -1345,6 +1528,12 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
             error = (
                 "media_download_artifacts_incomplete"
                 if isinstance(exc, RuntimeError) and str(exc) == "media_download_artifacts_incomplete"
+                else "media_download_source_integrity_failed"
+                if isinstance(exc, RuntimeError) and str(exc) in {
+                    "media_download_source_integrity_failed",
+                    "media_download_source_integrity_metadata_missing",
+                    "media_download_artifact_manifest_verification_failed",
+                }
                 else "media_download_storage_unsafe"
                 if isinstance(exc, RuntimeError) and str(exc) == "media_download_storage_unsafe"
                 else "huggingface_auth_required" if name in {
