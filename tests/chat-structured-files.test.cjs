@@ -384,7 +384,7 @@ assert.ok(agentSource.includes("max_generation_attempts = 1 + max_repair_attempt
   "single-model artifact repair must permit at most two bounded evidence-guided retries");
 assert.ok(agentSource.includes('"attempt": int(feedback.get("repair_attempt", 1))'));
 assert.ok(agentSource.includes('"max_attempts": int(feedback.get("max_repair_attempts", 2))'));
-assert.match(agentSource, /"ollama_artifact_bundle_validation_failed",\\s*"chat_artifact_release_gate_invalid_result"/,
+assert.match(agentSource, /"ollama_artifact_bundle_validation_failed",\s*"chat_artifact_release_gate_invalid_result"/,
   "streaming must preserve the original artifact validation error code");
 assert.ok(developmentPackSource.includes("runtime_verifier=runtime_verifier"));
 assert.ok(developmentPackSource.includes("merge_runtime_report"));
