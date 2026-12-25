@@ -89,7 +89,7 @@ import openai_compat
 import mcp_server
 import artifact_integrity
 
-VERSION = "0.31.87"
+VERSION = "0.31.88"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -6252,8 +6252,13 @@ class AgentHandler(BaseHTTPRequestHandler):
 
         if route == "/v1/agents/team/run":
             try:
-                if set(payload) not in ({"message"}, {"message", "conversation_id"}):
+                if "message" not in payload or set(payload) - {"message", "conversation_id", "model"}:
                     raise agents_runtime.AgentWorkspaceError("agent_team_request_invalid", 400)
+                requested_model = payload.get("model", "auto")
+                if not isinstance(requested_model, str) or (
+                    requested_model != "auto" and not agents_runtime.MODEL_RE.fullmatch(requested_model)
+                ):
+                    raise agents_runtime.AgentWorkspaceError("invalid_agent_team_model", 400)
                 conversation_id = payload.get("conversation_id")
                 if conversation_id is not None and (
                     not isinstance(conversation_id, str) or not agents_runtime.AGENT_ID_RE.fullmatch(conversation_id)
@@ -6406,6 +6411,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     max_parallel="auto",
                     conversation_id=conversation_id,
                     context_window_resolver=ollama_attachment_context_window,
+                    requested_model=requested_model,
                     resource_snapshot_provider=collect_hardware_snapshot,
                 )
                 self._json(200, result)
