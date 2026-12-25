@@ -5021,22 +5021,28 @@ class ChatArtifactRepairTests(unittest.TestCase):
                 )
         self.assertEqual(generate.call_count, 1)
 
-    def test_single_model_allows_second_repair_for_repeated_javascript_syntax_errors(self):
-        def syntax_failure(detail):
+    def test_single_model_repairs_placeholder_exposed_after_javascript_syntax_fix(self):
+        def validation_failure(code, detail):
             error = RuntimeError("chat_artifact_release_gate_failed")
             error.details = {
                 "status": "failed",
                 "findings": [{
                     "severity": "error",
-                    "code": "javascript_syntax_error",
+                    "code": code,
                     "filename": "index.html",
                     "detail": detail,
                 }],
             }
             return error
 
-        first_failure = syntax_failure("Unexpected token ';' at index.html:140")
-        second_failure = syntax_failure("Identifier 'lastTime' has already been declared at index.html:269")
+        first_failure = validation_failure(
+            "javascript_syntax_error",
+            "SyntaxError: Invalid or unexpected token at index.html:130",
+        )
+        second_failure = validation_failure(
+            "artifact_placeholder_or_instruction",
+            "index.html contém instrução incompleta para adicionar a lógica restante.",
+        )
         released = {
             **self._generated(),
             "validation": {
@@ -5054,13 +5060,17 @@ class ChatArtifactRepairTests(unittest.TestCase):
         ):
             result = agent.ollama_chat_files_with_repair(
                 "qwen3.5:4b",
-                [{"role": "user", "content": "faca um tetris em html"}],
+                [{"role": "user", "content": "me faca um jogo em html"}],
                 on_repair=repair_feedback.append,
             )
 
         self.assertEqual(generate.call_count, 3)
         self.assertEqual([item["repair_attempt"] for item in repair_feedback], [1, 2])
-        self.assertIn("lastTime", repair_feedback[1]["findings"][0]["detail"])
+        self.assertEqual([item["max_repair_attempts"] for item in repair_feedback], [2, 2])
+        self.assertEqual(
+            repair_feedback[1]["findings"][0]["code"],
+            "artifact_placeholder_or_instruction",
+        )
         self.assertTrue(result["repair"]["attempted"])
         self.assertEqual(result["repair"]["repair_attempts"], 2)
         self.assertEqual(result["repair"]["attempts"], 3)
