@@ -26,7 +26,7 @@ fi
 
 mkdir -p "$RUNTIME_ROOT"
 "$PYTHON_BIN" -m venv "$RUNTIME_ROOT"
-"$RUNTIME_ROOT/bin/python" -m pip install --disable-pip-version-check "playwright==1.57.0"
+"$RUNTIME_ROOT/bin/python" -m pip install --disable-pip-version-check "playwright==1.66.1"
 PLAYWRIGHT_BROWSERS_PATH="$BROWSER_PATH" \
   "$RUNTIME_ROOT/bin/python" -m playwright install chromium
 
