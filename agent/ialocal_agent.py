@@ -3036,6 +3036,14 @@ def ollama_chat_files(
             + "(const temp = matrix[a][b]; matrix[a][b] = matrix[c][d]; matrix[c][d] = temp) "
             + "em vez de alvos de destruturação ambíguos."
         )
+        if repair_feedback.get("error_code") == "ollama_output_token_limit":
+            system_prompt += (
+                "\\n\\nRECUPERAÇÃO DE LIMITE DE SAÍDA: a tentativa anterior foi truncada pelo orçamento "
+                "de tokens e seu JSON foi descartado. Gere agora uma implementação COMPLETA e compacta. "
+                "Minimize comentários, formatação e CSS redundantes; mantenha somente o necessário, "
+                "mas não retire funcionalidades, controles, validações ou estados exigidos. "
+                "Nunca encerre com reticências, placeholders ou código parcial."
+            )
     normalized_messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
     total_bytes = 0
     for item in messages:
