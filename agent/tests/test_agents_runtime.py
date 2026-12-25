@@ -1085,10 +1085,34 @@ class AgentWorkspaceTests(unittest.TestCase):
             workspace.install_predefined_agents()
             profiles = workspace.list_agents()["agents"]
             by_preset = {item["preset_id"]: item for item in profiles}
+            # Team execution must pin the Coordinator's model even when each role
+            # profile carries a different, unavailable model preference.
+            for preset_id in (
+                "pesquisador-tecnico",
+                "engenheiro-software",
+                "analista-hardware",
+                "auditor-qualidade-seguranca",
+            ):
+                profile = dict(by_preset[preset_id])
+                profile["model"] = "role-specific-unavailable:latest"
+                workspace._write_json(
+                    workspace._profile_path(profile["id"]),
+                    profile,
+                    agents_runtime.MAX_PROFILE_BYTES,
+                )
             planner_calls = []
             worker_inputs = []
+            generated_models = []
+            maximum_running_roles = 0
 
             def fake_generate(model, messages, **kwargs):
+                nonlocal maximum_running_roles
+                generated_models.append(model)
+                visible = workspace.list_team_sessions()["sessions"]
+                if visible:
+                    latest_session = workspace.get_team_session(visible[0]["id"])["session"]
+                    running_roles = sum(item.get("status") == "running" for item in latest_session.get("participants", []))
+                    maximum_running_roles = max(maximum_running_roles, running_roles)
                 system = messages[0]["content"]
                 latest = messages[-1]["content"]
                 if "Você é o Coordenador de uma equipe" in system:
@@ -1155,11 +1179,23 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["reviews"][0]["status"], "completed")
             self.assertIn("Síntese consolidada", session["final_output"])
             self.assertEqual(session["parallelism"]["effective"], 1)
+            self.assertEqual(session["parallelism"]["reason"], "single_shared_model_sequential_execution")
+            self.assertEqual(session["shared_model"], "qwen3:4b")
+            self.assertEqual(session["execution_mode"], "sequential")
+            self.assertEqual(session["model_execution"]["policy"], "single_shared_model_sequential_roles_v1")
+            self.assertEqual(session["model_execution"]["configured_roles"], 5)
+            self.assertEqual(session["model_execution"]["max_parallel_inferences"], 1)
+            self.assertEqual({item["model"] for item in session["participants"]}, {"qwen3:4b"})
+            self.assertEqual(session["reviews"][0]["model"], "qwen3:4b")
+            self.assertEqual(session["coordinator_model"], "qwen3:4b")
+            self.assertEqual(set(generated_models), {"qwen3:4b"})
+            self.assertGreater(len(generated_models), 1)
+            self.assertLessEqual(maximum_running_roles, 1)
             self.assertEqual(len(planner_calls), 1)
-            self.assertEqual(len(session["messages"]), 10)
+            self.assertEqual(len(session["messages"]), 11)
             self.assertEqual(
                 sum(item["stage"] == "execution_wave_started" for item in session["messages"]),
-                2,
+                3,
             )
             self.assertTrue(any(item["stage"] == "peer_review_started" for item in session["messages"]))
             self.assertTrue(any(item["stage"] == "synthesis_started" for item in session["messages"]))
