@@ -4,19 +4,22 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.45";
+  const MINIMUM_AGENT_VERSION = "0.31.86";
   const $ = id => document.getElementById(id);
   const state = {
     busy: false,
     ready: false,
     agentVersion: "",
     teamConversations: [],
+    historyCursor: null,
+    historyHasMore: false,
+    historyTotalCount: 0,
+    historyLoading: false,
     currentConversationId: "",
     currentConversation: null,
     activeConversationId: "",
     historyViewOpen: false,
     artifactUrls: [],
-    markdownRenderer: null,
     monitorPollTimer: null,
     pollingEnabled: false,
     pollingInFlight: false,
@@ -56,6 +59,10 @@
     agent_history_delete_api_unavailable: "O Agent local não reconhece a rota de exclusão do histórico. Atualize para a versão 0.31.45 e reinicie o serviço do IAlocal Agent.",
     agent_team_conversation_not_found: "Esta conversa não existe mais.",
     agent_team_conversation_limit_reached: "Esta conversa atingiu o limite de mensagens armazenadas.",
+    agent_team_conversation_storage_budget_exceeded: "O histórico desta conversa atingiu o limite seguro de armazenamento. Inicie uma nova conversa para continuar.",
+    agent_auto_model_capacity_unavailable: "Não foi possível medir a memória disponível para selecionar um modelo com segurança.",
+    agent_auto_model_exceeds_safe_memory_budget: "Nenhum modelo pronto cabe na memória disponível com a margem de segurança atual. Reduza o modelo/contexto ou libere memória.",
+    agent_team_migration_backup_too_large: "Os dados legados excedem o limite seguro do backup; nenhuma limpeza foi iniciada.",
     ollama_unavailable: "O Ollama não está respondendo. Inicie o runtime local e tente novamente.",
     agent_ollama_model_unavailable: "Nenhum modelo Ollama pronto foi encontrado. Instale ou inicie um modelo local.",
     agent_model_not_available: "O modelo local escolhido internamente não está disponível.",
@@ -198,44 +205,129 @@
     }[character]));
   }
 
-  function getTeamMarkdownRenderer() {
-    if (state.markdownRenderer) return state.markdownRenderer;
-    if (typeof window.markdownit !== "function") return null;
-    const parser = window.markdownit({
-      html: false,
-      breaks: true,
-      linkify: true,
-      typographer: false,
-      highlight: (code, language) => {
-        const name = String(language || "").trim().split(/\s+/)[0].toLowerCase();
-        if (name && window.hljs && window.hljs.getLanguage(name)) {
-          try { return window.hljs.highlight(code, { language: name, ignoreIllegals: true }).value; } catch {}
-        }
-        return escapeHtml(code);
+  function appendTeamInlineMarkdown(parent, text) {
+    const source = String(text || "");
+    const tokenPattern = /\[([^\]]+)\]\(([^)\s]+)\)|\x60([^\x60]+)\x60|\*\*([^*]+)\*\*|~~([^~]+)~~|\*([^*]+)\*/g;
+    let offset = 0;
+    let match;
+    while ((match = tokenPattern.exec(source)) !== null) {
+      if (match.index > offset) parent.append(document.createTextNode(source.slice(offset, match.index)));
+      let node = null;
+      if (match[1] !== undefined) {
+        try {
+          const url = new URL(match[2], window.location.href);
+          if (["http:", "https:", "mailto:"].includes(url.protocol)) {
+            node = document.createElement("a");
+            node.textContent = match[1];
+            node.href = url.href;
+            if (url.origin !== window.location.origin) {
+              node.target = "_blank";
+              node.rel = "noopener noreferrer";
+            }
+          }
+        } catch {}
+      } else if (match[3] !== undefined) {
+        node = document.createElement("code");
+        node.textContent = match[3];
+      } else if (match[4] !== undefined) {
+        node = document.createElement("strong");
+        node.textContent = match[4];
+      } else if (match[5] !== undefined) {
+        node = document.createElement("del");
+        node.textContent = match[5];
+      } else if (match[6] !== undefined) {
+        node = document.createElement("em");
+        node.textContent = match[6];
       }
-    });
-    parser.disable(["image"]);
-    const defaultLinkOpen = parser.renderer.rules.link_open ||
-      ((tokens, index, options, env, self) => self.renderToken(tokens, index, options));
-    parser.renderer.rules.link_open = (tokens, index, options, env, self) => {
-      tokens[index].attrSet("target", "_blank");
-      tokens[index].attrSet("rel", "noopener noreferrer");
-      return defaultLinkOpen(tokens, index, options, env, self);
-    };
-    state.markdownRenderer = parser;
-    return parser;
+      if (node) parent.append(node);
+      else parent.append(document.createTextNode(match[0]));
+      offset = match.index + match[0].length;
+    }
+    if (offset < source.length) parent.append(document.createTextNode(source.slice(offset)));
   }
 
   function renderTeamMarkdown(target, content) {
     if (!target) return;
-    const source = String(content ?? "");
-    const parser = getTeamMarkdownRenderer();
-    if (!parser) {
-      target.textContent = source;
-      return;
+    const lines = String(content ?? "").replace(/\r\n?/g, "\n").split("\n");
+    target.replaceChildren();
+    let index = 0;
+    while (index < lines.length) {
+      const line = lines[index];
+      if (!line.trim()) { index += 1; continue; }
+
+      const fence = line.match(/^\s*\x60{3}([A-Za-z0-9_+-]*)\s*$/);
+      if (fence) {
+        const codeLines = [];
+        index += 1;
+        while (index < lines.length && !/^\s*\x60{3}\s*$/.test(lines[index])) {
+          codeLines.push(lines[index]);
+          index += 1;
+        }
+        if (index < lines.length) index += 1;
+        const pre = document.createElement("pre");
+        const code = document.createElement("code");
+        if (fence[1]) code.className = "language-" + fence[1].slice(0, 32);
+        code.textContent = codeLines.join("\n");
+        pre.append(code);
+        target.append(pre);
+        continue;
+      }
+
+      const heading = line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+      if (heading) {
+        const element = document.createElement("h" + heading[1].length);
+        appendTeamInlineMarkdown(element, heading[2]);
+        target.append(element);
+        index += 1;
+        continue;
+      }
+
+      const unordered = line.match(/^\s*[-*+]\s+(.+)$/);
+      const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+      if (unordered || ordered) {
+        const list = document.createElement(ordered ? "ol" : "ul");
+        const itemPattern = ordered ? /^\s*\d+[.)]\s+(.+)$/ : /^\s*[-*+]\s+(.+)$/;
+        while (index < lines.length) {
+          const item = lines[index].match(itemPattern);
+          if (!item) break;
+          const li = document.createElement("li");
+          appendTeamInlineMarkdown(li, item[1]);
+          list.append(li);
+          index += 1;
+        }
+        target.append(list);
+        continue;
+      }
+
+      if (/^\s*>\s?/.test(line)) {
+        const quote = document.createElement("blockquote");
+        while (index < lines.length && /^\s*>\s?/.test(lines[index])) {
+          const paragraph = document.createElement("p");
+          appendTeamInlineMarkdown(paragraph, lines[index].replace(/^\s*>\s?/, ""));
+          quote.append(paragraph);
+          index += 1;
+        }
+        target.append(quote);
+        continue;
+      }
+
+      const paragraphLines = [];
+      while (index < lines.length && lines[index].trim()
+        && !/^\s*\x60{3}/.test(lines[index])
+        && !/^\s{0,3}#{1,6}\s+/.test(lines[index])
+        && !/^\s*[-*+]\s+/.test(lines[index])
+        && !/^\s*\d+[.)]\s+/.test(lines[index])
+        && !/^\s*>\s?/.test(lines[index])) {
+        paragraphLines.push(lines[index]);
+        index += 1;
+      }
+      const paragraph = document.createElement("p");
+      paragraphLines.forEach((part, partIndex) => {
+        if (partIndex) paragraph.append(document.createElement("br"));
+        appendTeamInlineMarkdown(paragraph, part);
+      });
+      target.append(paragraph);
     }
-    try { target.innerHTML = parser.render(source); }
-    catch { target.textContent = source; }
   }
 
   function teamSessionIsActive(status) {
@@ -1224,7 +1316,15 @@
     const count = $("agentTeamHistoryCount");
     if (count) count.textContent = String(ordered.length);
     const viewCount = $("agentTeamHistoryViewCount");
-    if (viewCount) viewCount.textContent = String(ordered.length);
+    const totalCount = state.historyTotalCount || ordered.length;
+    if (viewCount) viewCount.textContent = String(totalCount);
+    const moreButton = $("agentTeamHistoryLoadMore");
+    if (moreButton) {
+      moreButton.hidden = !state.historyHasMore;
+      moreButton.disabled = state.historyLoading || state.busy;
+      moreButton.textContent = state.historyLoading ? "Carregando…" : "Carregar mais conversas";
+    }
+    if (count) count.textContent = String(totalCount);
     const visible = ordered.filter(conversation => {
       const preview = String(conversation.last_user_message || conversation.last_message || "");
       return !query || (String(conversation.title || "") + " " + preview)
@@ -1372,10 +1472,25 @@
     }
   }
 
-  async function loadTeamHistory({ openLatest = false } = {}) {
+  async function loadTeamHistory({ openLatest = false, append = false } = {}) {
     try {
-      const data = await request("/v1/agents/team/conversations");
-      state.teamConversations = Array.isArray(data.conversations) ? data.conversations : [];
+      const base = "/v1/agents/team/conversations?limit=50";
+      const url = append && state.historyCursor
+        ? base + "&cursor=" + encodeURIComponent(state.historyCursor)
+        : base;
+      const data = await request(url);
+      const page = Array.isArray(data.conversations) ? data.conversations : [];
+      if (append) {
+        const byId = new Map(state.teamConversations.map(item => [String(item.id || ""), item]));
+        for (const item of page) byId.set(String(item.id || ""), item);
+        state.teamConversations = Array.from(byId.values());
+      } else {
+        state.teamConversations = page;
+      }
+      state.historyCursor = data.next_cursor || null;
+      state.historyHasMore = Boolean(data.has_more);
+      state.historyTotalCount = Number.isFinite(Number(data.total_count))
+        ? Number(data.total_count) : state.teamConversations.length;
       renderTeamHistory(state.teamConversations);
       const latest = state.teamConversations[0];
       // Resume automatically only an execution that is still running. A finished
@@ -1387,8 +1502,26 @@
         setNotice("O armazenamento principal está somente para leitura. As conversas e execuções da equipe estão sendo salvas automaticamente no armazenamento local do usuário.", "warn");
       }
     } catch (error) {
-      renderTeamHistory([]);
+      if (!append) {
+        state.teamConversations = [];
+        state.historyCursor = null;
+        state.historyHasMore = false;
+        state.historyTotalCount = 0;
+      }
+      renderTeamHistory(state.teamConversations);
       setNotice(error.message || errorMessage("agent_team_sessions_read_failed"), "warn");
+    }
+  }
+
+  async function loadMoreTeamHistory() {
+    if (!state.historyHasMore || state.historyLoading || state.busy) return;
+    state.historyLoading = true;
+    renderTeamHistory(state.teamConversations);
+    try {
+      await loadTeamHistory({ append: true });
+    } finally {
+      state.historyLoading = false;
+      renderTeamHistory(state.teamConversations);
     }
   }
 
@@ -1698,6 +1831,7 @@
       if (item) void openTeamConversation(item.dataset.teamConversationId);
     });
     $("agentTeamHistorySearch").addEventListener("input", () => renderTeamHistory(state.teamConversations));
+    $("agentTeamHistoryLoadMore")?.addEventListener("click", () => { void loadMoreTeamHistory(); });
     $("agentTeamNewConversation").addEventListener("click", startNewTeamConversation);
     $("agentTeamHistoryToggle").addEventListener("click", () => setHistoryView(true));
     $("agentTeamHistoryBack").addEventListener("click", () => setHistoryView(false));

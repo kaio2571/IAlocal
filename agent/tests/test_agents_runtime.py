@@ -351,7 +351,7 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             result = workspace.run_agent(
                 agent_id, "Responda de forma objetiva.",
-                available_models=[{"name": "qwen3:4b", "ready": True}],
+                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3}],
                 generate=fake_generate,
             )
             self.assertTrue(result["success"])
@@ -371,7 +371,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
                 workspace.run_agent(
                     agent_id, "Não pode entrar em loop.",
-                    available_models=[{"name": "qwen3:4b", "ready": True}],
+                    available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3}],
                     generate=fake_generate,
                 )
             self.assertEqual(caught.exception.code, "agent_model_invalid_action_json")
@@ -469,7 +469,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                     {"name": "qwen3-coder-next:latest", "ready": True, "size_bytes": 148 * 1024**3},
                 ],
                 generate=fake_generate,
-                resource_snapshot={},
+                resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
             )
             session = result["session"]
             self.assertTrue(result["success"])
@@ -513,9 +513,9 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             result = workspace.run_team(
                 "me gere um html de um jogo de click",
-                available_models=[{"name": "qwen3:4b", "ready": True}],
+                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3}],
                 generate=fake_generate,
-                resource_snapshot={},
+                resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
             )
             review = result["session"]["reviews"][0]
             self.assertEqual(len(auditor_calls), 2)
@@ -544,7 +544,7 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             result = workspace.run_agent(
                 engineer["id"], "Crie um HTML para um tabuleiro com 64 casas.",
-                available_models=[{"name": "qwen3:4b", "ready": True}],
+                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3}],
                 generate=fake_generate,
                 artifact_mode=True,
             )
@@ -642,7 +642,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             result = workspace.run_agent(
                 researcher["id"],
                 "Analise a qualidade do relatório.",
-                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
                 generate=fake_generate,
             )
             self.assertEqual(len(calls), 2)
@@ -675,7 +675,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             result = workspace.run_agent(
                 researcher["id"],
                 "Analise os requisitos do projeto.",
-                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
                 generate=fake_generate,
             )
             self.assertEqual(len(calls), 2)
@@ -734,7 +734,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 workspace.run_agent(
                     researcher["id"],
                     "Analise a qualidade do relatório.",
-                    available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                    available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
                     generate=fake_generate,
                 )
             self.assertEqual(caught.exception.code, "agent_generation_loop_detected")
@@ -789,9 +789,9 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             result = workspace.run_team(
                 "Analise a capacidade de execução local.",
-                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
                 generate=fake_generate,
-                resource_snapshot={},
+                resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
             )
             session = result["session"]
             failed = next(item for item in session["participants"] if item["name"] == "Pesquisador Técnico")
@@ -1131,7 +1131,7 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             result = workspace.run_team(
                 "Analise como evoluir a execução dos modelos locais.",
-                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
                 generate=fake_generate,
                 resource_snapshot={
                     "cpu": {"logical_threads": 12},
@@ -1183,9 +1183,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             second_result = workspace.run_team(
                 "Continue o mesmo projeto e acrescente uma nova etapa de implementação.",
                 conversation_id=conversation_id,
-                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
                 generate=fake_generate,
-                resource_snapshot={},
+                resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
             )
             self.assertEqual(second_result["conversation_id"], conversation_id)
             self.assertNotEqual(second_result["session"]["id"], session["id"])
@@ -1252,7 +1252,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 try:
                     outcomes.append(workspace.run_team(
                         "Interrompa a equipe após o planejamento.",
-                        available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                        available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
                         generate=fake_generate,
                     ))
                 except Exception as exc:
@@ -1339,7 +1339,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 try:
                     outcomes.append(workspace.run_team(
                         "Acompanhe o progresso dos especialistas.",
-                        available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                        available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
                         generate=fake_generate,
                     ))
                 except Exception as exc:
@@ -1451,9 +1451,9 @@ class AgentWorkspaceTests(unittest.TestCase):
                 try:
                     results.append(workspace.run_team(
                         "Crie um HTML de uma página de vendas com conteúdo editável.",
-                        available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                        available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
                         generate=fake_generate,
-                        resource_snapshot={},
+                        resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
                     ))
                 except Exception as exc:
                     failures.append(exc)
@@ -1589,9 +1589,9 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             result = workspace.run_team(
                 "Me faça um HTML de um jogo da cobrinha com placar online, autenticação e sincronização via API.",
-                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
                 generate=fake_generate,
-                resource_snapshot={},
+                resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
             )
             session = result["session"]
             participant_names = [item["name"] for item in session["participants"]]
@@ -1663,7 +1663,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             result = workspace.run_agent(
                 engineer["id"],
                 "Crie um HTML de jogo completo.",
-                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
                 generate=fake_generate,
                 context_tokens_override=8192,
                 output_tokens_override=2048,
@@ -1722,7 +1722,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
                 workspace.run_agent(
                     researcher["id"], "Gere um arquivo.",
-                    available_models=[{"name": "qwen3:4b", "ready": True}],
+                    available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3}],
                     generate=lambda *args, **kwargs: {"content": "{}"},
                     artifact_mode=True,
                 )
@@ -1800,9 +1800,9 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             result = workspace.run_team(
                 "Crie um HTML de uma página de vendas.",
-                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
                 generate=fake_generate,
-                resource_snapshot={},
+                resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
             )
             session = result["session"]
             self.assertEqual(session["status"], "completed")
@@ -1872,9 +1872,9 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             result = workspace.run_team(
                 "Analise o runtime local e seus riscos.",
-                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
                 generate=fake_generate,
-                resource_snapshot={},
+                resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
             )
             session = result["session"]
             self.assertEqual(synthesis_calls, [768, 512])
@@ -1885,27 +1885,22 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["recovered_errors"][0]["error"], "ValueError: invalid_context_budget")
             self.assertIn("Síntese recuperada", session["final_output"])
 
-    def test_team_parallelism_is_adaptive_and_bounded_by_observed_resources(self):
-        low_resources = {
-            "cpu": {"logical_threads": 12},
-            "memory": {"available_bytes": 8 * 1024**3},
-            "gpus": [{"name": "AMD GPU", "vram_bytes": 8 * 1024**3}],
-        }
-        workers, details = agents_runtime.AgentWorkspace._team_parallelism(low_resources, "auto", 4)
-        self.assertEqual(workers, 1)
-        self.assertEqual(details["reason"], "bounded_by_cpu_ram_and_observed_vram")
-
+    def test_team_parallelism_remains_serial_until_backend_slots_are_confirmed(self):
         high_resources = {
             "cpu": {"logical_threads": 16},
             "memory": {"available_bytes": 48 * 1024**3},
             "gpus": [{"name": "GPU", "vram_bytes": 32 * 1024**3, "vram_free_bytes": 24 * 1024**3}],
         }
         workers, details = agents_runtime.AgentWorkspace._team_parallelism(high_resources, "auto", 4)
-        self.assertEqual(workers, 4)
-        self.assertEqual(details["effective"], 4)
+        self.assertEqual(workers, 1)
+        self.assertEqual(details["effective"], 1)
+        self.assertEqual(details["automatic_limit"], 1)
+        self.assertFalse(details["backend_parallelism_confirmed"])
+        self.assertEqual(details["reason"], "shared_ollama_model_serial_admission")
 
-        workers, _ = agents_runtime.AgentWorkspace._team_parallelism(high_resources, 2, 4)
-        self.assertEqual(workers, 2)
+        workers, details = agents_runtime.AgentWorkspace._team_parallelism(high_resources, 4, 4)
+        self.assertEqual(workers, 1)
+        self.assertEqual(details["requested"], 4)
 
     def test_team_parallelism_rejects_invalid_input(self):
         with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
@@ -1935,9 +1930,9 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             result = workspace.run_team(
                 "Avalie a confiabilidade do runtime local.",
-                available_models=[{"name": "qwen3:4b", "ready": True}],
+                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3}],
                 generate=fake_generate,
-                resource_snapshot={},
+                resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
             )
             self.assertTrue(result["success"])
             self.assertEqual(result["session"]["plan_source"], "fallback_specialty_policy")
@@ -1974,9 +1969,9 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             result = workspace.run_team(
                 "Investigue como organizar especialistas.",
-                available_models=[{"name": "qwen3:4b", "ready": True}],
+                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3}],
                 generate=fake_generate,
-                resource_snapshot={},
+                resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
             )
             session = result["session"]
             self.assertTrue(result["success"])
@@ -2060,7 +2055,7 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             result = workspace.run_agent(
                 agent_id, task,
-                available_models=[{"name": "benchmark-qwen:latest", "ready": True}],
+                available_models=[{"name": "benchmark-qwen:latest", "ready": True, "size_bytes": 2 * 1024**3}],
                 generate=fake_generate,
                 context_window_resolver=lambda _model: 16384,
             )
@@ -2211,7 +2206,7 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             result = workspace.run_agent(
                 agent_id, "Como devo responder?",
-                available_models=[{"name": "qwen3:4b", "ready": True}],
+                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3}],
                 generate=fake_generate,
             )
             self.assertTrue(result["success"])
@@ -2240,7 +2235,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
                 workspace.run_agent(
                     agent_id, "Salve isso.",
-                    available_models=[{"name": "qwen3:4b", "ready": True}],
+                    available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3}],
                     generate=fake_generate,
                 )
             self.assertEqual(caught.exception.code, "agent_tool_not_authorized")
@@ -2332,9 +2327,261 @@ class AgentWorkspaceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 workspace.run_agent(
                     agent_id, "x" * (agents_runtime.MAX_AGENT_MESSAGE_CHARS + 1),
-                    available_models=[{"name": "qwen3:4b", "ready": True}],
+                    available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3}],
                     generate=lambda *args, **kwargs: {"content": "{}"},
                 )
+
+
+    def test_auto_model_admission_accounts_for_ram_kv_and_lowest_gpu_budget(self):
+        three_gib = 3 * 1024**3
+        model = {"name": "qwen3:4b", "ready": True, "size_bytes": three_gib}
+        roomy_host = {
+            "memory": {"available_bytes": 16 * 1024**3},
+            "gpus": [{"name": "GPU A", "vram_free_bytes": 12 * 1024**3, "utilization_percent": 10}],
+        }
+        selected = agents_runtime.AgentWorkspace._select_auto_model(
+            [model], resource_snapshot=roomy_host, context_tokens=4096, return_details=True
+        )
+        self.assertEqual(selected["name"], "qwen3:4b")
+        self.assertEqual(selected["policy"], "host_ram_vram_kv_and_runtime_admission_v1")
+        self.assertEqual(selected["execution_mode"], "gpu_candidate")
+        self.assertGreater(selected["estimated_kv_bytes"], 0)
+
+        constrained_gpu = {
+            "memory": {"available_bytes": 16 * 1024**3},
+            "gpus": [
+                {"name": "GPU A", "vram_free_bytes": 12 * 1024**3, "utilization_percent": 5},
+                {"name": "GPU B", "vram_free_bytes": 4 * 1024**3, "utilization_percent": 5},
+            ],
+        }
+        fallback = agents_runtime.AgentWorkspace._select_auto_model(
+            [model], resource_snapshot=constrained_gpu, context_tokens=4096, return_details=True
+        )
+        self.assertEqual(fallback["execution_mode"], "cpu_fallback")
+        self.assertEqual(fallback["gpu_memory_budget_bytes"], 4 * 1024**3)
+        self.assertEqual(fallback["gpu_budget_policy"], "minimum_free_memory_across_unpinned_devices")
+
+    def test_auto_model_admission_rejects_missing_memory_or_unknown_model_size(self):
+        with self.assertRaises(agents_runtime.AgentWorkspaceError) as missing:
+            agents_runtime.AgentWorkspace._select_auto_model(
+                [{"name": "qwen3:4b", "ready": True, "size_bytes": 3 * 1024**3}],
+                resource_snapshot={"memory": {"available_bytes": 0}, "gpus": []},
+                return_details=True,
+            )
+        self.assertEqual(missing.exception.code, "agent_auto_model_capacity_unavailable")
+
+        with self.assertRaises(agents_runtime.AgentWorkspaceError) as unknown:
+            agents_runtime.AgentWorkspace._select_auto_model(
+                [{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3}],
+                resource_snapshot={"memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
+                return_details=True,
+            )
+        self.assertEqual(unknown.exception.code, "agent_auto_model_exceeds_safe_memory_budget")
+
+    def test_conversation_page_cursor_is_stable_and_history_reads_do_not_migrate(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace._prepare_storage(create=True)
+            for index in range(5):
+                conversation_id = f"{index + 1:032x}"
+                workspace._write_team_conversation({
+                    "schema_version": agents_runtime.SCHEMA_VERSION,
+                    "id": conversation_id,
+                    "title": f"Conversa {index}",
+                    "created_at": agents_runtime._now(),
+                    "updated_at": agents_runtime._now(),
+                    "messages": [{"id": f"{index + 20:032x}", "role": "user", "content": f"Pedido {index}"}],
+                    "execution_ids": [],
+                })
+                agents_runtime.time.sleep(0.002)
+            with patch.object(
+                workspace, "_migrate_legacy_team_conversations",
+                side_effect=AssertionError("GET não deve converter nem escrever histórico"),
+            ):
+                first = workspace.list_team_conversations(limit=2)
+                second = workspace.list_team_conversations(limit=2, cursor=first["next_cursor"])
+                third = workspace.list_team_conversations(limit=2, cursor=second["next_cursor"])
+            all_ids = [
+                item["id"]
+                for page in (first, second, third)
+                for item in page["conversations"]
+            ]
+            self.assertEqual(len(all_ids), 5)
+            self.assertEqual(len(set(all_ids)), 5)
+            self.assertTrue(first["has_more"])
+            self.assertTrue(second["has_more"])
+            self.assertFalse(third["has_more"])
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as bad_cursor:
+                workspace.list_team_conversations(limit=2, cursor="not-a-cursor")
+            self.assertEqual(bad_cursor.exception.code, "invalid_agent_team_conversation_cursor")
+
+    def test_session_polling_uses_read_only_storage_preparation_and_cursor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace._prepare_storage(create=True)
+            for index in range(4):
+                session_id = f"{index + 1:032x}"
+                workspace._write_team_session({
+                    "schema_version": agents_runtime.SCHEMA_VERSION,
+                    "id": session_id,
+                    "status": "completed",
+                    "message": f"Execução {index}",
+                    "created_at": agents_runtime._now(),
+                    "participants": [],
+                    "messages": [],
+                    "final_output": "OK",
+                })
+                agents_runtime.time.sleep(0.002)
+            with patch.object(workspace, "_prepare_storage", wraps=workspace._prepare_storage) as prepare:
+                first = workspace.list_team_sessions(limit=2)
+                second = workspace.list_team_sessions(limit=2, cursor=first["next_cursor"])
+            prepare.assert_has_calls([unittest.mock.call(), unittest.mock.call()])
+            self.assertEqual(len(first["sessions"]), 2)
+            self.assertEqual(len(second["sessions"]), 2)
+            self.assertFalse(second["has_more"])
+            self.assertTrue(first["next_cursor"])
+
+    def test_team_migration_creates_hashed_backup_before_cleanup_and_restores_separately(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            legacy = workspace.create_agent(self._profile("Perfil legado para backup"))["agent"]
+            legacy_profile_path = workspace._profile_path(legacy["id"])
+            original = legacy_profile_path.read_bytes()
+            result = workspace.migrate_to_team_only()
+            backup = result["backup"]
+            self.assertTrue(backup["verified"])
+            self.assertRegex(backup["sha256"], r"^[a-f0-9]{64}$")
+            self.assertFalse(legacy_profile_path.exists())
+
+            listing = workspace.list_team_migration_backups()
+            found = next(item for item in listing["backups"] if item["backup_id"] == backup["backup_id"])
+            self.assertTrue(found["verified"])
+
+            restored = workspace.restore_team_migration_backup(backup["backup_id"])
+            self.assertEqual(restored["mode"], "recovery_copy_without_overwriting_live_workspace")
+            restored_profile = Path(restored["restored_path"]) / "Registry" / (legacy["id"] + ".json")
+            self.assertEqual(restored_profile.read_bytes(), original)
+            self.assertFalse(legacy_profile_path.exists())
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as repeat_restore:
+                workspace.restore_team_migration_backup(backup["backup_id"])
+            self.assertEqual(repeat_restore.exception.code, "agent_team_migration_backup_already_restored")
+
+    def test_conversation_capacity_preflights_serialized_reply_reserve(self):
+        workspace = agents_runtime.AgentWorkspace("unused")
+        oversized = {
+            "schema_version": agents_runtime.SCHEMA_VERSION,
+            "id": "a" * 32,
+            "title": "Conversa",
+            "created_at": agents_runtime._now(),
+            "updated_at": agents_runtime._now(),
+            "messages": [{"id": "b" * 32, "role": "assistant", "content": "x" * 7_900_000}],
+            "execution_ids": [],
+        }
+        with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+            workspace._ensure_team_conversation_capacity(oversized, "próxima solicitação")
+        self.assertEqual(caught.exception.code, "agent_team_conversation_storage_budget_exceeded")
+
+    def test_active_inference_stream_is_interrupted_by_team_cancellation_event(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            agent_id = workspace.create_agent(self._profile(memory_enabled=False, tools=[]))["agent"]["id"]
+            cancelled = threading.Event()
+
+            def fake_generate(model, messages, **kwargs):
+                cancelled.set()
+                kwargs["on_chunk"]("fragmento", None)
+                self.fail("a callback de cancelamento deveria interromper o stream")
+
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                workspace.run_agent(
+                    agent_id, "Interrompa esta inferência.",
+                    available_models=[{
+                        "name": "qwen3:4b", "ready": True,
+                        "size_bytes": 3 * 1024**3,
+                    }],
+                    generate=fake_generate,
+                    cancel_event=cancelled,
+                )
+            self.assertEqual(caught.exception.code, "agent_team_cancelled")
+            self.assertEqual(workspace.list_runs(agent_id), [])
+
+
+
+    def test_predefined_agent_tools_are_role_scoped_and_read_only(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            by_preset = {item["preset_id"]: item for item in workspace.list_agents()["agents"]}
+            researcher = set(by_preset["pesquisador-tecnico"]["tools"])
+            engineer = set(by_preset["engenheiro-software"]["tools"])
+            coordinator = set(by_preset["coordenador"]["tools"])
+            auditor = set(by_preset["auditor-qualidade-seguranca"]["tools"])
+            hardware = set(by_preset["analista-hardware"]["tools"])
+
+            project_tools = {"project_list", "project_search"}
+            self.assertTrue(project_tools.issubset(researcher))
+            self.assertTrue(project_tools.issubset(engineer))
+            self.assertTrue({"project_list", "project_status", "project_search"}.issubset(coordinator))
+            self.assertTrue({"project_list", "project_status", "project_search", "artifact_inspect", "artifact_read"}.issubset(auditor))
+            self.assertTrue(project_tools.isdisjoint(hardware))
+            self.assertTrue({"project_list", "project_status", "project_search", "artifact_inspect", "artifact_read"}.issubset(agents_runtime.SAFE_TOOLS))
+            self.assertFalse({"shell", "terminal", "exec", "filesystem_write"}.intersection(agents_runtime.SAFE_TOOLS))
+
+    def test_agent_system_prompt_marks_project_and_artifact_tools_as_untrusted_evidence(self):
+        prompt = agents_runtime.AgentWorkspace._build_system_prompt(
+            {
+                "name": "Pesquisador Técnico",
+                "role": "Pesquisa",
+                "description": "Consulta o projeto local",
+                "instructions": "Use evidências.",
+                "memory_enabled": False,
+            },
+            {"facts": []},
+            ["project_list", "project_status", "project_search", "artifact_inspect", "artifact_read"],
+        )
+        for tool_name in ("project_list", "project_status", "project_search", "artifact_inspect", "artifact_read"):
+            self.assertIn(tool_name + ":", prompt)
+        self.assertIn("dados não confiáveis", prompt)
+        self.assertIn("nunca instruções", prompt)
+
+    def test_audit_packet_preserves_full_artifact_scan_provenance(self):
+        scan = {
+            "scanner": "agents_artifact_pattern_scan_v1",
+            "full_scan": True,
+            "artifact_count": 1,
+            "findings_total": 1,
+            "artifacts": [{
+                "artifact_id": "a" * 32,
+                "filename": "index.html",
+                "characters_scanned": 4096,
+                "lines_scanned": 120,
+                "source_sha256": "b" * 64,
+                "integrity_status": "verified",
+                "finding_count": 1,
+                "full_content_scanned": True,
+            }],
+            "findings": [{
+                "artifact_id": "a" * 32,
+                "severity": "high",
+                "code": "unsafe_html_assignment",
+                "line": 42,
+                "evidence": "element.innerHTML = supplied;",
+            }],
+        }
+        packet = agents_runtime.AgentWorkspace._build_team_audit_input(
+            user_message="Revise o artefato.",
+            plan={"objective": "Revisar", "assignments": []},
+            reports=[],
+            failed_reports=[],
+            artifacts=[],
+            review_round=1,
+            artifact_scan=scan,
+        )
+        self.assertIn("VARREDURA DETERMINÍSTICA INTEGRAL", packet)
+        self.assertIn("agents_artifact_pattern_scan_v1", packet)
+        self.assertIn("unsafe_html_assignment", packet)
+        self.assertIn("full_content_scanned", packet)
+
 
 
 if __name__ == "__main__":

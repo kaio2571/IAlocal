@@ -63,7 +63,11 @@ assert.match(styles, /\.agents-chat-panel/);
 assert.match(styles, /\.agents-chat-monitor/);
 assert.match(styles, /\.agents-chat-composer/);
 assert.match(page, /agents-chat-workspace-0\.6\.7/);
-assert.ok(page.includes("team-chat-workspace-0.14.0"));
+assert.ok(page.includes("team-chat-workspace-0.15.0"));
+assert.match(page, /Content-Security-Policy/);
+assert.doesNotMatch(page, /cdn\.jsdelivr\.net|markdown-it@|highlight\.min\.js/);
+assert.match(runtime, /function appendTeamInlineMarkdown\(/);
+assert.doesNotMatch(runtime, /window\.markdownit|window\.hljs|target\.innerHTML/);
 assert.match(styles, /\.agents-team-attachment/);
 assert.match(styles, /\.agents-team-artifact-download/);
 assert.match(runtime, /workbench\.classList\.toggle\("has-team-progress", shouldShow\)/);
@@ -72,8 +76,8 @@ assert.match(runtime, /emptyState\.hidden = true;/);
 assert.match(runtime, /chatPanel\.hidden = state\.historyViewOpen;/);
 assert.match(styles, /agents-chat-workbench\.has-team-progress/);
 assert.match(responsiveStyles, /grid-template-areas: "conversation monitor"/);
-assert.match(responsiveStyles, /grid-template-columns: minmax\(0, 1\.08fr\) minmax\(320px, \.92fr\)/);
-assert.match(responsiveStyles, /The team dock is conditional/);
+assert.match(responsiveStyles, /grid-template-columns: minmax\(0, 1fr\) minmax\(280px, clamp\(280px, 24vw, 360px\)\)/);
+assert.match(responsiveStyles, /Unified Agents layout contract/);
 assert.match(responsiveStyles, /\.agents-team-monitor-dock/);
 
 assert.match(page, /id="agentTeamProgressList"/);
@@ -104,7 +108,7 @@ assert.ok(timeline > dialog && (timeline < page.indexOf("</dialog>", dialog)),
 assert.ok(timeline < resultStart || timeline > resultEnd,
   "technical timeline must not occupy the final chat result");
 
-assert.match(page, /markdown-it@14\.3\.3/);
+assert.doesNotMatch(page, /markdown-it|highlight\.min\.js|cdn\.jsdelivr\.net/);
 assert.match(runtime, /function pollTeamMonitor\(\)/);
 assert.match(runtime, /function renderTeamProgress\(session\)/);
 assert.match(runtime, /function renderTeamMarkdown\(target, content\)/);

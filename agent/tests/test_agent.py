@@ -2536,6 +2536,8 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(run_team.call_args.args[0], "Analise o estado do projeto.")
         self.assertEqual(args["max_parallel"], "auto")
         self.assertEqual(args["resource_snapshot"], hardware["hardware"])
+        self.assertTrue(callable(args["resource_snapshot_provider"]))
+        self.assertEqual(args["resource_snapshot_provider"](), hardware)
         self.assertIn("qwen3:4b", [item["name"] for item in args["available_models"]])
 
     def test_team_run_route_rejects_manual_parallelism_and_unrecognized_fields(self):
@@ -2635,7 +2637,7 @@ class HttpSecurityTests(unittest.TestCase):
             "success": True,
             "session_id": session_id,
             "status": "cancelling",
-            "mode": "cooperative",
+            "mode": "stream_interrupt_requested",
         }
         headers = {
             "Host": f"{agent.HOST}:{self.port}",
@@ -5470,6 +5472,86 @@ class ArchitectureResolverAgentIntegrationTests(unittest.TestCase):
         self.assertEqual(result["architecture_profile"]["architecture_family"], "dense_transformer")
         self.assertEqual(result["execution_path"]["selected_backend"], "llama.cpp")
         self.assertEqual(result["execution_path"]["status"], "selected")
+
+
+    def test_team_conversation_list_route_passes_cursor_and_rejects_unknown_query(self):
+        headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }
+        expected = {
+            "conversations": [{"id": "a" * 32}],
+            "count": 1,
+            "total_count": 21,
+            "limit": 10,
+            "has_more": True,
+            "next_cursor": "opaque-cursor",
+        }
+        with (
+            mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": "/tmp/ialocal-team-page-test"}),
+            mock.patch.object(
+                agent.agents_runtime.AgentWorkspace,
+                "list_team_conversations",
+                return_value=expected,
+            ) as listing,
+        ):
+            status, _, body = self.request(
+                "GET", "/v1/agents/team/conversations?limit=10&cursor=opaque-cursor", headers
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), expected)
+            listing.assert_called_once_with(limit=10, cursor="opaque-cursor")
+
+            status, _, body = self.request(
+                "GET", "/v1/agents/team/conversations?limit=10&offset=20", headers
+            )
+            self.assertEqual(status, 400)
+            self.assertEqual(json.loads(body)["error"], "invalid_agent_team_conversation_query")
+
+    def test_team_backup_list_and_restore_routes_are_allowlisted(self):
+        backup_id = "team-only-20261225T151200Z-" + ("a" * 12)
+        headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }
+        expected_list = {"backups": [{"backup_id": backup_id, "verified": True}], "count": 1}
+        expected_restore = {
+            "success": True,
+            "backup_id": backup_id,
+            "restored_path": "/tmp/recovery/Agents",
+            "file_count": 4,
+            "uncompressed_bytes": 100,
+            "sha256": "b" * 64,
+            "mode": "recovery_copy_without_overwriting_live_workspace",
+        }
+        route = f"/v1/agents/team/backups/{backup_id}/restore"
+        with (
+            mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": "/tmp/ialocal-team-backup-test"}),
+            mock.patch.object(
+                agent.agents_runtime.AgentWorkspace,
+                "list_team_migration_backups",
+                return_value=expected_list,
+            ) as list_backups,
+            mock.patch.object(
+                agent.agents_runtime.AgentWorkspace,
+                "restore_team_migration_backup",
+                return_value=expected_restore,
+            ) as restore,
+        ):
+            status, _, body = self.request("GET", "/v1/agents/team/backups", headers)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), expected_list)
+            list_backups.assert_called_once()
+
+            status, _, body = self.request("POST", route, headers, {})
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), expected_restore)
+            restore.assert_called_once_with(backup_id)
+        self.assertTrue(agent._post_route_allowed(route))
+        self.assertFalse(agent._post_route_allowed("/v1/agents/team/backups/" + backup_id + "/restore/extra"))
+
 
 
 if __name__ == "__main__":

@@ -31,7 +31,9 @@ assert.ok(workspace.includes("recovered_after_restart"));
 assert.ok(workspace.includes('"conversation_id": item.get("conversation_id")'));
 assert.ok(runtime.includes("state.activeConversationId = String(session.conversation_id)"));
 assert.ok(runtime.includes('item.disabled = state.busy && item.dataset.deleteTeamConversationId === state.activeConversationId'));
-assert.ok(page.includes("team-chat-workspace-0.14.0"));
+assert.ok(page.includes("team-chat-workspace-0.15.0"));
+assert.ok(page.includes("agents-responsive-1.16.0"));
+assert.ok(page.includes('id="agentTeamHistoryLoadMore"'));
 assert.ok(page.includes("agents-responsive-1.15.0"));
 
 assert.match(runtime, /MINIMUM_AGENT_VERSION = "[0-9]+\.[0-9]+\.[0-9]+"/);
@@ -82,10 +84,10 @@ assert.ok(page.includes('class="chat-runtime-dock agents-team-monitor-dock agent
 assert.ok(page.includes('id="agentTeamProgressEmpty"'), "the dock must retain its accessible fallback placeholder");
 assert.ok(styles.includes('grid-template-areas: "conversation monitor"'), "desktop Agents must mirror the two-track Chat workbench when monitoring a session");
 assert.ok(/grid-template-areas:\s*"conversation"\s*"monitor";/.test(styles), "compact layouts must stack the team monitor below the chat");
-assert.ok(styles.includes("grid-template-columns: minmax(0, 1.08fr) minmax(320px, .92fr);"), "desktop Agents must reuse the Chat column proportions");
+assert.ok(styles.includes("grid-template-columns: minmax(0, 1fr) minmax(280px, clamp(280px, 24vw, 360px));"), "desktop Agents must use the consolidated two-column contract");
 assert.ok(styles.includes(".agents-team-monitor-dock"), "the team monitor must be styled as a Chat right dock");
-assert.ok(styles.includes("height: 50dvh;"), "the active team monitor must occupy half the viewport height");
-assert.ok(styles.includes("max-height: 50dvh;"), "the team monitor must not be shrunk by the floating resource dock");
+assert.ok(styles.includes("height: min(68dvh, 760px);"), "the active team monitor must have a viewport-bounded desktop height");
+assert.ok(styles.includes("max-height: calc(100dvh - 120px);"), "the team monitor must remain inside the visible viewport");
 assert.ok(resourceRuntime.includes("--agents-resource-monitor-max-height"), "the floating monitor must receive the remaining vertical lane");
 assert.ok(resourceRuntime.includes("--agents-resource-monitor-width"), "the floating monitor must fit the available team monitor lane width");
 assert.ok(appStyles.includes(".resource-monitor-dock[data-placement=\"side\"][data-agents-progress=\"true\"]"), "the floating monitor must not spill into the conversation column");
@@ -93,6 +95,8 @@ assert.ok(resourceRuntime.includes("window.innerHeight-railRect.bottom-18-16"), 
 assert.ok(!resourceRuntime.includes("setProperty(\"--agents-resource-monitor-rail-max-height\""), "the resource dock must not reduce the team monitor height");
 assert.ok(appStyles.includes(".resource-monitor-dock[data-agents-progress=\"true\"].is-expanded"), "the floating monitor must scroll inside its available lane");
 assert.ok(styles.includes("#ialocalResourceMonitor.is-expanded #resourceMonitorToggle"), "the expanded monitor close control must remain above its content");
+assert.ok(styles.includes("Unified Agents layout contract"), "legacy duplicate grid rules must be replaced by one layout contract");
+assert.ok(runtime.includes("historyCursor") && runtime.includes("loadMoreTeamHistory"), "history should load cursor pages instead of truncating at the first page");
 assert.ok(styles.includes(".agents-chat-workbench:not(.has-team-progress)"), "idle Agents must use the full conversation width");
 assert.ok(styles.includes("width: calc(100% - 48px);"), "Agents must share the Chat content width contract");
 assert.ok(runtime.includes("function setTeamMonitorVisible(visible)"), "team monitor visibility must be controlled by session state");

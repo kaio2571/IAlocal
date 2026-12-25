@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Agentes locais especializados, conversa colaborativa e coordenação de tarefas no IAlocal.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:* http://localhost:*; frame-src 'self' blob: data:; media-src 'self' blob: data:; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests">
 <title>IAlocal — Agentes</title>
 <link rel="stylesheet" href="../assets/app.css?v=agents-chat-workspace-0.6.7&resourceMonitor=1.0.2&sidebarBrand=geometric-logo-centered-0.3.0&chatRuntimePreview=0.1.1&chatCodeCards=0.1.1">
-<link rel="stylesheet" href="../assets/agents-responsive.css?v=agents-responsive-1.15.0">
+<link rel="stylesheet" href="../assets/agents-responsive.css?v=agents-responsive-1.16.0">
 </head>
 <body data-page="agents">
 <div class="app-shell">
@@ -121,6 +122,7 @@
         </div>
         <p id="agentTeamHistoryNotice" class="agents-team-history-notice" role="status" aria-live="polite" hidden></p>
         <div id="agentTeamHistory" class="chat-history-list" aria-live="polite"></div>
+        <button id="agentTeamHistoryLoadMore" class="text-button agents-team-history-load-more" type="button" hidden>Carregar mais conversas</button>
       </section>
     </div>
 
@@ -172,9 +174,7 @@
 </main>
 </div>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/markdown-it@14.3.3/dist/markdown-it.min.js" defer></script>
-<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" defer></script>
-<script src="../assets/agents-runtime.js?v=team-chat-workspace-0.14.0" defer></script>
+<script src="../assets/agents-runtime.js?v=team-chat-workspace-0.15.0" defer></script>
 <script src="../assets/app.js?v=nanbeige43-catalog-0.1.0&resourceMonitor=1.0.0&modelCatalog=ollama-code-text-0.1.0&rustingStrataChat=0.1.6&chatMarkdownPreview=0.1.2&chatGeneratedLibrary=0.1.0&chatLucideFileActions=0.1.0&chatModelLifecycle=0.1.0&developmentAgentPack=0.3.0&artifactGateDiagnostics=0.2.0" defer></script>
 </body>
 </html>

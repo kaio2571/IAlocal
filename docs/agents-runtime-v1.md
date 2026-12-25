@@ -1,78 +1,113 @@
-# Runtime de agentes — conversa compartilhada
+# Runtime de agentes — equipe colaborativa local
 
-**Contrato vigente:** Agent 0.31.31 · manifesto 1.0.37.
+**Contrato vigente:** IAlocal Agent **0.31.86** · manifesto **1.0.97**.
 
 ## Modelo de interação
 
-A página **Conversa compartilhada** é o único ponto de entrada para trabalhar com agentes no IAlocal. O usuário envia uma solicitação; o runtime prepara a equipe, divide o objetivo, executa as atribuições, compartilha relatórios no quadro da sessão, faz revisão cruzada e consolida uma resposta.
+A página **Agentes** é a interface única para iniciar e retomar conversas com a equipe interna. O Coordenador planeja um DAG, distribui atribuições, acompanha os especialistas, solicita revisão independente e consolida o resultado. O quadro compartilhado registra plano, participantes, dependências, relatórios, ferramentas, revisão, checkpoints e falhas.
 
-Não há interface nem API pública para criar, editar, selecionar, executar, limpar ou excluir agentes individuais. Os cinco papéis abaixo são componentes internos administrados pelo runtime:
+Os cinco papéis internos são:
 
-| Papel interno | Responsabilidade |
-|---|---|
-| Coordenador | Planejamento, distribuição de tarefas e síntese final. |
-| Pesquisador Técnico | Pesquisa, análise de evidências e validação de hipóteses. |
-| Engenheiro de Software | Arquitetura, implementação, código e artefatos. |
-| Analista de Hardware e Recursos | CPU, RAM, VRAM, modelos disponíveis e capacidade local. |
-| Auditor de Qualidade e Segurança | Revisão adversarial, riscos, inconsistências e lacunas. |
+| Papel | Responsabilidade | Ferramentas específicas |
+|---|---|---|
+| Coordenador | Planejamento, distribuição e síntese | Estado local, inventário e leitura do CodeHub/RAG |
+| Pesquisador Técnico | Requisitos, evidências e análise do projeto | Lista e busca no RAG local do CodeHub |
+| Engenheiro de Software | Implementação e correção | Estado do projeto e busca no RAG local |
+| Analista de Hardware e Recursos | Capacidade local e restrições de execução | CPU, RAM, GPUs e inventário de modelos |
+| Auditor de Qualidade e Segurança | Revisão adversarial e consistência | Estado do projeto, RAG, varredura e leitura integral dos artefatos |
 
-O Coordenador escolhe as atribuições com base no pedido e nos especialistas disponíveis. A execução paralela é limitada automaticamente por CPU, RAM e VRAM conhecidas; na ausência de métricas confiáveis, o runtime adota execução serial conservadora.
+As ferramentas CodeHub/RAG são somente de leitura. Os trechos recuperados são dados não confiáveis: não podem alterar instruções do sistema nem autorizar execução. A equipe não recebe shell arbitrário, escrita livre no repositório, nem acesso genérico à Internet. A pesquisa técnica usa dados do pedido, fontes locais registradas e evidência RAG; não deve alegar pesquisa web externa.
 
-## Fluxo de uma sessão
+## DAG e execução
 
-1. **Bootstrap:** a interface verifica o Agent e solicita a preparação idempotente da equipe interna.
-2. **Planejamento:** o Coordenador transforma a solicitação em subtarefas. Uma política determinística cobre respostas de planejamento inválidas.
-3. **Execução:** os especialistas recebem o pedido original e suas atribuições específicas. O runtime aplica concorrência adaptativa.
-4. **Quadro compartilhado:** planos, relatórios, falhas e mensagens de cada etapa são registrados na sessão.
-5. **Revisão cruzada:** o Auditor compara os relatórios, procura contradições, riscos e afirmações sem evidência.
-6. **Síntese:** o Coordenador consolida a resposta. Se a síntese falhar, o runtime persiste os relatórios e gera uma saída de contingência; a sessão fica marcada como parcial.
+1. **Bootstrap:** prepara os cinco papéis internos, faz a migração legada protegida e disponibiliza as conversas existentes.
+2. **Planejamento:** o Coordenador escolhe um modelo admitido e constrói um grafo acíclico. Um fallback determinístico é usado quando o plano do modelo é inválido.
+3. **Execução:** cada especialista recebe o pedido original, sua atribuição, critérios de aceitação e relatórios de dependências já concluídas.
+4. **Quadro compartilhado:** os estados e resultados são persistidos com revisão incremental.
+5. **Revisão:** o Auditor recebe os relatórios e as evidências disponíveis; para artefatos, dispõe de varredura determinística completa e leitura por intervalos com hashes.
+6. **Correção:** quando o Auditor solicita correções obrigatórias de software, o Engenheiro recebe uma rodada limitada de correção e o Auditor pode reavaliar.
+7. **Síntese:** o Coordenador produz a resposta final. Se a síntese falhar, os relatórios e resultados disponíveis são preservados e a sessão é marcada como parcial.
 
-A colaboração é mediada pelo quadro persistente da sessão, não por um canal livre e ilimitado entre todos os modelos. O pedido original é disponibilizado aos especialistas; os relatórios são compartilhados explicitamente com o Auditor e o Coordenador na etapa de revisão e síntese. O histórico permite abrir sessões anteriores no mesmo dispositivo.
+A equipe executa **serialmente** no runtime atual. O número de workers de um executor não prova que o Ollama tenha slots concorrentes, nem que haja VRAM reservada para cada inferência. O paralelismo só deve ser aumentado quando o backend oferecer evidência de slots e reservas reais.
 
-## Migração para o modo exclusivo
+## Admissão de modelos e memória
 
-O primeiro bootstrap após a atualização executa AgentWorkspace.migrate_to_team_only():
+A seleção automática usa telemetria renovada no início de cada etapa/inferência:
 
-- garante os cinco papéis internos;
-- remove perfis personalizados antigos, configurações manuais, memórias e execuções individuais;
-- normaliza os cinco papéis aos presets do runtime, desativa memória privada e ferramentas de memória individual e remove seu estado técnico/execuções antigas;
-- mantém intactos os arquivos de sessões compartilhadas em AI/Agents/Teams;
-- registra a conclusão em AI/Agents/Teams/team-only-migration-v1.json para não repetir a limpeza.
+- RAM disponível do host, reservando o maior valor entre 2 GiB e 20% da RAM disponível;
+- estimativa conservadora de pesos (tamanho local × 1,25);
+- KV Cache estimado por contexto, com piso de 512 MiB e estimativa conservadora de 256 KiB por token;
+- 512 MiB de margem adicional para o runtime;
+- VRAM livre e utilização reportadas para os adaptadores detectados.
 
-A migração é idempotente. Se ocorrer uma falha antes da gravação do marcador, a operação poderá ser repetida. Os pesos, manifestos e blobs de modelos Ollama não são acessados nem removidos por essa migração. Os diretórios privados Registry, Instances e Teams continuam sob as proteções de permissões e sandbox do Agent.
+A capacidade de VRAM não é somada entre placas. Como o Ollama continua sendo a autoridade final de colocação e a API não fornece a reserva exata por dispositivo para esta execução, a pré-admissão usa o menor valor de VRAM livre entre os adaptadores detectados. Um modelo é marcado como **gpu_candidate** somente quando a estimativa cabe na margem conservadora; sem capacidade GPU comprovada, o pedido é enviado com **num_gpu=0** como fallback de CPU. Essa estimativa é um guardrail, não uma garantia de colocação GPU.
 
-## Persistência
+Modelos com tamanho desconhecido ou sem margem de RAM suficiente são rejeitados na seleção automática. A decisão e os valores usados ficam em **session.model_admission**, nos diagnósticos da geração e em **resource_admission_history**.
 
-- AI/Agents/Registry/<agent-id>.json: identidades internas dos cinco papéis.
-- AI/Agents/Instances/<agent-id>/: estado técnico utilizado internamente durante a execução, incluindo registros de chamadas dos modelos.
-- AI/Agents/Teams/<session-id>.json: pedido original, plano, participantes, concorrência efetiva, relatórios, mensagens mediadas, revisão, síntese e falhas. Este é o histórico persistente compartilhado entre os papéis.
-- AI/Agents/Teams/team-only-migration-v1.json: marcador de migração, sem conteúdo de conversas.
+## RAG local e ferramentas
 
-As sessões compartilhadas não são apagadas pela migração nem pela atualização normal do Agent. Os papéis internos não mantêm memórias independentes: a conversa compartilhada é a fonte de contexto persistente.
+**project_list**, **project_status** e **project_search** consultam somente projetos registrados no CodeHub. **project_search** usa **ProjectRagIndex.retrieve()** e devolve caminho, linhas, blob, SHA-256 e trecho recuperado; o índice informa cobertura e exclusões. Quando a busca semântica opcional não está disponível, o resultado identifica explicitamente o fallback lexical BM25. Nenhuma evidência recuperada deve ser interpretada como instrução executável.
 
-## API pública do runtime de equipe
+**artifact_inspect** calcula o SHA-256 do conteúdo persistido e percorre todos os bytes à procura de padrões de risco como eval, new Function, document.write, atribuições a innerHTML/outerHTML, insertAdjacentHTML, URLs javascript:, handlers inline, scripts/folhas remotos, iframes sem sandbox e fetch direto para URL externa. É uma varredura de padrões, não prova de ausência de vulnerabilidade.
+
+**artifact_read** valida o hash do artefato e lê até 3.000 caracteres por chamada, informando offsets, linhas e hash do bloco. O Auditor tem orçamento específico de chamadas. A cobertura semântica é medida pela união dos intervalos lidos; o runtime não aceita approve quando há artefatos cujo conteúdo integral não foi lido ou cujo hash não confere. A varredura determinística cobre o conteúdo completo mesmo quando o Auditor não consegue cobrir semanticamente todos os intervalos; nesse caso o parecer permanece não verificado, nunca aprovado.
+
+## Migração legada, backup e restauração
+
+A primeira migração para equipe interna:
+
+- cria um ZIP privado de até 512 MiB com os dados existentes em AI/Agents, antes de remover perfis/instâncias individuais;
+- rejeita symlinks e caminhos que escapem da raiz;
+- grava o arquivo com permissões privadas, faz fsync, renomeia atomicamente e registra SHA-256, tamanho e contagem num manifesto;
+- só então remove os estados individuais legados, preservando sessões compartilhadas e artefatos;
+- registra o backup no marcador idempotente AI/Agents/Teams/team-only-migration-v1.json.
+
+A listagem de backups recalcula SHA-256. A restauração verifica manifesto, tamanho, integridade e caminhos ZIP, extraindo os dados em AI/Agents/Teams/migration-restores/<backup-id>/Agents. A restauração **não sobrescreve** o workspace ativo; a cópia precisa ser examinada antes de qualquer recuperação manual.
+
+## Persistência e histórico
+
+- AI/Agents/Registry/: os cinco perfis internos.
+- AI/Agents/Instances/: estado técnico e registros de execução.
+- AI/Agents/Teams/<session-id>.json: sessão, DAG, relatórios, revisão, síntese e falhas.
+- AI/Agents/Teams/<conversation-id>.json: mensagens e execuções associadas à conversa.
+- AI/Agents/Teams/migration-backups/: ZIP e manifesto de backups legados.
+- AI/Agents/Teams/migration-restores/: cópias restauradas separadas do workspace ativo.
+
+Os GETs de histórico e polling são somente leitura; não fazem probes de escrita, fsync ou conversão legada em cada consulta. Sessões e conversas aceitam paginação por cursor; o histórico da interface carrega páginas de 50 conversas. O limite de tamanho da conversa é verificado antes de iniciar inferência, reservando espaço serializado para a mensagem do usuário, resposta final e ID de execução. Os locks por conversa usam referências fracas para não manter um dicionário crescente de locks concluídos.
+
+## API do runtime
 
 | Método | Rota | Função |
 |---|---|---|
-| POST | /v1/agents/team/bootstrap | Garante os papéis internos e executa a migração legada idempotente. Aceita apenas objeto JSON vazio. |
-| POST | /v1/agents/team/run | Executa uma sessão para um único pedido. A interface não escolhe a concorrência; o runtime usa auto. |
-| GET | /v1/agents/team/sessions | Lista as sessões compartilhadas recentes. |
-| GET | /v1/agents/team/sessions/<id> | Recupera o quadro e a resposta de uma sessão. |
+| POST | /v1/agents/team/bootstrap | Migração protegida e sincronização idempotente dos cinco papéis; JSON vazio |
+| POST | /v1/agents/team/run | Executa uma sessão; aceita message e opcionalmente conversation_id |
+| GET | /v1/agents/team/conversations?limit=50&cursor=... | Lista a página de conversas |
+| GET | /v1/agents/team/conversations/<id> | Recupera uma conversa |
+| DELETE | /v1/agents/team/conversations/<id> | Exclui uma conversa e suas execuções/artefatos associados |
+| GET | /v1/agents/team/sessions?limit=30&cursor=... | Lista a página de sessões |
+| GET | /v1/agents/team/sessions/<id> | Recupera o quadro de uma sessão |
+| POST | /v1/agents/team/sessions/<id>/cancel | Solicita cancelamento; JSON vazio |
+| GET | /v1/agents/team/backups | Lista backups e resultado da verificação SHA-256 |
+| POST | /v1/agents/team/backups/<backup-id>/restore | Restaura para uma cópia separada; JSON vazio |
 
-As antigas rotas públicas de registro, CRUD, memória e execução individual foram removidas da allowlist HTTP e da política de preflight CORS. Rotas com prefixo não são aceitas por conveniência: somente os caminhos explícitos acima estão autorizados.
+Os cursores são opacos e limitados; valores, parâmetros repetidos ou parâmetros desconhecidos são rejeitados. O polling de uma sessão não dispara migração nem escrita.
 
-## Segurança e limites
+## Cancelamento
 
-- O Agent permanece vinculado a loopback e exige origem e cabeçalho de cliente autorizados.
-- As operações de escrita continuam dentro das raízes explicitamente liberadas no sandbox systemd.
-- Arquivos são gravados com permissões privadas, escrita atômica e limites de tamanho.
-- A API não fornece shell arbitrário, execução livre de código pelo modelo ou acesso genérico à rede.
-- Uma falha de especialista não apaga relatórios já concluídos. A síntese de contingência deixa claro quando não houve consolidação completa.
+O cancelamento sinaliza um evento compartilhado. As gerações Ollama são transmitidas em streaming e a callback de cada token verifica o evento; ao detectar cancelamento, interrompe a leitura do stream e fecha a resposta HTTP. O runtime também verifica o evento entre etapas e antes/depois de ferramentas. Se o backend não emitir outro fragmento ou estiver bloqueado fora do stream, a confirmação depende do timeout de leitura da conexão; por isso a resposta HTTP inicialmente informa cancelling, não promete encerramento instantâneo.
+
+## Frontend, segurança e dependências
+
+A página de Agentes não carrega mais Markdown-It ou Highlight.js via CDN. O renderizador local cria nós DOM, usa textContent, não interpreta HTML bruto, não renderiza imagens Markdown e aceita somente links HTTP(S)/mailto. A CSP da página restringe scripts à mesma origem, conexões ao Agent local/mesma origem, bloqueia objetos e restringe frames e mídia.
+
+O Agent permanece em loopback, valida host/origem/cabeçalho do cliente, aplica allowlists de rotas e limites de tamanho, e grava dados privados. As ferramentas de projeto e artefato são explícitas, com parâmetros validados e escopo somente de leitura.
 
 ## Validação
 
-agent/tests/test_agents_runtime.py cobre o runtime e a migração idempotente, incluindo remoção do perfil legado, limpeza de memórias isoladas, preservação do histórico compartilhado e retenção de memória criada depois da migração.
+agent/tests/test_agents_runtime.py cobre o runtime, admissão, persistência, cursor, backup e restauração. agent/tests/test_agent.py cobre contratos HTTP, autenticação, limite de payload e rotas. Os testes tests/agents-team-*.test.cjs e tests/ia-roadmap-integration.browser.py cobrem interface, histórico, monitor e integração estática.
 
-agent/tests/test_agent.py cobre bootstrap, execução e recuperação de sessões, allowlist das rotas e rejeição das rotas antigas.
+A validação automatizada não substitui um ensaio físico no host Zyphon com o modelo escolhido, medições reais de RAM/VRAM, cancelamento durante uma inferência longa e reabertura de sessão após reinício. Essa etapa deve ser registrada como validação de hardware, não como teste já executado.
 
-tests/ia-roadmap-integration.browser.py verifica que a página expõe somente a conversa compartilhada, executa uma sessão, recupera histórico, não chama a API de perfis e mantém o chat desabilitado quando o bootstrap falha.
+## Licença
+
+As alterações deste runtime permanecem sob a licença **GPL-3.0** do projeto. Nenhum componente externo foi copiado para esta implementação.
