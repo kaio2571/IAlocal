@@ -682,56 +682,70 @@ class ConversationStore:class ConversationStore:
     def _lexical_search(
         self, conversation_id: str, query: str, limit: int, excluded: set[str]
     ) -> list[dict[str, Any]]:
-        tokens = list(dict.fromkeys(_QUERY_TOKEN_RE.findall(query.lower())))[:24]
+        tokens = _query_terms(query, limit=32)
         if not tokens:
             return []
+        exclusion_sql = ""
+        exclusion_values: list[str] = []
+        if excluded:
+            exclusion_values = sorted(excluded)
+            placeholders = ",".join("?" for _ in exclusion_values)
+            exclusion_sql = f" AND c.message_id NOT IN ({placeholders})"
+        requested = max(1, min(int(limit), 64))
         with self._connect() as db:
             rows: list[sqlite3.Row] = []
             if self.fts_enabled:
                 match_query = " OR ".join('"' + token.replace('"', '""') + '"' for token in tokens)
                 try:
                     sql = """
-                        SELECT c.chunk_id,c.message_id,c.role,c.content,m.created_at,
-                               bm25(conversation_chunks_fts) AS rank
+                        SELECT c.chunk_id,c.message_id,c.role,c.ordinal,c.content,m.created_at,
+                               m.sequence,bm25(conversation_chunks_fts) AS rank
                         FROM conversation_chunks_fts
                         JOIN chunks c ON c.chunk_id=conversation_chunks_fts.rowid
                         JOIN messages m ON m.conversation_id=c.conversation_id
                             AND m.message_id=c.message_id
                         WHERE conversation_chunks_fts MATCH ?
                           AND c.conversation_id=?
+                    """ + exclusion_sql + """
                         ORDER BY rank LIMIT ?
                     """
-                    rows = db.execute(sql, (match_query, conversation_id, limit * 4)).fetchall()
+                    rows = db.execute(
+                        sql, [match_query, conversation_id, *exclusion_values, requested]
+                    ).fetchall()
                 except sqlite3.OperationalError:
                     rows = []
             if not rows:
-                predicates = " OR ".join("lower(c.content) LIKE ?" for _ in tokens)
-                params = [f"%{token}%" for token in tokens]
-                rows = db.execute(
-                    f"""
-                    SELECT c.chunk_id,c.message_id,c.role,c.content,m.created_at,0.0 AS rank
+                fallback_tokens = [
+                    token.lower() for token in _QUERY_TOKEN_RE.findall(query.lower())
+                    if len(token) >= 2 and _strip_diacritics(token).lower() in tokens
+                ]
+                if not fallback_tokens:
+                    fallback_tokens = tokens
+                predicates = " OR ".join("lower(c.content) LIKE ?" for _ in fallback_tokens)
+                params = [f"%{token}%" for token in fallback_tokens]
+                sql = f"""
+                    SELECT c.chunk_id,c.message_id,c.role,c.ordinal,c.content,m.created_at,
+                           m.sequence,0.0 AS rank
                     FROM chunks c JOIN messages m
                       ON m.conversation_id=c.conversation_id AND m.message_id=c.message_id
                     WHERE c.conversation_id=? AND ({predicates})
+                """ + exclusion_sql + """
                     ORDER BY m.sequence DESC,c.ordinal LIMIT ?
-                    """,
-                    [conversation_id, *params, limit * 4],
+                """
+                rows = db.execute(
+                    sql, [conversation_id, *params, *exclusion_values, requested]
                 ).fetchall()
-        output = []
-        for row in rows:
-            if str(row["message_id"]) in excluded:
-                continue
-            output.append({
-                "chunk_id": int(row["chunk_id"]),
-                "message_id": str(row["message_id"]),
-                "role": str(row["role"]),
-                "content": str(row["content"]),
-                "created_at": float(row["created_at"]),
-                "retrieval": "lexical",
-            })
-            if len(output) >= limit:
-                break
-        return output
+        return [{
+            "chunk_id": int(row["chunk_id"]),
+            "message_id": str(row["message_id"]),
+            "role": str(row["role"]),
+            "ordinal": int(row["ordinal"]),
+            "sequence": int(row["sequence"]),
+            "content": str(row["content"]),
+            "created_at": float(row["created_at"]),
+            "retrieval": "lexical",
+        } for row in rows]
+
 
     def _semantic_search(
         self,
@@ -743,47 +757,59 @@ class ConversationStore:class ConversationStore:
         *,
         minimum_similarity: float,
     ) -> list[dict[str, Any]]:
+        """Exact bounded-memory scan; older chunks are not silently dropped."""
+        requested = max(1, min(int(limit), 64))
         with self._connect() as db:
-            rows = db.execute(
+            cursor = db.execute(
                 """
-                SELECT c.chunk_id,c.message_id,c.role,c.content,m.created_at,
-                       e.dimensions,e.vector
+                SELECT c.chunk_id,c.message_id,c.role,c.ordinal,c.content,m.created_at,
+                       m.sequence,e.dimensions,e.vector
                 FROM embeddings e
                 JOIN chunks c ON c.chunk_id=e.chunk_id
                 JOIN messages m ON m.conversation_id=c.conversation_id
                     AND m.message_id=c.message_id
                 WHERE c.conversation_id=? AND e.model=?
-                ORDER BY c.chunk_id DESC LIMIT 8192
+                ORDER BY c.chunk_id DESC
                 """,
                 (conversation_id, embedding_index_key),
-            ).fetchall()
-        scored: list[tuple[float, sqlite3.Row]] = []
-        for row in rows:
-            if str(row["message_id"]) in excluded:
-                continue
-            if int(row["dimensions"]) != len(query_vector):
-                continue
-            try:
-                vector = attachment_semantic._unpack_vector(
-                    bytes(row["vector"]), int(row["dimensions"])
-                )
-            except Exception:
-                continue
-            score = sum(a * b for a, b in zip(query_vector, vector))
-            if math.isfinite(score) and score >= minimum_similarity:
-                scored.append((score, row))
-        scored.sort(key=lambda item: item[0], reverse=True)
+            )
+            best: list[tuple[float, int, sqlite3.Row]] = []
+            scanned = 0
+            for row in cursor:
+                scanned += 1
+                if str(row["message_id"]) in excluded:
+                    continue
+                if int(row["dimensions"]) != len(query_vector):
+                    continue
+                try:
+                    vector = attachment_semantic._unpack_vector(
+                        bytes(row["vector"]), int(row["dimensions"])
+                    )
+                except Exception:
+                    continue
+                score = sum(a * b for a, b in zip(query_vector, vector))
+                if not math.isfinite(score) or score < minimum_similarity:
+                    continue
+                item = (float(score), scanned, row)
+                if len(best) < requested:
+                    heapq.heappush(best, item)
+                elif item[0] > best[0][0]:
+                    heapq.heapreplace(best, item)
+        best.sort(key=lambda item: item[0], reverse=True)
         return [{
             "chunk_id": int(row["chunk_id"]),
             "message_id": str(row["message_id"]),
             "role": str(row["role"]),
+            "ordinal": int(row["ordinal"]),
+            "sequence": int(row["sequence"]),
             "content": str(row["content"]),
             "created_at": float(row["created_at"]),
             "similarity": float(score),
             "retrieval": "semantic",
-        } for score, row in scored[:limit]]
+        } for score, _scan_order, row in best]
 
-    def index_pending_embeddings(
+
+    def index_pending_embeddings(    def index_pending_embeddings(
         self,
         *,
         model: str = DEFAULT_EMBEDDING_MODEL,
