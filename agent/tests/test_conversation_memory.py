@@ -172,14 +172,14 @@ class ConversationMemoryTests(unittest.TestCase):
             {"id": "db-message", "role": "assistant", "content": "SQLite e persistência de banco."},
         ])
         indexed = self.store.index_pending_embeddings(
-            model="f".repeat(64), client=FakeEmbeddingClient(),
+            model="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", client=FakeEmbeddingClient(),
             lease_factory=lambda: nullcontext(), batch_size=8,
         )
         self.assertEqual(indexed, 2)
         result = self.store.search(
             "conversation-1", "placa de vídeo GPU",
             embedding_model="fake-embedding",
-            embedding_index_key="f".repeat(64),
+            embedding_index_key="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
             semantic_threshold=0.5,
             embedding_client=FakeEmbeddingClient(),
             lease_factory=lambda: nullcontext(),
@@ -193,7 +193,7 @@ class ConversationMemoryTests(unittest.TestCase):
             {"id": "gpu-message", "role": "assistant", "content": "GPU e aceleração gráfica."},
         ])
         self.store.index_pending_embeddings(
-            model="f".repeat(64), client=FakeEmbeddingClient(),
+            model="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", client=FakeEmbeddingClient(),
             lease_factory=lambda: nullcontext(),
         )
         result = self.store.search(
@@ -211,13 +211,13 @@ class ConversationMemoryTests(unittest.TestCase):
             {"id": "gpu-message", "role": "assistant", "content": "GPU e aceleração gráfica."},
         ])
         self.store.index_pending_embeddings(
-            model="f".repeat(64), client=FakeEmbeddingClient(),
+            model="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", client=FakeEmbeddingClient(),
             lease_factory=lambda: nullcontext(),
         )
         result = self.store.search(
             "conversation-1", "unrelated astronomy question",
             embedding_model="fake-embedding",
-            embedding_index_key="f".repeat(64),
+            embedding_index_key="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
             semantic_threshold=0.5,
             embedding_client=FakeEmbeddingClient(),
             lease_factory=lambda: nullcontext(),
@@ -260,7 +260,7 @@ class ConversationMemoryTests(unittest.TestCase):
             {"id": "old-1", "role": "assistant", "content": "GPU e memória persistente."}
         ])
         self.store.index_pending_embeddings(
-            model="f".repeat(64), client=FakeEmbeddingClient(),
+            model="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", client=FakeEmbeddingClient(),
             lease_factory=lambda: nullcontext(),
         )
         deleted = self.store.forget_conversation("conversation-1")
