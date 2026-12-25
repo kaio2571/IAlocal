@@ -6306,7 +6306,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                     moe_cache_mib = payload.get("moe_cache_mib", 0)
                     moe_cache_cpu_share = payload.get("moe_cache_cpu_share", 0.0)
                     resident_mode = payload.get("resident_mode", False)
-                    if not isinstance(resident_mode, bool):
+                    speculative_mode = payload.get("speculative_mode", "off")
+                    if not isinstance(resident_mode, bool) or speculative_mode not in {"off", "ngram-mod"}:
                         self._json(400, {"error": "invalid_resident_mode"})
                         return
                     if (
@@ -6335,17 +6336,19 @@ class AgentHandler(BaseHTTPRequestHandler):
                             record["path"], roots,
                             context_size=recommendation_context,
                             max_context_size=recommendation_max_context,
+                            speculative_mode=speculative_mode,
                         ))
                     elif action == "preflight":
                         self._json(200, manager.preflight(
                             record["path"], roots, context_size=context_size, gpu_layers=gpu_layers,
                             moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
+                            speculative_mode=speculative_mode,
                         ))
                     else:
                         self._json(202, manager.start(
                             record["path"], roots, context_size=context_size, gpu_layers=gpu_layers,
                             moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
-                            resident_mode=resident_mode,
+                            resident_mode=resident_mode, speculative_mode=speculative_mode,
                         ))
                     return
                 if action == "stop":
