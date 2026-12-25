@@ -1281,6 +1281,44 @@ class AgentWorkspaceTests(unittest.TestCase):
                 profile = by_preset[preset_id]
                 self.assertGreaterEqual(len(workspace.list_runs(profile["id"])), 1)
 
+    def test_team_auto_selection_does_not_inherit_stale_coordinator_model(self):
+        workspace = agents_runtime.AgentWorkspace("unused")
+        coordinator = {
+            "id": "a" * 32,
+            "model": "removed-model:latest",
+            "context_tokens": 4096,
+        }
+        engineer = {
+            "id": "b" * 32,
+            "preset_id": "engenheiro-software",
+            "name": "Engenheiro de Software",
+            "role": "Engenharia de software",
+            "description": "Implementação e correção.",
+        }
+        plan, source, metrics = workspace._plan_team(
+            coordinator,
+            [engineer],
+            "Crie um jogo simples em HTML com botão de contagem.",
+            available_models=[{
+                "name": "qwen3:4b",
+                "ready": True,
+                "size_bytes": 2 * 1024**3,
+                "backend": "ollama",
+            }],
+            generate=lambda *args, **kwargs: self.fail(
+                "Simple software requests should use the direct policy planner"
+            ),
+            resource_snapshot={
+                "cpu": {"logical_threads": 12},
+                "memory": {"available_bytes": 16 * 1024**3},
+                "gpus": [],
+            },
+            requested_model="auto",
+        )
+        self.assertEqual(source, "policy_direct_engineer")
+        self.assertEqual(metrics["selected_model"], "qwen3:4b")
+        self.assertEqual(plan["assignments"][0]["agent_id"], engineer["id"])
+
     def test_team_rejects_unavailable_manual_model_without_fallback(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
