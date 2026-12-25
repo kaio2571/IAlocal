@@ -860,10 +860,15 @@ def main() -> int:
 
             # The Chat remains interactive while the avatar is visible.
             think = page.locator("#chatThinkToggle")
+            think_panel = page.locator("#chatThinkPanel")
             assert think.get_attribute("aria-pressed") == "false"
             think.click()
-            assert think.get_attribute("aria-pressed") == "true", "Chat controls must remain usable with the avatar visible"
+            assert think.get_attribute("aria-expanded") == "true", "Think panel must open with the avatar visible"
+            think_panel.locator('[data-think-mode="deep"]').click()
+            assert think.get_attribute("aria-pressed") == "true", "Chat controls must remain usable while choosing Think with the avatar visible"
+            assert think.get_attribute("aria-expanded") == "false"
             think.click()
+            think_panel.locator('[data-think-mode="off"]').click()
             assert think.get_attribute("aria-pressed") == "false"
 
             # Agent avatar control is active only while the side panel is visible.
