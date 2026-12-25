@@ -142,18 +142,46 @@ def read_server_environment(proc_root: str | Path = "/proc") -> dict[str, Any]:
     return {"readable": False, "running": False, "environment": {}, "pid": None}
 
 
+def validate_profile_options(options: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Validate the small set of safe, advanced Ollama profile controls."""
+    supplied = options if isinstance(options, dict) else {}
+    allowed = {"kv_cache_type", "num_parallel", "gpu_overhead_mib"}
+    if set(supplied) - allowed:
+        raise ValueError("ollama_profile_options_invalid")
+    kv_cache_type = supplied.get("kv_cache_type", "q8_0")
+    if kv_cache_type not in {"f16", "q8_0", "q4_0"}:
+        raise ValueError("ollama_profile_kv_cache_type_invalid")
+    num_parallel = supplied.get("num_parallel", 1)
+    if isinstance(num_parallel, bool) or not isinstance(num_parallel, int) or num_parallel not in {1, 2}:
+        raise ValueError("ollama_profile_num_parallel_invalid")
+    overhead_mib = supplied.get("gpu_overhead_mib", DEFAULT_GPU_OVERHEAD_BYTES // (1024 * 1024))
+    if (
+        isinstance(overhead_mib, bool)
+        or not isinstance(overhead_mib, int)
+        or overhead_mib not in {256, 384, 512, 768, 1024}
+    ):
+        raise ValueError("ollama_profile_gpu_overhead_invalid")
+    return {
+        "kv_cache_type": kv_cache_type,
+        "num_parallel": num_parallel,
+        "gpu_overhead_mib": overhead_mib,
+    }
+
+
 def recommend_environment(
     vulkan: dict[str, Any],
     current_environment: dict[str, str] | None = None,
+    profile_options: dict[str, Any] | None = None,
 ) -> dict[str, str]:
-    """Return conservative single-request settings for an 8 GiB RDNA1 GPU."""
+    """Return a conservative, user-tunable profile for an 8 GiB RDNA1 GPU."""
     current = current_environment if isinstance(current_environment, dict) else {}
+    options = validate_profile_options(profile_options)
     result = {
         "OLLAMA_FLASH_ATTENTION": "1",
-        "OLLAMA_KV_CACHE_TYPE": "q8_0",
-        "OLLAMA_NUM_PARALLEL": "1",
+        "OLLAMA_KV_CACHE_TYPE": options["kv_cache_type"],
+        "OLLAMA_NUM_PARALLEL": str(options["num_parallel"]),
         "OLLAMA_MAX_LOADED_MODELS": "1",
-        "OLLAMA_GPU_OVERHEAD": str(DEFAULT_GPU_OVERHEAD_BYTES),
+        "OLLAMA_GPU_OVERHEAD": str(options["gpu_overhead_mib"] * 1024 * 1024),
     }
     if vulkan.get("available") is True and vulkan.get("radv") is True:
         result["OLLAMA_VULKAN"] = "1"
@@ -304,6 +332,7 @@ def apply_user_profile(
     proc_root: str | Path = "/proc",
     runner: Callable[..., Any] = subprocess.run,
     vulkan_snapshot: dict[str, Any] | None = None,
+    profile_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Install the marked user-service drop-in and restart only that unit."""
     root = _home_path(home)
@@ -333,7 +362,8 @@ def apply_user_profile(
         raise RuntimeError("ollama_external_process_active")
     current = process.get("environment") if isinstance(process.get("environment"), dict) else {}
     vulkan = vulkan_snapshot if isinstance(vulkan_snapshot, dict) else detect_vulkan(runner=runner)
-    environment = recommend_environment(vulkan, current)
+    options = validate_profile_options(profile_options)
+    environment = recommend_environment(vulkan, current, options)
     rendered = render_dropin(environment)
     _atomic_write(path, rendered, root)
 
@@ -356,6 +386,7 @@ def apply_user_profile(
         "restarted": restarted,
         "restart_required": not restarted,
         "profile_id": PROFILE_ID,
+        "options": options,
         "environment": environment,
         "verification": "pending_restart" if not restarted else "restart_requested_process_verification_pending",
         "status": status(
