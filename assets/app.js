@@ -10547,15 +10547,15 @@ function setupFloatingResourceMonitor(){
     const desktopDock=window.matchMedia("(min-width: 1240px)").matches;
     const agentsDock=page==="agents"&&window.matchMedia("(min-width: 960px)").matches;
     const sidePlacement=(page==="chat"&&desktopDock)||agentsDock;
-    const hasTeamProgress=Boolean(page==="agents"&&workbench&&workbench.classList.contains("has-team-progress"));
+    const progressRail=page==="agents"&&workbench
+      ?workbench.querySelector(".agents-team-progress-rail:not([hidden])"):null;
+    const hasTeamProgress=Boolean(progressRail);
     root.dataset.placement=sidePlacement?"side":"center";
     root.dataset.agentsMode=String(page==="agents");
     root.dataset.agentsProgress=String(hasTeamProgress);
 
     // On active Agent sessions, fit the floating resource dock inside the
     // monitor's right-hand lane so it never spills over the conversation.
-    const progressRail=page==="agents"&&hasTeamProgress&&workbench
-      ?workbench.querySelector(".agents-team-progress-rail"):null;
     // The lower resource lane exists only while the team rail is beside the
     // conversation. On stacked/mobile layouts, the resource dock follows the
     // same centered sizing and viewport clearance as the normal Chat page.
@@ -10575,28 +10575,30 @@ function setupFloatingResourceMonitor(){
     }
 
     const rect=composer&&composer.getBoundingClientRect();
-    const dockRect=root.getBoundingClientRect();
     const composerInView=Boolean(rect&&rect.top>120&&rect.top<window.innerHeight-60);
     const expandedDock=root.classList.contains("is-expanded");
-    const sideDockSharesComposerLane=Boolean(
-      page==="agents"&&rect&&dockRect.left<rect.right&&dockRect.right>rect.left
-    );
-    // A collapsed pill only moves when it truly intersects the composer.
-    // An expanded dock reserves the composer lane before its height transition
-    // starts, avoiding a frame where its growing panel covers the input.
-    const sideDockOverlapsComposer=Boolean(
-      sideDockSharesComposerLane&&(
-        expandedDock
-          ?composerInView
-          :dockRect.top<rect.bottom&&dockRect.bottom>rect.top
-      )
-    );
-    const shouldAvoid=composerInView&&(!sidePlacement||sideDockOverlapsComposer);
     const composerClearance=12;
-    let bottom=shouldAvoid?Math.max(18,window.innerHeight-rect.top+composerClearance):18;
+    // Always evaluate the dock at its natural bottom anchor first. Measuring
+    // its previous inline offset can produce a false "no overlap" after a
+    // resize, then move the dock back over the composer in the same pass.
+    let bottom=18;
     const applyDockBottom=()=>{
       root.style.insetBlockEnd="calc("+bottom+"px + env(safe-area-inset-bottom,0px))";
     };
+    applyDockBottom();
+    const dockRect=root.getBoundingClientRect();
+    const sideDockSharesComposerLane=Boolean(
+      page==="agents"&&rect&&dockRect.left<rect.right&&dockRect.right>rect.left
+    );
+    // A collapsed pill moves only when its natural bottom position intersects
+    // the composer. An expanded dock reserves the lane before growing.
+    const sideDockOverlapsComposer=Boolean(
+      sideDockSharesComposerLane&&composerInView&&(
+        expandedDock||dockRect.top<rect.bottom&&dockRect.bottom>rect.top
+      )
+    );
+    const shouldAvoid=composerInView&&(!sidePlacement||sideDockOverlapsComposer);
+    if(shouldAvoid)bottom=Math.max(18,window.innerHeight-rect.top+composerClearance);
     applyDockBottom();
 
     if(shouldAvoid&&page==="agents"){
@@ -10708,6 +10710,8 @@ function setupFloatingResourceMonitor(){
   if(workbench&&typeof MutationObserver==="function"){
     workbenchObserver=new MutationObserver(syncDockPosition);
     workbenchObserver.observe(workbench,{attributes:true,attributeFilter:["class"]});
+    const progressRail=workbench.querySelector(".agents-team-progress-rail");
+    if(progressRail)workbenchObserver.observe(progressRail,{attributes:true,attributeFilter:["hidden"]});
   }
 
   const readFiniteMetric=value=>{
