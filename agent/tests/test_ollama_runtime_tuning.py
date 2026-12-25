@@ -122,7 +122,7 @@ class OllamaProfileTests(unittest.TestCase):
             {"available": True, "radv": True, "nogttspill_supported": False},
             {"RADV_PERFTEST": "wave32"},
         )
-        self.assertNotIn("RADV_PERFTEST", profile)
+        self.assertEqual(profile["RADV_PERFTEST"], "wave32")
 
     def test_dropin_rejects_unknown_keys_and_unsafe_values(self):
         with self.assertRaisesRegex(ValueError, "ollama_profile_environment_invalid"):
