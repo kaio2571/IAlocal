@@ -781,3 +781,84 @@ body[data-page="agents"] .agents-chat-content footer{display:none}
     max-width:100%;
   }
 }
+
+
+/* Shared model selector for the five sequential team roles. */
+body[data-page="agents"] .agents-team-model-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  flex: 0 1 330px;
+  min-width: min(100%, 220px);
+  max-width: 100%;
+}
+
+body[data-page="agents"] .agents-team-model-picker-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text-secondary, #aeb5c2);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+
+body[data-page="agents"] .agents-team-model-picker-heading [data-lucide] {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+}
+
+body[data-page="agents"] .agents-team-model-select {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 34px 8px 11px;
+  border: 1px solid var(--border, rgba(255,255,255,.14));
+  border-radius: 10px;
+  background: var(--surface, rgba(255,255,255,.045));
+  color: var(--text, #f4f5f7);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+body[data-page="agents"] .agents-team-model-select option {
+  background: #17191f;
+  color: #f4f5f7;
+}
+
+body[data-page="agents"] .agents-team-model-select:focus-visible {
+  outline: 2px solid var(--accent, #8fa7ff);
+  outline-offset: 2px;
+}
+
+body[data-page="agents"] .agents-team-model-select:disabled {
+  cursor: not-allowed;
+  opacity: .58;
+}
+
+body[data-page="agents"] #agentTeamModelHint {
+  min-width: 0;
+  color: var(--text-muted, #89909d);
+  font-size: 10px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  body[data-page="agents"] .agents-team-model-picker {
+    width: 100%;
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 480px) {
+  body[data-page="agents"] .agents-team-model-select {
+    min-height: 40px;
+    font-size: 13px;
+  }
+}
+
