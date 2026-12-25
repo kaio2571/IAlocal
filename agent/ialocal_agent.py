@@ -3038,7 +3038,7 @@ def ollama_chat_files(
         )
         if repair_feedback.get("error_code") == "ollama_output_token_limit":
             system_prompt += (
-                "\\n\\nRECUPERAÇÃO DE LIMITE DE SAÍDA: a tentativa anterior foi truncada pelo orçamento "
+                "\n\nRECUPERAÇÃO DE LIMITE DE SAÍDA: a tentativa anterior foi truncada pelo orçamento "
                 "de tokens e seu JSON foi descartado. Gere agora uma implementação COMPLETA e compacta. "
                 "Minimize comentários, formatação e CSS redundantes; mantenha somente o necessário, "
                 "mas não retire funcionalidades, controles, validações ou estados exigidos. "
