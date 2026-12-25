@@ -86,8 +86,7 @@ assert.ok(!resourceMonitorCss.includes(".resource-monitor-card{min-width:0;paddi
 assert.ok(!resourceMonitorCss.includes(".resource-monitor-card-heading{display:flex;align-items:center;gap:9px;min-width:0}"),"the obsolete duplicate resource-card heading rule must be removed");
 assert.ok(!resourceMonitorCss.includes(".resource-monitor-card-heading strong{color:#e7e7e7;font-size:.75rem"),"the obsolete duplicate resource-card title rule must be removed");
 assert.equal((resourceMonitorCss.match(/\.resource-monitor-dock\{\s*--resource-cpu/g)||[]).length,1,"resource accent variables must be declared only once");
-assert.ok(resourceMonitorCss.includes('.resource-monitor-dock[data-agents-mode="true"][data-agents-progress="true"] .resource-monitor-fan-compact{'), "Agent fan preview must be hidden only while the live team rail needs that space");
-assert.doesNotMatch(resourceMonitorCss, /\.resource-monitor-dock\[data-agents-mode="true"\]\s+\.resource-monitor-fan-compact\s*\{/, "idle Agents must preserve Chat's collapsed fan gauge");
+assert.ok(resourceMonitorCss.includes('.resource-monitor-dock[data-agents-mode="true"] .resource-monitor-fan-compact{'), "Agent fan preview must stay hidden so it never floats over conversation content");
 assert.ok(resourceMonitorCss.includes('.resource-monitor-dock[data-agents-progress="true"].is-expanded{'), "the floating resource monitor must use the lower lane while preserving the team rail");
 assert.ok(resourceMonitorCss.includes('@media(max-width:1239px)') && resourceMonitorCss.includes('visibility:hidden;opacity:0;'), "the compact fan preview must leave the conversation area on narrower screens");
 assert.ok(app.includes('const agentsDock=page==="agents"&&window.matchMedia("(min-width: 960px)").matches;'), "Agents must use the right-side dock from the medium-desktop breakpoint");
