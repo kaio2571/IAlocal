@@ -177,7 +177,7 @@ class McpServerTests(unittest.TestCase):
     def test_modern_http_transport_validates_required_headers_and_accept(self):
         request = self.message("server/discover")
         handler = FakeHttpHandler(request)
-        with mock.patch.dict(os.environ, {"IALOCAL_API_KEY": "test-secret"}):
+        with mock.patch.dict(os.environ, {"IALOCAL_API_KEY": ""}):
             mcp_server.handle_http(handler, {}, FakeAgent())
         self.assertEqual(handler.status, 200)
         self.assertEqual(handler.payload["result"]["supportedVersions"], [mcp_server.PROTOCOL_VERSION])
@@ -188,7 +188,7 @@ class McpServerTests(unittest.TestCase):
         request = self.message("server/discover")
         handler = FakeHttpHandler(request)
         handler.headers["Mcp-Method"] = "tools/list"
-        with unittest.mock.patch.dict(os.environ, {"IALOCAL_API_KEY": "test-secret"}):
+        with unittest.mock.patch.dict(os.environ, {"IALOCAL_API_KEY": ""}):
             mcp_server.handle_http(handler, {}, FakeAgent())
         self.assertEqual(handler.status, 400)
         self.assertEqual(handler.payload["error"]["code"], mcp_server.ERR_HEADER_MISMATCH)
@@ -199,7 +199,7 @@ class McpServerTests(unittest.TestCase):
             "params": {"_meta": {mcp_server._META_VERSION: mcp_server.PROTOCOL_VERSION}},
         }
         handler = FakeHttpHandler(request)
-        with unittest.mock.patch.dict(os.environ, {"IALOCAL_API_KEY": "test-secret"}):
+        with unittest.mock.patch.dict(os.environ, {"IALOCAL_API_KEY": ""}):
             mcp_server.handle_http(handler, {}, FakeAgent())
         self.assertEqual(handler.status, 404)
         self.assertEqual(handler.payload["error"]["code"], mcp_server.ERR_METHOD_NOT_FOUND)
@@ -214,7 +214,7 @@ class McpServerTests(unittest.TestCase):
         handler = FakeHttpHandler(initialize)
         handler.headers["MCP-Protocol-Version"] = mcp_server.LEGACY_PROTOCOL_VERSION
         handler.headers.pop("Mcp-Method", None)
-        with unittest.mock.patch.dict(os.environ, {"IALOCAL_API_KEY": "test-secret"}):
+        with unittest.mock.patch.dict(os.environ, {"IALOCAL_API_KEY": ""}):
             mcp_server.handle_http(handler, {}, FakeAgent())
         self.assertEqual(handler.status, 200)
         self.assertEqual(handler.payload["result"]["protocolVersion"], mcp_server.LEGACY_PROTOCOL_VERSION)
@@ -229,7 +229,7 @@ class McpServerTests(unittest.TestCase):
             }},
         }
         handler = FakeHttpHandler(notification)
-        with unittest.mock.patch.dict(os.environ, {"IALOCAL_API_KEY": "test-secret"}):
+        with unittest.mock.patch.dict(os.environ, {"IALOCAL_API_KEY": ""}):
             mcp_server.handle_http(handler, {}, FakeAgent())
         self.assertEqual(handler.status, 400)
         self.assertEqual(handler.payload["error"]["code"], mcp_server.ERR_INVALID_REQUEST)
