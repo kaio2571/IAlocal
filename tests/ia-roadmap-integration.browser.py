@@ -982,6 +982,7 @@ def main() -> int:
                   return {
                     placement:dock.dataset.placement,
                     maxHeight:getComputedStyle(dock).maxHeight,
+                    viewportWidth:document.documentElement.clientWidth||window.innerWidth,
                     staleMaxHeight:bodyStyle.getPropertyValue("--agents-resource-monitor-max-height").trim(),
                     staleEndInset:bodyStyle.getPropertyValue("--agents-resource-monitor-end-inset").trim(),
                     staleWidth:bodyStyle.getPropertyValue("--agents-resource-monitor-width").trim(),
@@ -1005,6 +1006,7 @@ def main() -> int:
                 expanded_centered_state = page.locator("#ialocalResourceMonitor").evaluate("""dock => ({
                   expanded:dock.classList.contains("is-expanded"),
                   maxHeight:getComputedStyle(dock).maxHeight,
+                  viewportWidth:document.documentElement.clientWidth||window.innerWidth,
                   bodyMaxHeight:getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-max-height").trim(),
                   composerGap:document.querySelector("#agentTeamRunForm").getBoundingClientRect().top-dock.getBoundingClientRect().bottom,
                   overlapsComposer:(() => {
