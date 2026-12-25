@@ -5076,35 +5076,70 @@ class ChatArtifactRepairTests(unittest.TestCase):
         self.assertEqual(result["repair"]["attempts"], 3)
         self.assertEqual(result["repair"]["max_repair_attempts"], 2)
 
-    def test_exhausted_repair_preserves_original_and_retry_diagnostics(self):
-        first_report = {
-            "status": "failed",
-            "findings": [{"severity": "error", "code": "calculator_division_by_zero_unsafe"}],
-        }
+    def test_exhausted_repair_preserves_original_and_all_retry_diagnostics(self):
         first_failure = RuntimeError("chat_artifact_release_gate_failed")
-        first_failure.details = first_report
-        retry_failure = RuntimeError("chat_artifact_release_gate_failed")
-        retry_failure.details = {
+        first_failure.details = {
             "status": "failed",
-            "findings": [{"severity": "error", "code": "javascript_syntax_error"}],
+            "findings": [{
+                "severity": "error",
+                "code": "calculator_division_by_zero_unsafe",
+                "detail": "division by zero is not handled",
+            }],
         }
-        with mock.patch.object(agent, "ollama_chat_files", side_effect=[self._generated(), retry_failure]), \
-             mock.patch.object(agent, "_validate_chat_file_release", side_effect=first_failure):
+        second_failure = RuntimeError("chat_artifact_release_gate_failed")
+        second_failure.details = {
+            "status": "failed",
+            "findings": [{
+                "severity": "error",
+                "code": "javascript_syntax_error",
+                "detail": "SyntaxError on line 130",
+            }],
+        }
+        final_failure = RuntimeError("chat_artifact_release_gate_failed")
+        final_failure.details = {
+            "status": "failed",
+            "findings": [{
+                "severity": "error",
+                "code": "artifact_placeholder_or_instruction",
+                "detail": "placeholder remains in index.html",
+            }],
+        }
+        with mock.patch.object(
+            agent, "ollama_chat_files",
+            side_effect=[self._generated(), self._generated(), self._generated()],
+        ) as generate, mock.patch.object(
+            agent, "_validate_chat_file_release",
+            side_effect=[first_failure, second_failure, final_failure],
+        ):
             with self.assertRaisesRegex(RuntimeError, "chat_artifact_release_gate_failed") as caught:
                 agent.ollama_chat_files_with_repair(
                     "qwen3.5:4b",
                     [{"role": "user", "content": "faca uma calculadora em html"}],
                 )
-        self.assertTrue(caught.exception.details["repair_attempted"])
-        self.assertEqual(caught.exception.details["initial_error"], "chat_artifact_release_gate_failed")
-        self.assertEqual(caught.exception.details["repair_error"], "chat_artifact_release_gate_failed")
+
+        self.assertEqual(generate.call_count, 3)
+        details = caught.exception.details
+        self.assertTrue(details["repair_attempted"])
+        self.assertEqual(details["repair_attempts"], 2)
+        self.assertEqual(details["max_repair_attempts"], 2)
+        self.assertEqual(details["initial_error"], "chat_artifact_release_gate_failed")
+        self.assertEqual(details["repair_error"], "chat_artifact_release_gate_failed")
         self.assertEqual(
-            caught.exception.details["validation"]["findings"][0]["code"],
+            details["validation"]["findings"][0]["code"],
             "calculator_division_by_zero_unsafe",
         )
         self.assertEqual(
-            caught.exception.details["repair_validation"]["findings"][0]["code"],
+            details["repair_validation"]["findings"][0]["code"],
+            "artifact_placeholder_or_instruction",
+        )
+        self.assertEqual(len(details["repair_history"]), 2)
+        self.assertEqual(
+            details["repair_history"][0]["diagnostics"]["findings"][0]["code"],
             "javascript_syntax_error",
+        )
+        self.assertEqual(
+            details["repair_history"][1]["diagnostics"]["findings"][0]["code"],
+            "artifact_placeholder_or_instruction",
         )
 
 
