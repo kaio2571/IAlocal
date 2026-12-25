@@ -236,6 +236,18 @@
         <button id="setupStopButton" type="button" disabled><span data-lucide="square" aria-hidden="true"></span> Parar</button>
         <a href="chat.html"><span data-lucide="message-circle" aria-hidden="true"></span> Abrir Chat</a>
       </div>
+      <div class="settings-runtime-info ollama-optimization-panel">
+        <div class="settings-card-heading">
+          <div><span class="settings-card-index">PERFIL DE DESEMPENHO</span><h4>Otimização Vulkan · RADV</h4></div>
+          <span id="ollamaOptimizationStatus" class="status">Não verificado</span>
+        </div>
+        <p id="ollamaOptimizationInfo" class="panel-description">O IAlocal verificará o driver Vulkan e as variáveis efetivamente usadas pelo processo Ollama.</p>
+        <div class="setup-actions settings-runtime-actions">
+          <button id="ollamaOptimizationApply" class="primary" type="button" disabled>Aplicar perfil recomendado</button>
+          <button id="ollamaOptimizationRestore" type="button" disabled>Remover perfil do IAlocal</button>
+        </div>
+        <p class="setup-note">O perfil usa Flash Attention + KV Cache Q8_0, solicita Vulkan quando RADV é confirmado e limita paralelismo e modelos residentes a um para proteger 8 GB de VRAM. A alteração do KV cache é global no Ollama e reinicia o serviço do usuário. Serviços globais do sistema não são modificados.</p>
+      </div>
     </section>
   </div>
   <section class="panel settings-card environment-provisioner-card" id="environmentProvisionerPanel" aria-labelledby="environmentProvisionerTitle">
