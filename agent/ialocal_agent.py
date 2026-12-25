@@ -82,6 +82,11 @@ import rustingstrata_runtime
 import model_runtime_lifecycle
 import launcher_bridge
 import openani_runtime
+import artifact_integrity
+import http_router
+import mcp_server
+import openai_compat
+import routes_system
 
 VERSION = "0.31.84"
 HOST = "127.0.0.1"
@@ -234,6 +239,8 @@ _POST_ROUTES = frozenset({
     "/v1/codehub/commits/create",
     "/v1/codehub/checkpoints/create",
     "/v1/codehub/checkpoints/restore",
+    "/v1/chat/completions",
+    "/v1/mcp",
 })
 
 
@@ -5122,6 +5129,39 @@ def _voice_runtime_upstream(ai_root: Path, text: str):
     except (urllib.error.URLError, TimeoutError, OSError):
         raise RuntimeError("voice_runtime_unavailable") from None
 
+_API_DIRECT_GET_ROUTES = frozenset({"/v1/models", "/v1/openapi.json"})
+_API_DIRECT_POST_ROUTES = frozenset({"/v1/chat/completions", "/v1/mcp"})
+_EXTRACTED_SYSTEM_GET_ROUTES = frozenset({
+    "/health",
+    "/v1/update/check",
+    "/v1/update/status",
+    "/v1/telemetry/resources",
+    "/v1/environment/status",
+    "/v1/inventory",
+    "/v1/setup/status",
+    "/v1/runtime/capabilities",
+})
+
+
+def _build_route_registry() -> http_router.RouteRegistry:
+    registry = http_router.RouteRegistry()
+    agent_mod = sys.modules[__name__]
+    routes_system.register_routes(registry, agent_mod)
+    openai_compat.register_routes(registry, agent_mod)
+    mcp_server.register_routes(registry, agent_mod)
+    return registry
+
+
+_ROUTE_REGISTRY: http_router.RouteRegistry | None = None
+
+
+def get_route_registry() -> http_router.RouteRegistry:
+    global _ROUTE_REGISTRY
+    if _ROUTE_REGISTRY is None:
+        _ROUTE_REGISTRY = _build_route_registry()
+    return _ROUTE_REGISTRY
+
+
 class AgentHandler(BaseHTTPRequestHandler):
     server_version = "IAlocalAgent/" + VERSION
 
@@ -5142,7 +5182,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", CLIENT_HEADER + ", Content-Type, X-IAlocal-Chunk-SHA256, X-IAlocal-Codehub-Session")
+            self.send_header("Access-Control-Allow-Headers", CLIENT_HEADER + ", Content-Type, Authorization, X-IAlocal-Chunk-SHA256, X-IAlocal-Codehub-Session")
             self.send_header("Access-Control-Max-Age", "600")
 
     def _codehub_session_principal(self) -> str | None:
@@ -5237,6 +5277,9 @@ class AgentHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         route = urlparse(self.path).path
+        if route in _API_DIRECT_GET_ROUTES:
+            get_route_registry().dispatch("GET", route, self)
+            return
         # Native clients may inspect only the non-sensitive health document.
         # A native marker never grants access to the inventory or management API.
         native_health_probe = (
@@ -5249,6 +5292,9 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
         if self.headers.get(CLIENT_HEADER) != CLIENT_VALUE and not native_health_probe:
             self._json(403, {"error": "client_header_required"})
+            return
+        if route in _EXTRACTED_SYSTEM_GET_ROUTES:
+            get_route_registry().dispatch("GET", route, self)
             return
         if route == "/v1/avatar/openani/stream":
             params = parse_qs(urlparse(self.path).query, keep_blank_values=True)
@@ -5370,60 +5416,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(exc.status, {"error": exc.code, "detail": exc.detail})
             except Exception as exc:
                 self._json(500, {"error": "codehub_project_failed", "message": type(exc).__name__})
-        elif route == "/health":
-            self._json(200, {"status": "ok", "agent": "IAlocal Agent", "version": VERSION})
-        elif route == "/v1/update/check":
-            try:
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                self._json(200, self_update.check_update(ai_root, VERSION))
-            except Exception as exc:
-                self._json(503, {"error": "update_check_failed", "message": type(exc).__name__})
-        elif route == "/v1/update/status":
-            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-            self._json(200, self_update.read_status(ai_root))
-        elif route == "/v1/storage/overview":
-            try:
-                self._json(200, collect_storage_overview())
-            except Exception as exc:
-                logging.getLogger("ialocal.storage").exception("GET /v1/storage/overview failed")
-                self._json(500, {"error": "storage_overview_failed", "message": type(exc).__name__})
-        elif route == "/v1/storage/browse":
-            try:
-                params = parse_qs(urlparse(self.path).query)
-                requested_path = params.get("path", [""])[0]
-                limit = int(params.get("limit", ["250"])[0])
-                self._json(200, browse_storage_directory(requested_path, limit))
-            except ValueError:
-                self._json(400, {"error": "invalid_storage_path_or_limit"})
-            except PermissionError:
-                self._json(403, {"error": "storage_path_outside_mounted_volume"})
-            except FileNotFoundError:
-                self._json(404, {"error": "storage_path_not_found"})
-            except NotADirectoryError:
-                self._json(400, {"error": "storage_path_not_directory"})
-            except Exception as exc:
-                logging.getLogger("ialocal.storage").exception("GET /v1/storage/browse failed")
-                self._json(500, {"error": "storage_browse_failed", "message": type(exc).__name__})
-        elif route == "/v1/hardware":
-            try:
-                self._json(200, collect_hardware_snapshot())
-            except Exception as exc:
-                self._json(500, {"error": "hardware_snapshot_failed", "message": type(exc).__name__})
-        elif route == "/v1/telemetry/resources":
-            try:
-                self._json(200, collect_resource_telemetry())
-            except Exception as exc:
-                logging.getLogger("ialocal.telemetry").exception("GET /v1/telemetry/resources failed")
-                self._json(500, {"error": "resource_telemetry_failed", "message": type(exc).__name__})
-        elif route == "/v1/environment/status":
-            try:
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                self._json(200, environment_provisioner.inspect_environment(ai_root, agent_version=VERSION))
-            except environment_provisioner.ManifestError as exc:
-                self._json(503, {"error": "environment_manifest_invalid", "reason": str(exc)[:160]})
-            except Exception as exc:
-                logging.getLogger("ialocal.environment").exception("GET /v1/environment/status failed")
-                self._json(503, {"error": "environment_diagnostic_failed", "message": type(exc).__name__})
         elif route == "/v1/images/runtime":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -5491,11 +5483,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(400, {"error": "invalid_image_reference"})
             except RuntimeError as exc:
                 self._json(503, {"error": str(exc)})
-        elif route == "/v1/inventory":
-            try:
-                self._json(200, collect_inventory())
-            except Exception as exc:  # Keep diagnostics local; never expose stack traces.
-                self._json(500, {"error": "inventory_failed", "message": type(exc).__name__})
         elif route == "/v1/models/gguf/runtime":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -5507,11 +5494,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, ollama_chat_models())
             except Exception as exc:
                 self._json(500, {"error": "chat_models_failed", "message": type(exc).__name__})
-        elif route == "/v1/setup/status":
-            try:
-                self._json(200, ollama_setup_status())
-            except Exception as exc:
-                self._json(500, {"error": "setup_status_failed", "message": type(exc).__name__})
         elif route == "/v1/catalog/status":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -5703,8 +5685,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, local_gpu_fan_configuration())
             except Exception as exc:
                 self._json(503, {"error": "gpu_fan_settings_read_failed", "message": type(exc).__name__})
-        elif route == "/v1/runtime/capabilities":
-            self._json(200, {"python": bool(shutil.which("systemd-run") and os.environ.get("XDG_RUNTIME_DIR"))})
+        elif route == "/v1/storage/overview":
+            get_route_registry().dispatch("GET", route, self)
+        elif route == "/v1/storage/browse":
+            get_route_registry().dispatch("GET", route, self)
+        elif route == "/v1/hardware":
+            get_route_registry().dispatch("GET", route, self)
         else:
             self._json(404, {"error": "not_found"})
 
@@ -5736,13 +5722,16 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(500, {"error": "agent_team_conversation_delete_failed", "message": type(exc).__name__})
 
     def do_POST(self) -> None:
+        route = urlparse(self.path).path
+        if route in _API_DIRECT_POST_ROUTES:
+            get_route_registry().dispatch("POST", route, self)
+            return
         if not self._host_allowed() or not self._origin_allowed():
             self._json(403, {"error": "origin_or_host_not_allowed"}, cors=False)
             return
         if self.headers.get(CLIENT_HEADER) != CLIENT_VALUE:
             self._json(403, {"error": "client_header_required"})
             return
-        route = urlparse(self.path).path
         if route.startswith("/v1/codehub/") and route != "/v1/codehub/session" and not self._codehub_session_valid():
             self._json(401, {"error": "codehub_session_required"})
             return
@@ -8437,10 +8426,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="IAlocal local inventory agent")
     parser.add_argument("--serve", action="store_true", help="run the local read-only API")
     parser.add_argument("--once", action="store_true", help="print a local inventory JSON snapshot and exit")
+    parser.add_argument("--mcp-stdio", action="store_true", help="run the Model Context Protocol (MCP) server over stdio")
     args = parser.parse_args()
     if args.once:
         print(json.dumps(collect_inventory(), ensure_ascii=False, indent=2))
         return 0
+    if args.mcp_stdio:
+        return mcp_server.run_stdio_server(sys.modules[__name__])
     if args.serve:
         serve()
         return 0
