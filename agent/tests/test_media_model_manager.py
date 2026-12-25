@@ -23,7 +23,7 @@ def _source_file(path: str, data: bytes) -> dict[str, object]:
 
 
 def _git_blob_sha1(data: bytes) -> str:
-    return hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\\0" + data).hexdigest()
+    return hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest()
 
 
 class MediaManifestTests(unittest.TestCase):

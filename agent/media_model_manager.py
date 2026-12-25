@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import hashlib
 import fcntl
 from contextlib import contextmanager
 import io
@@ -1252,7 +1253,14 @@ def _inspect_repo(
                 if isinstance(blob_id, str) and re.fullmatch(r"[0-9a-fA-F]{40}", blob_id)
                 else None
             )
-            has_source_digest = bool(source_sha256 or source_git_blob_sha1)
+            suffix = relative.suffix.lower()
+            git_sha1_allowed = (
+                bool(source_git_blob_sha1)
+                and isinstance(size, int) and not isinstance(size, bool)
+                and size < artifact_integrity.LARGE_ARTIFACT_THRESHOLD
+                and suffix not in artifact_integrity.WEIGHT_SUFFIXES
+            )
+            has_source_digest = bool(source_sha256 or git_sha1_allowed)
             if (isinstance(size, int) and not isinstance(size, bool) and size > 0
                     and safe_name and has_source_digest):
                 total += size
