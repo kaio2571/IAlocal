@@ -177,7 +177,7 @@ class OllamaServiceDropinTests(unittest.TestCase):
             self.assertIn("RADV_PERFTEST=wave32,nogttspill", content)
             self.assertTrue(result["applied"])
             self.assertTrue(result["restarted"])
-            self.assertTrue(any(command[1:3] == ["restart", "ollama.service"] for command in calls))
+            self.assertTrue(any(command[2:4] == ["restart", "ollama.service"] for command in calls))
 
     def test_apply_refuses_to_overwrite_unmanaged_dropin(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -216,7 +216,7 @@ class OllamaServiceDropinTests(unittest.TestCase):
             self.assertTrue(result["removed"])
             self.assertTrue(result["restarted"])
             self.assertFalse(path.exists())
-            self.assertTrue(any(command[1:3] == ["restart", "ollama.service"] for command in calls))
+            self.assertTrue(any(command[2:4] == ["restart", "ollama.service"] for command in calls))
 
     def test_restore_refuses_unmanaged_dropin(self):
         with tempfile.TemporaryDirectory() as temporary:
