@@ -1180,6 +1180,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 available_models=[
                     {"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"},
                     {"name": "llama3.2:3b", "ready": True, "size_bytes": 1536 * 1024**2, "backend": "ollama"},
+                    {"name": "strata:30b", "ready": True, "size_bytes": 8 * 1024**3, "backend": "rustingstrata"},
                 ],
                 requested_model="llama3.2:3b",
                 generate=fake_generate,
@@ -1311,6 +1312,30 @@ class AgentWorkspaceTests(unittest.TestCase):
                 )
             self.assertEqual(invalid.exception.code, "invalid_agent_team_model")
 
+
+    def test_team_rejects_ready_models_from_other_backends(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                workspace.run_team(
+                    "Analise a capacidade local.",
+                    available_models=[{
+                        "name": "strata:30b",
+                        "ready": True,
+                        "size_bytes": 8 * 1024**3,
+                        "backend": "rustingstrata",
+                    }],
+                    requested_model="auto",
+                    generate=lambda *args, **kwargs: self.fail(
+                        "The Ollama team runtime must not send a RustingStrata model to ollama_chat"
+                    ),
+                    resource_snapshot={
+                        "cpu": {"logical_threads": 12},
+                        "memory": {"available_bytes": 16 * 1024**3},
+                        "gpus": [],
+                    },
+                )
+            self.assertEqual(caught.exception.code, "agent_ollama_model_unavailable")
 
     def test_team_cancellation_stops_future_phases_and_preserves_session(self):
         with tempfile.TemporaryDirectory() as temporary:
