@@ -18,6 +18,19 @@ O perfil **não** define `OLLAMA_CONTEXT_LENGTH`: o Agent já escolhe `num_ctx` 
 
 Também não define `GGML_VK_VISIBLE_DEVICES`: não há identificação confiável de que a primeira GPU Vulkan deva ser escolhida em todos os hosts. O Ollama mantém a seleção normal de dispositivo.
 
+## Controles avançados
+
+A página Configuração permite ajustar, com validação do Agent:
+- KV Cache: `f16`, `q8_0` ou `q4_0`;
+- paralelismo: 1 (padrão recomendado) ou 2 solicitações;
+- reserva de VRAM por GPU: 256, 384, 512, 768 ou 1024 MiB.
+
+Flash Attention permanece habilitado para dar suporte à quantização do KV Cache. `OLLAMA_MAX_LOADED_MODELS=1` continua fixo no perfil recomendado para evitar residência concorrente de pesos nesta classe de hardware.
+
+Q8_0 usa aproximadamente metade da memória de F16 e costuma preservar qualidade com pequena perda; Q4_0 reduz mais a memória, mas pode introduzir perda numérica mais perceptível. O paralelismo 2 aumenta concorrência e potencial throughput total, mas pode multiplicar o KV Cache simultâneo e reduzir tokens/s individuais ou pressionar RAM/VRAM. Aumentar `OLLAMA_GPU_OVERHEAD` reserva mais VRAM ao driver/backend e deixa menos espaço ao scheduler para pesos; diminuir a reserva pode permitir maior offload, mas reduz margem para buffers e alocações internas. Não existe um valor universalmente mais rápido.
+
+As escolhas avançadas são validadas por allowlist e limites discretos no Agent. A interface não aceita comandos, nomes de variáveis arbitrários nem valores livres de ambiente.
+
 ## Aplicação e reversão
 
 A página Configuração consulta `/proc` para exibir, quando permitido, o ambiente real do processo `ollama serve` e detecta Vulkan usando `vulkaninfo --summary`.
