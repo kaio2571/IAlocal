@@ -68,7 +68,7 @@ class OllamaProfileTests(unittest.TestCase):
         self.assertEqual(profile["OLLAMA_MAX_LOADED_MODELS"], "1")
         self.assertEqual(profile["OLLAMA_GPU_OVERHEAD"], str(512 * 1024 * 1024))
         self.assertNotIn("OLLAMA_VULKAN", profile)
-        self.assertNotIn("RADV_PERFTEST", profile)
+        self.assertEqual(profile["RADV_PERFTEST"], "wave32")
 
     def test_profile_preserves_existing_radv_flags_and_adds_only_gated_flag(self):
         profile = tuning.recommend_environment(
