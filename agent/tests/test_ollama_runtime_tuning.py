@@ -93,7 +93,7 @@ class OllamaProfileTests(unittest.TestCase):
         self.assertEqual(profile["OLLAMA_MAX_LOADED_MODELS"], "1")
         self.assertEqual(profile["OLLAMA_GPU_OVERHEAD"], str(512 * 1024 * 1024))
         self.assertNotIn("OLLAMA_VULKAN", profile)
-        self.assertEqual(profile["RADV_PERFTEST"], "wave32")
+        self.assertNotIn("RADV_PERFTEST", profile)
 
     def test_advanced_profile_options_are_bounded_and_validated(self):
         self.assertEqual(
