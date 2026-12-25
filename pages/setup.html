@@ -242,6 +242,34 @@
           <span id="ollamaOptimizationStatus" class="status">Não verificado</span>
         </div>
         <p id="ollamaOptimizationInfo" class="panel-description">O IAlocal verificará o driver Vulkan e as variáveis efetivamente usadas pelo processo Ollama.</p>
+        <details class="ollama-optimization-advanced">
+          <summary>Controles avançados</summary>
+          <div class="ollama-optimization-options">
+            <label class="settings-field">Precisão do KV Cache
+              <select id="ollamaKvCacheType">
+                <option value="f16">F16 · maior precisão/consumo</option>
+                <option value="q8_0" selected>Q8_0 · recomendado</option>
+                <option value="q4_0">Q4_0 · menor memória/maior perda potencial</option>
+              </select>
+            </label>
+            <label class="settings-field">Solicitações paralelas
+              <select id="ollamaNumParallel">
+                <option value="1" selected>1 · menor latência/memória</option>
+                <option value="2">2 · maior concorrência/consumo</option>
+              </select>
+            </label>
+            <label class="settings-field">Reserva de VRAM por GPU
+              <select id="ollamaGpuOverhead">
+                <option value="256">256 MiB · maior espaço para modelos</option>
+                <option value="384">384 MiB</option>
+                <option value="512" selected>512 MiB · equilibrado</option>
+                <option value="768">768 MiB · maior margem do driver</option>
+                <option value="1024">1024 MiB · margem conservadora</option>
+              </select>
+            </label>
+          </div>
+          <p class="setup-note">Q8_0 e Q4_0 dependem de Flash Attention. O paralelismo pode multiplicar o KV Cache simultâneo e reduzir a velocidade de cada resposta. A reserva OLLAMA_GPU_OVERHEAD é descontada da VRAM disponível pelo scheduler do Ollama.</p>
+        </details>
         <div class="setup-actions settings-runtime-actions">
           <button id="ollamaOptimizationApply" class="primary" type="button" disabled>Aplicar perfil recomendado</button>
           <button id="ollamaOptimizationRestore" type="button" disabled>Remover perfil do IAlocal</button>
