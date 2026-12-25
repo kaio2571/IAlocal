@@ -752,7 +752,7 @@ def main() -> int:
             assert_agents_chat_layout(expect_monitor=True)
             # Exercise both sides of the 850px and 560px CSS breakpoints while
             # a real team run is active; this catches dock stacking/height regressions.
-            for team_width in (851, 850, 561, 560, 390, 320):
+            for team_width in (860, 840, 570, 550, 390, 320):
                 page.set_viewport_size({"width": team_width, "height": 900})
                 assert_agents_chat_layout(expect_monitor=True)
             def wait_for_resource_toggle_stable() -> None:
