@@ -946,16 +946,21 @@ def main() -> int:
                 )
                 assert_agents_chat_layout(expect_monitor=True)
             page.set_viewport_size({"width": 1440, "height": 900})
-            page.wait_for_function(
-                """() => {
-                    const status = document.querySelector("#agentTeamStatus")?.textContent || "";
-                    const notice = document.querySelector("#agentsNoticeText")?.textContent || "";
-                    return status.includes("Síntese do Coordenador indisponível") &&
-                        notice.toLocaleLowerCase("pt-BR").includes("relatórios") &&
-                        notice.toLocaleLowerCase("pt-BR").includes("preservados");
-                }""",
-                timeout=5000,
-            )
+            for _attempt in range(50):
+                status_text = page.locator("#agentTeamStatus").inner_text()
+                notice_text = page.locator("#agentsNoticeText").inner_text()
+                if (
+                    "Síntese do Coordenador indisponível" in status_text
+                    and "relatórios" in notice_text.casefold()
+                    and "preservados" in notice_text.casefold()
+                ):
+                    break
+                page.wait_for_timeout(100)
+            else:
+                raise AssertionError(
+                    "The fallback-preservation notice did not appear after the team run: "
+                    f"status={status_text!r}, notice={notice_text!r}"
+                )
             assert "Síntese do Coordenador indisponível" in page.locator("#agentTeamStatus").inner_text()
             fallback_notice = page.locator("#agentsNoticeText").inner_text()
             assert "relatórios" in fallback_notice.casefold() and "preservados" in fallback_notice.casefold(), (
