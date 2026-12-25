@@ -5,6 +5,7 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "..");
 const modelsHtml = fs.readFileSync(path.join(root, "pages", "models.html"), "utf8");
 const chatHtml = fs.readFileSync(path.join(root, "pages", "chat.html"), "utf8");
+const setupHtml = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
 const appJs = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const appCss = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
@@ -82,4 +83,18 @@ assert.match(llamaRuntime, /def warmup\(/, "runtime must implement a measured wa
 assert.match(llamaRuntime, /first_fragment_ms/, "warm-up must record first-fragment latency");
 assert.match(llamaRuntime, /self\._systemctl\("enable", UNIT_NAME/, "session autostart must be enabled after successful gates");
 
-console.log("llama.cpp adaptive runtime UI and chat integration contracts: PASS");
+assert.match(modelsHtml, /id="llamaSpeculativeMode"/, "the GGUF runtime must expose opt-in N-gram speculative decoding");
+assert.match(modelsHtml, /N-gram speculative não carrega um segundo modelo/, "the UI must disclose the N-gram memory/behavior tradeoff");
+assert.match(appJs, /speculative_mode/, "the UI must pass the selected speculative policy to preflight, recommendation and start");
+assert.match(appJs, /llama_speculative_mode_requires_reload/, "changing speculative policy must require a managed runtime restart");
+assert.match(llamaRuntime, /--spec-type", "ngram-mod"/, "the pinned llama.cpp server must receive the N-gram mode only when selected");
+assert.match(llamaRuntime, /SPECULATIVE_NGRAM_MEMORY_RESERVE_BYTES/, "N-gram cache must be included in the managed memory reserve");
+assert.match(setupHtml, /id="ollamaOptimizationApply"/, "Setup must expose explicit Ollama profile application");
+assert.match(setupHtml, /id="ollamaOptimizationRestore"/, "Setup must expose safe removal of the managed Ollama profile");
+assert.match(appJs, /OLLAMA_OPTIMIZATION_URL/, "the UI must call the protected Ollama optimization endpoints");
+assert.match(agent, /ollama_optimization_action/, "the Agent must own the Ollama service configuration action");
+assert.match(agent, /\/v1\/ollama\/optimization\/apply/, "the protected apply route must be allowlisted");
+assert.match(agent, /\/v1\/ollama\/optimization\/restore/, "the protected restore route must be allowlisted");
+assert.match(fs.readFileSync(path.join(root, "agent", "ollama_runtime_tuning.py"), "utf8"), /DROPIN_MARKER/, "Ollama changes must be stored in an owned reversible drop-in");
+
+console.log("llama.cpp, N-gram speculation and Ollama optimization UI contracts: PASS");
