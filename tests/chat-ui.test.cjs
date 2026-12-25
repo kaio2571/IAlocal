@@ -94,6 +94,8 @@ assert.match(css, /\.chat-think-panel\[hidden\]\{display:none\}/, "the Think pan
 assert.match(css, /\.chat-think-panel\{position:absolute;right:0;bottom:calc\(100% \+ 9px\)/,
   "the Think panel must open above its trigger without displacing the composer");
 assert.match(css, /@media\(max-width:1150px\)/, "the Think panel must remain covered by the responsive composer rules");
+assert.match(css, /@media\(max-width:560px\)\{[\s\S]*?\.chat-think-current-mode,\.chat-think-chevron\{display:none\}/,
+  "the Think trigger must stay compact on narrow mobile composers");
 assert.ok(html.includes("thinkModeMenu=0.1.0"), "Chat must cache-bust the Think menu markup and behavior");
 assert.ok(html.includes('accept=".txt,.md,.csv,.json,.docx,.xlsx'),
   "the file picker must advertise DOCX and XLSX support");
