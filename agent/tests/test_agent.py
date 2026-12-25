@@ -2558,6 +2558,21 @@ class HttpSecurityTests(unittest.TestCase):
                 self.assertEqual(json.loads(body)["error"], "agent_team_request_invalid")
         models.assert_not_called()
 
+    def test_team_run_rejects_invalid_model_selector_without_model_inventory(self):
+        headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }
+        with mock.patch.object(agent, "ollama_chat_models") as models:
+            status, _, body = self.request(
+                "POST", "/v1/agents/team/run", headers,
+                {"message": "Teste", "model": "../outside"},
+            )
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["error"], "invalid_agent_team_model")
+        models.assert_not_called()
+
     def test_team_bootstrap_is_only_profile_lifecycle_route_and_migrates_workspace(self):
         expected = {
             "success": True,
