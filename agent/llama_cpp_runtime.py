@@ -120,6 +120,48 @@ def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
         raise
 
 
+def _validate_speculative_mode(value: Any) -> str:
+    """Accept only explicitly supported speculative modes."""
+    if value is None or value == "" or value is False:
+        return "off"
+    if value in {"off", "none"}:
+        return "off"
+    if value == "ngram-mod":
+        return "ngram-mod"
+    raise ValueError("llama_invalid_speculative_mode")
+
+
+def _apply_speculative_capacity_reserve(
+    capacity: dict[str, Any], mode: str
+) -> dict[str, Any]:
+    """Reserve bounded host memory for N-gram state before approving a profile."""
+    selected = _validate_speculative_mode(mode)
+    result = dict(capacity)
+    reserve = SPECULATIVE_NGRAM_MEMORY_RESERVE_BYTES if selected == "ngram-mod" else 0
+    memory_max = int(result.get("runtime_memory_max_bytes") or 0)
+    memory_high = int(result.get("runtime_memory_high_bytes") or 0)
+    if reserve and memory_max:
+        minimum = 1536 * 1024 * 1024
+        if memory_max - reserve < minimum:
+            raise RuntimeError("llama_memory_budget_below_safe_minimum")
+        memory_max -= reserve
+        memory_high = min(memory_high, memory_max) if memory_high else memory_max * 85 // 100
+        result["runtime_memory_max_bytes"] = memory_max
+        result["runtime_memory_high_bytes"] = memory_high
+        result["memory_reserve_bytes"] = int(result.get("memory_reserve_bytes") or 0) + reserve
+    result["speculative_mode"] = selected
+    result["speculative_memory_reserve_bytes"] = reserve
+    result["speculative_settings"] = (
+        {
+            "type": "ngram-mod",
+            "n_match": SPECULATIVE_MOD_N_MATCH,
+            "n_min": SPECULATIVE_MOD_N_MIN,
+            "n_max": SPECULATIVE_MOD_N_MAX,
+        } if selected == "ngram-mod" else {"type": "none"}
+    )
+    return result
+
+
 class LlamaCppRuntimeManager:
     def __init__(
         self,
@@ -1321,49 +1363,7 @@ class LlamaCppRuntimeManager:
             return 1
 
     @staticmethod
-    def _validate_speculative_mode(value: Any) -> str:
-    """Accept only explicitly supported speculative modes."""
-    if value is None or value == "" or value is False:
-        return "off"
-    if value in {"off", "none"}:
-        return "off"
-    if value == "ngram-mod":
-        return "ngram-mod"
-    raise ValueError("llama_invalid_speculative_mode")
-
-
-def _apply_speculative_capacity_reserve(
-    capacity: dict[str, Any], mode: str
-) -> dict[str, Any]:
-    """Reserve bounded host memory for N-gram state before approving a profile."""
-    selected = _validate_speculative_mode(mode)
-    result = dict(capacity)
-    reserve = SPECULATIVE_NGRAM_MEMORY_RESERVE_BYTES if selected == "ngram-mod" else 0
-    memory_max = int(result.get("runtime_memory_max_bytes") or 0)
-    memory_high = int(result.get("runtime_memory_high_bytes") or 0)
-    if reserve and memory_max:
-        minimum = 1536 * 1024 * 1024
-        if memory_max - reserve < minimum:
-            raise RuntimeError("llama_memory_budget_below_safe_minimum")
-        memory_max -= reserve
-        memory_high = min(memory_high, memory_max) if memory_high else memory_max * 85 // 100
-        result["runtime_memory_max_bytes"] = memory_max
-        result["runtime_memory_high_bytes"] = memory_high
-        result["memory_reserve_bytes"] = int(result.get("memory_reserve_bytes") or 0) + reserve
-    result["speculative_mode"] = selected
-    result["speculative_memory_reserve_bytes"] = reserve
-    result["speculative_settings"] = (
-        {
-            "type": "ngram-mod",
-            "n_match": SPECULATIVE_MOD_N_MATCH,
-            "n_min": SPECULATIVE_MOD_N_MIN,
-            "n_max": SPECULATIVE_MOD_N_MAX,
-        } if selected == "ngram-mod" else {"type": "none"}
-    )
-    return result
-
-
-def _validate_moe_cache_options(
+    def _validate_moe_cache_options(
         moe_cache_mib: int, moe_cache_cpu_share: float, gpu_layers: int,
     ) -> tuple[int, float]:
         """Validate opt-in MoE cache settings before preflight or service mutation."""
