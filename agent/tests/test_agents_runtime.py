@@ -1930,7 +1930,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["recovered_errors"][0]["error"], "ValueError: invalid_context_budget")
             self.assertIn("Síntese recuperada", session["final_output"])
 
-    def test_team_parallelism_remains_serial_until_backend_slots_are_confirmed(self):
+    def test_team_uses_one_shared_model_and_never_runs_roles_in_parallel(self):
         high_resources = {
             "cpu": {"logical_threads": 16},
             "memory": {"available_bytes": 48 * 1024**3},
@@ -1941,7 +1941,7 @@ class AgentWorkspaceTests(unittest.TestCase):
         self.assertEqual(details["effective"], 1)
         self.assertEqual(details["automatic_limit"], 1)
         self.assertFalse(details["backend_parallelism_confirmed"])
-        self.assertEqual(details["reason"], "shared_ollama_model_serial_admission")
+        self.assertEqual(details["reason"], "single_shared_model_sequential_execution")
 
         workers, details = agents_runtime.AgentWorkspace._team_parallelism(high_resources, 4, 4)
         self.assertEqual(workers, 1)
