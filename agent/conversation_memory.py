@@ -183,6 +183,29 @@ def _build_retrieval_queries(
     return output or [original[:12000]]
 
 
+def _validate_identifier(value: Any, name: str, pattern: re.Pattern[str]) -> str:
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise ValueError("conversation_memory_invalid_" + name)
+    return value
+
+
+def _estimate_tokens(text: str) -> int:
+    """Conservative shared UTF-8 heuristic; this is not an exact model tokenizer."""
+    encoded = len(text.encode("utf-8", errors="strict"))
+    return max(1, (encoded * 2 + 2) // 3)
+
+
+def _message_tokens(message: dict[str, Any]) -> int:
+    content = message.get("content", "")
+    if not isinstance(content, str):
+        return 8
+    return _estimate_tokens(content) + 4
+
+
+def _normalize_text(value: str) -> str:
+    return re.sub(r"\\s+", " ", value or "").strip()
+
+
 def _message_identifier(conversation_id: str, message: dict[str, Any], index: int) -> str:
     supplied = message.get("id", message.get("message_id"))
     if isinstance(supplied, str) and _MESSAGE_ID_RE.fullmatch(supplied):
