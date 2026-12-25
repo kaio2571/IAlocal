@@ -640,7 +640,12 @@ def main() -> int:
                         assert layout["rail"]["width"] / layout["workbench"]["width"] >= 0.94, (
                             f"Compact monitor must use the available width: {layout}"
                         )
-                        expected_height = page.evaluate("Math.min(Math.max(window.innerHeight * 0.72, 500), 760)")
+                        expected_height = page.evaluate("""() => {
+                            const compact = window.innerWidth <= 560;
+                            const target = window.innerHeight * (compact ? 0.70 : 0.72);
+                            const minimum = compact ? 460 : 500;
+                            return Math.min(Math.max(target, minimum), 760);
+                        }""")
                         assert abs(layout["rail"]["height"] - expected_height) <= 2, (
                             f"Compact team monitor must follow Chat's 72dvh dock sizing: {layout}"
                         )
@@ -745,6 +750,11 @@ def main() -> int:
             assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
             assert page.locator("#agentTeamProgress").is_visible(), "A real execution must activate the team monitor"
             assert_agents_chat_layout(expect_monitor=True)
+            # Exercise both sides of the 850px and 560px CSS breakpoints while
+            # a real team run is active; this catches dock stacking/height regressions.
+            for team_width in (851, 850, 561, 560, 390, 320):
+                page.set_viewport_size({"width": team_width, "height": 900})
+                assert_agents_chat_layout(expect_monitor=True)
             def wait_for_resource_toggle_stable() -> None:
                 page.wait_for_function(
                     """() => new Promise(resolve => {
