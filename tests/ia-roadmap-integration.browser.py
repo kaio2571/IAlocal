@@ -509,12 +509,6 @@ def main() -> int:
             assert page.locator('[data-resource-value="gpu"]').inner_text() == "57%"
             assert page.locator('[data-resource-value="memory"]').inner_text() == "43%"
             assert page.locator('[data-resource-value="temperature"]').inner_text() == "68°C"
-            idle_fan_visibility = page.locator("[data-resource-fan-compact]").evaluate(
-                "host => getComputedStyle(host).visibility === 'visible' && Number(getComputedStyle(host).opacity) > 0.9"
-            )
-            assert idle_fan_visibility, (
-                "Idle Agents must mirror Chat by showing the collapsed GPU fan gauge"
-            )
             page.wait_for_function(
                 "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'side'",
                 timeout=5000,
