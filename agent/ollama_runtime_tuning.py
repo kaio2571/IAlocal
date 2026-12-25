@@ -74,31 +74,42 @@ def detect_vulkan(
             "reason": "vulkan_probe_failed",
         }
     output = str(getattr(result, "stdout", "") or "")[:65536]
-    lines = output.splitlines()
+    blocks = re.split(r"(?=^\\s*GPU\\d+\\s*:)", output, flags=re.MULTILINE)
+    if not any(re.search(r"^\\s*GPU\\d+\\s*:", block, re.MULTILINE) for block in blocks):
+        blocks = [output]
 
-    def value(prefix: str) -> str:
-        for line in lines:
+    records: list[dict[str, str]] = []
+    for block in blocks:
+        record: dict[str, str] = {}
+        for line in block.splitlines():
             stripped = line.strip()
-            if stripped.startswith(prefix) and "=" in stripped:
-                return stripped.split("=", 1)[1].strip()[:240]
-        return ""
+            if "=" not in stripped:
+                continue
+            key, value = stripped.split("=", 1)
+            key = key.strip()
+            if key in {"deviceName", "driverName", "driverInfo", "driverID"}:
+                record[key] = value.strip()[:240]
+        if record:
+            records.append(record)
 
-    devices = [
-        line.split("=", 1)[1].strip()[:240]
-        for line in lines
-        if line.strip().startswith("deviceName") and "=" in line
-        and not re.search(r"llvmpipe|lavapipe|swiftshader", line, re.I)
+    hardware_records = [
+        record for record in records
+        if record.get("deviceName")
+        and not re.search(r"llvmpipe|lavapipe|swiftshader", record["deviceName"], re.I)
     ]
-    driver_name = value("driverName")
-    driver_info = value("driverInfo")
-    driver_id = value("driverID")
-    mesa = re.search(r"\bMesa\s+(\d+)\.(\d+)", driver_info, re.I)
+    radv_records = [
+        record for record in hardware_records
+        if "radv" in record.get("driverName", "").casefold()
+        or "mesa_radv" in record.get("driverID", "").casefold()
+    ]
+    selected_record = (radv_records or hardware_records or records or [{}])[0]
+    devices = [record["deviceName"] for record in hardware_records]
+    driver_name = selected_record.get("driverName", "")
+    driver_info = selected_record.get("driverInfo", "")
+    driver_id = selected_record.get("driverID", "")
+    mesa = re.search(r"\\bMesa\\s+(\\d+)\\.(\\d+)", driver_info, re.I)
     mesa_version = (int(mesa.group(1)), int(mesa.group(2))) if mesa else None
-    radv = (
-        "radv" in driver_name.casefold()
-        or "mesa_radv" in driver_id.casefold()
-        or any("radv" in item.casefold() for item in devices)
-    )
+    radv = bool(radv_records)
     supported = bool(radv and mesa_version is not None and mesa_version >= NOGTTSPILL_MIN_MESA)
     return {
         "available": bool(devices and radv),
