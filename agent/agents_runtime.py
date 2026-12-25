@@ -2028,13 +2028,22 @@ class AgentWorkspace:
             configured = next((item for item in ready if item["name"] == configured_model), None)
             if configured is None:
                 raise AgentWorkspaceError("agent_model_not_available", 409)
-            model_admission = self._select_auto_model(
-                [configured],
-                resource_snapshot=resource_snapshot,
-                context_window_resolver=context_window_resolver,
-                context_tokens=admission_tokens,
-                return_details=True,
-            )
+            try:
+                model_admission = self._select_auto_model(
+                    [configured],
+                    resource_snapshot=resource_snapshot,
+                    context_window_resolver=context_window_resolver,
+                    context_tokens=admission_tokens,
+                    return_details=True,
+                )
+            except AgentWorkspaceError as exc:
+                if exc.code != "agent_auto_model_exceeds_safe_memory_budget":
+                    raise
+                raise AgentWorkspaceError(
+                    "agent_selected_model_exceeds_safe_memory_budget",
+                    409,
+                    diagnostics={**exc.diagnostics, "requested_model": configured_model},
+                ) from exc
         model = str(model_admission.get("name") or "")
         if not MODEL_RE.fullmatch(model):
             raise AgentWorkspaceError("agent_model_not_available", 409)
