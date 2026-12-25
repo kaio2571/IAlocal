@@ -2010,10 +2010,9 @@ class AgentWorkspace:
         ]
         if not ready:
             raise AgentWorkspaceError("agent_ollama_model_unavailable", 503)
-        configured_model = (
-            requested_model if requested_model != "auto"
-            else coordinator.get("model", "auto")
-        )
+        # The UI selection is authoritative: "auto" must never inherit a stale
+        # coordinator-profile preference that is invisible to the user.
+        configured_model = requested_model
         admission_tokens = admission_context_tokens or int(coordinator.get("context_tokens", 4096))
         if type(admission_tokens) is not int or not 2048 <= admission_tokens <= 16384:
             raise AgentWorkspaceError("invalid_agent_context_tokens", 400)
