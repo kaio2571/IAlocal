@@ -119,7 +119,7 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
         if set(by_preset) != set(agents_runtime.PREDEFINED_AGENT_PRESET_IDS):
             raise RuntimeError("team_benchmark_requires_five_internal_roles")
 
-        model = {"name": "benchmark-qwen:latest", "ready": True, "backend": "ollama"}
+        model = {"name": "benchmark-qwen:latest", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}
 
         def fake_generate(_model: str, messages: list[dict[str, str]], **kwargs: Any) -> dict[str, Any]:
             nonlocal protocol_repairs, synthesis_retries
@@ -188,7 +188,69 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
                     "metrics": {"eval_count": 20},
                 }
 
+
+            if identity == "Auditor de Qualidade e Segurança" and latest.startswith("RESULTADO DA FERRAMENTA artifact_inspect: "):
+                inspection = json.loads(latest.split(": ", 1)[1])
+                artifacts = inspection.get("artifacts", [])
+                if artifacts:
+                    artifact = artifacts[0]
+                    return {
+                        "content": json.dumps({
+                            "action": "tool",
+                            "tool": "artifact_read",
+                            "arguments": {
+                                "artifact_id": artifact["artifact_id"],
+                                "offset": 0,
+                                "length": min(3000, int(artifact["characters_scanned"])),
+                            },
+                        }),
+                        "metrics": {"eval_count": 8},
+                    }
+
+            if identity == "Auditor de Qualidade e Segurança" and latest.startswith("RESULTADO DA FERRAMENTA artifact_read: "):
+                read_result = json.loads(latest.split(": ", 1)[1])
+                next_offset = read_result.get("next_offset")
+                if next_offset is not None:
+                    remaining = int(read_result["total_characters"]) - int(next_offset)
+                    return {
+                        "content": json.dumps({
+                            "action": "tool",
+                            "tool": "artifact_read",
+                            "arguments": {
+                                "artifact_id": read_result["artifact_id"],
+                                "offset": int(next_offset),
+                                "length": min(3000, remaining),
+                            },
+                        }),
+                        "metrics": {"eval_count": 8},
+                    }
+                review = {
+                    "verdict": "approve",
+                    "summary": f"Revisão integral do artefato e evidências do cenário {active_step}.",
+                    "findings": [],
+                    "must_fix": [],
+                }
+                return {
+                    "content": json.dumps({
+                        "action": "final",
+                        "content": json.dumps(review, ensure_ascii=False),
+                    }, ensure_ascii=False),
+                    "metrics": {"eval_count": 18},
+                }
+
             if "REVISÃO CRUZADA DA EQUIPE" in latest:
+                has_artifact = "VARREDURA DETERMINÍSTICA INTEGRAL" in latest
+                if has_artifact:
+                    artifact_match = re.search(r'"artifact_id":"([a-f0-9]{32})"', latest)
+                    if artifact_match:
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_inspect",
+                                "arguments": {},
+                            }),
+                            "metrics": {"eval_count": 8},
+                        }
                 review = {
                     "verdict": "approve",
                     "summary": f"Revisão independente do cenário {active_step}: evidências e lacunas registradas.",
@@ -224,11 +286,12 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
                 "metrics": {"eval_count": 14},
             }
 
-        # Low-resource snapshot forces a single worker and avoids nondeterministic
-        # resource contention in this CPU-only correctness campaign.
+        # Valid host telemetry lets the conservative admission controller assess
+        # the benchmark model. Team inference remains serial until backend slots
+        # and reservations are proven by the inference runtime.
         resource_snapshot = {
             "cpu": {"logical_threads": 2},
-            "memory": {"available_bytes": 2 * 1024**3},
+            "memory": {"available_bytes": 16 * 1024**3},
             "gpus": [],
         }
 

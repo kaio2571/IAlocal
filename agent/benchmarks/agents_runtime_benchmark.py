@@ -120,6 +120,7 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
         available_models = [{
             "name": "benchmark-qwen:latest",
             "ready": True,
+            "size_bytes": 2 * 1024**3,
             "backend": "ollama",
         }]
 
@@ -171,7 +172,17 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
                         and not memory["facts"]
                         and not memory["messages"]
                     )
-                    authorized_tools_only = set(profile.get("tools", [])) <= {"system_status", "model_inventory"}
+                    authorized_tools_by_role = {
+                        "coordenador": {"system_status", "model_inventory", "project_list", "project_status", "project_search"},
+                        "pesquisador-tecnico": {"system_status", "model_inventory", "project_list", "project_search"},
+                        "engenheiro-software": {"system_status", "model_inventory", "project_list", "project_status", "project_search"},
+                        "analista-hardware": {"system_status", "model_inventory"},
+                        "auditor-qualidade-seguranca": {
+                            "system_status", "model_inventory", "project_list", "project_status",
+                            "project_search", "artifact_inspect", "artifact_read",
+                        },
+                    }
+                    authorized_tools_only = set(profile.get("tools", [])) == authorized_tools_by_role.get(preset_id, set())
                     directory_private = (instance.stat().st_mode & 0o777) == 0o700
                     memory_private = (memory_path.stat().st_mode & 0o777) == 0o600
                     history = workspace.list_runs(agent_id, limit=10)
