@@ -168,7 +168,7 @@ class ConversationMemoryTests(unittest.TestCase):
             {"id": "db-message", "role": "assistant", "content": "SQLite e persistência de banco."},
         ])
         indexed = self.store.index_pending_embeddings(
-            model="fake-embedding", client=FakeEmbeddingClient(),
+            model="f".repeat(64), client=FakeEmbeddingClient(),
             lease_factory=lambda: nullcontext(), batch_size=8,
         )
         self.assertEqual(indexed, 2)
@@ -198,7 +198,7 @@ class ConversationMemoryTests(unittest.TestCase):
             {"id": "old-1", "role": "assistant", "content": "GPU e memória persistente."}
         ])
         self.store.index_pending_embeddings(
-            model="fake-embedding", client=FakeEmbeddingClient(),
+            model="f".repeat(64), client=FakeEmbeddingClient(),
             lease_factory=lambda: nullcontext(),
         )
         deleted = self.store.forget_conversation("conversation-1")
