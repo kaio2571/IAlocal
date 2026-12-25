@@ -13,52 +13,6 @@ body[data-page="agents"] .agents-chat-panel {
   min-width: 0;
 }
 
-body[data-page="agents"] .agents-chat-content {
-  width: 100%;
-  max-width: 2100px;
-  min-height: calc(100vh - 60px);
-  min-height: calc(100dvh - 60px);
-  margin-inline: auto;
-  padding: clamp(12px, 1.8vw, 28px);
-}
-
-body[data-page="agents"] .agents-chat-workbench {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas:
-    "progress"
-    "chat";
-  align-items: start;
-  --agents-chat-workbench-gap: clamp(10px, 1.3vw, 18px);
-  gap: var(--agents-chat-workbench-gap);
-  width: 100%;
-  margin: 0;
-}
-
-body[data-page="agents"] .agents-chat-workbench:not(.has-team-progress) {
-  grid-template-areas: "chat";
-}
-
-body[data-page="agents"] .agents-chat-workbench .agents-chat-panel {
-  grid-area: chat;
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  min-height: 460px;
-  height: calc(100vh - 104px);
-  height: calc(100dvh - 104px);
-  flex: none;
-}
-
-body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail {
-  grid-area: progress;
-  position: static;
-  align-self: start;
-  width: 100%;
-  min-width: 0;
-  max-height: none;
-  overflow: visible;
-}
 
 body[data-page="agents"] .agents-chat-toolbar {
   display: flex;
@@ -217,14 +171,6 @@ body[data-page="agents"] .agents-team-progress-heading span {
   overflow-wrap: anywhere;
 }
 
-body[data-page="agents"] .agents-team-progress-list {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
-  min-width: 0;
-}
-
-body[data-page="agents"] .agents-team-progress-item {
-  min-width: 0;
-}
 
 body[data-page="agents"] .agents-team-progress-copy {
   min-width: 0;
@@ -258,103 +204,8 @@ body[data-page="agents"] .agents-team-details-plan-card > p {
   overflow-wrap: anywhere;
 }
 
-/* Two-column workspace only when the remaining width can support both panes. */
-@media (min-width: 1240px) {
-  /* Three equal outer quarters keep the 50% chat centered on the workbench.
-     The gap is subtracted symmetrically so the three tracks plus gaps total 100%. */
-  body[data-page="agents"] .agents-chat-workbench.has-team-progress {
-    grid-template-columns:
-      minmax(0, calc(25% - var(--agents-chat-workbench-gap)))
-      minmax(0, 50%)
-      minmax(0, calc(25% - var(--agents-chat-workbench-gap)));
-    grid-template-areas: ". chat progress";
-    justify-content: stretch;
-    align-items: start;
-  }
-
-  body[data-page="agents"] .agents-chat-workbench:not(.has-team-progress) {
-    grid-template-columns:
-      minmax(0, calc(25% - var(--agents-chat-workbench-gap)))
-      minmax(0, 50%)
-      minmax(0, calc(25% - var(--agents-chat-workbench-gap)));
-    grid-template-areas: ". chat .";
-    justify-content: stretch;
-  }
-
-  body[data-page="agents"] .agents-chat-workbench .agents-chat-panel {
-    width: 100%;
-    max-width: 100%;
-    justify-self: stretch;
-  }
-
-  body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail {
-    justify-self: end;
-    width: min(100%, clamp(260px, 23vw, 340px));
-  }
-
-  body[data-page="agents"] .agents-chat-workbench .agents-chat-panel {
-    height: calc(100vh - 100px);
-    height: calc(100dvh - 100px);
-    min-height: 520px;
-  }
-
-  body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail {
-    position: sticky;
-    top: 76px;
-    max-height: calc(100vh - 180px);
-    max-height: calc(100dvh - 180px);
-    overflow: auto;
-    overscroll-behavior: contain;
-  }
-
-  body[data-page="agents"] .agents-team-progress-list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* Compact notebooks and tablets: stack the rail without squeezing the chat. */
-@media (max-width: 1239px) {
-  body[data-page="agents"] .agents-chat-workbench.has-team-progress {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "progress"
-      "chat";
-  }
-
-  body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail {
-    padding: 11px;
-  }
-
-  body[data-page="agents"] .agents-team-progress-list {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
-  }
-
-  body[data-page="agents"] .agents-chat-toolbar-actions {
-    flex: 1 1 100%;
-    justify-content: flex-start;
-  }
-
-  body[data-page="agents"] .agents-chat-availability {
-    flex: 1 1 220px;
-    max-width: none;
-  }
-}
-
 /* Small tablets and large phones. */
 @media (max-width: 760px) {
-  body[data-page="agents"] .agents-chat-content {
-    padding: 12px;
-  }
-
-  body[data-page="agents"] .agents-chat-workbench {
-    gap: 10px;
-  }
-
-  body[data-page="agents"] .agents-chat-workbench .agents-chat-panel {
-    height: calc(100vh - 104px);
-    height: calc(100dvh - 104px);
-    min-height: 440px;
-  }
 
   body[data-page="agents"] .agents-chat-toolbar {
     align-items: stretch;
@@ -438,16 +289,6 @@ body[data-page="agents"] .agents-team-details-plan-card > p {
 
 /* Narrow phones: keep every control reachable and prevent horizontal overflow. */
 @media (max-width: 480px) {
-  body[data-page="agents"] .agents-chat-content {
-    padding: 8px;
-  }
-
-  body[data-page="agents"] .agents-chat-workbench .agents-chat-panel {
-    min-height: 420px;
-    height: calc(100vh - 82px);
-    height: calc(100dvh - 82px);
-    border-radius: 8px;
-  }
 
   body[data-page="agents"] .agents-chat-toolbar {
     padding: 10px;
@@ -583,22 +424,6 @@ body[data-page="agents"] .agents-team-details-plan-card > p {
   }
 }
 
-/* Very short landscape windows: let the page scroll instead of clipping the panel. */
-@media (max-height: 560px) and (min-width: 761px) {
-  body[data-page="agents"] .agents-chat-workbench .agents-chat-panel {
-    min-height: 420px;
-    height: auto;
-  }
-
-  body[data-page="agents"] .agents-chat-monitor {
-    min-height: 180px;
-  }
-
-  body[data-page="agents"] .agents-team-progress-rail {
-    position: static !important;
-    max-height: none !important;
-  }
-}
 
 @media (prefers-reduced-motion: reduce) {
   body[data-page="agents"] .agents-chat-monitor {
@@ -832,244 +657,6 @@ body[data-page="agents"] .agents-team-history-notice[data-state="error"] {
 }
 
 
-/* Unified Agents layout contract. The two direct grid children are the
-   conversation column and the optional execution dock. */
-body[data-page="agents"] .agents-chat-content {
-  width: calc(100% - 48px);
-  max-width: 1760px;
-  min-width: 0;
-  min-height: calc(100vh - 60px);
-  min-height: calc(100dvh - 60px);
-  margin-inline: auto;
-  padding: clamp(14px, 1.8vw, 28px) 0 42px;
-}
-
-body[data-page="agents"] .agents-chat-content .agents-chat-workbench {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "conversation";
-  grid-auto-columns: minmax(0, 0);
-  align-items: stretch;
-  justify-content: stretch;
-  gap: clamp(12px, 1.4vw, 20px);
-  width: 100%;
-  max-width: none;
-  min-width: 0;
-  margin: 0;
-}
-
-body[data-page="agents"] .agents-chat-content .agents-chat-workbench .agents-main-column {
-  grid-area: conversation;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  width: 100%;
-}
-
-body[data-page="agents"] .agents-chat-content .agents-main-column .agents-chat-panel {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-width: none;
-  min-width: 0;
-  min-height: 520px;
-  height: auto;
-  flex: 1 1 auto;
-  overflow: visible;
-}
-
-body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas:
-    "conversation"
-    "monitor";
-}
-
-body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock {
-  grid-area: monitor;
-  display: flex;
-  position: static;
-  top: auto;
-  flex-direction: column;
-  width: 100%;
-  min-width: 0;
-  height: auto;
-  min-height: 320px;
-  max-height: none;
-  overflow: hidden;
-  box-sizing: border-box;
-}
-
-body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock[hidden],
-body[data-page="agents"] #agentTeamChatPanel[hidden],
-body[data-page="agents"] #agentTeamHistoryView[hidden],
-body[data-page="agents"] .agents-team-progress-list[hidden],
-body[data-page="agents"] .agents-team-progress-empty[hidden] {
-  display: none !important;
-}
-
-body[data-page="agents"] .agents-team-monitor-stage {
-  min-width: 0;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-body[data-page="agents"] .agents-team-progress-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-}
-
-body[data-page="agents"] .agents-team-progress-item,
-body[data-page="agents"] .agents-team-progress-copy,
-body[data-page="agents"] .agents-team-progress-copy strong,
-body[data-page="agents"] .agents-team-progress-copy small {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-body[data-page="agents"] .agents-team-progress-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-body[data-page="agents"] .agents-chat-toolbar,
-body[data-page="agents"] .agents-chat-composer-actions {
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-body[data-page="agents"] .agents-chat-composer textarea {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-}
-
-body[data-page="agents"] .agents-chat-user-message,
-body[data-page="agents"] .agents-chat-user-message .chat-bubble,
-body[data-page="agents"] .agents-chat-assistant-message .chat-bubble,
-body[data-page="agents"] .agents-team-assistant-bubble,
-body[data-page="agents"] .agents-team-output,
-body[data-page="agents"] .agents-team-details-content {
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-body[data-page="agents"] .agents-team-output pre,
-body[data-page="agents"] .agents-team-details-content pre {
-  max-width: 100%;
-  overflow: auto;
-  overscroll-behavior-inline: contain;
-  -webkit-overflow-scrolling: touch;
-}
-
-body[data-page="agents"] .agents-team-history-load-more {
-  display: block;
-  margin: 14px auto 4px;
-}
-
-body[data-page="agents"] .agents-team-history-load-more[hidden] {
-  display: none !important;
-}
-
-@media (min-width: 851px) {
-  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
-    grid-template-columns: minmax(0, 1fr) minmax(260px, min(540px, 28vw, 45%));
-    grid-template-areas: "conversation monitor";
-    align-items: start;
-  }
-
-  body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock:not([hidden]) {
-    position: sticky;
-    top: 76px;
-    align-self: start;
-    height: min(68vh, 760px);
-    height: min(68dvh, 760px);
-    min-height: 420px;
-    max-height: calc(100dvh - 120px);
-  }
-
-  body[data-page="agents"] .agents-team-monitor-stage {
-    flex: 1 1 auto;
-  }
-}
-
-@media (max-width: 850px) {
-  body[data-page="agents"] .agents-chat-content {
-    width: calc(100% - 32px);
-    padding-top: 18px;
-  }
-
-  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "conversation"
-      "monitor";
-  }
-
-  body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock:not([hidden]) {
-    position: static;
-    height: auto;
-    min-height: 300px;
-    max-height: none;
-  }
-
-  body[data-page="agents"] .agents-team-monitor-stage {
-    min-height: 240px;
-    max-height: 520px;
-  }
-}
-
-@media (max-width: 560px) {
-  body[data-page="agents"] .agents-chat-content {
-    width: calc(100% - 24px);
-    padding-top: 14px;
-  }
-
-  body[data-page="agents"] .agents-main-column .page-head {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  body[data-page="agents"] .agents-main-column .chat-page-actions {
-    display: flex;
-    flex-wrap: wrap;
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  body[data-page="agents"] .agents-chat-composer-actions {
-    align-items: center;
-    gap: 8px;
-  }
-
-  body[data-page="agents"] .agents-chat-composer-meta {
-    max-width: calc(100% - 92px);
-  }
-
-  body[data-page="agents"] .agents-chat-send {
-    min-width: 92px;
-  }
-
-  body[data-page="agents"] .agents-team-monitor-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  body[data-page="agents"] .agents-team-progress-summary {
-    max-width: 100%;
-  }
-}
-
-
 /* Preserve access to the expanded shared-resource monitor close control. */
 body[data-page="agents"] #ialocalResourceMonitor.is-expanded #resourceMonitorToggle {
   position: relative;
@@ -1107,122 +694,13 @@ body[data-page="agents"] #agentTeamAvailability.status::before {
   margin-top: .35em;
 }
 
-
-/* Override the legacy progress-rail rules in app.css with the unified grid dock. */
-@media (min-width: 851px) {
-  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress .agents-team-progress-rail {
-    grid-area: monitor;
-    display: flex;
-    flex-direction: column;
-    position: sticky;
-    top: 76px;
-    align-self: start;
-    justify-self: stretch;
-    width: 100%;
-    max-width: none;
-    min-width: 0;
-    min-height: 420px;
-    height: min(68vh, 760px);
-    height: min(68dvh, 760px);
-    max-height: calc(100dvh - 120px);
-    overflow: hidden;
-    box-sizing: border-box;
-  }
-
-  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress .agents-team-monitor-stage {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    width: 100%;
-    min-width: 0;
-    min-height: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-}
-
-
-/* Win over the older app.css 960–1239 / 1240+ grid tracks. */
-@media (min-width: 851px) {
-  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.agents-chat-workbench.has-team-progress {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(260px, min(540px, 28vw, 45%));
-    grid-template-areas: "conversation monitor";
-    grid-auto-columns: minmax(0, 0);
-    justify-content: stretch;
-    align-items: start;
-    gap: clamp(12px, 1.4vw, 20px);
-    width: 100%;
-    max-width: none;
-    margin: 0;
-  }
-}
-
-body[data-page="agents"] .agents-chat-content .agents-chat-workbench.agents-chat-workbench:not(.has-team-progress) {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "conversation";
-  grid-auto-columns: minmax(0, 0);
-  width: 100%;
-  max-width: none;
-  margin: 0;
-}
-
-@media (max-width: 850px) {
-  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.agents-chat-workbench.has-team-progress {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "conversation"
-      "monitor";
-    grid-auto-columns: minmax(0, 0);
-    width: 100%;
-    max-width: none;
-    margin: 0;
-  }
-
-  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress .agents-team-progress-rail {
-    grid-area: monitor;
-    display: flex;
-    flex-direction: column;
-    position: static;
-    width: 100%;
-    max-width: none;
-    min-width: 0;
-    height: auto;
-    min-height: 300px;
-    max-height: none;
-    overflow: hidden;
-    justify-self: stretch;
-    align-self: stretch;
-  }
-
-  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress .agents-team-monitor-stage {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-  }
-}
-
-
-/* Keep the idle conversation visually balanced when the execution dock is hidden. */
-@media (min-width: 851px) {
-  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.agents-chat-workbench:not(.has-team-progress) {
-    grid-template-columns: minmax(0, min(100%, 920px));
-    grid-template-areas: "conversation";
-    justify-content: center;
-  }
-}
-
-
-/* Chat parity contract — keep the Agents orchestration UI, use Chat geometry. */
+/* Canonical Agents workspace layout.
+   Shared visual primitives remain in app.css; this file owns page geometry. */
 body[data-page="agents"] .agents-chat-content{
   width:min(1080px,calc(100% - 48px));
   max-width:1080px;
+  min-width:0;
+  min-height:calc(100dvh - 60px);
   margin-inline:auto;
   padding:25px 0 32px;
 }
@@ -1237,8 +715,8 @@ body[data-page="agents"] .agents-chat-content .agents-chat-workbench:not(.has-te
   grid-template-columns:minmax(0,1fr);
   grid-template-areas:"conversation";
   grid-auto-columns:minmax(0,0);
-  justify-content:stretch;
   align-items:start;
+  justify-content:stretch;
   gap:16px;
   width:100%;
   max-width:none;
@@ -1264,16 +742,17 @@ body[data-page="agents"] .agents-chat-content .agents-main-column .agents-chat-p
 }
 body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock{
   grid-area:monitor;
-  position:sticky;
-  top:76px;
   display:flex;
   flex-direction:column;
+  position:sticky;
+  top:76px;
   width:100%;
   min-width:0;
   height:calc(100dvh - 96px);
   min-height:540px;
   max-height:900px;
   overflow:hidden;
+  box-sizing:border-box;
 }
 body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock[hidden],
 body[data-page="agents"] #agentTeamChatPanel[hidden],
@@ -1283,7 +762,9 @@ body[data-page="agents"] .agents-team-progress-empty[hidden]{
   display:none!important;
 }
 body[data-page="agents"] .agents-team-monitor-stage{
+  display:flex;
   flex:1 1 auto;
+  flex-direction:column;
   min-width:0;
   min-height:0;
   overflow-x:hidden;
@@ -1334,11 +815,12 @@ body[data-page="agents"] .agents-team-details-content pre{
   overscroll-behavior-inline:contain;
   -webkit-overflow-scrolling:touch;
 }
+body[data-page="agents"] .agents-chat-content footer{display:none}
+
 @media(min-width:851px){
   body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress{
     grid-template-columns:minmax(0,1fr) minmax(300px,min(540px,42%));
     grid-template-areas:"conversation monitor";
-    align-items:start;
   }
   body[data-page="agents"] .agents-chat-content .agents-main-column .agents-chat-panel{
     min-height:0;
@@ -1374,12 +856,25 @@ body[data-page="agents"] .agents-team-details-content pre{
     min-height:500px;
     max-height:760px;
   }
+  body[data-page="agents"] .agents-main-column .page-head{
+    align-items:flex-start;
+  }
 }
 @media(max-width:560px){
   body[data-page="agents"] .agents-chat-content,
   body[data-page="agents"] .agents-chat-content:has(.agents-team-monitor-dock:not([hidden])){
     width:calc(100% - 24px);
     padding:18px 0 22px;
+  }
+  body[data-page="agents"] .agents-main-column .page-head{
+    flex-direction:column;
+    gap:12px;
+  }
+  body[data-page="agents"] .agents-main-column .chat-page-actions{
+    display:flex;
+    flex-wrap:wrap;
+    width:100%;
+    justify-content:flex-start;
   }
   body[data-page="agents"] .agents-chat-content .agents-main-column .agents-chat-panel{
     min-height:500px;
