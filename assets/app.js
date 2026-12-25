@@ -10531,10 +10531,21 @@ function setupFloatingResourceMonitor(){
 
     const rect=composer&&composer.getBoundingClientRect();
     const dockRect=root.getBoundingClientRect();
-    const sideDockOverlapsComposer=Boolean(
+    const composerInView=Boolean(rect&&rect.top>120&&rect.top<window.innerHeight-60);
+    const expandedDock=root.classList.contains("is-expanded");
+    const sideDockSharesComposerLane=Boolean(
       page==="agents"&&rect&&dockRect.left<rect.right&&dockRect.right>rect.left
     );
-    const composerInView=Boolean(rect&&rect.top>120&&rect.top<window.innerHeight-60);
+    // A collapsed pill only moves when it truly intersects the composer.
+    // An expanded dock reserves the composer lane before its height transition
+    // starts, avoiding a frame where its growing panel covers the input.
+    const sideDockOverlapsComposer=Boolean(
+      sideDockSharesComposerLane&&(
+        expandedDock
+          ?composerInView
+          :dockRect.top<rect.bottom&&dockRect.bottom>rect.top
+      )
+    );
     const shouldAvoid=composerInView&&(!sidePlacement||sideDockOverlapsComposer);
     const composerClearance=page==="agents"?52:12;
     let bottom=shouldAvoid?Math.max(18,window.innerHeight-rect.top+composerClearance):18;
@@ -10593,7 +10604,10 @@ function setupFloatingResourceMonitor(){
     if(expanded!==wasExpanded)syncDockPosition();
   }
   function closePanel(){
-    pinned=false;hovered=false;focused=false;hoverSuppressed=true;
+    pinned=false;hovered=false;focused=false;
+    // Suppress hover only while the pointer is physically inside the panel.
+    // Programmatic and keyboard closes must not leave hover disabled forever.
+    hoverSuppressed=root.matches(":hover");
     if(document.activeElement&&root.contains(document.activeElement))document.activeElement.blur();
     syncExpanded();
   }
