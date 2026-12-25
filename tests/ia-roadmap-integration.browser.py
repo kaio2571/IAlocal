@@ -163,6 +163,7 @@ def main() -> int:
                 "models": [
                     {"name": "qwen3:4b", "family": "qwen3", "backend": "ollama", "ready": True, "size_bytes": 2 * 1024 ** 3},
                     {"name": "llama3.2:3b", "family": "llama", "backend": "ollama", "ready": True, "size_bytes": 1536 * 1024 ** 2},
+                    {"name": "strata:30b", "family": "qwen", "backend": "rustingstrata", "ready": True, "size_bytes": 8 * 1024 ** 3},
                 ],
             }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
@@ -555,19 +556,28 @@ def main() -> int:
             collapsed_position = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
               const box=dock.getBoundingClientRect();
               const composer=document.querySelector("#agentTeamRunForm").getBoundingClientRect();
+              const composerInView=composer.top>120&&composer.top<window.innerHeight-60;
+              const sharesComposerLane=box.left<composer.right&&box.right>composer.left;
               return {
                 bottomGap:window.innerHeight-box.bottom,
                 rightGap:(document.documentElement.clientWidth||window.innerWidth)-box.right,
-                overlapsComposer:box.left<composer.right&&box.right>composer.left
-                  &&box.top<composer.bottom&&box.bottom>composer.top,
+                composerGap:composer.top-box.bottom,
+                composerInView,
+                sharesComposerLane,
+                overlapsComposer:sharesComposerLane&&box.top<composer.bottom&&box.bottom>composer.top,
               };
             }""")
             assert not collapsed_position["overlapsComposer"], (
                 f"Collapsed resource monitor must not intersect the composer: {collapsed_position}"
             )
-            assert 12 <= collapsed_position["bottomGap"] <= 30, (
-                f"An unobstructed side resource monitor must stay anchored near the viewport bottom: {collapsed_position}"
-            )
+            if collapsed_position["composerInView"] and collapsed_position["sharesComposerLane"]:
+                assert 10 <= collapsed_position["composerGap"] <= 14, (
+                    f"A side monitor sharing the visible composer lane must yield 12px clearance above it: {collapsed_position}"
+                )
+            else:
+                assert 12 <= collapsed_position["bottomGap"] <= 30, (
+                    f"An unobstructed side resource monitor must stay anchored near the viewport bottom: {collapsed_position}"
+                )
             assert abs(collapsed_position["rightGap"] - 24) <= 1, (
                 f"Idle Agents must preserve Chat's 24px viewport-edge inset: {collapsed_position}"
             )
@@ -876,6 +886,9 @@ def main() -> int:
             assert set(model_selector.locator("option").evaluate_all("(nodes) => nodes.map(node => node.value)")) == {
                 "auto", "qwen3:4b", "llama3.2:3b"
             }, "The selector must list only ready Ollama models plus automatic mode"
+            assert "strata:30b" not in model_selector.locator("option").evaluate_all("(nodes) => nodes.map(node => node.value)"), (
+                "The Ollama team selector must never expose a ready model owned by another backend"
+            )
             model_selector.select_option("llama3.2:3b")
             assert page.evaluate("window.localStorage.getItem('ialocal.agents.shared-model.v1')") == "llama3.2:3b"
             page.locator("#agentTeamTask").fill("Analise a arquitetura e consolide recomendações.")
