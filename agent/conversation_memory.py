@@ -108,6 +108,7 @@ _QUERY_SYNONYMS = {
 _GENERIC_MEMORY_TERMS = frozenset({
     "configuracao", "valor", "resultado", "decisao", "parametro",
     "ajuste", "modelo", "versao", "nome", "caminho", "definicao",
+    "ficou", "mudou", "deu", "foi", "era", "funcionou", "ficaram",
 })
 _WORKERS_LOCK = threading.RLock()
 _WORKERS: dict[str, threading.Thread] = {}
