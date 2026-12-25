@@ -4,6 +4,7 @@ import stat
 import tempfile
 import unittest
 import threading
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -413,7 +414,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             agents_runtime.AgentWorkspace._select_auto_model([
                 {"name": "qwen3-coder-next:latest", "ready": True, "size_bytes": 148 * 1024**3},
             ])
-        self.assertEqual(caught.exception.code, "agent_auto_model_exceeds_safe_size_limit")
+        self.assertEqual(caught.exception.code, "agent_auto_model_capacity_unavailable")
 
     def test_simple_software_request_routes_directly_to_engineer(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -821,6 +822,8 @@ class AgentWorkspaceTests(unittest.TestCase):
                 "participants": [],
             }
             workspace._write_json(workspace._team_session_path(session_id), session, agents_runtime.MAX_TEAM_SESSION_BYTES)
+            # Legacy projections are migrated during bootstrap, never by a GET.
+            workspace._migrate_legacy_team_conversations()
             listed = workspace.list_team_conversations()
             self.assertEqual(listed["count"], 1)
             conversation = listed["conversations"][0]
@@ -1253,6 +1256,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                     outcomes.append(workspace.run_team(
                         "Interrompa a equipe após o planejamento.",
                         available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
+                        resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
                         generate=fake_generate,
                     ))
                 except Exception as exc:
@@ -1340,6 +1344,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                     outcomes.append(workspace.run_team(
                         "Acompanhe o progresso dos especialistas.",
                         available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
+                        resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
                         generate=fake_generate,
                     ))
                 except Exception as exc:
@@ -2372,7 +2377,7 @@ class AgentWorkspaceTests(unittest.TestCase):
 
         with self.assertRaises(agents_runtime.AgentWorkspaceError) as unknown:
             agents_runtime.AgentWorkspace._select_auto_model(
-                [{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3}],
+                [{"name": "qwen3:4b", "ready": True}],
                 resource_snapshot={"memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
                 return_details=True,
             )
@@ -2393,7 +2398,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                     "messages": [{"id": f"{index + 20:032x}", "role": "user", "content": f"Pedido {index}"}],
                     "execution_ids": [],
                 })
-                agents_runtime.time.sleep(0.002)
+                time.sleep(0.002)
             with patch.object(
                 workspace, "_migrate_legacy_team_conversations",
                 side_effect=AssertionError("GET não deve converter nem escrever histórico"),
@@ -2431,7 +2436,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                     "messages": [],
                     "final_output": "OK",
                 })
-                agents_runtime.time.sleep(0.002)
+                time.sleep(0.002)
             with patch.object(workspace, "_prepare_storage", wraps=workspace._prepare_storage) as prepare:
                 first = workspace.list_team_sessions(limit=2)
                 second = workspace.list_team_sessions(limit=2, cursor=first["next_cursor"])
