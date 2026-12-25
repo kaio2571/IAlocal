@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 from unittest import mock
@@ -56,6 +57,39 @@ if (event.target.id === 'btn-decimal' && display.textContent.includes('.')) retu
             )
         self.assertEqual(result["status"], "skipped")
         self.assertEqual(result["reason"], "html_validate_unavailable")
+
+    def test_html_validate_reports_actionable_offline_findings(self):
+        report = [{
+            "filePath": "index.html",
+            "messages": [{
+                "ruleId": "close-order",
+                "severity": 2,
+                "line": 32,
+                "column": 7,
+                "message": "Unexpected close-tag",
+            }],
+        }]
+        completed = mock.Mock(returncode=1, stdout=json.dumps(report), stderr="")
+        with mock.patch.object(artifact_validator.shutil, "which", return_value="/usr/bin/html-validate"), \\
+             mock.patch.object(artifact_validator.subprocess, "run", return_value=completed) as run:
+            result = artifact_validator._html5_external_check(
+                "<!doctype html><html><head></head><body><div></body></html>"
+            )
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("32:7", result["detail"])
+        self.assertIn("close-order", result["detail"])
+        self.assertIn("Unexpected close-tag", result["detail"])
+        self.assertEqual(run.call_args.args[0][1:3], ["--formatter", "json"])
+
+    def test_html_validate_accepts_a_clean_offline_report(self):
+        completed = mock.Mock(returncode=0, stdout="[]", stderr="")
+        with mock.patch.object(artifact_validator.shutil, "which", return_value="/usr/bin/html-validate"), \\
+             mock.patch.object(artifact_validator.subprocess, "run", return_value=completed):
+            result = artifact_validator._html5_external_check(
+                "<!doctype html><html><head></head><body>ok</body></html>"
+            )
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["engine"], "html-validate")
 
     def test_rejects_the_uploaded_incomplete_calculator_fragments(self):
         report = artifact_validator.validate_artifact_bundle(self.user_sample())
