@@ -373,7 +373,7 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
     latest_request, history = _conversation_parts(messages)
     if artifact_runtime_verifier.tic_tac_toe_requested(messages):
         latest_request += (
-            "\\n\\nCONTRATO FUNCIONAL DO JOGO DA VELHA (TESTE CHROMIUM): "
+            "\n\nCONTRATO FUNCIONAL DO JOGO DA VELHA (TESTE CHROMIUM): "
             "use nove botões data-cell de 0 a 8, cada um com data-mark vazio/X/O; "
             "um elemento data-game-state com playing/won/draw e data-winner; "
             "uma mensagem data-game-status com aria-live=polite; e um botão data-game-reset. "
