@@ -95,13 +95,20 @@ _QUERY_STOPWORDS = frozenset({
 })
 _QUERY_SYNONYMS = {
     "gpu": ("placa video", "processador grafico"),
+    "placa": ("gpu", "processador grafico"),
+    "video": ("gpu", "vram", "memoria video"),
     "vram": ("memoria video", "memoria grafica"),
+    "memoria": ("ram", "vram"),
     "ram": ("memoria principal",),
     "cpu": ("processador",),
     "nvme": ("ssd", "armazenamento"),
     "embedding": ("vetor semantico", "representacao vetorial"),
     "rag": ("recuperacao aumentada", "busca contextual"),
 }
+_GENERIC_MEMORY_TERMS = frozenset({
+    "configuracao", "valor", "resultado", "decisao", "parametro",
+    "ajuste", "modelo", "versao", "nome", "caminho", "definicao",
+})
 _WORKERS_LOCK = threading.RLock()
 _WORKERS: dict[str, threading.Thread] = {}
 
@@ -643,16 +650,18 @@ class ConversationStore:
         fused: dict[int, dict[str, Any]] = {}
         lexical_ids: set[int] = set()
         semantic_ids: set[int] = set()
-        for variant in variants:
+        for variant_index, variant in enumerate(variants):
             lexical = self._lexical_search(conversation, variant, candidate_limit, excluded)
             for rank, item in enumerate(lexical, start=1):
                 key = int(item["chunk_id"])
                 lexical_ids.add(key)
                 candidate = fused.setdefault(key, {
                     **item, "fusion_score": 0.0, "lexical_hits": 0, "semantic_hits": 0,
+                    "primary_lexical_hits": 0, "primary_semantic_hits": 0,
                 })
                 candidate["fusion_score"] += 1.0 / (60 + rank)
                 candidate["lexical_hits"] += 1
+                candidate["primary_lexical_hits"] += int(variant_index == 0)
 
         semantic_enabled = (
             embedding_client is not None
@@ -675,15 +684,17 @@ class ConversationStore:
                     candidate_limit, excluded,
                     minimum_similarity=float(semantic_threshold),
                 )
-                for semantic in semantic_groups:
+                for variant_index, semantic in enumerate(semantic_groups):
                     for rank, item in enumerate(semantic, start=1):
                         key = int(item["chunk_id"])
                         semantic_ids.add(key)
                         candidate = fused.setdefault(key, {
                             **item, "fusion_score": 0.0, "lexical_hits": 0, "semantic_hits": 0,
+                            "primary_lexical_hits": 0, "primary_semantic_hits": 0,
                         })
                         candidate["fusion_score"] += 1.0 / (60 + rank)
                         candidate["semantic_hits"] += 1
+                        candidate["primary_semantic_hits"] += int(variant_index == 0)
             except Exception as exc:
                 LOGGER.debug("Conversation semantic retrieval skipped: %s", type(exc).__name__)
 
@@ -695,13 +706,21 @@ class ConversationStore:
                 "fusion": "rrf", "reranker": "term_coverage_temporal",
             }
 
+        primary_query_terms = set(_query_terms(query, limit=32))
         ranked_query_terms = _query_terms(" ".join(variants), limit=48)
         query_term_set = set(ranked_query_terms)
         identifier_terms = {
-            term for term in query_term_set
+            term for term in primary_query_terms
             if any(char.isdigit() for char in term)
             or any(mark in term for mark in (".", "/", ":", "_", "-"))
         }
+        anchor_only_allowed = bool(
+            primary_query_terms <= _GENERIC_MEMORY_TERMS
+            and (
+                _MEMORY_REFERENCE_RE.search(query)
+                or _CONTEXTUAL_FOLLOWUP_RE.search(query)
+            )
+        )
         temporal_query = bool(re.search(
             r"\b(mais recente|mais novo|atual|atualmente|agora|depois|recentemente|"
             r"ultima|ultimo|ultimos|ultimas|mais atual)\b",
@@ -716,7 +735,27 @@ class ConversationStore:
         maximum_rrf = max(1, len(variants) + semantic_legs) / 61.0
         for item in fused.values():
             content_terms = set(_query_terms(str(item.get("content") or ""), limit=256))
-            coverage = len(query_term_set & content_terms) / len(query_term_set) if query_term_set else 0.0
+            primary_aliases = set(primary_query_terms)
+            for term in primary_query_terms:
+                for synonym in _QUERY_SYNONYMS.get(term, ()):
+                    primary_aliases.update(_query_terms(synonym, limit=8))
+            primary_coverage = (
+                len(primary_aliases & content_terms) / len(primary_aliases)
+                if primary_aliases else 0.0
+            )
+            anchor_coverage = (
+                len(query_term_set & content_terms) / len(query_term_set)
+                if query_term_set else 0.0
+            )
+            primary_match = bool(
+                item.get("primary_lexical_hits")
+                or item.get("primary_semantic_hits")
+                or primary_coverage > 0.0
+            )
+            item["primary_coverage"] = round(primary_coverage, 4)
+            if not primary_match and not anchor_only_allowed:
+                item["rerank_score"] = -1.0
+                continue
             identifier_coverage = (
                 len(identifier_terms & content_terms) / len(identifier_terms)
                 if identifier_terms else 0.0
@@ -726,10 +765,12 @@ class ConversationStore:
             recency = 1.0 / (1.0 + age_days / recency_scale)
             rrf_normalized = min(1.0, float(item["fusion_score"]) / maximum_rrf)
             item["rerank_score"] = (
-                0.62 * rrf_normalized + 0.25 * coverage
-                + 0.08 * identifier_coverage + 0.05 * recency
+                0.60 * rrf_normalized + 0.28 * primary_coverage
+                + 0.04 * anchor_coverage + 0.04 * identifier_coverage
+                + 0.04 * recency
             )
-            item["term_coverage"] = round(coverage, 4)
+            item["term_coverage"] = round(primary_coverage, 4)
+            item["anchor_coverage"] = round(anchor_coverage, 4)
             item["recency_score"] = round(recency, 4)
             item["retrieval"] = (
                 "hybrid" if item["semantic_hits"] and item["lexical_hits"]
