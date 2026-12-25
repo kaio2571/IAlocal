@@ -144,6 +144,8 @@ def read_server_environment(proc_root: str | Path = "/proc") -> dict[str, Any]:
 
 def validate_profile_options(options: dict[str, Any] | None = None) -> dict[str, Any]:
     """Validate the small set of safe, advanced Ollama profile controls."""
+    if options is not None and not isinstance(options, dict):
+        raise ValueError("ollama_profile_options_invalid")
     supplied = options if isinstance(options, dict) else {}
     allowed = {"kv_cache_type", "num_parallel", "gpu_overhead_mib"}
     if set(supplied) - allowed:
