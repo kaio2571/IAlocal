@@ -396,6 +396,42 @@ class ConversationMemoryTests(unittest.TestCase):
         self.assertGreaterEqual(result["candidate_count"], 1)
         self.assertIn("old-gpu", [item["message_id"] for item in result["results"]])
 
+
+    def test_expanded_context_terms_cannot_override_a_specific_unmatched_subject(self):
+        self.store.persist_messages("conversation-1", [
+            {"id": "old-sqlite", "role": "assistant",
+             "content": "A conversa tratou de SQLite, persistência e armazenamento local."},
+        ])
+        result = self.store.search(
+            "conversation-1",
+            "Qual era aquela placa de vídeo?",
+            query_variants=[
+                "Qual era aquela placa de vídeo?",
+                "placa video",
+                "placa video SQLite persistência armazenamento",
+            ],
+        )
+        self.assertEqual(result["status"], "empty")
+        self.assertEqual(result["results"], [])
+
+    def test_evidence_formatter_enforces_total_budget_including_provenance(self):
+        evidence = self.manager._format_evidence([
+            {
+                "message_id": "old-1",
+                "role": "assistant",
+                "created_at": 1_700_000_000,
+                "content": ("Decisão técnica e configuração importante. " * 300),
+            },
+            {
+                "message_id": "old-2",
+                "role": "user",
+                "created_at": 1_700_000_100,
+                "content": ("Outro conjunto de parâmetros e versões. " * 300),
+            },
+        ], token_budget=700)
+        self.assertLessEqual(conversation_memory._estimate_tokens(evidence), 700)
+        self.assertIn("old-1", evidence)
+
     def test_reranker_prefers_exact_model_and_version_evidence(self):
         self.store.persist_messages("conversation-1", [
             {"id": "broad", "role": "assistant",
