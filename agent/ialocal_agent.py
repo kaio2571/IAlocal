@@ -1938,7 +1938,6 @@ def _annotate_model_architecture(
     )
     summary = architecture_resolver.public_architecture_summary(profile)
     backend = str(model.get("backend") or "ollama").strip().lower()
-    model["backend"] = backend
     ready = model.get("ready") is True
     validated = (
         backend == "llama.cpp" and model.get("inference_validated") is True
@@ -1976,6 +1975,7 @@ def ollama_chat_models() -> dict[str, Any]:
                 "name": name,
                 "size_bytes": int(item.get("size_bytes") or 0),
                 "family": str(item.get("family") or ""),
+                "backend": "ollama",
                 "ready": online and name in runtime_names,
             }
     for item in api_models:
@@ -1985,6 +1985,7 @@ def ollama_chat_models() -> dict[str, Any]:
                 "name": name,
                 "size_bytes": int(item.get("size_bytes") or 0),
                 "family": str(item.get("family") or ""),
+                "backend": "ollama",
                 "ready": online,
             }
     models = _annotate_model_provenance(list(by_name.values()))
