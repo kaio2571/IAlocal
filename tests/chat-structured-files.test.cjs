@@ -12,6 +12,7 @@ const cssSource = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 const pageSource = fs.readFileSync(path.join(root, "pages", "chat.html"), "utf8");
 const setupSource = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
 const installerSource = fs.readFileSync(path.join(root, "agent", "install.sh"), "utf8");
+const browserInstallerSource = fs.readFileSync(path.join(root, "agent", "install-artifact-browser-runtime.sh"), "utf8");
 const environmentManifest = JSON.parse(fs.readFileSync(path.join(root, "agent", "environment-manifest.json"), "utf8"));
 const releaseHelperSource = fs.readFileSync(path.join(root, "agent", "install_release.py"), "utf8");
 const organizationSource = fs.readFileSync(path.join(root, "agent", "model_organization.py"), "utf8");
@@ -310,7 +311,7 @@ assert.ok(appSource.includes("Montando os arquivos…"), "structured generation 
 assert.ok(agentSource.includes("adaptive_token_manager.build_generation_options("))
 assert.ok(agentSource.includes('output_tokens=max(4096, int(think_profile["output_tokens"]))') && agentSource.includes("else 4096"), "structured generation must preserve its 4096-token normal floor and apply larger Think profiles");
 assert.ok(!agentSource.includes('"num_predict": -1'), "file generation must use a bounded output budget")
-assert.ok(agentSource.includes('ollama_output_context_limit'));
+assert.ok(agentSource.includes('ollama_output_token_limit'));
 assert.ok(agentSource.includes('route == "/v1/runtime/execute"'));
 assert.ok(installerSource.includes("RuntimeDirectory=ialocal-agent"));
 assert.ok(installerSource.includes("IALOCAL_AGENT_SOURCE_REF"));
@@ -380,6 +381,14 @@ assert.ok(artifactValidatorSource.includes("single_html_contract_violated"));
 assert.ok(agentSource.includes("artifact_runtime_verifier.verify_artifact_bundle("));
 assert.ok(agentSource.includes("chat_artifact_browser_verifier_unavailable"));
 assert.ok(agentSource.includes("max_repair_attempts = 2"));
+assert.ok(agentSource.includes("artifact_validator.contains_javascript_syntax_error(error_details)"));
+assert.ok(agentSource.includes("ollama_chat_file_edits("));
+assert.ok(agentSource.includes('"strategy": "surgical_patch"'));
+assert.ok(agentSource.includes("partial_artifact_discarded"));
+assert.ok(artifactRuntimeSource.includes("def tic_tac_toe_requested("));
+assert.ok(artifactRuntimeSource.includes("tic_tac_toe=payload.get(\"tic_tac_toe\") is True"));
+assert.ok(agentSource.includes("data-game-reset"));
+assert.ok(developmentPackSource.includes("data-game-reset"));
 assert.ok(agentSource.includes("max_generation_attempts = 1 + max_repair_attempts"),
   "single-model artifact repair must permit at most two bounded evidence-guided retries");
 assert.ok(agentSource.includes('"attempt": int(feedback.get("repair_attempt", 1))'));
@@ -392,9 +401,11 @@ assert.ok(artifactRuntimeSource.includes("def runtime_verification_required("));
 assert.ok(artifactRuntimeSource.includes("blockedbyclient"));
 assert.ok(environmentManifest.agent_python_modules.includes("artifact_runtime_verifier.py"));
 assert.ok(environmentManifest.agent_support_files.includes("install-artifact-browser-runtime.sh"));
-assert.ok(environmentManifest.agent_version === "0.31.83");
-assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.83"'));
-assert.equal(agentVersion, "0.31.83");
-assert.equal(environmentManifest.manifest_version, "1.0.94");
+assert.ok(browserInstallerSource.includes("playwright==1.66.1"));
+assert.ok(artifactValidatorSource.includes("def _html5_external_check("));
+assert.ok(environmentManifest.agent_version === "0.31.84");
+assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.84"'));
+assert.equal(agentVersion, "0.31.84");
+assert.equal(environmentManifest.manifest_version, "1.0.95");
 
 console.log("Structured file generation frontend contract tests passed.");

@@ -984,18 +984,30 @@ class OllamaChatTests(unittest.TestCase):
                     {"role": "user", "content": "crie um jogo em um único arquivo HTML"}
                 ])
 
-    def test_chat_files_reports_context_length_truncation(self):
-        payload = {"message": {"role": "assistant", "content": "partial"}, "done": True, "done_reason": "length"}
+    def test_chat_files_reports_output_token_limit_without_mislabeling_context(self):
+        payload = {
+            "message": {"role": "assistant", "content": "partial"},
+            "done": True,
+            "done_reason": "length",
+            "eval_count": 4096,
+            "prompt_eval_count": 137,
+        }
         class FakeResponse:
             def __enter__(self): return self
             def __exit__(self, *args): return False
             def read(self, limit): return json.dumps(payload).encode("utf-8")
         opener = mock.Mock()
         opener.open.return_value = FakeResponse()
-        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)):
-            with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
-                with self.assertRaisesRegex(RuntimeError, "ollama_output_context_limit"):
-                    agent.ollama_chat_files("qwen3.5:9b", [{"role": "user", "content": "crie um jogo"}])
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            with self.assertRaisesRegex(RuntimeError, "ollama_output_token_limit") as caught:
+                agent.ollama_chat_files("qwen3.5:9b", [{"role": "user", "content": "crie um jogo"}])
+        self.assertEqual(caught.exception.details["output_token_limit"], 4096)
+        self.assertEqual(caught.exception.details["generated_tokens"], 4096)
+        self.assertEqual(caught.exception.details["prompt_tokens"], 137)
+        self.assertEqual(caught.exception.details["context_window_tokens"], 8192)
+        self.assertTrue(caught.exception.details["partial_artifact_discarded"])
 
     def test_chat_files_rejects_empty_or_invalid_file_payload(self):
         class FakeResponse:
@@ -5009,6 +5021,41 @@ class ChatArtifactRepairTests(unittest.TestCase):
         self.assertTrue(result["repair"]["attempted"])
         self.assertEqual(result["repair"]["attempts"], 2)
 
+    def test_single_model_retries_once_with_compact_contract_after_output_truncation(self):
+        truncated = RuntimeError("ollama_output_token_limit")
+        truncated.details = {
+            "stage": "structured_file_generation",
+            "output_token_limit": 4096,
+            "generated_tokens": 4096,
+            "prompt_tokens": 200,
+            "context_window_tokens": 8192,
+            "partial_artifact_discarded": True,
+        }
+        released = {
+            **self._generated(),
+            "validation": {
+                "status": "passed", "error_count": 0, "findings": [],
+                "files": [], "runtime": {"status": "not_required"},
+            },
+        }
+        with mock.patch.object(
+            agent, "ollama_chat_files", side_effect=[truncated, self._generated()]
+        ) as generate, mock.patch.object(
+            agent, "_validate_chat_file_release", return_value=released
+        ):
+            result = agent.ollama_chat_files_with_repair(
+                "qwen3.5:4b",
+                [{"role": "user", "content": "me faca um jogo em html"}],
+            )
+
+        self.assertEqual(generate.call_count, 2)
+        feedback = generate.call_args_list[1].kwargs["repair_feedback"]
+        self.assertEqual(feedback["error_code"], "ollama_output_token_limit")
+        self.assertEqual(feedback["findings"][0]["code"], "output_token_budget_reached")
+        self.assertIn("compacta", feedback["findings"][0]["detail"])
+        self.assertTrue(result["repair"]["attempted"])
+        self.assertEqual(result["repair"]["repair_attempts"], 1)
+
     def test_single_model_does_not_retry_when_browser_verifier_is_unavailable(self):
         failure = RuntimeError("chat_artifact_browser_verifier_unavailable")
         failure.details = {"runtime": {"status": "unavailable", "required": True}}
@@ -5021,28 +5068,17 @@ class ChatArtifactRepairTests(unittest.TestCase):
                 )
         self.assertEqual(generate.call_count, 1)
 
-    def test_single_model_repairs_placeholder_exposed_after_javascript_syntax_fix(self):
-        def validation_failure(code, detail):
-            error = RuntimeError("chat_artifact_release_gate_failed")
-            error.details = {
-                "status": "failed",
-                "findings": [{
-                    "severity": "error",
-                    "code": code,
-                    "filename": "index.html",
-                    "detail": detail,
-                }],
-            }
-            return error
-
-        first_failure = validation_failure(
-            "javascript_syntax_error",
-            "SyntaxError: Invalid or unexpected token at index.html:130",
-        )
-        second_failure = validation_failure(
-            "artifact_placeholder_or_instruction",
-            "index.html contém instrução incompleta para adicionar a lógica restante.",
-        )
+    def test_single_model_uses_surgical_patch_for_javascript_syntax_errors(self):
+        first_failure = RuntimeError("chat_artifact_release_gate_failed")
+        first_failure.details = {
+            "status": "failed",
+            "findings": [{
+                "severity": "error",
+                "code": "javascript_syntax_error",
+                "filename": "index.html",
+                "detail": "SyntaxError: Unexpected token ')' at index.html:32",
+            }],
+        }
         released = {
             **self._generated(),
             "validation": {
@@ -5050,31 +5086,80 @@ class ChatArtifactRepairTests(unittest.TestCase):
                 "files": [], "runtime": {"status": "passed"},
             },
         }
-        repair_feedback = []
-        with mock.patch.object(
-            agent, "ollama_chat_files",
-            side_effect=[self._generated(), self._generated(), self._generated()],
-        ) as generate, mock.patch.object(
+        feedback = []
+        with mock.patch.object(agent, "ollama_chat_files", return_value=self._generated()) as generate, \
+             mock.patch.object(agent, "ollama_chat_file_edits", return_value=self._generated()) as surgical_edit, \
+             mock.patch.object(agent, "_validate_chat_file_release", side_effect=[first_failure, released]):
+            result = agent.ollama_chat_files_with_repair(
+                "qwen3.5:4b",
+                [{"role": "user", "content": "me faca um jogo em html"}],
+                on_repair=feedback.append,
+            )
+
+        self.assertEqual(generate.call_count, 1)
+        self.assertEqual(surgical_edit.call_count, 1)
+        editable_context = surgical_edit.call_args.args[2]
+        self.assertTrue(editable_context[0]["editable"])
+        self.assertEqual(editable_context[0]["filename"], "index.html")
+        repair_prompt = surgical_edit.call_args.args[1][0]["content"]
+        self.assertIn("Unexpected token", repair_prompt)
+        self.assertEqual(feedback[0]["strategy"], "surgical_patch")
+        self.assertEqual(result["repair"]["strategy"], "surgical_patch")
+        self.assertEqual(result["repair"]["repair_attempts"], 1)
+        self.assertTrue(result["repair"]["attempted"])
+
+    def test_surgical_repair_falls_back_to_bounded_full_regeneration(self):
+        first_failure = RuntimeError("chat_artifact_release_gate_failed")
+        first_failure.details = {
+            "status": "failed",
+            "findings": [{
+                "severity": "error",
+                "code": "javascript_syntax_error",
+                "filename": "index.html",
+                "detail": "SyntaxError at index.html:32",
+            }],
+        }
+        second_failure = RuntimeError("chat_artifact_release_gate_failed")
+        second_failure.details = {
+            "status": "failed",
+            "findings": [{
+                "severity": "error",
+                "code": "artifact_placeholder_or_instruction",
+                "filename": "index.html",
+                "detail": "incomplete placeholder remains",
+            }],
+        }
+        released = {
+            **self._generated(),
+            "validation": {
+                "status": "passed", "error_count": 0, "findings": [],
+                "files": [], "runtime": {"status": "passed"},
+            },
+        }
+        feedback = []
+        with mock.patch.object(agent, "ollama_chat_files", side_effect=[
+            self._generated(), self._generated()
+        ]) as generate, mock.patch.object(
+            agent, "ollama_chat_file_edits", return_value=self._generated()
+        ) as surgical_edit, mock.patch.object(
             agent, "_validate_chat_file_release",
             side_effect=[first_failure, second_failure, released],
         ):
             result = agent.ollama_chat_files_with_repair(
                 "qwen3.5:4b",
                 [{"role": "user", "content": "me faca um jogo em html"}],
-                on_repair=repair_feedback.append,
+                on_repair=feedback.append,
             )
 
-        self.assertEqual(generate.call_count, 3)
-        self.assertEqual([item["repair_attempt"] for item in repair_feedback], [1, 2])
-        self.assertEqual([item["max_repair_attempts"] for item in repair_feedback], [2, 2])
-        self.assertEqual(
-            repair_feedback[1]["findings"][0]["code"],
-            "artifact_placeholder_or_instruction",
-        )
-        self.assertTrue(result["repair"]["attempted"])
+        self.assertEqual(generate.call_count, 2)
+        self.assertEqual(surgical_edit.call_count, 1)
+        self.assertEqual([item["repair_attempt"] for item in feedback], [1, 2])
+        self.assertEqual(feedback[0]["strategy"], "surgical_patch")
+        self.assertEqual(feedback[1]["strategy"], "bounded_regeneration_fallback")
+        self.assertEqual(feedback[1]["findings"][0]["code"], "artifact_placeholder_or_instruction")
         self.assertEqual(result["repair"]["repair_attempts"], 2)
         self.assertEqual(result["repair"]["attempts"], 3)
-        self.assertEqual(result["repair"]["max_repair_attempts"], 2)
+        self.assertEqual(result["repair"]["strategy"], "surgical_patch_then_regeneration")
 
     def test_exhausted_repair_preserves_original_and_all_retry_diagnostics(self):
         first_failure = RuntimeError("chat_artifact_release_gate_failed")

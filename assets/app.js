@@ -5710,7 +5710,7 @@ function setupChat(){
             invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
             invalid_file_request:"O pedido de geração de arquivos foi rejeitado pelo agente local.",
             ollama_file_generation_failed:"O Ollama não conseguiu concluir a geração estruturada. Tente novamente com um pedido menor.",
-            ollama_output_context_limit:"O Ollama atingiu o limite de contexto durante a geração. Divida o projeto em etapas ou arquivos menores.",
+            ollama_output_token_limit:"O Ollama atingiu o orçamento de tokens de saída. O artefato ficou incompleto e não foi salvo.",
             generation_loop_detected:"O watchdog detectou repetição contínua na geração e interrompeu o processamento.",
             generation_timeout:"A geração excedeu o tempo máximo de segurança e foi interrompida.",
             generation_idle_timeout:"O Ollama ficou tempo demais sem produzir tokens. A geração foi interrompida.",
@@ -5801,6 +5801,19 @@ function setupChat(){
             const context=Number(event.details.context_window_tokens)||0;
             const estimated=Number(event.details.estimated_prompt_tokens)||0;
             errorMessage="A etapa "+stage+" não cabe na janela segura de contexto do modelo ("+context.toLocaleString("pt-BR")+" tokens; estimativa do pedido: "+estimated.toLocaleString("pt-BR")+"). O pedido original foi preservado. Reduza o material solicitado ou selecione um modo Think com menor reserva de saída.";
+          }
+          if(event.error==="ollama_output_token_limit"&&event.details){
+            const diagnostic=event.details.repair_validation||event.details;
+            const limit=Number(diagnostic.output_token_limit)||0;
+            const generated=Number(diagnostic.generated_tokens)||0;
+            const context=Number(diagnostic.context_window_tokens)||0;
+            const repairs=Number(event.details.repair_attempts)||0;
+            errorMessage="A geração estruturada atingiu o limite de saída"+(limit?" ("+limit.toLocaleString("pt-BR")+" tokens)":"")+
+              (generated?" após gerar "+generated.toLocaleString("pt-BR")+" tokens":"")+
+              (context?" dentro de uma janela configurada de "+context.toLocaleString("pt-BR")+" tokens":"")+
+              ". Isso não comprova estouro do contexto de entrada. O JSON incompleto foi descartado."+
+              (repairs?" O IAlocal tentou "+repairs.toLocaleString("pt-BR")+" recuperação(ões) compacta(s), mas o limite continuou sendo atingido.":"")+
+              " Reduza o escopo ou divida a entrega em etapas.";
           }
           if(event.error==="attachment_context_budget_exceeded"&&event.details){
             const estimated=Number(event.details.estimated_total_with_reserve)||0;

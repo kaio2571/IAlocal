@@ -484,4 +484,11 @@ assert.ok(app.includes('event.error==="chat_artifact_browser_verifier_unavailabl
 assert.ok(html.includes("artifactGateDiagnostics=0.2.0")&&agentsHtml.includes("artifactGateDiagnostics=0.2.0"),
   "Chat and Agents must refresh the shared diagnostic renderer");
 
+assert.ok(app.includes("ollama_output_token_limit"),
+  "the Chat must distinguish output-token exhaustion from prompt-context overflow");
+assert.ok(app.includes("Isso não comprova estouro do contexto de entrada"),
+  "the Chat must explain that a length finish reason alone does not prove context overflow");
+assert.ok(app.includes("recuperação(ões) compacta(s)"),
+  "the Chat must disclose when bounded compact retries were exhausted");
+
 console.log("Chat UI regression checks passed.");

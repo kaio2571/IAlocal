@@ -48,7 +48,7 @@ AI_ROOT="/caminho/do/Workspace-de-IA"
 bash "$AI_ROOT/Agents/ialocal-agent/app/install-artifact-browser-runtime.sh"
 ```
 
-Execute o comando com o mesmo usuário não-root que executa o serviço Agent (não use `sudo`). O script cria um ambiente virtual em `Agents/ialocal-agent/browser-verifier`, instala `playwright==1.57.0` e baixa Chromium nesse diretório. Não instala pacotes do sistema, não usa sudo e não altera modelos ou arquivos do usuário. Caso as bibliotecas do sistema necessárias ao Chromium estejam ausentes, a instalação termina com erro explicativo. Reiniciar o Agent após a instalação.
+Execute o comando com o mesmo usuário não-root que executa o serviço Agent (não use `sudo`). O script cria um ambiente virtual em `Agents/ialocal-agent/browser-verifier`, instala `playwright==1.66.1` e baixa Chromium nesse diretório. Não instala pacotes do sistema, não usa sudo e não altera modelos ou arquivos do usuário. Caso as bibliotecas do sistema necessárias ao Chromium estejam ausentes, a instalação termina com erro explicativo. Reiniciar o Agent após a instalação.
 
 O verificador:
 - procura primeiro o Python dedicado e depois o Python do Agent/ambiente configurado;
@@ -99,3 +99,10 @@ A implementação de software só pode ser considerada aprovada após:
 - a aceitação funcional e visual no Zyphon ser concluída separadamente.
 
 A prova Chromium em CI é headless e usa fixtures determinísticas; ela não comprova compatibilidade com toda GPU, driver, resolução ou configuração do Zyphon. Não confundir testes de CI com homologação física no Zyphon.
+
+
+## HTML5 validation and browser runtime version
+
+When `html-validate` 11.30.0 is installed locally and available in `PATH`, the shared static validator performs an additional offline HTML5 check using the recommended ruleset. This check is optional: a missing executable is reported as skipped, not as a successful check. Node.js remains optional for the base Agent installation.
+
+The isolated browser installer and the browser-quality CI workflow pin Playwright Python 1.66.1. The matching Chromium binary is installed by Playwright itself; do not independently mix browser revisions with the Python package.

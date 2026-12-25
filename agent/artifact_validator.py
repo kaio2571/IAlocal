@@ -196,6 +196,95 @@ def _js_syntax_check(source: str, *, module: bool = True) -> dict[str, Any]:
     return {"status": "passed"}
 
 
+def _html5_external_check(source: str) -> dict[str, Any]:
+    """Run optional offline HTML-Validate when the user has installed it locally."""
+    executable = shutil.which("html-validate")
+    if not executable:
+        return {"status": "skipped", "reason": "html_validate_unavailable"}
+
+    with tempfile.TemporaryDirectory(prefix="ialocal-html-validate-") as temp:
+        root = Path(temp)
+        html_path = root / "index.html"
+        config_path = root / ".htmlvalidate.json"
+        try:
+            html_path.write_text(source, encoding="utf-8")
+            config_path.write_text(
+                json.dumps({"extends": ["html-validate:recommended"]}),
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [executable, "--formatter", "json", "index.html"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=8,
+                check=False,
+            )
+        except (OSError, UnicodeError, subprocess.TimeoutExpired) as exc:
+            return {
+                "status": "skipped",
+                "reason": "html_validate_runtime_unavailable",
+                "detail": type(exc).__name__,
+            }
+
+        if result.returncode == 0:
+            return {"status": "passed", "engine": "html-validate"}
+
+        try:
+            payload = json.loads(result.stdout or "[]")
+        except (TypeError, json.JSONDecodeError):
+            return {
+                "status": "skipped",
+                "reason": "html_validate_report_unreadable",
+            }
+        reports = payload if isinstance(payload, list) else (
+            payload.get("results") if isinstance(payload, dict) else None
+        )
+        if not isinstance(reports, list):
+            return {
+                "status": "skipped",
+                "reason": "html_validate_report_unreadable",
+            }
+
+        errors: list[str] = []
+        for report in reports[:8]:
+            if not isinstance(report, dict):
+                continue
+            messages = report.get("messages")
+            if not isinstance(messages, list):
+                continue
+            for message in messages[:80]:
+                if not isinstance(message, dict):
+                    continue
+                severity = message.get("severity")
+                if severity not in {2, "error"}:
+                    continue
+                line = message.get("line")
+                column = message.get("column")
+                location = (
+                    f"{line}:{column}" if isinstance(line, int) and isinstance(column, int)
+                    else "localização desconhecida"
+                )
+                rule = str(message.get("ruleId") or "html_validation")[:100]
+                detail = " ".join(str(message.get("message") or "").split())[:240]
+                errors.append(f"{location} {rule}: {detail}")
+                if len(errors) >= 12:
+                    break
+            if len(errors) >= 12:
+                break
+        if errors:
+            return {
+                "status": "failed",
+                "engine": "html-validate",
+                "error_count": len(errors),
+                "detail": " | ".join(errors)[:1800],
+            }
+        return {
+            "status": "skipped",
+            "reason": "html_validate_exit_without_error_diagnostics",
+        }
+
+
 def _js_noop_warnings(source: str) -> list[str]:
     warnings: list[str] = []
     # Catch the high-confidence case: a named function body contains only
@@ -235,6 +324,14 @@ def validate_artifact(filename: str, language: str, content: str) -> dict[str, A
             inspector.feed(content)
             inspector.close()
             checks["html_parse"] = "passed"
+            html_validate = _html5_external_check(content)
+            checks["html_validate"] = html_validate
+            if html_validate.get("status") == "failed":
+                findings.append({
+                    "severity": "error",
+                    "code": "html5_validation_error",
+                    "detail": str(html_validate.get("detail") or "")[:1800],
+                })
         except Exception as exc:
             checks["html_parse"] = "failed"
             findings.append({"severity": "error", "code": "html_parse_error", "detail": str(exc)[:300]})
@@ -494,6 +591,7 @@ def single_file_output_requested(messages: list[dict[str, Any]]) -> bool:
 
 
 ARTIFACT_REPAIRABLE_ERROR_CODES = frozenset({
+    "ollama_output_token_limit",
     "ollama_artifact_bundle_validation_failed",
     "chat_artifact_release_gate_failed",
     "chat_artifact_single_file_contract_violated",
@@ -593,10 +691,24 @@ def build_artifact_repair_feedback(error_code: Any, details: Any) -> dict[str, A
                     break
 
     if not findings:
+        if code == "ollama_output_token_limit":
+            fallback_code = "output_token_budget_reached"
+            fallback_detail = (
+                "A geração atingiu o limite de saída e o JSON parcial foi descartado. "
+                "Gere novamente o artefato COMPLETO em uma versão mais compacta: reduza comentários, "
+                "espaços e estilos redundantes, mas preserve os requisitos e as funcionalidades. "
+                "Nunca omita blocos obrigatórios nem retorne somente um fragmento."
+            )
+        else:
+            fallback_code = re.sub(r"[^a-zA-Z0-9_.-]", "_", code)[:120]
+            fallback_detail = (
+                "A saída anterior não satisfez o contrato estruturado. "
+                "Reproduza o artefato completo e corrija a causa."
+            )
         findings.append({
-            "code": re.sub(r"[^a-zA-Z0-9_.-]", "_", code)[:120],
+            "code": fallback_code,
             "filename": "",
-            "detail": "A saída anterior não satisfez o contrato estruturado. Reproduza o artefato completo e corrija a causa.",
+            "detail": fallback_detail,
         })
     return {
         "schema_version": 1,
