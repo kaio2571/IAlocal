@@ -99,7 +99,10 @@ assert.ok(app.includes("const sideDockSharesComposerLane=Boolean(") &&
 assert.ok(app.includes('hoverSuppressed=root.matches(":hover");'),
   "closing the resource monitor must suppress hover only while the pointer is still inside it");
 assert.ok(app.includes("const availableHeight=Math.max(0,Math.floor(window.innerHeight-railRect.bottom-18-16));"), "the floating resource monitor must fit below the full 50vh team rail with a visible gap");
-assert.ok(app.includes("observer.observe(root);") && app.includes("observer.observe(progressRail);"), "ResizeObserver must track both the monitor and the Agent progress rail");
+assert.ok(app.includes("let pollTimer=null,requestController=null,resizeObserver=null;") &&
+  app.includes("resizeObserver.observe(root);") && app.includes("resizeObserver.observe(progressRail);") &&
+  app.includes("if(resizeObserver)resizeObserver.disconnect();"),
+  "the shared ResizeObserver must track the monitor and progress rail and disconnect on unload");
 assert.ok(app.includes("if(root.classList.contains(\"is-expanded\"))measureExpandedHeight();\n      syncDockPosition();"), "ResizeObserver must measure the expanded panel before recalculating rail geometry");
 assert.ok(app.includes('root.dataset.placement=sidePlacement?"side":"center";'), "side placement must track the page layout");
 assert.ok(app.includes("const sideProgressRail=sidePlacement?progressRail:null;"),"the lower progress lane must only constrain a desktop side dock");
