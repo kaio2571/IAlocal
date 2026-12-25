@@ -563,7 +563,7 @@ class ConversationStore:
                 SELECT 1 FROM embeddings e JOIN chunks c ON c.chunk_id=e.chunk_id
                 WHERE c.conversation_id=? AND e.model=? LIMIT 1
                 """,
-                (conversation_id, embedding_index_key),
+                (conversation_id, model),
             ).fetchone()
         return row is not None
 
