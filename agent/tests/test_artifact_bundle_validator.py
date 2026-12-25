@@ -70,7 +70,7 @@ if (event.target.id === 'btn-decimal' && display.textContent.includes('.')) retu
             }],
         }]
         completed = mock.Mock(returncode=1, stdout=json.dumps(report), stderr="")
-        with mock.patch.object(artifact_validator.shutil, "which", return_value="/usr/bin/html-validate"), \\
+        with mock.patch.object(artifact_validator.shutil, "which", return_value="/usr/bin/html-validate"), \
              mock.patch.object(artifact_validator.subprocess, "run", return_value=completed) as run:
             result = artifact_validator._html5_external_check(
                 "<!doctype html><html><head></head><body><div></body></html>"
@@ -83,7 +83,7 @@ if (event.target.id === 'btn-decimal' && display.textContent.includes('.')) retu
 
     def test_html_validate_accepts_a_clean_offline_report(self):
         completed = mock.Mock(returncode=0, stdout="[]", stderr="")
-        with mock.patch.object(artifact_validator.shutil, "which", return_value="/usr/bin/html-validate"), \\
+        with mock.patch.object(artifact_validator.shutil, "which", return_value="/usr/bin/html-validate"), \
              mock.patch.object(artifact_validator.subprocess, "run", return_value=completed):
             result = artifact_validator._html5_external_check(
                 "<!doctype html><html><head></head><body>ok</body></html>"
