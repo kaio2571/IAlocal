@@ -45,7 +45,7 @@ def tic_tac_toe_requested(messages: list[dict[str, Any]] | None) -> bool:
     )
     normalized = _normalize_text(text)
     return bool(re.search(
-        r"\\bjogo\\s+da\\s+velha\\b|\\btic[\\s-]*tac[\\s-]*toe\\b",
+        r"\bjogo\s+da\s+velha\b|\btic[\s-]*tac[\s-]*toe\b",
         normalized,
     ))
 
