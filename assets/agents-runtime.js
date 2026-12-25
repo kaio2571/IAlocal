@@ -4,7 +4,7 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.86";
+  const MINIMUM_AGENT_VERSION = "0.31.87";
   const $ = id => document.getElementById(id);
   const state = {
     busy: false,
