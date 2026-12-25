@@ -10,6 +10,7 @@ import adaptive_context_resolver
 import codehub
 import codehub_orchestrator
 import context_association_graph
+import conversation_memory
 import project_rag
 import task_context_manager
 
@@ -369,9 +370,13 @@ def forget_conversation_context(
     )
     task_receipts = task_contexts.forget_conversation(conversation_id)
     associations_deleted = associations.forget_conversation(conversation_id)
+    conversation_deleted = conversation_memory.ConversationStore(root).forget_conversation(
+        conversation_id
+    )
     return {
         **task_receipts,
         "associations_deleted": int(associations_deleted),
+        **conversation_deleted,
     }
 
 
