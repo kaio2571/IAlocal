@@ -79,8 +79,12 @@ def format_models(payload: dict[str, Any]) -> dict[str, Any]:
         # understood by any of the inference adapters in this gateway.
         if backend == "agent-pack" or name.startswith("agent-pack:"):
             continue
-        owner = "ialocal-rustingstrata" if "rustingstrata" in backend or name.startswith("rustingstrata:") else (
-            "ialocal-llama-cpp" if "llama" in backend or name.startswith("llama.cpp:") else "ialocal-ollama"
+        is_rustingstrata = backend in {"rustingstrata", "rusting-strata"} or name.startswith("rustingstrata:")
+        is_llama_cpp = backend in {"llama.cpp", "llama_cpp", "llama-cpp"} or name.startswith("llama.cpp:")
+        owner = (
+            "ialocal-rustingstrata" if is_rustingstrata
+            else "ialocal-llama-cpp" if is_llama_cpp
+            else "ialocal-ollama"
         )
         models.append({
             "id": name,
