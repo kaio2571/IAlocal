@@ -709,9 +709,9 @@ def main() -> int:
                 )
                 chat_width_ratio = chat_layout["ratio"]
                 if width > 850:
-                    expected_chat_width = min(chat_layout["workbenchWidth"], 920)
+                    expected_chat_width = min(chat_layout["workbenchWidth"], 1080)
                     assert abs(chat_layout["width"] - expected_chat_width) <= 2, (
-                        f"Idle desktop Agents conversation must stay within the centered 920px width at {width}px: {chat_layout}"
+                        f"Idle desktop Agents conversation must reuse the centered 1080px width at {width}px: {chat_layout}"
                     )
                     assert chat_layout["centerDelta"] <= 2, (
                         f"Idle desktop Agents conversation must remain centered at {width}px: {chat_layout}"
