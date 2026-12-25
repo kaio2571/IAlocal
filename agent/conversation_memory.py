@@ -57,7 +57,7 @@ _MEMORY_REFERENCE_RE = re.compile(
 )
 _IMPLICIT_MEMORY_REFERENCE_RE = re.compile(
     r"\b(?:"
-    r"qual (?:foi|era) (?:o|a|os|as )?(?:modelo|vers[aã]o|configura[cç][aã]o|"
+    r"qual (?:foi|era) (?:o |a |os |as )?(?:modelo|vers[aã]o|configura[cç][aã]o|"
     r"valor|par[aâ]metro|decis[aã]o|nome|caminho|resultado)|"
     r"qual modelo (?:usamos|escolhemos|selecionamos|instalamos)|"
     r"qual vers[aã]o (?:usamos|instalamos|estava)|"
