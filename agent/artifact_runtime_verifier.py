@@ -36,6 +36,20 @@ def _normalize_text(value: str) -> str:
     return "".join(char for char in normalized if not unicodedata.combining(char))
 
 
+def tic_tac_toe_requested(messages: list[dict[str, Any]] | None) -> bool:
+    """Detect explicit tic-tac-toe intent in user turns for deterministic browser checks."""
+    text = " ".join(
+        str(message.get("content") or "")
+        for message in (messages or [])
+        if isinstance(message, dict) and message.get("role") == "user"
+    )
+    normalized = _normalize_text(text)
+    return bool(re.search(
+        r"\\bjogo\\s+da\\s+velha\\b|\\btic[\\s-]*tac[\\s-]*toe\\b",
+        normalized,
+    ))
+
+
 def _safe_name(value: Any) -> str | None:
     if not isinstance(value, str) or not value.strip():
         return None
@@ -206,6 +220,7 @@ def verify_artifact_bundle(
             for item in (messages or []) if isinstance(item, dict) and item.get("role") == "user"
             for word in ("calculadora", "calculator")
         ),
+        "tic_tac_toe": tic_tac_toe_requested(messages),
         "timeout_seconds": max(8, min(int(timeout_seconds), 50)),
     }
     script = Path(__file__).resolve()
@@ -346,6 +361,7 @@ def _probe_main() -> int:
             files,
             entry,
             calculator=payload.get("calculator") is True,
+            tic_tac_toe=payload.get("tic_tac_toe") is True,
             timeout_seconds=max(8, min(int(payload.get("timeout_seconds") or 20), 50)),
         )
         sys.stdout.write(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
@@ -365,6 +381,7 @@ def _run_playwright_probe(
     entry: str,
     *,
     calculator: bool,
+    tic_tac_toe: bool = False,
     timeout_seconds: int,
 ) -> dict[str, Any]:
     import time
@@ -653,6 +670,152 @@ def _run_playwright_probe(
                                     "severity": "error",
                                     "code": "calculator_division_by_zero_controls_missing",
                                 })
+
+                    if tic_tac_toe:
+                        cells = page.locator("[data-cell]")
+                        game_state_node = page.locator("[data-game-state]")
+                        game_status_node = page.locator("[data-game-status]")
+                        reset_button = page.locator("[data-game-reset]")
+
+                        contract_ok = (
+                            cells.count() == 9
+                            and game_state_node.count() == 1
+                            and game_status_node.count() == 1
+                            and reset_button.count() == 1
+                            and all(
+                                cells.nth(index).get_attribute("data-mark") is not None
+                                for index in range(9)
+                            )
+                            and game_state_node.first.get_attribute("data-winner") is not None
+                        )
+                        if not contract_ok:
+                            findings.append({
+                                "severity": "error",
+                                "code": "tic_tac_toe_test_contract_missing",
+                                "detail": (
+                                    "Expected nine [data-cell][data-mark] controls, one "
+                                    "[data-game-state][data-winner], one [data-game-status] "
+                                    "and one [data-game-reset]."
+                                ),
+                            })
+                            checks["tic_tac_toe_test_contract"] = "failed"
+                        else:
+                            checks["tic_tac_toe_test_contract"] = "passed"
+
+                            def mark(index: int) -> str:
+                                return str(cells.nth(index).get_attribute("data-mark") or "").strip().upper()
+
+                            def game_state() -> str:
+                                return str(
+                                    game_state_node.first.get_attribute("data-game-state") or ""
+                                ).strip().casefold()
+
+                            def winner() -> str:
+                                return str(
+                                    game_state_node.first.get_attribute("data-winner") or ""
+                                ).strip().upper()
+
+                            def status_text() -> str:
+                                return _normalize_text(game_status_node.first.inner_text())
+
+                            def add_game_failure(code: str, detail: str = "") -> None:
+                                findings.append({
+                                    "severity": "error",
+                                    "code": code,
+                                    **({"detail": detail[:240]} if detail else {}),
+                                })
+
+                            try:
+                                initial_marks = [mark(index) for index in range(9)]
+                                if any(initial_marks):
+                                    add_game_failure(
+                                        "tic_tac_toe_board_not_empty_at_start",
+                                        "all nine cells must start empty",
+                                    )
+                                checks["tic_tac_toe_board_has_9_cells"] = "passed"
+
+                                cells.nth(0).click()
+                                if mark(0) != "X":
+                                    add_game_failure("tic_tac_toe_x_did_not_start")
+                                cells.nth(0).click()
+                                if mark(0) != "X":
+                                    add_game_failure("tic_tac_toe_occupied_cell_changed")
+
+                                for index, expected in ((3, "O"), (1, "X"), (4, "O"), (2, "X")):
+                                    cells.nth(index).click()
+                                    if mark(index) != expected:
+                                        add_game_failure(
+                                            "tic_tac_toe_turn_alternation_failed",
+                                            f"cell {index} expected {expected}, received {mark(index)}",
+                                        )
+
+                                if game_state() != "won" or winner() != "X":
+                                    add_game_failure(
+                                        "tic_tac_toe_horizontal_win_not_detected",
+                                        f"state={game_state()}, winner={winner()}",
+                                    )
+                                elif not re.search(r"venceu|vitoria|wins|won", status_text()):
+                                    add_game_failure(
+                                        "tic_tac_toe_win_status_missing",
+                                        "status must announce the winning player",
+                                    )
+                                else:
+                                    checks["tic_tac_toe_x_wins_first_row"] = "passed"
+
+                                cells.nth(5).click()
+                                if mark(5) or game_state() != "won" or winner() != "X":
+                                    add_game_failure(
+                                        "tic_tac_toe_moves_not_blocked_after_win",
+                                        "the board changed after the game had ended",
+                                    )
+                                else:
+                                    checks["tic_tac_toe_moves_blocked_after_win"] = "passed"
+
+                                reset_button.click()
+                                reset_ok = (
+                                    all(not mark(index) for index in range(9))
+                                    and game_state() in {"playing", "active"}
+                                    and not winner()
+                                )
+                                if not reset_ok:
+                                    add_game_failure(
+                                        "tic_tac_toe_reset_failed",
+                                        "reset must clear all cells and restore the playing state",
+                                    )
+                                else:
+                                    checks["tic_tac_toe_reset"] = "passed"
+
+                                draw_moves = (
+                                    (0, "X"), (1, "O"), (2, "X"),
+                                    (4, "O"), (3, "X"), (5, "O"),
+                                    (7, "X"), (6, "O"), (8, "X"),
+                                )
+                                for index, expected in draw_moves:
+                                    cells.nth(index).click()
+                                    if mark(index) != expected:
+                                        add_game_failure(
+                                            "tic_tac_toe_draw_turn_order_failed",
+                                            f"cell {index} expected {expected}, received {mark(index)}",
+                                        )
+                                        break
+                                draw_ok = game_state() == "draw" and not winner()
+                                if not draw_ok:
+                                    add_game_failure(
+                                        "tic_tac_toe_draw_not_detected",
+                                        f"state={game_state()}, winner={winner()}",
+                                    )
+                                elif not re.search(r"empate|draw|tie", status_text()):
+                                    add_game_failure(
+                                        "tic_tac_toe_draw_status_missing",
+                                        "status must announce a draw",
+                                    )
+                                else:
+                                    checks["tic_tac_toe_draw"] = "passed"
+                            except Exception as exc:
+                                add_game_failure(
+                                    "tic_tac_toe_interaction_failed",
+                                    type(exc).__name__ + ": " + str(exc),
+                                )
 
                     if blocked_network:
                         findings.append({
