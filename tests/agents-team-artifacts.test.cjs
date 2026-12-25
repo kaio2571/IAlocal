@@ -8,6 +8,7 @@ const runtime = fs.readFileSync(path.join(__dirname, "..", "assets", "agents-run
 const page = fs.readFileSync(path.join(__dirname, "..", "pages", "agents.html"), "utf8");
 const styles = fs.readFileSync(path.join(__dirname, "..", "assets", "app.css"), "utf8");
 const responsiveStyles = fs.readFileSync(path.join(__dirname, "..", "assets", "agents-responsive.css"), "utf8");
+const combinedStyles = `${styles}\n${responsiveStyles}`;
 
 const start = runtime.indexOf("function renderTeamArtifacts");
 const end = runtime.indexOf("function renderTeamSession", start);
@@ -59,10 +60,10 @@ assert.doesNotMatch(page, /<h1[^>]*id="pageHeading"/);
 assert.doesNotMatch(page, /<h1[^>]*>Conversa compartilhada<\/h1>/);
 assert.ok(runtime.includes("function setHistoryView(open)"));
 assert.match(runtime, /agentTeamHistoryCount/);
-assert.match(styles, /\.agents-chat-panel/);
+assert.match(combinedStyles, /\.agents-chat-panel/);
 assert.match(styles, /\.agents-chat-monitor/);
 assert.match(styles, /\.agents-chat-composer/);
-assert.match(page, /agents-chat-workspace-0\.6\.7/);
+assert.match(page, /agents-chat-workspace-0\.6\.8/);
 assert.ok(page.includes("team-chat-workspace-0.16.0"));
 assert.match(page, /Content-Security-Policy/);
 assert.doesNotMatch(page, /cdn\.jsdelivr\.net|markdown-it@|highlight\.min\.js/);
@@ -74,16 +75,16 @@ assert.match(runtime, /workbench\.classList\.toggle\("has-team-progress", should
 assert.match(runtime, /section\.hidden = !shouldShow;/);
 assert.match(runtime, /emptyState\.hidden = true;/);
 assert.match(runtime, /chatPanel\.hidden = state\.historyViewOpen;/);
-assert.match(styles, /agents-chat-workbench\.has-team-progress/);
-assert.match(responsiveStyles, /grid-template-areas: "conversation monitor"/);
-assert.match(responsiveStyles, /grid-template-columns: minmax\(0, 1fr\) minmax\(260px, min\(540px, 28vw, 45%\)\)/);
-assert.match(responsiveStyles, /Unified Agents layout contract/);
+assert.match(combinedStyles, /agents-chat-workbench\.has-team-progress/);
+assert.match(responsiveStyles, /Canonical Agents workspace layout/);
+assert.match(responsiveStyles, /max-width:1080px/);
+assert.match(responsiveStyles, /max-width:1320px/);
+assert.match(responsiveStyles, /grid-template-columns:minmax\(0,1fr\) minmax\(300px,min\(540px,42%\)\)/);
+assert.match(responsiveStyles, /grid-template-areas:"conversation monitor"/);
+assert.match(responsiveStyles, /grid-template-areas:"conversation" "monitor"/);
 assert.match(responsiveStyles, /\.agents-team-monitor-dock/);
-assert.match(responsiveStyles, /agents-chat-workbench\.has-team-progress \.agents-team-progress-rail/);
-assert.match(responsiveStyles, /grid-area: monitor;/);
-assert.match(responsiveStyles, /agents-chat-workbench\.agents-chat-workbench\.has-team-progress/);
-assert.match(responsiveStyles, /grid-template-areas: "conversation monitor"/);
-assert.match(responsiveStyles, /justify-self: stretch;/);
+assert.match(responsiveStyles, /grid-area:monitor;/);
+assert.doesNotMatch(combinedStyles, /min\(60%,1180px\)|minmax\(0,min\(60%,1180px\)\)|max-width:\s*1760px/);
 
 assert.match(page, /id="agentTeamProgressList"/);
 

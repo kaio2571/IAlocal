@@ -570,6 +570,25 @@ def main() -> int:
             page.locator("#agentTeamRunButton").wait_for(state="visible", timeout=10000)
             assert not page.locator("#agentTeamRunButton").is_disabled(), "Shared chat should enable after automatic bootstrap"
             def assert_agents_chat_layout(expect_monitor: bool = False) -> None:
+                if expect_monitor:
+                    # Viewport changes can briefly retain the previous computed
+                    # dock height while the browser applies responsive styles.
+                    # Wait for the final CSS box before measuring geometry.
+                    page.wait_for_function(
+                        """() => {
+                          const dock=document.querySelector(".agents-team-monitor-dock");
+                          if(!dock||dock.hidden)return false;
+                          const desktop=window.matchMedia("(min-width: 851px)").matches;
+                          const phone=window.matchMedia("(max-width: 560px)").matches;
+                          const available= Math.max(0,window.innerHeight-180);
+                          const target=desktop?Math.min(window.innerHeight*0.50,540):window.innerHeight*(phone?0.70:0.72);
+                          const minimum=desktop?Math.min(420,available):(phone?460:500);
+                          const maximum=desktop?Math.min(540,available):760;
+                          const expected=Math.min(Math.max(target,minimum),maximum);
+                          return Math.abs(dock.getBoundingClientRect().height-expected)<=2;
+                        }""",
+                        timeout=5000,
+                    )
                 layout = page.locator(".agents-chat-workbench").evaluate(
                     """workbench => {
                       const rect = element => {
@@ -600,9 +619,17 @@ def main() -> int:
                 assert layout["hasProgressClass"] is expect_monitor, (
                     f"Grid must reserve the monitor column only for an actual session: {layout}"
                 )
-                viewport_width = page.evaluate("window.innerWidth")
+                viewport = page.evaluate("""() => ({
+                  innerWidth:window.innerWidth,
+                  desktop:window.matchMedia("(min-width: 851px)").matches,
+                  phone:window.matchMedia("(max-width: 560px)").matches,
+                  innerHeight:window.innerHeight,
+                  dockHeight:getComputedStyle(document.querySelector(".agents-team-monitor-dock")||document.body).height,
+                })""")
+                viewport_width = viewport["innerWidth"]
+                is_desktop_layout = viewport["desktop"]
                 main_ratio = layout["main"]["width"] / layout["workbench"]["width"]
-                if expect_monitor and viewport_width > 850:
+                if expect_monitor and is_desktop_layout:
                     assert 0.48 <= main_ratio <= 0.70, (
                         f"Desktop Agents must keep conversation and monitor side by side: {layout}"
                     )
@@ -612,14 +639,20 @@ def main() -> int:
                     assert abs(layout["rail"]["right"] - layout["workbench"]["right"]) < 2, (
                         f"Desktop monitor must remain right-aligned: {layout}"
                     )
-                    expected_height = page.evaluate("Math.min(window.innerHeight * 0.68, 760)")
+                    expected_height = page.evaluate("""() => {
+                        const available = Math.max(0, window.innerHeight - 180);
+                        const minimum = Math.min(420, available);
+                        const maximum = Math.min(540, available);
+                        const preferred = Math.min(window.innerHeight * 0.50, 540);
+                        return Math.min(Math.max(preferred, minimum), maximum);
+                    }""")
                     assert abs(layout["rail"]["height"] - expected_height) <= 2, (
-                        f"Active team monitor must use min(68dvh, 760px): {layout}"
+                        f"Active desktop team monitor must reserve the lower resource lane: {layout}; viewport={viewport}"
                     )
-                elif viewport_width > 850:
-                    expected_width = min(layout["workbench"]["width"], 920)
+                elif is_desktop_layout:
+                    expected_width = min(layout["workbench"]["width"], 1080)
                     assert abs(layout["main"]["width"] - expected_width) <= 2, (
-                        f"Idle desktop conversation must keep its bounded 920px layout: {layout}"
+                        f"Idle desktop conversation must reuse Chat's bounded 1080px layout: {layout}"
                     )
                     main_center = (layout["main"]["left"] + layout["main"]["right"]) / 2
                     workbench_center = (layout["workbench"]["left"] + layout["workbench"]["right"]) / 2
@@ -640,9 +673,14 @@ def main() -> int:
                         assert layout["rail"]["width"] / layout["workbench"]["width"] >= 0.94, (
                             f"Compact monitor must use the available width: {layout}"
                         )
-                        expected_height = page.evaluate("window.innerHeight * 0.5")
+                        expected_height = page.evaluate("""() => {
+                            const compact = window.matchMedia("(max-width: 560px)").matches;
+                            const target = window.innerHeight * (compact ? 0.70 : 0.72);
+                            const minimum = compact ? 460 : 500;
+                            return Math.min(Math.max(target, minimum), 760);
+                        }""")
                         assert abs(layout["rail"]["height"] - expected_height) <= 2, (
-                            f"Compact team monitor must use 50% of viewport height: {layout}"
+                            f"Compact team monitor must follow its 70/72dvh breakpoint sizing: {layout}; viewport={viewport}"
                         )
                 assert not layout["emptyVisible"], (
                     "The empty placeholder must never look like an active team monitor."
@@ -709,9 +747,9 @@ def main() -> int:
                 )
                 chat_width_ratio = chat_layout["ratio"]
                 if width > 850:
-                    expected_chat_width = min(chat_layout["workbenchWidth"], 920)
+                    expected_chat_width = min(chat_layout["workbenchWidth"], 1080)
                     assert abs(chat_layout["width"] - expected_chat_width) <= 2, (
-                        f"Idle desktop Agents conversation must stay within the centered 920px width at {width}px: {chat_layout}"
+                        f"Idle desktop Agents conversation must reuse the centered 1080px width at {width}px: {chat_layout}"
                     )
                     assert chat_layout["centerDelta"] <= 2, (
                         f"Idle desktop Agents conversation must remain centered at {width}px: {chat_layout}"
@@ -745,6 +783,11 @@ def main() -> int:
             assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
             assert page.locator("#agentTeamProgress").is_visible(), "A real execution must activate the team monitor"
             assert_agents_chat_layout(expect_monitor=True)
+            # Exercise both sides of the 850px and 560px CSS breakpoints while
+            # a real team run is active; this catches dock stacking/height regressions.
+            for team_width in (860, 840, 570, 550, 390, 320):
+                page.set_viewport_size({"width": team_width, "height": 900})
+                assert_agents_chat_layout(expect_monitor=True)
             def wait_for_resource_toggle_stable() -> None:
                 page.wait_for_function(
                     """() => new Promise(resolve => {
