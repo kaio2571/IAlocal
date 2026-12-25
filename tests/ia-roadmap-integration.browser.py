@@ -538,10 +538,9 @@ def main() -> int:
             assert toggle.get_attribute("aria-expanded") == "true", (
                 "Activating the collapsed resource monitor must expand it"
             )
-            page.wait_for_function(
-                "Math.abs(document.querySelector('#ialocalResourceMonitor').getBoundingClientRect().width-440)<=1",
-                timeout=3000,
-            )
+            # The browser context requests reduced motion, so the width
+            # transition completes immediately; avoid CSP-blocked eval polling.
+            page.wait_for_timeout(40)
             expanded_width = page.locator("#ialocalResourceMonitor").evaluate("dock => dock.getBoundingClientRect().width")
             assert abs(expanded_width - 440) <= 1, (
                 f"Agents expanded monitor must use the same 440px width as Chat: {expanded_width}"
