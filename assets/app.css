@@ -2965,97 +2965,36 @@ body[data-page="agents"] .agents-chat-content footer{display:none}
 }
 
 
-/* Agents chat width refinement — centered 60% desktop workspace. */
-@media (min-width: 1101px) {
-  body[data-page="agents"] .agents-chat-workbench {
-    width: min(60%, 1180px);
-    margin-inline: auto;
-  }
+/* Agents monitor presentation only; workspace geometry lives in agents-responsive.css. */
+.agents-team-progress-rail{
+  gap:7px;
+  padding:10px;
+  border:1px solid rgba(126,145,168,.17);
+  border-radius:8px;
+  background:rgba(12,14,17,.94);
+  box-shadow:none;
 }
-@media (max-width: 1100px) {
-  body[data-page="agents"] .agents-chat-workbench {
-    width: 100%;
-  }
+.agents-team-progress-heading{
+  display:grid;
+  justify-content:stretch;
+  gap:4px;
+  padding:1px 2px 8px;
+  border-bottom:1px solid rgba(255,255,255,.07);
 }
-
-
-/* Agents team progress — independent rail outside the chat panel. */
-body[data-page="agents"] .agents-chat-workbench .agents-chat-panel{grid-area:chat;min-width:0;width:100%;flex:none}
-body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-area:progress;align-self:start;min-width:0;width:100%}
-@media(min-width:1101px){
-  body[data-page="agents"] .agents-chat-workbench{
-    display:grid;
-    grid-template-columns:minmax(0,min(60%,1180px));
-    grid-template-areas:"chat";
-    align-items:start;
-    justify-content:start;
-    gap:16px;
-    width:100%;
-    margin:0;
-  }
-  body[data-page="agents"] .agents-chat-workbench.has-team-progress{
-    grid-template-columns:minmax(0,min(60%,1180px)) 260px;
-    grid-template-areas:"chat progress";
-  }
-  body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{
-    position:sticky;
-    top:16px;
-    max-height:calc(100vh - 132px);
-    overflow:auto;
-    gap:7px;
-    padding:10px;
-    border:1px solid rgba(126,145,168,.17);
-    border-radius:8px;
-    background:rgba(12,14,17,.94);
-    box-shadow:none;
-  }
-  .agents-team-progress-heading{
-    display:grid;
-    justify-content:stretch;
-    gap:4px;
-    padding:1px 2px 8px;
-    border-bottom:1px solid rgba(255,255,255,.07);
-  }
-  .agents-team-progress-heading strong{font-size:.63rem}
-  .agents-team-progress-heading span{text-align:left;font-size:.52rem;line-height:1.4}
-  .agents-team-progress-list{grid-template-columns:minmax(0,1fr);gap:5px}
-  .agents-team-progress-item{
-    min-height:36px;
-    padding:6px 7px;
-    border:1px solid rgba(255,255,255,.06);
-    border-radius:6px;
-    background:rgba(255,255,255,.018);
-    gap:5px;
-  }
-  .agents-team-progress-copy{gap:2px}
-  .agents-team-progress-copy strong{font-size:.55rem}
-  .agents-team-progress-copy small{font-size:.47rem}
-  .agents-team-progress-state{padding:3px 5px;font-size:.45rem;border-radius:4px}
+.agents-team-progress-heading strong{font-size:.63rem}
+.agents-team-progress-heading span{text-align:left;font-size:.52rem;line-height:1.4}
+.agents-team-progress-item{
+  min-height:36px;
+  padding:6px 7px;
+  border:1px solid rgba(255,255,255,.06);
+  border-radius:6px;
+  background:rgba(255,255,255,.018);
+  gap:5px;
 }
-@media(max-width:1100px){
-  body[data-page="agents"] .agents-chat-workbench{
-    display:grid;
-    grid-template-columns:minmax(0,1fr);
-    grid-template-areas:"progress" "chat";
-    align-items:start;
-    gap:12px;
-    width:100%;
-    margin:0;
-  }
-  body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{
-    position:static;
-    max-height:none;
-    overflow:visible;
-    padding:9px;
-  }
-  .agents-team-progress-list{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:5px}
-  .agents-team-progress-item{padding:6px 7px;gap:6px}
-  .agents-team-progress-state{padding:3px 5px;font-size:.46rem}
-}
-@media(max-width:560px){
-  .agents-team-progress-list{grid-template-columns:minmax(0,1fr)}
-}
-
+.agents-team-progress-copy{gap:2px}
+.agents-team-progress-copy strong{font-size:.55rem}
+.agents-team-progress-copy small{font-size:.47rem}
+.agents-team-progress-state{padding:3px 5px;font-size:.45rem;border-radius:4px}
 
 /* Agents generation details — compact button and structured full-session panel. */
 .agents-team-details-toggle{
@@ -3250,46 +3189,6 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
   overscroll-behavior:contain;
 }
 
-/* 960-1239 CSS px: keep the Agent conversation centered and reserve
-   a right-side lane for the resource dock, including browser-zoomed desktops. */
-@media (min-width: 960px) and (max-width: 1239px) {
-  body[data-page="agents"] .agents-chat-content .agents-chat-workbench {
-    grid-template-columns:
-      minmax(0, calc(25% - var(--agents-chat-workbench-gap)))
-      minmax(0, 50%)
-      minmax(0, calc(25% - var(--agents-chat-workbench-gap)));
-    grid-template-areas: ". chat .";
-    justify-content: stretch;
-    align-items: start;
-  }
-  body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
-    grid-template-areas: ". chat progress";
-  }
-  body[data-page="agents"] .agents-chat-content .agents-chat-workbench .agents-chat-panel {
-    grid-area: chat;
-    width: 100%;
-    max-width: 100%;
-    min-height: 520px;
-    height: calc(100vh - 100px);
-    height: calc(100dvh - 100px);
-    justify-self: stretch;
-  }
-  body[data-page="agents"] .agents-chat-content .agents-chat-workbench .agents-team-progress-rail {
-    grid-area: progress;
-    position: sticky;
-    top: 76px;
-    align-self: start;
-    justify-self: end;
-    width: min(100%, clamp(220px, 23vw, 280px));
-    max-height: calc(100vh - 180px);
-    max-height: calc(100dvh - 180px);
-    overflow: auto;
-    overscroll-behavior: contain;
-  }
-  body[data-page="agents"] .agents-chat-content .agents-team-progress-list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 .resource-monitor-toggle{
   position:relative;z-index:2;display:flex;align-items:center;justify-content:center;gap:0;width:100%;height:56px;
   padding:0 15px;border:0;border-radius:inherit;background:transparent;color:#eee;cursor:pointer;transition:background .18s ease,color .18s ease;
