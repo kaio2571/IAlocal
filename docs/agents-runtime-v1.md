@@ -32,7 +32,7 @@ A política é **um único modelo carregado/selecionado por sessão e cinco pap�
 
 ## Seletor do modelo compartilhado
 
-O seletor **Cérebro compartilhado** lista somente modelos Ollama marcados como prontos por `/v1/chat/models`; modelos de outros backends e entradas locais não prontas não aparecem. A escolha é lembrada no armazenamento local do navegador. `Automático` é o padrão e usa a política de admissão existente. Uma escolha manual é validada novamente no backend a cada execução e aplicada ao planejamento, especialistas, auditoria, correções e síntese. O seletor fica bloqueado enquanto a equipe executa uma sessão. Ao continuar uma conversa, a escolha atual vale para a nova execução; execuções anteriores preservam no histórico o modelo que realmente usaram.
+O seletor **Cérebro compartilhado** lista somente modelos com `backend=ollama` e `ready=true` em `/v1/chat/models`; modelos RustingStrata, llama.cpp, Agent Pack e entradas locais não prontas não aparecem. O Agent publica o backend resolvido no inventário e filtra novamente a lista ao preparar a equipe e suas ferramentas. O runtime também rejeita backends diferentes de Ollama antes de planejar a sessão. A escolha é lembrada no armazenamento local do navegador. `Automático` é o padrão e usa a política de admissão existente. Uma escolha manual é validada novamente no backend a cada execução e aplicada ao planejamento, especialistas, auditoria, correções e síntese. O seletor fica bloqueado enquanto a equipe executa uma sessão. Ao continuar uma conversa, a escolha atual vale para a nova execução; execuções anteriores preservam no histórico o modelo que realmente usaram.
 
 ## Admissão de modelos e memória
 
