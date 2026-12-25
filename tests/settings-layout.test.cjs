@@ -37,7 +37,7 @@ for (const id of requiredIds) {
 
 assert.match(html, /id="environmentSettings"/);
 
-assert.match(html, /environment-provisioner-0\.3\.0/);
+assert.match(html, /environment-provisioner-0\.4\.0/);
 assert.match(html, /id="environmentProvisionerPanel"/);
 assert.match(html, /Inventário read-only/);
 assert.match(css, /\.environment-provisioner-groups\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
@@ -59,7 +59,7 @@ assert.match(html, /id="voiceModelSelect"/);
 assert.match(html, /id="voiceTestButton"/);
 assert.match(html, /Mostrar detalhes técnicos/);
 assert.match(html, /id="performanceSettings"/);
-assert.match(html, /environment-provisioner-0\.3\.0/);
+assert.match(html, /environment-provisioner-0\.4\.0/);
 assert.match(html, /id="personalizationSettings"/);
 assert.match(html, /id="maintenanceSettings"/);
 assert.match(html, /id="setupRuntimePanel"/);
@@ -96,7 +96,7 @@ assert.match(html, /id="settingsPersistenceCard"/);
 assert.match(html, /id="settingsPersistenceCopy"/);
 assert.match(html, /id="selfUpdatePanel"/);
 assert.match(html, /id="setupInstallPanel"/);
-assert.match(html, /assets\/app\.css\?v=environment-provisioner-0\.3\.0/);
+assert.match(html, /assets\/app\.css\?v=environment-provisioner-0\.4\.0/);
 
 assert.match(css, /\.sidebar-toggle\{[^}]*display:none/);
 assert.match(css, /@media\(max-width:780px\)\{[\s\S]*?\.sidebar-toggle\{display:inline-grid\}/);
