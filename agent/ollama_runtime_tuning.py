@@ -74,8 +74,8 @@ def detect_vulkan(
             "reason": "vulkan_probe_failed",
         }
     output = str(getattr(result, "stdout", "") or "")[:65536]
-    blocks = re.split(r"(?=^\\s*GPU\\d+\\s*:)", output, flags=re.MULTILINE)
-    if not any(re.search(r"^\\s*GPU\\d+\\s*:", block, re.MULTILINE) for block in blocks):
+    blocks = re.split(r"(?=^\s*GPU\d+\s*:)", output, flags=re.MULTILINE)
+    if not any(re.search(r"^\s*GPU\d+\s*:", block, re.MULTILINE) for block in blocks):
         blocks = [output]
 
     records: list[dict[str, str]] = []
@@ -107,7 +107,7 @@ def detect_vulkan(
     driver_name = selected_record.get("driverName", "")
     driver_info = selected_record.get("driverInfo", "")
     driver_id = selected_record.get("driverID", "")
-    mesa = re.search(r"\\bMesa\\s+(\\d+)\\.(\\d+)", driver_info, re.I)
+    mesa = re.search(r"\bMesa\s+(\d+)\.(\d+)", driver_info, re.I)
     mesa_version = (int(mesa.group(1)), int(mesa.group(2))) if mesa else None
     radv = bool(radv_records)
     supported = bool(radv and mesa_version is not None and mesa_version >= NOGTTSPILL_MIN_MESA)
