@@ -650,8 +650,11 @@ class ConversationStore:
         fused: dict[int, dict[str, Any]] = {}
         lexical_ids: set[int] = set()
         semantic_ids: set[int] = set()
+        lexical_legs = 0
+        semantic_legs = 0
         for variant_index, variant in enumerate(variants):
             lexical = self._lexical_search(conversation, variant, candidate_limit, excluded)
+            lexical_legs += int(bool(lexical))
             for rank, item in enumerate(lexical, start=1):
                 key = int(item["chunk_id"])
                 lexical_ids.add(key)
@@ -685,6 +688,7 @@ class ConversationStore:
                     minimum_similarity=float(semantic_threshold),
                 )
                 for variant_index, semantic in enumerate(semantic_groups):
+                    semantic_legs += int(bool(semantic))
                     for rank, item in enumerate(semantic, start=1):
                         key = int(item["chunk_id"])
                         semantic_ids.add(key)
@@ -731,8 +735,7 @@ class ConversationStore:
             _strip_diacritics(query).lower(),
         ))
         now = time.time()
-        semantic_legs = len(variants) if semantic_ids else 0
-        maximum_rrf = max(1, len(variants) + semantic_legs) / 61.0
+        maximum_rrf = max(1, lexical_legs + semantic_legs) / 61.0
         for item in fused.values():
             content_terms = set(_query_terms(str(item.get("content") or ""), limit=256))
             primary_aliases = set(primary_query_terms)
@@ -1335,7 +1338,6 @@ class ConversationMemoryManager:
         if token_budget <= 0:
             return ""
         lines: list[str] = []
-        used = 0
         for item in results[:RETRIEVAL_LIMIT]:
             content = str(item.get("content") or "").strip()
             if not content:
@@ -1350,19 +1352,17 @@ class ConversationMemoryManager:
                 + " · papel " + str(item.get("role") or "desconhecido")
                 + " · data " + timestamp
             )
-            remaining = token_budget - used - _estimate_tokens(header)
-            if remaining <= 0:
-                break
-            excerpt = content[:max(1, int(remaining * 1.35))]
-            while excerpt and _estimate_tokens(header + "\n" + excerpt) > token_budget - used:
+            excerpt = content[:max(1, int(token_budget * 1.35))]
+            candidate = ""
+            while excerpt:
+                candidate_lines = [*lines, header, excerpt, ""]
+                candidate = "\n".join(candidate_lines).strip()
+                if _estimate_tokens(candidate) <= token_budget:
+                    break
                 excerpt = excerpt[:max(1, int(len(excerpt) * 0.8))]
             if not excerpt:
                 break
-            cost = _estimate_tokens(header + "\n" + excerpt)
-            if used + cost > token_budget:
-                break
             lines.extend([header, excerpt, ""])
-            used += cost
         return "\n".join(lines).strip()
 
 
