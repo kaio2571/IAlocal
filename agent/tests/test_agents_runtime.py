@@ -1103,6 +1103,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             planner_calls = []
             worker_inputs = []
             generated_models = []
+            gpu_layer_options = []
             maximum_running_roles = 0
             resource_snapshot_calls = 0
 
@@ -1121,6 +1122,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             def fake_generate(model, messages, **kwargs):
                 nonlocal maximum_running_roles
                 generated_models.append(model)
+                gpu_layer_options.append(kwargs.get("options", {}).get("num_gpu"))
                 visible = workspace.list_team_sessions()["sessions"]
                 if visible:
                     latest_session = workspace.get_team_session(visible[0]["id"])["session"]
@@ -1204,6 +1206,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["coordinator_model"], "qwen3:4b")
             self.assertEqual(set(generated_models), {"qwen3:4b"})
             self.assertGreater(len(generated_models), 1)
+            self.assertEqual(set(gpu_layer_options), {0})
             self.assertLessEqual(maximum_running_roles, 1)
             self.assertGreater(resource_snapshot_calls, 1)
             self.assertEqual(len(planner_calls), 1)
