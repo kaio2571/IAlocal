@@ -982,6 +982,8 @@ function llamaRuntimeErrorLabel(code){
     llama_invalid_moe_cache_mib:"O tamanho do cache MoE deve ser 0 ou entre 64 e 4096 MiB",
     llama_moe_cache_mib_below_minimum:"O cache MoE mínimo é de 64 MiB",
     llama_invalid_moe_cache_cpu_share:"A proporção de faltas calculadas pela CPU deve estar entre 0 e 1",
+    llama_invalid_speculative_mode:"Modo de speculative decoding não suportado",
+    llama_speculative_mode_requires_reload:"O perfil speculative mudou. Descarregue o modelo ativo e carregue-o novamente para aplicar a nova configuração.",
     llama_moe_cache_share_requires_cache:"A proporção de CPU só pode ser definida com o cache MoE habilitado",
     llama_moe_cache_requires_gpu_layers:"O cache MoE exige pelo menos uma camada na GPU",
     llama_moe_cache_model_unsupported:"O cache experimental desta etapa só aceita Qwen3-Coder-Next/Qwen3Next com 512 especialistas",
@@ -1048,7 +1050,8 @@ function llamaRuntimeManualOptions(){
     context_size:Number($("llamaContextSize")?.value||2048),
     gpu_layers:Number($("llamaGpuLayers")?.value||0),
     moe_cache_mib:Number($("llamaMoeCacheMiB")?.value||0),
-    moe_cache_cpu_share:Number($("llamaMoeCacheCpuShare")?.value||0)
+    moe_cache_cpu_share:Number($("llamaMoeCacheCpuShare")?.value||0),
+    speculative_mode:String($("llamaSpeculativeMode")?.value||"off")
   };
 }
 function llamaRuntimeSetBusy(value){
@@ -1062,6 +1065,8 @@ function llamaRuntimeSetBusy(value){
   if(resident)resident.disabled=Boolean(value);
   const model=$("llamaModelSelect");
   if(model)model.disabled=Boolean(value)||!model.value;
+  const speculative=$("llamaSpeculativeMode");
+  if(speculative)speculative.disabled=Boolean(value);
   const refresh=$("llamaRuntimeRefreshButton");
   if(refresh)refresh.disabled=Boolean(value);
   const fields=$("llamaManualProfileFields");
@@ -1126,6 +1131,8 @@ function llamaRuntimeRecommendationText(result){
     "Flash Attention: "+String(capacity.flash_attention||"auto").toUpperCase(),
     "Batch/ubatch: "+String(capacity.batch_size??"auto")+"/"+String(capacity.ubatch_size??"auto"),
     "RADV_PERFTEST: "+String(capacity.radv_perftest||"padrão"),
+    "Speculative Decoding: "+String(capacity.speculative_mode||plan.speculative_mode||"off"),
+    "Reserva de speculative: "+(Number(capacity.speculative_memory_reserve_bytes||plan.speculative_memory_reserve_bytes)>0?bytes(Number(capacity.speculative_memory_reserve_bytes||plan.speculative_memory_reserve_bytes)):"nenhuma"),
     "Pré-flight: "+String(plan.capacity_status||"desconhecido").toUpperCase(),
     "Motivo: "+String(plan.reason||"não informado"),
     "Estimativa, não medição: "+(plan.estimate_only===true?"sim":"não confirmado"),
@@ -1217,6 +1224,7 @@ function renderLlamaRuntimeStatus(status){
     "Pré-aquecimento: "+String(lastWarmup.status||"não executado"),
     "TTFT do warm-up: "+(Number.isFinite(Number(lastWarmup.first_fragment_ms))?String(lastWarmup.first_fragment_ms)+" ms":"não medido"),
     "Residência na sessão: "+(status.resident_enabled?"habilitada":"desabilitada"),
+    "Speculative Decoding ativo: "+String(status.last_speculative_mode||"off"),
     (activeManaged?"Modelo ativo: ":"Último modelo configurado: ")+String(status.last_model||"nenhum"),
     "Motivo/bloqueio: "+(status.reason?llamaRuntimeErrorLabel(status.reason):"nenhum informado")
   ];
@@ -1359,12 +1367,16 @@ async function llamaRuntimeRunSmokeAndConfirm(selected,residentMode){
 async function runLlamaRuntimeWorkflow(){
   const selected=llamaRuntimeSelectedModel();
   if(!selected.path||!selected.relativePath)throw new Error("gguf_model_not_found_in_inventory");
+  const speculativeMode=String($("llamaSpeculativeMode")?.value||"off");
   const manual=Boolean($("llamaManualProfileToggle")?.checked);
   const residentMode=$("llamaResidentMode")?.checked===true;
   let status=await llamaRuntimeFetch();
 
   if(status.server_healthy||status.service_active){
     if(!status.managed)throw new Error("llama_external_server_not_managed");
+    if(status.available&&status.last_smoke_test?.status==="passed"&&String(status.last_speculative_mode||"off")!==speculativeMode){
+      throw new Error("llama_speculative_mode_requires_reload");
+    }
     if(status.last_model!==selected.relativePath)throw new Error("llama_runtime_other_model_active");
     if(status.available&&status.last_smoke_test?.status==="passed"){
       if(residentMode&&!status.resident_mode){
@@ -1375,7 +1387,8 @@ async function runLlamaRuntimeWorkflow(){
           gpu_layers:Number(status.last_gpu_layers||0),
           moe_cache_mib:Number(status.last_moe_cache_mib||0),
           moe_cache_cpu_share:Number(status.last_moe_cache_cpu_share||0),
-          resident_mode:true
+          resident_mode:true,
+          speculative_mode:String(status.last_speculative_mode||"off")
         }});
         status=await llamaRuntimeWaitForModel(selected.relativePath,()=>llamaRuntimeState("Recarregando modelo para residência"));
         status=await llamaRuntimeRunSmokeAndConfirm(selected,true);
@@ -1434,13 +1447,14 @@ async function runLlamaRuntimeWorkflow(){
     if(capacity.status!=="pass")throw new Error("llama_adaptive_capacity_pressure");
     profile=config;
   }else{
-    const recommendation=await llamaRuntimeFetch("/recommend",{method:"POST",body:{model_path:selected.path,context_size:2048}});
+    const recommendation=await llamaRuntimeFetch("/recommend",{method:"POST",body:{model_path:selected.path,context_size:2048,speculative_mode:speculativeMode}});
     llamaRuntimeRenderRecommendation(recommendation);
     const plan=recommendation.recommendation||{};
     if(plan.capacity_status!=="pass")throw new Error("llama_adaptive_capacity_pressure");
     profile={
       context_size:Number(plan.context_size),gpu_layers:Number(plan.gpu_layers||0),
-      moe_cache_mib:Number(plan.moe_cache_mib||0),moe_cache_cpu_share:Number(plan.moe_cache_cpu_share||0)
+      moe_cache_mib:Number(plan.moe_cache_mib||0),moe_cache_cpu_share:Number(plan.moe_cache_cpu_share||0),
+      speculative_mode:String(plan.speculative_mode||"off")
     };
   }
 
