@@ -5021,6 +5021,41 @@ class ChatArtifactRepairTests(unittest.TestCase):
         self.assertTrue(result["repair"]["attempted"])
         self.assertEqual(result["repair"]["attempts"], 2)
 
+    def test_single_model_retries_once_with_compact_contract_after_output_truncation(self):
+        truncated = RuntimeError("ollama_output_token_limit")
+        truncated.details = {
+            "stage": "structured_file_generation",
+            "output_token_limit": 4096,
+            "generated_tokens": 4096,
+            "prompt_tokens": 200,
+            "context_window_tokens": 8192,
+            "partial_artifact_discarded": True,
+        }
+        released = {
+            **self._generated(),
+            "validation": {
+                "status": "passed", "error_count": 0, "findings": [],
+                "files": [], "runtime": {"status": "not_required"},
+            },
+        }
+        with mock.patch.object(
+            agent, "ollama_chat_files", side_effect=[truncated, self._generated()]
+        ) as generate, mock.patch.object(
+            agent, "_validate_chat_file_release", return_value=released
+        ):
+            result = agent.ollama_chat_files_with_repair(
+                "qwen3.5:4b",
+                [{"role": "user", "content": "me faca um jogo em html"}],
+            )
+
+        self.assertEqual(generate.call_count, 2)
+        feedback = generate.call_args_list[1].kwargs["repair_feedback"]
+        self.assertEqual(feedback["error_code"], "ollama_output_token_limit")
+        self.assertEqual(feedback["findings"][0]["code"], "output_token_budget_reached")
+        self.assertIn("compacta", feedback["findings"][0]["detail"])
+        self.assertTrue(result["repair"]["attempted"])
+        self.assertEqual(result["repair"]["repair_attempts"], 1)
+
     def test_single_model_does_not_retry_when_browser_verifier_is_unavailable(self):
         failure = RuntimeError("chat_artifact_browser_verifier_unavailable")
         failure.details = {"runtime": {"status": "unavailable", "required": True}}
