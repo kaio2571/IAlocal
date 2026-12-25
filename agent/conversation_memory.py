@@ -777,7 +777,7 @@ class ConversationStore:
                 else "semantic" if item["semantic_hits"] else "lexical"
             )
         ordered = sorted(
-            fused.values(),
+            (item for item in fused.values() if float(item.get("rerank_score", -1.0)) >= 0.0),
             key=lambda item: (
                 float(item["rerank_score"]), float(item["fusion_score"]),
                 int(item["sequence"]), -int(item["ordinal"]),
