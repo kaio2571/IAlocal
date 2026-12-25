@@ -981,7 +981,7 @@ body[data-page="agents"] .agents-team-history-load-more[hidden] {
 
 @media (min-width: 1180px) {
   body[data-page="agents"] .agents-chat-content .agents-chat-workbench.has-team-progress {
-    grid-template-columns: minmax(0, 1fr) minmax(280px, clamp(280px, 24vw, 360px));
+    grid-template-columns: minmax(0, 1fr) minmax(360px, clamp(360px, 30vw, 420px));
     grid-template-areas: "conversation monitor";
     align-items: start;
   }
