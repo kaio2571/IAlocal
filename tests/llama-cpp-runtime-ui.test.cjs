@@ -23,8 +23,8 @@ for (const id of [
 ]) {
   assert.match(modelsHtml, new RegExp('id="' + id + '"'), "Modelos page must expose " + id);
 }
-assert.match(modelsHtml, /llamaRuntime=adaptive-0\.8\.0/, "Models page must invalidate the shared runtime script/style cache");
-assert.match(chatHtml, /llamaRuntime=adaptive-0\.8\.0/, "Chat page must invalidate the shared runtime script/style cache");
+assert.match(modelsHtml, /llamaRuntime=adaptive-0\.9\.0/, "Models page must invalidate the shared runtime script/style cache");
+assert.match(chatHtml, /llamaRuntime=adaptive-0\.9\.0/, "Chat page must invalidate the shared runtime script/style cache");
 assert.match(modelsHtml, /<details id="llamaAdvancedDetails"/, "advanced details must use native disclosure");
 assert.match(modelsHtml, /<summary id="llamaAdvancedSummary">Mostrar detalhes<\/summary>/, "advanced details start collapsed with the prescribed label");
 assert.doesNotMatch(modelsHtml.match(/<details id="llamaAdvancedDetails"[\s\S]*?<\/details>/)?.[0]||"", /\sopen(?:\s|>)/, "advanced details must start collapsed");
@@ -58,8 +58,8 @@ assert.match(llamaRuntime, /--no-kv-offload/, "KV cache must remain in system RA
 assert.match(appJs, /kv_cache_ram_budget_bytes/, "UI must display the selected RAM budget");
 assert.match(appJs, /KV Cache na RAM/, "UI must identify the host KV cache placement");
 assert.match(modelsHtml, /40% da memória <code>MemAvailable<\/code>/);
-assert.match(modelsHtml, /llamaRuntime=adaptive-0\.8\.0/);
-assert.match(chatHtml, /llamaRuntime=adaptive-0\.8\.0/);
+assert.match(modelsHtml, /llamaRuntime=adaptive-0\.9\.0/);
+assert.match(chatHtml, /llamaRuntime=adaptive-0\.9\.0/);
 assert.match(llamaRuntime, /moe_cache_cpu_share/);
 assert.match(llamaRuntime, /llama_smoke_test_http_/, "smoke-test failures must preserve HTTP status diagnostics");
 assert.match(agent, /\/v1\/models\/gguf\/runtime\/recommend/, "Agent must allow the adaptive recommendation route");
