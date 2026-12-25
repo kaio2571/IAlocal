@@ -6839,6 +6839,9 @@ function setupSetupPage(){
   const ollamaOptimizationStatus=$("ollamaOptimizationStatus");
   const ollamaOptimizationApply=$("ollamaOptimizationApply");
   const ollamaOptimizationRestore=$("ollamaOptimizationRestore");
+  const ollamaKvCacheType=$("ollamaKvCacheType");
+  const ollamaNumParallel=$("ollamaNumParallel");
+  const ollamaGpuOverhead=$("ollamaGpuOverhead");
   let ollamaOptimizationBusy=false;
   const copy=$("setupCopyInstall"),command=$("setupInstallCommand");
   const gpuStatus=$("gpuPowerStatus"),gpuValue=$("gpuPowerValue"),gpuWatts=$("gpuPowerWatts");
@@ -7702,6 +7705,24 @@ function setupSetupPage(){
       const controllable=manager==="user";
       const activeEnvironment=optimization.active_environment||{};
       const vulkan=optimization.vulkan||{};
+      if(ollamaKvCacheType&&!ollamaKvCacheType.dataset.initialized){
+        const value=activeEnvironment.OLLAMA_KV_CACHE_TYPE;
+        if(["f16","q8_0","q4_0"].includes(value))ollamaKvCacheType.value=value;
+        ollamaKvCacheType.dataset.initialized="true";
+      }
+      if(ollamaNumParallel&&!ollamaNumParallel.dataset.initialized){
+        const value=activeEnvironment.OLLAMA_NUM_PARALLEL;
+        if(["1","2"].includes(value))ollamaNumParallel.value=value;
+        ollamaNumParallel.dataset.initialized="true";
+      }
+      if(ollamaGpuOverhead&&!ollamaGpuOverhead.dataset.initialized){
+        const value=Number(activeEnvironment.OLLAMA_GPU_OVERHEAD);
+        if(Number.isFinite(value)&&value>0){
+          const mib=Math.round(value/(1024*1024));
+          if(["256","384","512","768","1024"].includes(String(mib)))ollamaGpuOverhead.value=String(mib);
+        }
+        ollamaGpuOverhead.dataset.initialized="true";
+      }
       const process=optimization.process||{};
       if(ollamaOptimizationStatus){
         const managed=optimization.managed_dropin_present===true;
@@ -7758,7 +7779,23 @@ function setupSetupPage(){
   async function ollamaOptimizationAction(action){
     if(!["apply","restore"].includes(action)||ollamaOptimizationBusy)return;
     const applying=action==="apply";
-    if(applying&&!window.confirm("Aplicar o perfil recomendado do IAlocal? O serviço Ollama do usuário será reiniciado. O KV Cache Q8_0 é uma configuração global do servidor; a alteração pode mudar levemente a precisão numérica, mas reduz o consumo de memória. Nenhum serviço systemd do sistema será modificado."))return;
+    const profileOptions=applying?{
+      kv_cache_type:String(ollamaKvCacheType?.value||"q8_0"),
+      num_parallel:Number(ollamaNumParallel?.value||1),
+      gpu_overhead_mib:Number(ollamaGpuOverhead?.value||512)
+    }:null;
+    if(applying){
+      const precision=profileOptions.kv_cache_type==="q4_0"
+        ?" Q4_0 economiza mais memória, mas pode causar perda numérica mais perceptível."
+        :profileOptions.kv_cache_type==="f16"
+          ?" F16 mantém maior precisão, mas usa aproximadamente o dobro da memória de Q8_0."
+          :" Q8_0 reduz aproximadamente pela metade o KV Cache com pequena perda de precisão.";
+      const parallel=profileOptions.num_parallel===2
+        ?" Duas solicitações simultâneas podem aumentar a pressão de RAM/VRAM e reduzir tokens/s por resposta."
+        :" Paralelismo 1 prioriza latência e margem de memória.";
+      const overhead=" Reserva VRAM: "+profileOptions.gpu_overhead_mib+" MiB por GPU.";
+      if(!window.confirm("Aplicar o perfil Ollama selecionado? O serviço do usuário será reiniciado. O tipo de KV Cache é global para todos os modelos."+precision+parallel+overhead+" Nenhuma unidade systemd global será modificada."))return;
+    }
     if(!applying&&!window.confirm("Remover apenas o perfil gerenciado pelo IAlocal e restaurar as configurações anteriores do serviço Ollama?"))return;
     ollamaOptimizationBusy=true;
     if(ollamaOptimizationApply)ollamaOptimizationApply.disabled=true;
@@ -7768,7 +7805,7 @@ function setupSetupPage(){
       const response=await fetch(OLLAMA_OPTIMIZATION_URL+"/"+action,{
         method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
-        targetAddressSpace:"loopback",body:"{}"
+        targetAddressSpace:"loopback",body:JSON.stringify(profileOptions||{})
       });
       const data=await response.json().catch(()=>({}));
       if(!response.ok){
