@@ -60,6 +60,25 @@ class ConversationMemoryTests(unittest.TestCase):
         self.assertEqual([item["message_id"] for item in saved["messages"]], ["user-1", "assistant-1"])
         self.assertEqual(saved["messages"][1]["content"], "Primeira resposta.")
 
+
+    def test_persist_preserves_source_timestamps_and_updates_keep_original_time(self):
+        original_time = 1_650_000_000.0
+        original = {
+            "id": "historical-fact",
+            "role": "assistant",
+            "content": "A configuração antiga usava GPU a 60 por cento.",
+            "created_at": original_time,
+        }
+        self.store.persist_messages("conversation-1", [original])
+        saved = self.store.conversation("conversation-1")["messages"][0]
+        self.assertEqual(saved["created_at"], original_time)
+
+        updated = {**original, "content": "A configuração atual usa GPU a 75 por cento."}
+        self.store.persist_messages("conversation-1", [updated])
+        changed = self.store.conversation("conversation-1")["messages"][0]
+        self.assertEqual(changed["created_at"], original_time)
+        self.assertEqual(changed["content"], updated["content"])
+
     def test_persist_is_idempotent_for_stable_message_ids(self):
         messages = [{"id": "user-1", "role": "user", "content": "Mensagem idempotente."}]
         first = self.store.persist_messages("conversation-1", messages)
