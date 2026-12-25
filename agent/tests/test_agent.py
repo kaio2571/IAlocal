@@ -4267,6 +4267,57 @@ class HttpSecurityTests(unittest.TestCase):
         status.assert_called_once()
 
 
+    def test_ollama_optimization_never_mutates_system_service(self):
+        with mock.patch.object(agent, "ollama_service_status", return_value={
+            "manager": "system", "online": True, "state": "active"
+        }), mock.patch.object(agent.ollama_runtime_tuning, "apply_user_profile") as apply:
+            with self.assertRaisesRegex(RuntimeError, "ollama_service_admin_required"):
+                agent.ollama_optimization_action("apply")
+        apply.assert_not_called()
+
+    def test_ollama_optimization_refuses_unmanaged_process(self):
+        with mock.patch.object(agent, "ollama_service_status", return_value={
+            "manager": "user", "online": True, "state": "inactive"
+        }), mock.patch.object(agent.ollama_runtime_tuning, "apply_user_profile") as apply:
+            with self.assertRaisesRegex(RuntimeError, "ollama_external_process_active"):
+                agent.ollama_optimization_action("apply")
+        apply.assert_not_called()
+
+    def test_ollama_optimization_uses_exclusive_generation_barrier(self):
+        with mock.patch.object(agent, "ollama_service_status", return_value={
+            "manager": "user", "online": True, "state": "active"
+        }), mock.patch.object(agent.ollama_runtime_tuning, "apply_user_profile", return_value={
+            "applied": True, "restarted": True
+        }) as apply, mock.patch.object(agent, "ollama_setup_status", return_value={
+            "ollama": {"manager": "user"}
+        }), mock.patch.object(agent.model_runtime_lifecycle, "exclusive_runtime_lease") as lease:
+            lease.return_value.__enter__ = mock.Mock(return_value=None)
+            lease.return_value.__exit__ = mock.Mock(return_value=False)
+            result = agent.ollama_optimization_action("apply")
+        self.assertTrue(result["applied"])
+        apply.assert_called_once()
+        lease.assert_called_once_with(timeout=10.0)
+
+    def test_ollama_optimization_route_is_allowlisted_and_executes_apply(self):
+        with mock.patch.object(agent, "ollama_optimization_action", return_value={
+            "applied": True, "restarted": True
+        }) as action:
+            status, _, body = self.request("POST", "/v1/ollama/optimization/apply", {
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {})
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(body)["applied"])
+        action.assert_called_once_with("apply")
+
+    def test_ollama_optimization_route_rejects_unexpected_payload(self):
+        status, _, body = self.request("POST", "/v1/ollama/optimization/restore", {
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }, {"shell": "true"})
+        self.assertEqual(status, 400)
+        self.assertIn(b"ollama_optimization_payload_must_be_empty", body)
+
 
 
 class DependencyManagerTests(unittest.TestCase):
