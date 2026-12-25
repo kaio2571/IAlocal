@@ -134,13 +134,13 @@ class OllamaServiceDropinTests(unittest.TestCase):
 
         def run(command, **_kwargs):
             calls.append(list(command))
-            if command[1:3] == ["show", "ollama.service"]:
+            if command[2:4] == ["show", "ollama.service"]:
                 return SimpleNamespace(
                     returncode=0,
                     stdout="LoadState=loaded\nActiveState=active\n",
                     stderr="",
                 )
-            if command[1:3] == ["restart", "ollama.service"] and fail_restart:
+            if command[2:4] == ["restart", "ollama.service"] and fail_restart:
                 return SimpleNamespace(returncode=1, stdout="", stderr="failed")
             return SimpleNamespace(returncode=0, stdout="", stderr="")
 
