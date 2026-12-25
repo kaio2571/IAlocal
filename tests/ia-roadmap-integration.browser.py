@@ -616,12 +616,22 @@ def main() -> int:
                     assert abs(layout["rail"]["height"] - expected_height) <= 2, (
                         f"Active team monitor must use min(68dvh, 760px): {layout}"
                     )
+                elif viewport_width > 850:
+                    expected_width = min(layout["workbench"]["width"], 920)
+                    assert abs(layout["main"]["width"] - expected_width) <= 2, (
+                        f"Idle desktop conversation must keep its bounded 920px layout: {layout}"
+                    )
+                    main_center = (layout["main"]["left"] + layout["main"]["right"]) / 2
+                    workbench_center = (layout["workbench"]["left"] + layout["workbench"]["right"]) / 2
+                    assert abs(main_center - workbench_center) < 2, (
+                        f"Idle desktop conversation must stay horizontally centered: {layout}"
+                    )
                 else:
                     assert main_ratio >= 0.94, (
-                        f"Without an active monitor, conversation must use the full workbench width: {layout}"
+                        f"Compact conversation must use the available workbench width: {layout}"
                     )
                     assert abs(layout["main"]["left"] - layout["workbench"]["left"]) < 2, (
-                        f"Conversation must align with the workbench: {layout}"
+                        f"Compact conversation must align with the workbench: {layout}"
                     )
                     if expect_monitor:
                         assert layout["rail"]["top"] >= layout["main"]["bottom"] - 1, (
