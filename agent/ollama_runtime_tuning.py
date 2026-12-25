@@ -329,6 +329,8 @@ def apply_user_profile(
             raise RuntimeError("ollama_profile_dropin_conflict")
 
     process = read_server_environment(proc_root)
+    if process.get("running") is True and not active:
+        raise RuntimeError("ollama_external_process_active")
     current = process.get("environment") if isinstance(process.get("environment"), dict) else {}
     vulkan = vulkan_snapshot if isinstance(vulkan_snapshot, dict) else detect_vulkan(runner=runner)
     environment = recommend_environment(vulkan, current)
@@ -398,14 +400,22 @@ def restore_user_profile(
         raise RuntimeError("ollama_user_service_unavailable")
     output = str(getattr(show, "stdout", "") or "")
     active = "ActiveState=active" in output
+    process = read_server_environment()
+    if process.get("running") is True and not active:
+        raise RuntimeError("ollama_external_process_active")
     path.unlink()
     reload_result = _systemctl(["daemon-reload"], runner=runner)
     if reload_result is None or getattr(reload_result, "returncode", 1) != 0:
+        _atomic_write(path, existing, root)
+        _systemctl(["daemon-reload"], runner=runner)
         raise RuntimeError("ollama_profile_daemon_reload_failed")
     restarted = False
     if active:
         result = _systemctl(["restart", "ollama.service"], runner=runner, timeout=45.0)
         if result is None or getattr(result, "returncode", 1) != 0:
+            _atomic_write(path, existing, root)
+            _systemctl(["daemon-reload"], runner=runner)
+            _systemctl(["restart", "ollama.service"], runner=runner, timeout=45.0)
             raise RuntimeError("ollama_profile_restart_failed")
         restarted = True
     return {"restored": True, "removed": True, "restarted": restarted}
