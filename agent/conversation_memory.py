@@ -703,7 +703,8 @@ class ConversationStore:class ConversationStore:
             _strip_diacritics(query).lower(),
         ))
         now = time.time()
-        maximum_rrf = max(1, len(variants) * 2) / 61.0
+        semantic_legs = len(variants) if semantic_ids else 0
+        maximum_rrf = max(1, len(variants) + semantic_legs) / 61.0
         for item in fused.values():
             content_terms = set(_query_terms(str(item.get("content") or ""), limit=256))
             coverage = (
