@@ -53,7 +53,7 @@ assert.match(workspace, /resource_admission_history/);
 assert.match(workspace, /def _create_team_migration_backup/);
 assert.match(workspace, /def restore_team_migration_backup/);
 assert.match(workspace, /minimum_free_memory_across_unpinned_devices/);
-assert.match(workspace, /shared_ollama_model_serial_admission/);
+assert.match(workspace, /single_shared_model_sequential_execution/);
 assert.match(workspace, /def _activate_local_fallback/);
 assert.match(workspace, /def _probe_workspace_writable/);
 assert.match(workspace, /probe = self\.team_conversations_dir \/ \("\.write-probe-"/);
