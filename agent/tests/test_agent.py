@@ -1634,7 +1634,8 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), expected)
         manager_class.return_value.recommend_profile.assert_called_once_with(
-            str(shard), [root], context_size=2048, max_context_size=8192
+            str(shard), [root], context_size=2048, max_context_size=8192,
+            speculative_mode="off",
         )
         manager_class.return_value.start.assert_not_called()
 
