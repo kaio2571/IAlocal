@@ -345,6 +345,32 @@ def verify_directory_manifest(directory: Path) -> dict[str, Any]:
             mismatches.append(relative)
         else:
             checked += 1
+    # Detect files added after publication without reading their contents.
+    actual_paths: set[str] = set()
+    for current, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames.sort()
+        for dirname in list(dirnames):
+            child = Path(current) / dirname
+            if child.is_symlink():
+                raise IntegrityError("symlink_in_artifact_tree", str(child))
+            if dirname == ".cache" or dirname.endswith(".staging"):
+                dirnames.remove(dirname)
+        for filename in filenames:
+            if filename == MANIFEST_FILENAME or ".part." in filename:
+                continue
+            path = Path(current) / filename
+            mode = os.lstat(path).st_mode
+            if stat.S_ISLNK(mode):
+                raise IntegrityError("symlink_in_artifact_tree", str(path))
+            if stat.S_ISREG(mode):
+                actual_paths.add(path.relative_to(root).as_posix())
+    unmanifested = sorted(actual_paths.difference(seen))
+    missing_paths = sorted(seen.difference(actual_paths))
+    path_set_ok = not unmanifested and not missing_paths
+    if not path_set_ok:
+        mismatches.extend(unmanifested[:16])
+        mismatches.extend(missing_paths[:16])
+
     manifest_digest = manifest.get("manifest_digest")
     aggregate_ok = (
         isinstance(manifest_digest, str)
@@ -408,10 +434,10 @@ def verify_directory_manifest(directory: Path) -> dict[str, Any]:
                     valid = False
                     break
                 source_proofs[relative] = proof
-            source_proof_ok = valid and set(source_proofs) == set(entries_by_path)
+            source_proof_ok = valid and path_set_ok and set(source_proofs) == set(entries_by_path)
 
     return {
-        "ok": checked == len(files) and not mismatches and aggregate_ok,
+        "ok": checked == len(files) and not mismatches and aggregate_ok and path_set_ok,
         "verified_files": checked,
         "expected_files": len(files),
         "mismatches": mismatches,

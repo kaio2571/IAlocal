@@ -203,6 +203,25 @@ class ArtifactIntegrityTests(unittest.TestCase):
             self.assertFalse(manifest["source_integrity_verified"])
             self.assertFalse(verified["source_integrity_verified"])
 
+    def test_deep_manifest_verification_detects_unmanifested_file_added_after_publication(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data = b"verified weights"
+            (root / "weights.safetensors").write_bytes(data)
+            artifact_integrity.write_directory_manifest(
+                root,
+                source_files=[{
+                    "path": "weights.safetensors",
+                    "size_bytes": len(data),
+                    "source_sha256": hashlib.sha256(data).hexdigest(),
+                }],
+            )
+            (root / "unexpected.bin").write_bytes(b"extra")
+            result = artifact_integrity.verify_directory_manifest(root)
+            self.assertFalse(result["ok"])
+            self.assertFalse(result["source_integrity_verified"])
+            self.assertIn("unexpected.bin", result["mismatches"])
+
     def test_local_manifest_detects_post_publication_modification(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
