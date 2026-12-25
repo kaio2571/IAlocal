@@ -372,6 +372,7 @@ def apply_user_profile(
     reload_result = _systemctl(["daemon-reload"], runner=runner)
     if reload_result is None or getattr(reload_result, "returncode", 1) != 0:
         _restore_previous(path, previous, root)
+        _systemctl(["daemon-reload"], runner=runner)
         raise RuntimeError("ollama_profile_daemon_reload_failed")
 
     restarted = False
