@@ -4308,7 +4308,7 @@ class HttpSecurityTests(unittest.TestCase):
             }, {})
         self.assertEqual(status, 200)
         self.assertTrue(json.loads(body)["applied"])
-        action.assert_called_once_with("apply")
+        action.assert_called_once_with("apply", {})
 
     def test_ollama_optimization_action_passes_validated_options(self):
         options = {"kv_cache_type": "q8_0", "num_parallel": 2, "gpu_overhead_mib": 384}
