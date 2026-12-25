@@ -192,28 +192,41 @@ def _message_identifier(conversation_id: str, message: dict[str, Any], index: in
 
 
 def _split_chunks(content: str) -> list[str]:
+    """Split at paragraph/sentence boundaries before falling back to whitespace."""
     source = content[:MAX_INDEXED_MESSAGE_CHARS]
     if not source.strip():
         return []
     chunks: list[str] = []
     start = 0
     while start < len(source) and len(chunks) < MAX_CHUNKS_PER_MESSAGE:
-        end = min(len(source), start + CHUNK_CHARS)
-        if end < len(source):
-            boundary = source.rfind(" ", start + CHUNK_CHARS // 2, end)
+        target = min(len(source), start + CHUNK_CHARS)
+        end = target
+        if target < len(source):
+            floor = start + CHUNK_CHARS // 2
+            boundaries = [
+                source.rfind("\n\n", floor, target),
+                source.rfind("\n", floor, target),
+                source.rfind(". ", floor, target),
+                source.rfind("! ", floor, target),
+                source.rfind("? ", floor, target),
+                source.rfind("; ", floor, target),
+                source.rfind(" ", floor, target),
+            ]
+            boundary = max(boundaries)
             if boundary > start:
-                end = boundary
+                end = boundary + (2 if source[boundary:boundary + 2] in {"\n\n", ". ", "! ", "? ", "; "} else 1)
+        if end <= start:
+            end = min(len(source), start + CHUNK_CHARS)
         piece = source[start:end].strip()
         if piece:
             chunks.append(piece)
         if end >= len(source):
             break
-        next_start = max(start + 1, end - CHUNK_OVERLAP_CHARS)
-        start = next_start
+        start = max(start + 1, end - CHUNK_OVERLAP_CHARS)
     return chunks
 
 
-class ConversationStore:
+class ConversationStore:class ConversationStore:
     """Private SQLite transcript store with rebuildable FTS5 and embedding indexes."""
 
     def __init__(self, ai_root: str | Path):
