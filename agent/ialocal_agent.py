@@ -1938,6 +1938,7 @@ def _annotate_model_architecture(
     )
     summary = architecture_resolver.public_architecture_summary(profile)
     backend = str(model.get("backend") or "ollama").strip().lower()
+    model["backend"] = backend
     ready = model.get("ready") is True
     validated = (
         backend == "llama.cpp" and model.get("inference_validated") is True
@@ -6268,6 +6269,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                 workspace = agents_runtime.AgentWorkspace(ai_root)
                 workspace.migrate_to_team_only()
                 model_data = ollama_chat_models()
+                team_models = [
+                    item for item in model_data.get("models", [])
+                    if isinstance(item, dict)
+                    and item.get("backend") == "ollama"
+                    and item.get("ready") is True
+                ]
                 def agent_system_status(args: dict[str, Any]) -> dict[str, Any]:
                     snapshot = collect_hardware_snapshot()
                     hardware = snapshot.get("hardware", {}) if isinstance(snapshot, dict) else {}
@@ -6392,8 +6399,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                         "models": [
                             {"name": item.get("name"), "family": item.get("family", ""),
                              "size_bytes": item.get("size_bytes", 0), "ready": item.get("ready", False)}
-                            for item in model_data.get("models", [])
-                            if isinstance(item, dict) and item.get("backend") != "llama.cpp"
+                            for item in team_models
                         ],
                     },
                     "project_list": agent_project_list,
@@ -6404,7 +6410,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 hardware = snapshot.get("hardware", {}) if isinstance(snapshot, dict) else {}
                 result = workspace.run_team(
                     payload.get("message"),
-                    available_models=model_data.get("models", []),
+                    available_models=team_models,
                     generate=ollama_chat,
                     tool_handlers=tool_handlers,
                     resource_snapshot=hardware if isinstance(hardware, dict) else {},
