@@ -69,6 +69,7 @@
     ollama_unavailable: "O Ollama não está respondendo. Inicie o runtime local e tente novamente.",
     agent_ollama_model_unavailable: "Nenhum modelo Ollama pronto foi encontrado. Instale ou inicie um modelo local.",
     agent_model_not_available: "O modelo escolhido não está disponível no Ollama. Atualize a lista de modelos e escolha outro.",
+    agent_selected_model_exceeds_safe_memory_budget: "O modelo escolhido não cabe no orçamento seguro de RAM/VRAM para o contexto da equipe. Escolha um modelo menor ou libere recursos.",
     invalid_agent_team_model: "A seleção de modelo é inválida. Escolha um modelo instalado ou use a seleção automática.",
     agent_auto_model_exceeds_safe_size_limit: "Nenhum modelo pronto cabe no limite da seleção automática. Escolha um modelo menor ou configure um modelo explicitamente.",
     agent_generation_timeout: "A geração local excedeu o tempo limite.",
