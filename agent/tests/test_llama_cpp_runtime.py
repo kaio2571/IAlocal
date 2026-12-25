@@ -1510,10 +1510,12 @@ class LlamaCppRuntimeTests(unittest.TestCase):
 
         self.assertEqual(preflight.call_count, 2)
         self.assertEqual(preflight.call_args_list[0].kwargs, {
-            "context_size": 2048, "gpu_layers": 0, "moe_cache_mib": 0, "moe_cache_cpu_share": 0.0,
+            "context_size": 2048, "gpu_layers": 0, "moe_cache_mib": 0,
+            "moe_cache_cpu_share": 0.0, "speculative_mode": "off",
         })
         self.assertEqual(preflight.call_args_list[1].kwargs, {
-            "context_size": 2048, "gpu_layers": 4, "moe_cache_mib": 256, "moe_cache_cpu_share": 0.0,
+            "context_size": 2048, "gpu_layers": 4, "moe_cache_mib": 256,
+            "moe_cache_cpu_share": 0.0, "speculative_mode": "off",
         })
         self.assertEqual(result["recommendation"]["profile_id"], "qwen3next-vulkan-moe-cache")
         self.assertEqual(result["recommendation"]["gpu_layers"], 4)
