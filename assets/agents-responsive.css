@@ -23,46 +23,6 @@ body[data-page="agents"] .agents-chat-toolbar {
   min-width: 0;
 }
 
-body[data-page="agents"] .agents-chat-health {
-  flex: 1 1 340px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-body[data-page="agents"] .agents-chat-health-copy {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-body[data-page="agents"] .agents-chat-notice {
-  min-width: 0;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-body[data-page="agents"] .agents-chat-toolbar-actions {
-  display: flex;
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px 14px;
-  min-width: 0;
-}
-
-body[data-page="agents"] .agents-chat-availability {
-  max-width: 360px;
-  min-width: 0;
-  white-space: normal;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-body[data-page="agents"] .agents-chat-toolbar-actions .text-button {
-  min-height: 36px;
-  padding: 7px 9px;
-  white-space: nowrap;
-}
 
 body[data-page="agents"] .agents-chat-monitor {
   min-width: 0;
@@ -142,35 +102,6 @@ body[data-page="agents"] .agents-chat-send {
   min-height: 40px;
 }
 
-body[data-page="agents"] .agents-chat-history-panel {
-  min-width: 0;
-}
-
-body[data-page="agents"] .agents-chat-history-panel .agents-team-history {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  min-width: 0;
-}
-
-body[data-page="agents"] .agents-team-history-row,
-body[data-page="agents"] .agents-team-history-item {
-  min-width: 0;
-}
-
-body[data-page="agents"] .agents-team-progress-heading {
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-}
-
-body[data-page="agents"] .agents-team-progress-heading span {
-  min-width: 0;
-  max-width: 100%;
-  text-align: left;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
 
 body[data-page="agents"] .agents-team-progress-copy {
   min-width: 0;
@@ -214,19 +145,6 @@ body[data-page="agents"] .agents-team-details-plan-card > p {
     padding: 12px;
   }
 
-  body[data-page="agents"] .agents-chat-health {
-    flex: 1 1 auto;
-    width: 100%;
-  }
-
-  body[data-page="agents"] .agents-chat-toolbar-actions {
-    display: flex;
-    width: 100%;
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 8px;
-  }
 
   body[data-page="agents"] .agents-chat-monitor {
     padding: 16px 12px;
@@ -253,13 +171,6 @@ body[data-page="agents"] .agents-team-details-plan-card > p {
     min-width: 92px;
   }
 
-  body[data-page="agents"] .agents-team-progress-list {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
-  }
-
-  body[data-page="agents"] .agents-chat-history-panel .agents-team-history {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
-  }
 
   body[data-page="agents"] .agents-team-details-dialog {
     inset: 8px;
@@ -294,10 +205,6 @@ body[data-page="agents"] .agents-team-details-plan-card > p {
     padding: 10px;
   }
 
-  body[data-page="agents"] .agents-chat-health {
-    align-items: flex-start;
-    gap: 8px;
-  }
 
   body[data-page="agents"] .agents-chat-health-icon {
     width: 30px;
@@ -305,28 +212,6 @@ body[data-page="agents"] .agents-team-details-plan-card > p {
     flex-basis: 30px;
   }
 
-  body[data-page="agents"] .agents-chat-notice {
-    font-size: .61rem;
-  }
-
-  body[data-page="agents"] .agents-chat-toolbar-actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: stretch;
-    gap: 6px;
-  }
-
-  body[data-page="agents"] .agents-chat-availability {
-    grid-column: 1 / -1;
-    font-size: .56rem;
-  }
-
-  body[data-page="agents"] .agents-chat-toolbar-actions .text-button {
-    justify-content: center;
-    min-width: 0;
-    padding-inline: 5px;
-    font-size: .62rem;
-  }
 
   body[data-page="agents"] .agents-chat-monitor {
     padding: 13px 9px;
@@ -372,19 +257,6 @@ body[data-page="agents"] .agents-team-details-plan-card > p {
 
   body[data-page="agents"] .agents-chat-send span:last-child {
     display: inline;
-  }
-
-  body[data-page="agents"] .agents-team-progress-list,
-  body[data-page="agents"] .agents-chat-history-panel .agents-team-history {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  body[data-page="agents"] .agents-team-progress-heading {
-    flex-direction: column;
-  }
-
-  body[data-page="agents"] .agents-team-progress-heading span {
-    text-align: left;
   }
 
   body[data-page="agents"] .agents-chat-timeline-details > summary {
