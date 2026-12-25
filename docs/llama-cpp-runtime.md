@@ -16,6 +16,20 @@ O runtime fecha o caminho entre o arquivo reconhecido no inventário e o uso rea
 
 Reconhecimento, SHA-256, proveniência, capacidade e inferência são provas distintas. Um hash não autentica fornecedor; um binário compilado não prova que o modelo carregou; um servidor saudável não prova que a inferência gerou resposta.
 
+## Perfil adaptativo Vulkan para GGUFs densos
+
+Para GGUFs densos compatíveis, o recomendador agora mantém um pré-flight CPU como baseline e, quando Vulkan físico e VRAM livre são mensuráveis, procura por busca binária a maior quantidade de camadas GPU aprovada pelo orçamento estimado. Cada tentativa usa o mesmo contexto e o mesmo modelo; uma falha de VRAM ou RAM reduz a quantidade testada, sem ignorar a reserva do sistema. Se nenhuma quantidade passar, permanece CPU.
+
+Quando camadas GPU são selecionadas:
+- `--fit on` administra batch/ubatch não fixados pelo perfil, sem sobrescrever contexto escolhido;
+- Flash Attention fica em `auto`, delegando a ativação à combinação de arquitetura e backend suportada;
+- o KV Cache usa F16 até 2.048 tokens; em contextos de 4.096 tokens ou mais, o planner pode selecionar Q8_0 para K/V e incluir essa precisão na estimativa de RAM;
+- KV Cache continua explicitamente na RAM (`--no-kv-offload)); quantizar o KV não altera os pesos do GGUF.
+
+Em RADV, o runtime identifica driver e versão Mesa através de `vulkaninfo --summary`. Em Mesa 25.2 ou superior, pode adicionar `RADV_PERFTEST=nogttspill` apenas quando o plano realmente usa camadas GPU. Essa opção desabilita GTT spilling nas alocações do RADV; não significa que a VRAM foi aumentada nem garante ganho em todas as cargas. O usuário pode acrescentar outros flags no ambiente local; o IAlocal preserva esses valores.
+
+A seleção de camadas e a precisão do KV são decisões de capacidade estimada, não resultados de benchmark. O primeiro carregamento ainda exige smoke test; TTFT, tokens/s, qualidade, pico de VRAM, GTT e estabilidade precisam de medição física no Zyphon. A RX 5700 XT é RDNA 1: recursos específicos de gerações RDNA posteriores não são ativados por inferência de nome ou vendor.
+
 ## Perfil experimental: Qwen3-Coder-Next F16
 
 O perfil é específico da arquitetura `qwen3next` com 48 camadas, 512 especialistas e 10 especialistas ativados. O model card oficial descreve 80B parâmetros totais e aproximadamente 3B parâmetros ativados por passagem, com 36 camadas Gated DeltaNet e 12 camadas de atenção convencional.

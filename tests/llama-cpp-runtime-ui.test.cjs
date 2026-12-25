@@ -46,6 +46,11 @@ assert.match(appJs, /llamaManualProfileToggle/, "manual parameters must require 
 assert.match(appJs, /llamaRuntimeFetch\("\/smoke-test"/);
 assert.match(appJs, /if\(lastSmoke\.status==="passed"\)lines\.push\("Smoke test: PASS"\)/, "persisted inference validation must remain visible after the final status refresh");
 assert.match(llamaRuntime, /recommend_profile\(/, "runtime must own evidence-based profile selection");
+assert.match(llamaRuntime, /generic-vulkan-adaptive/, "generic GGUFs must get adaptive Vulkan layer selection");
+assert.match(llamaRuntime, /RADV_NOGTTSPILL_MIN_MESA = \(25, 2\)/, "nogttspill must be version-gated");
+assert.match(appJs, /GGUF · Vulkan adaptativo/, "the UI must identify generic Vulkan profiles");
+assert.match(appJs, /Flash Attention:/, "the UI must expose attention backend policy");
+assert.match(appJs, /vulkanNeedsRebuild/, "the automatic flow must rebuild a CPU-only binary when Vulkan is ready");
 assert.match(llamaRuntime, /KV_CACHE_RAM_SHARE = adaptive_memory_controller\.TARGET_KV_RAM_SHARE/, "llama.cpp must consume the shared AMCS KV budget policy");
 assert.match(llamaRuntime, /def _kv_cache_ram_budget\(/, "runtime must calculate budget from current available RAM");
 assert.match(llamaRuntime, /--no-kv-offload/, "KV cache must remain in system RAM");

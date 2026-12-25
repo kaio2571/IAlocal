@@ -1102,10 +1102,9 @@ async function llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan=false){
 async function llamaRuntimeEnsureBuild(selected,status,onUpdate,manualOptions=null){
   const qwenNeedsPatch=selected.isQwen&&status.qwen3next_patch_ready!==true;
   const gpuWasRequested=Number(manualOptions?.gpu_layers||0)>0;
-  const qwenNeedsVulkan=selected.isQwen&&status.vulkan_ready===true&&status.build_backend!=="vulkan";
-  const manualNeedsVulkan=gpuWasRequested&&status.vulkan_ready===true&&status.build_backend!=="vulkan";
-  const needsBuild=!status.binary_ready||qwenNeedsPatch||qwenNeedsVulkan||manualNeedsVulkan;
-  const requireVulkan=(selected.isQwen&&status.vulkan_ready===true)||gpuWasRequested&&status.vulkan_ready===true;
+  const vulkanNeedsRebuild=status.vulkan_ready===true&&status.build_backend!=="vulkan";
+  const needsBuild=!status.binary_ready||qwenNeedsPatch||vulkanNeedsRebuild;
+  const requireVulkan=status.vulkan_ready===true;
   if(status.build_active)return llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan);
   if(!needsBuild)return status;
   if(!status.can_build)throw new Error(status.reason||"llama_build_prerequisites_missing");
@@ -1122,6 +1121,10 @@ function llamaRuntimeRecommendationText(result){
     "Camadas GPU: "+String(plan.gpu_layers??0),
     "Cache MoE GPU: "+String(plan.moe_cache_mib??0)+" MiB",
     "Faltas do cache na CPU: "+(Number(plan.moe_cache_cpu_share||0)*100).toFixed(0)+"%",
+    "KV Cache: "+String(capacity.kv_cache_type||"f16").toUpperCase(),
+    "Flash Attention: "+String(capacity.flash_attention||"auto").toUpperCase(),
+    "Batch/ubatch: "+String(capacity.batch_size??"auto")+"/"+String(capacity.ubatch_size??"auto"),
+    "RADV_PERFTEST: "+String(capacity.radv_perftest||"padrão"),
     "Pré-flight: "+String(plan.capacity_status||"desconhecido").toUpperCase(),
     "Motivo: "+String(plan.reason||"não informado"),
     "Estimativa, não medição: "+(plan.estimate_only===true?"sim":"não confirmado"),
@@ -1145,7 +1148,9 @@ function llamaRuntimeRenderRecommendation(result){
       ?"Qwen3-Next · Vulkan experimental"
       :plan.profile_id==="qwen3next-cpu-demand-paged"
         ?"Qwen3-Next · CPU demand-paged"
-        :"GGUF · CPU";
+        :plan.profile_id==="generic-vulkan-adaptive"
+          ?"GGUF · Vulkan adaptativo"
+          :"GGUF · CPU";
     summary.textContent=name+" · "+String(plan.context_size||2048)+" tokens · "+
       String(plan.reason||"perfil selecionado por pré-flight local");
   }
@@ -1200,6 +1205,10 @@ function renderLlamaRuntimeStatus(status){
     "Backend de compilação: "+String(status.build_backend||"não selecionado").toUpperCase(),
     "RAM disponível no momento: "+(Number(memory.available_bytes)>0?bytes(memory.available_bytes):"desconhecida"),
     "Vulkan físico: "+((status.vulkan_devices||[]).join(", ")||"não confirmado"),
+    "Driver Vulkan: "+String(status.vulkan_driver_name||"não identificado"),
+    "Mesa: "+String(status.vulkan_mesa_version||"versão não identificada"),
+    "RADV nogttspill: "+(status.radv_nogttspill_supported?"disponível (Mesa >= 25.2)":"não disponível/não confirmado"),
+    "nogttspill ativo no perfil: "+(status.radv_nogttspill_enabled?"sim":"não"),
     "Vulkan pronto: "+(status.vulkan_ready?"sim":"não"),
     "Dependências ausentes/opcionais: "+(failed.map(item=>item.name).join(", ")||"nenhuma"),
     "Estado da compilação: "+String(status.build_status||"desconhecido")+(status.build_active?" · ativo":""),
