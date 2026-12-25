@@ -364,8 +364,17 @@ class ConversationStore:class ConversationStore:
                     continue
                 message_id = _message_identifier(conversation, message, index)
                 digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+                supplied_created_at = message.get("created_at", message.get("timestamp"))
+                message_created_at = (
+                    float(supplied_created_at)
+                    if isinstance(supplied_created_at, (int, float))
+                    and not isinstance(supplied_created_at, bool)
+                    and math.isfinite(float(supplied_created_at))
+                    and float(supplied_created_at) > 0
+                    else timestamp
+                )
                 existing = db.execute(
-                    "SELECT content_sha256,sequence FROM messages "
+                    "SELECT content_sha256,sequence,created_at FROM messages "
                     "WHERE conversation_id=? AND message_id=?",
                     (conversation, message_id),
                 ).fetchone()
@@ -381,12 +390,13 @@ class ConversationStore:class ConversationStore:
                         (
                             conversation, message_id, next_sequence, role, content,
                             digest, str(message.get("model") or model or "")[:200],
-                            "completed", timestamp, timestamp,
+                            "completed", message_created_at, timestamp,
                         ),
                     )
                     inserted += 1
                     changed = True
                 else:
+                    message_created_at = float(existing["created_at"])
                     changed = str(existing["content_sha256"]) != digest
                     if changed:
                         db.execute(
@@ -403,7 +413,7 @@ class ConversationStore:class ConversationStore:
                         updated += 1
                 if changed:
                     indexed_chunks += self._replace_chunks(
-                        db, conversation, message_id, role, content, timestamp
+                        db, conversation, message_id, role, content, message_created_at
                     )
                 if role == "user":
                     title = self._title(content)
