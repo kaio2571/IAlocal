@@ -104,7 +104,7 @@
     const select = $("agentTeamModelSelect");
     if (!select) return;
     const available = (Array.isArray(models) ? models : [])
-      .filter(item => item && item.ready === true && item.backend !== "llama.cpp"
+      .filter(item => item && item.ready === true && item.backend === "ollama"
         && typeof item.name === "string"
         && /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/.test(item.name))
       .sort((left, right) => left.name.localeCompare(right.name));
@@ -1972,7 +1972,7 @@
       });
       const models = await request("/v1/chat/models");
       const readyModels = Array.isArray(models.models)
-        ? models.models.filter(item => item && item.ready === true && item.backend !== "llama.cpp")
+        ? models.models.filter(item => item && item.ready === true && item.backend === "ollama")
         : [];
       populateTeamModelSelector(readyModels);
       if (!models.online || !readyModels.length) {
