@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -33,6 +34,24 @@ assert.doesNotMatch(resourceMonitorSource, /PROCESSADOR|PROCESSAMENTO GRÁFICO|M
 assert.ok(resourceMonitorSource.includes('<strong>CPU</strong>') && resourceMonitorSource.includes('<strong>GPU</strong>') && resourceMonitorSource.includes('<strong>RAM</strong>') && resourceMonitorSource.includes('<strong>TEMP. GPU</strong>'), "each resource card must show only its short name");
 assert.ok(css.includes("--resource-cpu:#72aaff") && css.includes("--resource-gpu:#b699ff") && css.includes("--resource-memory:#62d5a2") && css.includes("--resource-temperature:#ffad66"), "CPU, GPU, RAM and GPU temperature must each have a distinct accent color");
 assert.ok(resourceMonitorSource.includes('data-resource-tone="cpu"') && resourceMonitorSource.includes('data-resource-tone="gpu"') && resourceMonitorSource.includes('data-resource-tone="memory"') && resourceMonitorSource.includes('data-resource-tone="temperature"'), "the compact monitor strip must use the same four resource accents");
+const metricParserStart=resourceMonitorSource.indexOf("const readFiniteMetric=value=>");
+const metricParserEnd=resourceMonitorSource.indexOf("function renderPercent",metricParserStart);
+assert.ok(metricParserStart>=0&&metricParserEnd>metricParserStart,"the shared monitor must expose one pure telemetry validation block");
+const metricValidators=vm.runInNewContext(
+  resourceMonitorSource.slice(metricParserStart,metricParserEnd)+";({readFiniteMetric,formatPercent,formatTemperature})"
+);
+assert.ok(Number.isNaN(metricValidators.readFiniteMetric(null)));
+assert.ok(Number.isNaN(metricValidators.readFiniteMetric(undefined)));
+assert.ok(Number.isNaN(metricValidators.readFiniteMetric("")));
+assert.ok(Number.isNaN(metricValidators.readFiniteMetric(false)));
+assert.equal(metricValidators.readFiniteMetric("38"),38);
+assert.equal(metricValidators.readFiniteMetric(0),0);
+assert.equal(metricValidators.formatPercent(""),"—");
+assert.equal(metricValidators.formatPercent(101),"—");
+assert.equal(metricValidators.formatPercent(0),"0%");
+assert.equal(metricValidators.formatTemperature(""),"—");
+assert.equal(metricValidators.formatTemperature(151),"—");
+assert.equal(metricValidators.formatTemperature(0),"0°C");
 assert.ok(resourceMonitorSource.includes("const readFiniteMetric=value=>"), "all resource telemetry must use a single strict numeric parser");
 assert.ok(resourceMonitorSource.includes('if(value===null||value===undefined||value===""||(typeof value!=="number"&&typeof value!=="string"))return NaN;'), "empty, missing and non-numeric telemetry values must not be converted to zero");
 assert.ok(resourceMonitorSource.includes("const number=readFiniteMetric(value);"), "formatted values and availability states must share the same parsed numeric value");
