@@ -3587,3 +3587,35 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
     width:100%;
   }
 }
+
+/* Ollama/RADV advanced controls stay compact and responsive in Setup. */
+.ollama-optimization-advanced{
+  margin:14px 0;
+  padding:12px 13px;
+  border:1px solid var(--border,rgba(255,255,255,.12));
+  border-radius:12px;
+  background:rgba(255,255,255,.025);
+}
+.ollama-optimization-advanced>summary{
+  cursor:pointer;
+  color:var(--text-primary,#f5f5f5);
+  font-weight:600;
+}
+.ollama-optimization-options{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:12px;
+  margin-top:14px;
+}
+.ollama-optimization-options .settings-field{
+  min-width:0;
+}
+.ollama-optimization-options select{
+  width:100%;
+  min-width:0;
+}
+@media(max-width:720px){
+  .ollama-optimization-options{
+    grid-template-columns:minmax(0,1fr);
+  }
+}
