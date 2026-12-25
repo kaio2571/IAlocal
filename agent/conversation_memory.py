@@ -40,7 +40,7 @@ DEFAULT_CONVERSATION_CALIBRATION_FILENAME = "conversation-relevance-calibration.
 _EMBEDDING_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$")
 _CONVERSATION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _MESSAGE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
-_QUERY_TOKEN_RE = re.compile(r"[A-Za-z0-9_./-]{2,}")
+_QUERY_TOKEN_RE = re.compile(r"[\w./:-]{2,}", re.UNICODE)
 _MEMORY_REFERENCE_RE = re.compile(
     r"\b(?:"
     r"lembra|lembrar|lembre|recorda|recordar|"
@@ -55,34 +55,131 @@ _MEMORY_REFERENCE_RE = re.compile(
     r")\b",
     re.IGNORECASE,
 )
+_IMPLICIT_MEMORY_REFERENCE_RE = re.compile(
+    r"\b(?:"
+    r"qual (?:foi|era) (?:o|a|os|as )?(?:modelo|vers[aã]o|configura[cç][aã]o|"
+    r"valor|par[aâ]metro|decis[aã]o|nome|caminho|resultado)|"
+    r"qual modelo (?:usamos|escolhemos|selecionamos|instalamos)|"
+    r"qual vers[aã]o (?:usamos|instalamos|estava)|"
+    r"quanto (?:estava|ficou|tinha|usamos|configuramos)|"
+    r"o que ficou (?:definido|decidido|configurado)|"
+    r"qual foi a decis[aã]o|"
+    r"como ficou (?:a|o|esse|essa)|"
+    r"qual deles|qual delas|"
+    r"j[aá] t[ií]nhamos|t[ií]nhamos definido|t[ií]nhamos escolhido"
+    r")\b",
+    re.IGNORECASE,
+)
+_CONTEXTUAL_FOLLOWUP_RE = re.compile(
+    r"^\s*(?:"
+    r"e (?:qual|quanto|como|o que|a|o|sobre)|"
+    r"ent[aã]o (?:qual|quanto|como|o que)|"
+    r"sobre isso|nesse caso|naquele caso|"
+    r"qual deles|qual delas|"
+    r"e o valor|e a vers[aã]o|e a configura[cç][aã]o|"
+    r"como ficou|o que mudou|quanto mudou"
+    r")\b",
+    re.IGNORECASE,
+)
+_QUERY_STOPWORDS = frozenset({
+    "a", "as", "o", "os", "um", "uma", "uns", "umas", "de", "da", "do", "das", "dos",
+    "em", "no", "na", "nos", "nas", "por", "para", "pra", "com", "sem", "que", "qual",
+    "quais", "como", "quando", "onde", "porque", "porquê", "foi", "era", "e", "ou",
+    "eu", "voce", "voces", "me", "minha", "meu", "nosso", "nossa", "isso", "isto",
+    "esse", "essa", "esses", "essas", "aquele", "aquela", "aqueles", "aquelas",
+    "lembra", "lembrar", "lembre", "recorda", "recordar", "anteriormente", "antes",
+    "mesmo", "mesma", "mesmos", "mesmas", "usamos", "usado", "usada", "tinhamos",
+    "decidimos", "combinamos", "definimos", "retome", "retomar", "continuar",
+    "the", "and", "for", "with", "from", "that", "this", "what", "when", "where",
+    "which", "were", "was", "have", "had", "our", "your", "about", "previous",
+})
+_QUERY_SYNONYMS = {
+    "gpu": ("placa video", "processador grafico"),
+    "vram": ("memoria video", "memoria grafica"),
+    "ram": ("memoria principal",),
+    "cpu": ("processador",),
+    "nvme": ("ssd", "armazenamento"),
+    "embedding": ("vetor semantico", "representacao vetorial"),
+    "rag": ("recuperacao aumentada", "busca contextual"),
+}
 _WORKERS_LOCK = threading.RLock()
 _WORKERS: dict[str, threading.Thread] = {}
 
 
-def _validate_identifier(value: Any, name: str, pattern: re.Pattern[str]) -> str:
-    if not isinstance(value, str) or not pattern.fullmatch(value):
-        raise ValueError("conversation_memory_invalid_" + name)
-    return value
+def _strip_diacritics(value: str) -> str:
+    normalized = unicodedata.normalize("NFKD", value or "")
+    return "".join(char for char in normalized if not unicodedata.combining(char))
 
 
-def _estimate_tokens(text: str) -> int:
-    """Conservative shared UTF-8 heuristic; this is not an exact model tokenizer."""
-    encoded = len(text.encode("utf-8", errors="strict"))
-    return max(1, (encoded * 2 + 2) // 3)
+def _query_terms(value: str, *, limit: int = 32) -> list[str]:
+    normalized = _strip_diacritics(str(value or "")).lower()
+    tokens = _QUERY_TOKEN_RE.findall(normalized)
+    output: list[str] = []
+    seen: set[str] = set()
+    for token in tokens:
+        token = token.strip("._:/-")
+        if len(token) < 2 or token in _QUERY_STOPWORDS or token in seen:
+            continue
+        seen.add(token)
+        output.append(token)
+        if len(output) >= limit:
+            break
+    return output
 
 
-def _message_tokens(message: dict[str, Any]) -> int:
-    content = message.get("content", "")
-    if not isinstance(content, str):
-        return 8
-    return _estimate_tokens(content) + 4
+def _build_retrieval_queries(
+    query: str,
+    context_messages: Iterable[dict[str, Any]] = (),
+    *,
+    max_queries: int = 4,
+) -> list[str]:
+    """Build deterministic, bounded query variants without another model call."""
+    original = _normalize_text(query)
+    terms = _query_terms(original)
+    candidates: list[str] = [original]
+    if terms:
+        candidates.append(" ".join(terms))
+
+    expanded_terms = list(terms)
+    for term in terms:
+        for synonym in _QUERY_SYNONYMS.get(term, ()):
+            expanded_terms.extend(_query_terms(synonym, limit=4))
+    if expanded_terms and expanded_terms != terms:
+        candidates.append(" ".join(dict.fromkeys(expanded_terms)))
+
+    history_terms: list[str] = []
+    recent = [
+        item for item in context_messages
+        if isinstance(item, dict)
+        and item.get("role") in {"user", "assistant"}
+        and isinstance(item.get("content"), str)
+    ][-6:]
+    for item in reversed(recent):
+        for token in _query_terms(str(item.get("content") or ""), limit=12):
+            if token not in terms and token not in history_terms:
+                history_terms.append(token)
+                if len(history_terms) >= 10:
+                    break
+        if len(history_terms) >= 10:
+            break
+    if history_terms:
+        candidates.append(" ".join((terms + history_terms[:8])[:24]))
+
+    output: list[str] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        normalized = _strip_diacritics(candidate).lower()
+        key = " ".join(_query_terms(normalized, limit=32))
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        output.append(candidate[:12000])
+        if len(output) >= max(1, min(int(max_queries), 4)):
+            break
+    return output or [original[:12000]]
 
 
-def _normalize_text(value: str) -> str:
-    return re.sub(r"\s+", " ", value or "").strip()
-
-
-def _message_identifier(conversation_id: str, message: dict[str, Any], index: int) -> str:
+def _message_identifier(conversation_id: str, message: dict[str, Any], index: int) -> str:def _message_identifier(conversation_id: str, message: dict[str, Any], index: int) -> str:
     supplied = message.get("id", message.get("message_id"))
     if isinstance(supplied, str) and _MESSAGE_ID_RE.fullmatch(supplied):
         return supplied
