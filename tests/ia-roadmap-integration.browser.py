@@ -523,6 +523,7 @@ def main() -> int:
               const composer=document.querySelector("#agentTeamRunForm").getBoundingClientRect();
               return {
                 bottomGap:window.innerHeight-box.bottom,
+                rightGap:(document.documentElement.clientWidth||window.innerWidth)-box.right,
                 overlapsComposer:box.left<composer.right&&box.right>composer.left
                   &&box.top<composer.bottom&&box.bottom>composer.top,
               };
@@ -532,6 +533,9 @@ def main() -> int:
             )
             assert 12 <= collapsed_position["bottomGap"] <= 30, (
                 f"An unobstructed side resource monitor must stay anchored near the viewport bottom: {collapsed_position}"
+            )
+            assert abs(collapsed_position["rightGap"] - 24) <= 1, (
+                f"Idle Agents must preserve Chat's 24px viewport-edge inset: {collapsed_position}"
             )
             toggle = page.locator("#resourceMonitorToggle")
             toggle.dispatch_event("click")
@@ -855,6 +859,9 @@ def main() -> int:
                   return {
                     width:dockBox.width,
                     expectedWidth:Math.min(expanded?440:400,configured),
+                    leftGap:dockBox.left-railBox.left,
+                    rightGap:railBox.right-dockBox.right,
+                    containedInRail:dockBox.left>=railBox.left-1&&dockBox.right<=railBox.right+1,
                     overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
                       &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
                     agentsProgress:dock.dataset.agentsProgress,
@@ -868,6 +875,12 @@ def main() -> int:
                 )
                 assert not progress_dock_layout["overlapsRail"], (
                     f"Collapsed resource dock must not cover the Agent progress rail: {progress_dock_layout}"
+                )
+                assert progress_dock_layout["containedInRail"], (
+                    f"Active desktop resource dock must remain fully inside the team-monitor column: {progress_dock_layout}"
+                )
+                assert abs(progress_dock_layout["leftGap"] - 12) <= 1 and abs(progress_dock_layout["rightGap"] - 12) <= 1, (
+                    f"Active desktop resource dock must preserve symmetric 12px column gutters: {progress_dock_layout}"
                 )
                 # The resource dock expands on hover and relocates its close
                 # button. Move into the collapsed pill, wait for the new geometry,
@@ -910,6 +923,9 @@ def main() -> int:
                     railTop:railBox.top,
                     railBottom:railBox.bottom,
                     verticalGap:dockBox.top-railBox.bottom,
+                    leftGap:dockBox.left-railBox.left,
+                    rightGap:railBox.right-dockBox.right,
+                    containedInRail:dockBox.left>=railBox.left-1&&dockBox.right<=railBox.right+1,
                     overlapsRail:dockBox.left<railBox.right&&dockBox.right>railBox.left
                       &&dockBox.top<railBox.bottom&&dockBox.bottom>railBox.top,
                     resourceDockMaxHeight:getComputedStyle(dock).maxHeight,
@@ -926,6 +942,12 @@ def main() -> int:
                 )
                 assert not expanded_progress_layout["overlapsRail"], (
                     f"Expanded resource monitor must not cover the Agent progress rail: {expanded_progress_layout}"
+                )
+                assert expanded_progress_layout["containedInRail"], (
+                    f"Expanded resource monitor must remain fully inside the team-monitor column: {expanded_progress_layout}"
+                )
+                assert abs(expanded_progress_layout["leftGap"] - 12) <= 1 and abs(expanded_progress_layout["rightGap"] - 12) <= 1, (
+                    f"Expanded resource monitor must preserve symmetric 12px column gutters: {expanded_progress_layout}"
                 )
                 assert expanded_progress_layout["verticalGap"] >= 12, (
                     f"Expanded resource monitor must keep at least 12px clearance below the Agent progress rail: {expanded_progress_layout}"
@@ -945,6 +967,70 @@ def main() -> int:
                     "Leaving the expanded resource monitor must collapse it"
                 )
                 assert_agents_chat_layout(expect_monitor=True)
+
+            # With the progress rail stacked (below the desktop side-dock
+            # breakpoint), the shared monitor must revert to Chat's centered
+            # sizing and must not inherit a stale, near-zero lower-lane cap.
+            center_toggle = page.locator("#resourceMonitorToggle")
+            for center_width in (850, 550):
+                page.set_viewport_size({"width": center_width, "height": 900})
+                assert_agents_chat_layout(expect_monitor=True)
+                centered_state = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
+                  const bodyStyle=getComputedStyle(document.body);
+                  const box=dock.getBoundingClientRect();
+                  const composer=document.querySelector("#agentTeamRunForm").getBoundingClientRect();
+                  return {
+                    placement:dock.dataset.placement,
+                    maxHeight:getComputedStyle(dock).maxHeight,
+                    staleMaxHeight:bodyStyle.getPropertyValue("--agents-resource-monitor-max-height").trim(),
+                    staleEndInset:bodyStyle.getPropertyValue("--agents-resource-monitor-end-inset").trim(),
+                    staleWidth:bodyStyle.getPropertyValue("--agents-resource-monitor-width").trim(),
+                    composerGap:composer.top-box.bottom,
+                    overlapsComposer:box.left<composer.right&&box.right>composer.left
+                      &&box.top<composer.bottom&&box.bottom>composer.top,
+                  };
+                }""")
+                assert centered_state["placement"] == "center", (
+                    f"Agents must use Chat's centered dock below 960px: {centered_state}"
+                )
+                assert not centered_state["staleMaxHeight"] and not centered_state["staleEndInset"] and not centered_state["staleWidth"], (
+                    f"Centered Agents must clear desktop-only resource-lane variables: {centered_state}"
+                )
+                assert float(centered_state["maxHeight"].removesuffix("px")) > 400, (
+                    f"Centered resource monitor must retain a usable Chat-sized expansion limit: {centered_state}"
+                )
+                assert not centered_state["overlapsComposer"] and 10 <= centered_state["composerGap"] <= 14, (
+                    f"Centered resource monitor must share Chat's 12px composer clearance: {centered_state}"
+                )
+                center_toggle.dispatch_event("click")
+                assert center_toggle.get_attribute("aria-expanded") == "true"
+                page.wait_for_timeout(50)
+                expanded_centered_state = page.locator("#ialocalResourceMonitor").evaluate("""dock => ({
+                  expanded:dock.classList.contains("is-expanded"),
+                  maxHeight:getComputedStyle(dock).maxHeight,
+                  bodyMaxHeight:getComputedStyle(document.body).getPropertyValue("--agents-resource-monitor-max-height").trim(),
+                  composerGap:document.querySelector("#agentTeamRunForm").getBoundingClientRect().top-dock.getBoundingClientRect().bottom,
+                  overlapsComposer:(() => {
+                    const box=dock.getBoundingClientRect();
+                    const composer=document.querySelector("#agentTeamRunForm").getBoundingClientRect();
+                    return box.left<composer.right&&box.right>composer.left
+                      &&box.top<composer.bottom&&box.bottom>composer.top;
+                  })(),
+                })""")
+                assert expanded_centered_state["expanded"], expanded_centered_state
+                assert not expanded_centered_state["bodyMaxHeight"], (
+                    f"Expanded centered resource monitor must not inherit the desktop lane cap: {expanded_centered_state}"
+                )
+                assert float(expanded_centered_state["maxHeight"].removesuffix("px")) > 400, (
+                    f"Expanded centered resource monitor must retain its full available height: {expanded_centered_state}"
+                )
+                assert not expanded_centered_state["overlapsComposer"] and 10 <= expanded_centered_state["composerGap"] <= 14, (
+                    f"Expanded centered resource monitor must not cover the composer: {expanded_centered_state}"
+                )
+                center_toggle.dispatch_event("click")
+                assert center_toggle.get_attribute("aria-expanded") == "false"
+                page.wait_for_timeout(50)
+
             page.set_viewport_size({"width": 1440, "height": 900})
             for _attempt in range(50):
                 status_text = page.locator("#agentTeamStatus").inner_text()
