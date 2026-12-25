@@ -616,12 +616,22 @@ def main() -> int:
                     assert abs(layout["rail"]["height"] - expected_height) <= 2, (
                         f"Active team monitor must use min(68dvh, 760px): {layout}"
                     )
+                elif viewport_width > 850:
+                    expected_width = min(layout["workbench"]["width"], 920)
+                    assert abs(layout["main"]["width"] - expected_width) <= 2, (
+                        f"Idle desktop conversation must keep its bounded 920px layout: {layout}"
+                    )
+                    main_center = (layout["main"]["left"] + layout["main"]["right"]) / 2
+                    workbench_center = (layout["workbench"]["left"] + layout["workbench"]["right"]) / 2
+                    assert abs(main_center - workbench_center) < 2, (
+                        f"Idle desktop conversation must stay horizontally centered: {layout}"
+                    )
                 else:
                     assert main_ratio >= 0.94, (
-                        f"Without an active monitor, conversation must use the full workbench width: {layout}"
+                        f"Compact conversation must use the available workbench width: {layout}"
                     )
                     assert abs(layout["main"]["left"] - layout["workbench"]["left"]) < 2, (
-                        f"Conversation must align with the workbench: {layout}"
+                        f"Compact conversation must align with the workbench: {layout}"
                     )
                     if expect_monitor:
                         assert layout["rail"]["top"] >= layout["main"]["bottom"] - 1, (
@@ -682,16 +692,33 @@ def main() -> int:
                     assert not resource_layout["overlapsComposer"], (
                         f"Desktop side dock must not cover the Agents composer at {width}px: {resource_layout}"
                     )
-                chat_width_ratio = page.locator(".agents-chat-workbench").evaluate(
-                    "workbench => workbench.querySelector('.agents-chat-panel').getBoundingClientRect().width / workbench.getBoundingClientRect().width"
+                chat_layout = page.locator(".agents-chat-workbench").evaluate(
+                    """workbench => {
+                      const workbenchBox = workbench.getBoundingClientRect();
+                      const chatBox = workbench.querySelector(".agents-chat-panel").getBoundingClientRect();
+                      return {
+                        ratio: chatBox.width / workbenchBox.width,
+                        width: chatBox.width,
+                        workbenchWidth: workbenchBox.width,
+                        centerDelta: Math.abs(
+                          (chatBox.left + chatBox.right) / 2 -
+                          (workbenchBox.left + workbenchBox.right) / 2
+                        )
+                      };
+                    }"""
                 )
+                chat_width_ratio = chat_layout["ratio"]
                 if width > 850:
-                    assert chat_width_ratio >= 0.94, (
-                        f"Idle desktop Agents conversation must use the full workbench width at {width}px: ratio={chat_width_ratio}"
+                    expected_chat_width = min(chat_layout["workbenchWidth"], 920)
+                    assert abs(chat_layout["width"] - expected_chat_width) <= 2, (
+                        f"Idle desktop Agents conversation must stay within the centered 920px width at {width}px: {chat_layout}"
+                    )
+                    assert chat_layout["centerDelta"] <= 2, (
+                        f"Idle desktop Agents conversation must remain centered at {width}px: {chat_layout}"
                     )
                 else:
                     assert chat_width_ratio >= 0.94, (
-                        f"Compact Agents conversation must use the full workbench width at {width}px: ratio={chat_width_ratio}"
+                        f"Compact Agents conversation must use the full workbench width at {width}px: {chat_layout}"
                     )
                 agents_chat_width_ratios.append({
                     "viewport": width,

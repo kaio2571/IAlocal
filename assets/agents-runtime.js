@@ -600,7 +600,10 @@
         : null;
       if (!candidate) {
         candidate = sessions.find(item => {
-          if (item.message !== state.currentMessage) return false;
+          const messagePreview = String(item.message || "");
+          // The sessions index deliberately truncates prompts to 280 chars.
+          // Treat that stored preview as a prefix, not as the full user message.
+          if (!messagePreview || !state.currentMessage.startsWith(messagePreview)) return false;
           const created = Date.parse(item.created_at || "");
           return !Number.isFinite(created) || created >= state.runStartedAt - 15000;
         });

@@ -31,8 +31,8 @@ assert.ok(workspace.includes("recovered_after_restart"));
 assert.ok(workspace.includes('"conversation_id": item.get("conversation_id")'));
 assert.ok(runtime.includes("state.activeConversationId = String(session.conversation_id)"));
 assert.ok(runtime.includes('item.disabled = state.busy && item.dataset.deleteTeamConversationId === state.activeConversationId'));
-assert.ok(page.includes("team-chat-workspace-0.15.0"));
-assert.ok(page.includes("agents-responsive-1.16.0"));
+assert.ok(page.includes("team-chat-workspace-0.16.0"));
+assert.ok(page.includes("agents-responsive-1.17.0"));
 
 assert.match(runtime, /MINIMUM_AGENT_VERSION = "[0-9]+\.[0-9]+\.[0-9]+"/);
 assert.ok(runtime.includes("function renderTeamLiveProgress(session)"));
@@ -93,7 +93,9 @@ assert.ok(resourceRuntime.includes("window.innerHeight-railRect.bottom-18-16"), 
 assert.ok(!resourceRuntime.includes("setProperty(\"--agents-resource-monitor-rail-max-height\""), "the resource dock must not reduce the team monitor height");
 assert.ok(appStyles.includes(".resource-monitor-dock[data-agents-progress=\"true\"].is-expanded"), "the floating monitor must scroll inside its available lane");
 assert.ok(styles.includes("#ialocalResourceMonitor.is-expanded #resourceMonitorToggle"), "the expanded monitor close control must remain above its content");
-assert.ok(styles.includes(".agents-chat-workbench:not(.has-team-progress)"), "idle Agents must use the full conversation width");
+assert.ok(styles.includes(".agents-chat-workbench:not(.has-team-progress)"), "idle Agents must retain the single-column conversation layout");
+assert.ok(styles.includes("grid-template-columns: minmax(0, min(100%, 920px));"), "idle desktop chat must stay centered and bounded when the monitor is hidden");
+assert.ok(runtime.includes("state.currentMessage.startsWith(messagePreview)"), "the monitor must match the truncated session preview for long prompts");
 assert.ok(styles.includes("width: calc(100% - 48px);"), "Agents must share the Chat content width contract");
 assert.ok(runtime.includes("function setTeamMonitorVisible(visible)"), "team monitor visibility must be controlled by session state");
 assert.ok(runtime.includes("setTeamMonitorVisible(hasSessionDetails);"), "a real team session must activate the monitor");

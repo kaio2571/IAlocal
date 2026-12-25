@@ -63,7 +63,7 @@ assert.match(styles, /\.agents-chat-panel/);
 assert.match(styles, /\.agents-chat-monitor/);
 assert.match(styles, /\.agents-chat-composer/);
 assert.match(page, /agents-chat-workspace-0\.6\.7/);
-assert.ok(page.includes("team-chat-workspace-0.15.0"));
+assert.ok(page.includes("team-chat-workspace-0.16.0"));
 assert.match(page, /Content-Security-Policy/);
 assert.doesNotMatch(page, /cdn\.jsdelivr\.net|markdown-it@|highlight\.min\.js/);
 assert.match(runtime, /function appendTeamInlineMarkdown\(/);

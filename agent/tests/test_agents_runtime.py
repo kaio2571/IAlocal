@@ -1093,6 +1093,10 @@ class AgentWorkspaceTests(unittest.TestCase):
                 latest = messages[-1]["content"]
                 if "Você é o Coordenador de uma equipe" in system:
                     planner_calls.append((model, kwargs.get("format_schema")))
+                    visible_sessions = workspace.list_team_sessions()["sessions"]
+                    pending = next((item for item in visible_sessions if item["message"] == "Analise como evoluir a execução dos modelos locais."), None)
+                    self.assertIsNotNone(pending, "the planning session must be visible before the coordinator inference returns")
+                    self.assertEqual(pending["status"], "planning")
                     return {
                         "content": json.dumps({
                             "objective": "Analisar o projeto por especialidade.",
