@@ -91,6 +91,13 @@ assert.match(llamaRuntime, /--spec-type", "ngram-mod"/, "the pinned llama.cpp se
 assert.match(llamaRuntime, /SPECULATIVE_NGRAM_MEMORY_RESERVE_BYTES/, "N-gram cache must be included in the managed memory reserve");
 assert.match(setupHtml, /id="ollamaOptimizationApply"/, "Setup must expose explicit Ollama profile application");
 assert.match(setupHtml, /id="ollamaOptimizationRestore"/, "Setup must expose safe removal of the managed Ollama profile");
+assert.match(setupHtml, /id="ollamaKvCacheType"/, "Setup must expose KV cache quantization control");
+assert.match(setupHtml, /id="ollamaNumParallel"/, "Setup must expose bounded parallelism control");
+assert.match(setupHtml, /id="ollamaGpuOverhead"/, "Setup must expose per-GPU overhead control");
+assert.match(appJs, /profileOptions=applying\?\{/, "Setup must submit the validated advanced profile options");
+assert.match(appJs, /gpu_overhead_mib:Number\(ollamaGpuOverhead/, "VRAM overhead control must be sent in MiB");
+assert.match(fs.readFileSync(path.join(root, "assets", "app.css"), "utf8"), /\.ollama-optimization-options/, "advanced controls must have responsive styling");
+
 assert.match(appJs, /OLLAMA_OPTIMIZATION_URL/, "the UI must call the protected Ollama optimization endpoints");
 assert.match(agent, /ollama_optimization_action/, "the Agent must own the Ollama service configuration action");
 assert.match(agent, /\/v1\/ollama\/optimization\/apply/, "the protected apply route must be allowlisted");
