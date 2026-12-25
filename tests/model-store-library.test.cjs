@@ -11,6 +11,10 @@ const developmentAgentPack = fs.readFileSync(path.join(root, "agent", "developme
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
 const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const libraryCssStart = css.indexOf("/* Generated files library — aligned");
+const libraryCssEnd = css.indexOf("/* llama.cpp adaptive local executor", libraryCssStart);
+assert.ok(libraryCssStart >= 0 && libraryCssEnd > libraryCssStart, "library CSS section boundaries must remain discoverable");
+const libraryStyles = css.slice(libraryCssStart, libraryCssEnd);
 
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
 assert.match(app, /function setupModelStore\(/);
@@ -430,7 +434,7 @@ assert.match(css,/transform:scale\(min\(\.1666667,calc\(100cqw \/ 1600px\)\)\)/,
 assert.match(css,/\.library-file-list\{position:relative;display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\);column-gap:36px;row-gap:18px/,"Two-column library items must have more visual separation and a divider anchor");
 assert.match(css,/\.library-file-list::before\{content:"";position:absolute;z-index:1;top:0;bottom:0;left:calc\(50% - \.5px\);width:1px;background:var\(--line\);pointer-events:none\}/,"The two-column grid must own a continuous centered divider");
 assert.match(css,/@media\(max-width:1024px\)\{\s*\.library-file-list\{grid-template-columns:minmax\(0,1fr\)\}\s*\.library-file-list::before\{display:none\}/,"The centered divider must disappear when the library becomes one column");
-assert.doesNotMatch(css.slice(css.indexOf("/* Generated files library — aligned"),css.indexOf("/* Shared autonomous agent conversation */")),/radial-gradient|linear-gradient/,"library must not add decorative gradients");
+assert.doesNotMatch(libraryStyles,/radial-gradient|linear-gradient/,"library must not add decorative gradients");
 assert.match(css,/@media\(prefers-reduced-motion:reduce\)/,"library interactions must respect reduced-motion preference");
 
 assert.match(app,/function extractChatCodeArtifacts\(markdown\)/,
