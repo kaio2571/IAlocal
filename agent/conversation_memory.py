@@ -1106,12 +1106,31 @@ class ConversationMemoryManager:
         return writer
 
     @staticmethod
-    def should_retrieve(latest_user_text: str) -> bool:
-        if not isinstance(latest_user_text, str):
+    def should_retrieve(
+        latest_user_text: str,
+        context_messages: Iterable[dict[str, Any]] = (),
+    ) -> bool:
+        if not isinstance(latest_user_text, str) or not latest_user_text.strip():
             return False
-        return bool(_MEMORY_REFERENCE_RE.search(latest_user_text))
+        if _MEMORY_REFERENCE_RE.search(latest_user_text):
+            return True
+        has_prior_context = any(
+            isinstance(item, dict)
+            and item.get("role") in {"user", "assistant"}
+            and isinstance(item.get("content"), str)
+            and bool(item.get("content", "").strip())
+            for item in context_messages
+        )
+        return bool(
+            has_prior_context
+            and (
+                _IMPLICIT_MEMORY_REFERENCE_RE.search(latest_user_text)
+                or _CONTEXTUAL_FOLLOWUP_RE.search(latest_user_text)
+            )
+        )
 
-    def prepare_context(
+
+    def prepare_context(    def prepare_context(
         self,
         conversation_id: str,
         messages: list[dict[str, Any]],
