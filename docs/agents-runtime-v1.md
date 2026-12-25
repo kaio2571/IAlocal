@@ -1,6 +1,6 @@
 # Runtime de agentes — equipe colaborativa local
 
-**Contrato vigente:** IAlocal Agent **0.31.87** · manifesto **1.0.98**.
+**Contrato vigente:** IAlocal Agent **0.31.88** · manifesto **1.0.99**.
 
 ## Modelo de interação
 
@@ -21,7 +21,7 @@ As ferramentas CodeHub/RAG são somente de leitura. Os trechos recuperados são 
 ## DAG e execução
 
 1. **Bootstrap:** prepara os cinco papéis internos, faz a migração legada protegida e disponibiliza as conversas existentes.
-2. **Planejamento e admissão única:** o Coordenador escolhe um modelo disponível e faz a admissão de recursos uma vez, considerando o maior contexto configurado entre os cinco papéis. A sessão fixa esse identificador em `session.shared_model`; um modelo por perfil não pode substituir a escolha.
+2. **Seleção, planejamento e admissão única:** a interface oferece `Automático` ou um modelo Ollama instalado e pronto, consultado em `/v1/chat/models`. A escolha manual é enviada como `model` em `POST /v1/agents/team/run`; `auto` mantém a seleção por capacidade. O backend valida o identificador contra o inventário atual e executa a admissão de recursos uma vez, considerando o maior contexto configurado entre os cinco papéis. Se um modelo manual não estiver disponível ou não couber na margem de memória, a sessão falha com diagnóstico; não há troca silenciosa para outro modelo. A escolha fica registrada em `session.model_execution.selection_mode` e `session.shared_model`; um modelo por perfil não pode substituir a escolha.
 3. **Execução sequencial:** Pesquisador, Engenheiro e Analista recebem o pedido, a atribuição, os critérios de aceitação e os relatórios das dependências já concluídas. Uma etapa é executada e persistida antes de a próxima começar.
 4. **Quadro compartilhado:** os cinco papéis mantêm instruções, ferramentas, temperaturas e limites de contexto próprios, mas todas as inferências usam o mesmo modelo admitido. Os estados e resultados são persistidos com revisão incremental.
 5. **Revisão:** o Auditor usa o mesmo modelo compartilhado para revisar relatórios e evidências; para artefatos, dispõe de varredura determinística completa e leitura por intervalos com hashes.
@@ -29,6 +29,10 @@ As ferramentas CodeHub/RAG são somente de leitura. Os trechos recuperados são 
 7. **Síntese:** o Coordenador usa o modelo compartilhado para produzir a resposta final. Se a síntese falhar, os relatórios e resultados disponíveis são preservados e a sessão é marcada como parcial.
 
 A política é **um único modelo carregado/selecionado por sessão e cinco papéis sequenciais**. Os papéis continuam sendo configurações distintas (instruções, ferramentas, temperatura e orçamento de contexto/saída), não cinco modelos independentes. A inferência de cada papel é concluída antes da próxima; a correção e a reauditoria também respeitam essa fila. A admissão é feita uma vez com o maior contexto necessário e cada etapa confirma que o mesmo modelo continua disponível e ainda cabe no orçamento atualizado de memória. Isso evita seleção acidental de outros modelos e não depende de slots concorrentes no Ollama.
+
+## Seletor do modelo compartilhado
+
+O seletor **Cérebro compartilhado** lista somente modelos Ollama marcados como prontos por `/v1/chat/models`; modelos de outros backends e entradas locais não prontas não aparecem. A escolha é lembrada no armazenamento local do navegador. `Automático` é o padrão e usa a política de admissão existente. Uma escolha manual é validada novamente no backend a cada execução e aplicada ao planejamento, especialistas, auditoria, correções e síntese. O seletor fica bloqueado enquanto a equipe executa uma sessão. Ao continuar uma conversa, a escolha atual vale para a nova execução; execuções anteriores preservam no histórico o modelo que realmente usaram.
 
 ## Admissão de modelos e memória
 
@@ -80,7 +84,7 @@ Os GETs de histórico e polling são somente leitura; não fazem probes de escri
 | Método | Rota | Função |
 |---|---|---|
 | POST | /v1/agents/team/bootstrap | Migração protegida e sincronização idempotente dos cinco papéis; JSON vazio |
-| POST | /v1/agents/team/run | Executa uma sessão; aceita message e opcionalmente conversation_id |
+| POST | /v1/agents/team/run | Executa uma sessão; aceita message, opcionalmente conversation_id e model (auto ou um modelo Ollama pronto) |
 | GET | /v1/agents/team/conversations?limit=50&cursor=... | Lista a página de conversas |
 | GET | /v1/agents/team/conversations/<id> | Recupera uma conversa |
 | DELETE | /v1/agents/team/conversations/<id> | Exclui uma conversa e suas execuções/artefatos associados |
