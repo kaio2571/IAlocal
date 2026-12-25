@@ -10575,28 +10575,30 @@ function setupFloatingResourceMonitor(){
     }
 
     const rect=composer&&composer.getBoundingClientRect();
-    const dockRect=root.getBoundingClientRect();
     const composerInView=Boolean(rect&&rect.top>120&&rect.top<window.innerHeight-60);
     const expandedDock=root.classList.contains("is-expanded");
-    const sideDockSharesComposerLane=Boolean(
-      page==="agents"&&rect&&dockRect.left<rect.right&&dockRect.right>rect.left
-    );
-    // A collapsed pill only moves when it truly intersects the composer.
-    // An expanded dock reserves the composer lane before its height transition
-    // starts, avoiding a frame where its growing panel covers the input.
-    const sideDockOverlapsComposer=Boolean(
-      sideDockSharesComposerLane&&(
-        expandedDock
-          ?composerInView
-          :dockRect.top<rect.bottom&&dockRect.bottom>rect.top
-      )
-    );
-    const shouldAvoid=composerInView&&(!sidePlacement||sideDockOverlapsComposer);
     const composerClearance=12;
-    let bottom=shouldAvoid?Math.max(18,window.innerHeight-rect.top+composerClearance):18;
+    // Always evaluate the dock at its natural bottom anchor first. Measuring
+    // its previous inline offset can produce a false "no overlap" after a
+    // resize, then move the dock back over the composer in the same pass.
+    let bottom=18;
     const applyDockBottom=()=>{
       root.style.insetBlockEnd="calc("+bottom+"px + env(safe-area-inset-bottom,0px))";
     };
+    applyDockBottom();
+    const dockRect=root.getBoundingClientRect();
+    const sideDockSharesComposerLane=Boolean(
+      page==="agents"&&rect&&dockRect.left<rect.right&&dockRect.right>rect.left
+    );
+    // A collapsed pill moves only when its natural bottom position intersects
+    // the composer. An expanded dock reserves the lane before growing.
+    const sideDockOverlapsComposer=Boolean(
+      sideDockSharesComposerLane&&composerInView&&(
+        expandedDock||dockRect.top<rect.bottom&&dockRect.bottom>rect.top
+      )
+    );
+    const shouldAvoid=composerInView&&(!sidePlacement||sideDockOverlapsComposer);
+    if(shouldAvoid)bottom=Math.max(18,window.innerHeight-rect.top+composerClearance);
     applyDockBottom();
 
     if(shouldAvoid&&page==="agents"){
