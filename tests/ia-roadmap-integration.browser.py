@@ -612,14 +612,14 @@ def main() -> int:
                     assert abs(layout["rail"]["right"] - layout["workbench"]["right"]) < 2, (
                         f"Desktop monitor must remain right-aligned: {layout}"
                     )
-                    expected_height = page.evaluate("Math.min(window.innerHeight * 0.68, 760)")
+                    expected_height = page.evaluate("Math.min(Math.max(window.innerHeight - 96, 540), 900)")
                     assert abs(layout["rail"]["height"] - expected_height) <= 2, (
-                        f"Active team monitor must use min(68dvh, 760px): {layout}"
+                        f"Active desktop team monitor must follow Chat's runtime dock height: {layout}"
                     )
                 elif viewport_width > 850:
-                    expected_width = min(layout["workbench"]["width"], 920)
+                    expected_width = min(layout["workbench"]["width"], 1080)
                     assert abs(layout["main"]["width"] - expected_width) <= 2, (
-                        f"Idle desktop conversation must keep its bounded 920px layout: {layout}"
+                        f"Idle desktop conversation must reuse Chat's bounded 1080px layout: {layout}"
                     )
                     main_center = (layout["main"]["left"] + layout["main"]["right"]) / 2
                     workbench_center = (layout["workbench"]["left"] + layout["workbench"]["right"]) / 2
@@ -640,9 +640,9 @@ def main() -> int:
                         assert layout["rail"]["width"] / layout["workbench"]["width"] >= 0.94, (
                             f"Compact monitor must use the available width: {layout}"
                         )
-                        expected_height = page.evaluate("window.innerHeight * 0.5")
+                        expected_height = page.evaluate("Math.min(Math.max(window.innerHeight * 0.72, 500), 760)")
                         assert abs(layout["rail"]["height"] - expected_height) <= 2, (
-                            f"Compact team monitor must use 50% of viewport height: {layout}"
+                            f"Compact team monitor must follow Chat's 72dvh dock sizing: {layout}"
                         )
                 assert not layout["emptyVisible"], (
                     "The empty placeholder must never look like an active team monitor."
