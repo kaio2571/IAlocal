@@ -1007,7 +1007,9 @@
     addField(overviewGrid, "Objetivo planejado", String(plan.objective || ""));
     addField(overviewGrid, "Estado", statusLabel(session.status));
     addField(overviewGrid, "Origem do planejamento", String(session.plan_source || "Não informada"));
-    addField(overviewGrid, "Modelo do Coordenador", String(session.coordinator_model || session.planner_metrics?.selected_model || ""));
+    addField(overviewGrid, "Modelo compartilhado", String(session.shared_model || session.model_execution?.shared_model || session.coordinator_model || ""));
+    addField(overviewGrid, "Papéis configurados", String(session.model_execution?.configured_roles || ""));
+    addField(overviewGrid, "Modo de execução", session.execution_mode === "sequential" ? "Sequencial" : "");
     addField(overviewGrid, "Concorrência efetiva", session.parallelism?.effective ? String(session.parallelism.effective) : "");
     addField(overviewGrid, "Início", formatTime(session.created_at));
     addField(overviewGrid, "Conclusão", formatTime(session.finished_at));
@@ -1201,6 +1203,9 @@
     const metricsSection = makeSection("Métricas e configuração", "Informações técnicas da execução", { collapsible: true });
     const metrics = {
       parallelism: session.parallelism || {},
+      execution_mode: session.execution_mode || "",
+      model_execution: session.model_execution || {},
+      shared_model: session.shared_model || "",
       planner_metrics: session.planner_metrics || {},
       coordinator_metrics: session.coordinator_metrics || {},
       model_selection_policy: session.model_selection_policy || "",
