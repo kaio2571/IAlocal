@@ -3555,11 +3555,20 @@ class AgentWorkspace:
             )
             if not isinstance(selected_shared_model, str) or not MODEL_RE.fullmatch(selected_shared_model):
                 raise AgentWorkspaceError("agent_team_shared_model_selection_failed", 503)
+            selected_admission = (
+                planner_metrics.get("model_admission")
+                if isinstance(planner_metrics, dict) and isinstance(planner_metrics.get("model_admission"), dict)
+                else {}
+            )
+            selected_shared_execution_mode = str(selected_admission.get("execution_mode") or "shared_model_resident")
+            if selected_shared_execution_mode not in {"cpu_fallback", "gpu_candidate"}:
+                selected_shared_execution_mode = "shared_model_resident"
             session["shared_model"] = selected_shared_model
             session["execution_mode"] = "sequential"
             session["model_execution"] = {
                 "policy": "single_shared_model_sequential_roles_v1",
                 "shared_model": selected_shared_model,
+                "model_placement_mode": selected_shared_execution_mode,
                 "configured_roles": len(agents),
                 "role_ids": [str(item.get("preset_id") or "") for item in agents if isinstance(item, dict)],
                 "max_parallel_inferences": 1,
@@ -3671,6 +3680,7 @@ class AgentWorkspace:
                         profile["id"], task_input,
                         available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
                         model_override=selected_shared_model,
+                    model_override_execution_mode=selected_shared_execution_mode,
                         context_tokens_override=8192 if software_artifact else None,
                         output_tokens_override=2048 if html_artifact else 4096 if software_artifact else None,
                         include_memory_context=not software_artifact,
@@ -4070,6 +4080,7 @@ class AgentWorkspace:
                             audit_profile["id"], audit_input,
                             available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
                             model_override=selected_shared_model,
+                    model_override_execution_mode=selected_shared_execution_mode,
                             context_tokens_override=8192,
                             output_tokens_override=1024,
                             include_memory_context=False,
@@ -4171,6 +4182,7 @@ class AgentWorkspace:
                                     engineer["id"], revision_input,
                                     available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
                                     model_override=selected_shared_model,
+                    model_override_execution_mode=selected_shared_execution_mode,
                                     context_tokens_override=12288 if html_artifact_requested else 8192,
                                     output_tokens_override=2048 if html_artifact_requested else 4096,
                                     include_memory_context=False,
@@ -4298,6 +4310,7 @@ class AgentWorkspace:
                                         audit_profile["id"], build_audit_input(2),
                                         available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
                                         model_override=selected_shared_model,
+                    model_override_execution_mode=selected_shared_execution_mode,
                                         context_tokens_override=8192,
                                         output_tokens_override=1024,
                                         include_memory_context=False,
@@ -4480,6 +4493,7 @@ class AgentWorkspace:
                     coordinator["id"], final_input,
                     available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
                     model_override=selected_shared_model,
+                    model_override_execution_mode=selected_shared_execution_mode,
                     context_tokens_override=8192,
                     output_tokens_override=768,
                     include_memory_context=False,
@@ -4514,6 +4528,7 @@ class AgentWorkspace:
                             coordinator["id"], final_input,
                             available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
                             model_override=selected_shared_model,
+                    model_override_execution_mode=selected_shared_execution_mode,
                             context_tokens_override=8192,
                             output_tokens_override=512,
                             include_memory_context=False,
@@ -4866,6 +4881,7 @@ class AgentWorkspace:
         model_admission_snapshot: Any = None,
         cancel_event: threading.Event | None = None,
         model_override: str | None = None,
+        model_override_execution_mode: str | None = None,
     ) -> dict[str, Any]:
         user_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_message")
         if context_tokens_override is not None and (
@@ -4908,6 +4924,10 @@ class AgentWorkspace:
             if not ready_models:
                 raise AgentWorkspaceError("agent_ollama_model_unavailable", 503)
             model_admission = None
+            if model_override_execution_mode is not None and model_override_execution_mode not in {
+                "cpu_fallback", "gpu_candidate", "shared_model_resident",
+            }:
+                raise AgentWorkspaceError("invalid_agent_model_execution_mode", 400)
             if model_override is not None:
                 shared_candidate = next((item for item in ready_models if item["name"] == model_override), None)
                 if shared_candidate is None:
@@ -4952,7 +4972,11 @@ class AgentWorkspace:
                     "estimated_weights_bytes": 0,
                     "estimated_kv_bytes": estimated_kv,
                     "runtime_headroom_bytes": runtime_headroom,
-                    "execution_mode": "shared_model_resident",
+                    "execution_mode": (
+                        model_override_execution_mode
+                        if model_override_execution_mode in {"cpu_fallback", "gpu_candidate"}
+                        else "shared_model_resident"
+                    ),
                     "weights_admitted_at_session_start": True,
                 }
             elif profile["model"] == "auto":
