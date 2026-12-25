@@ -4310,6 +4310,42 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertTrue(json.loads(body)["applied"])
         action.assert_called_once_with("apply")
 
+    def test_ollama_optimization_action_passes_validated_options(self):
+        options = {"kv_cache_type": "q8_0", "num_parallel": 2, "gpu_overhead_mib": 384}
+        with mock.patch.object(agent, "ollama_service_status", return_value={
+            "manager": "user", "online": False, "state": "inactive"
+        }), mock.patch.object(agent.ollama_runtime_tuning, "apply_user_profile", return_value={
+            "applied": True, "restarted": False
+        }) as apply, mock.patch.object(agent, "ollama_setup_status", return_value={
+            "ollama": {"manager": "user"}
+        }), mock.patch.object(agent.model_runtime_lifecycle, "exclusive_runtime_lease") as lease:
+            lease.return_value.__enter__ = mock.Mock(return_value=None)
+            lease.return_value.__exit__ = mock.Mock(return_value=False)
+            result = agent.ollama_optimization_action("apply", options)
+        self.assertTrue(result["applied"])
+        apply.assert_called_once_with(profile_options=options)
+
+    def test_ollama_optimization_route_accepts_only_supported_advanced_options(self):
+        options = {"kv_cache_type": "q8_0", "num_parallel": 2, "gpu_overhead_mib": 384}
+        with mock.patch.object(agent, "ollama_optimization_action", return_value={
+            "applied": True, "restarted": True
+        }) as action:
+            status, _, body = self.request("POST", "/v1/ollama/optimization/apply", {
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, options)
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(body)["applied"])
+        action.assert_called_once_with("apply", options)
+
+    def test_ollama_optimization_route_rejects_unknown_advanced_options(self):
+        status, _, body = self.request("POST", "/v1/ollama/optimization/apply", {
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }, {"shell": "true"})
+        self.assertEqual(status, 400)
+        self.assertIn(b"ollama_profile_options_invalid", body)
+
     def test_ollama_optimization_route_rejects_unexpected_payload(self):
         status, _, body = self.request("POST", "/v1/ollama/optimization/restore", {
             "Origin": agent.PUBLIC_ORIGIN,
