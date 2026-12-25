@@ -240,6 +240,9 @@ def main() -> int:
     required_game_checks = {
         "tic_tac_toe_test_contract",
         "tic_tac_toe_x_wins_first_row",
+        "tic_tac_toe_vertical_win",
+        "tic_tac_toe_diagonal_win",
+        "tic_tac_toe_anti_diagonal_win",
         "tic_tac_toe_moves_blocked_after_win",
         "tic_tac_toe_reset",
         "tic_tac_toe_draw",
