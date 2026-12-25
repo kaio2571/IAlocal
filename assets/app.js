@@ -7703,7 +7703,6 @@ function setupSetupPage(){
       const activeEnvironment=optimization.active_environment||{};
       const vulkan=optimization.vulkan||{};
       const process=optimization.process||{};
-      const recommended=optimization.recommended_environment||{};
       if(ollamaOptimizationStatus){
         const managed=optimization.managed_dropin_present===true;
         ollamaOptimizationStatus.textContent=managed?"Perfil do IAlocal instalado":vulkan.available?"RADV detectado":"Vulkan não confirmado";
@@ -7724,7 +7723,7 @@ function setupSetupPage(){
         if(!process.readable)lines.push("Ambiente efetivo do processo: indisponível (permissão de leitura /proc ou processo ausente).");
         if(optimization.context_policy)lines.push(String(optimization.context_policy));
         if(optimization.managed_dropin_conflict)lines.push("Conflito: existe um arquivo com o nome do perfil, mas ele não pertence ao IAlocal; nada foi sobrescrito.");
-        ollamaOptimizationInfo.textContent=lines.join("\\n");
+        ollamaOptimizationInfo.textContent=lines.join("\n");
       }
       if(ollamaOptimizationApply)ollamaOptimizationApply.disabled=ollamaOptimizationBusy||optimization.apply_supported!==true||optimization.managed_dropin_conflict===true;
       if(ollamaOptimizationRestore)ollamaOptimizationRestore.disabled=ollamaOptimizationBusy||optimization.apply_supported!==true||optimization.managed_dropin_present!==true;
