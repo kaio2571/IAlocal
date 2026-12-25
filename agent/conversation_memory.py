@@ -144,7 +144,7 @@ def _build_retrieval_queries(
         for synonym in _QUERY_SYNONYMS.get(term, ()):
             expanded_terms.extend(_query_terms(synonym, limit=4))
     if expanded_terms and expanded_terms != terms:
-        candidates.append(" ".join(dict.fromkeys(expanded_terms))
+        candidates.append(" ".join(dict.fromkeys(expanded_terms)))
     history_terms: list[str] = []
     recent = [
         item for item in context_messages
