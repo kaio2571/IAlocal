@@ -371,6 +371,16 @@ def run_pack(messages: list[dict[str, Any]], api_models: list[dict[str, Any]], *
         raise DevelopmentAgentPackError(
             "development_pack_models_missing", details={"missing_models": missing})
     latest_request, history = _conversation_parts(messages)
+    if artifact_runtime_verifier.tic_tac_toe_requested(messages):
+        latest_request += (
+            "\\n\\nCONTRATO FUNCIONAL DO JOGO DA VELHA (TESTE CHROMIUM): "
+            "use nove botões data-cell de 0 a 8, cada um com data-mark vazio/X/O; "
+            "um elemento data-game-state com playing/won/draw e data-winner; "
+            "uma mensagem data-game-status com aria-live=polite; e um botão data-game-reset. "
+            "Implemente X primeiro, alternância de turnos, vitória em linhas/colunas/diagonais, "
+            "células ocupadas imutáveis, bloqueio após vitória, empate e reinício completo. "
+            "Mantenha os atributos sincronizados com o estado."
+        )
     if (
         isinstance(think_output_tokens, bool)
         or not isinstance(think_output_tokens, int)
