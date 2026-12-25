@@ -3033,7 +3033,7 @@ body[data-page="agents"] .agents-chat-content footer{display:none}
 /* Chat and Agents intentionally share the same side-dock dimensions:
    400px collapsed and 440px expanded. Agent-specific rules only affect
    telemetry presentation and progress clearance, never the monitor width. */
-.resource-monitor-dock[data-agents-mode="true"][data-agents-progress="true"] .resource-monitor-fan-compact{
+.resource-monitor-dock[data-agents-mode="true"] .resource-monitor-fan-compact{
   visibility:hidden!important;opacity:0!important;
   transform:translateX(-50%) translateY(5px);
   pointer-events:none;
