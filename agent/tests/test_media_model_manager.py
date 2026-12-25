@@ -1,5 +1,6 @@
 import json
 import os
+import hashlib
 import tempfile
 import unittest
 import subprocess
@@ -10,6 +11,19 @@ from unittest import mock
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import media_model_manager as media
+
+
+def _source_file(path: str, data: bytes) -> dict[str, object]:
+    return {
+        "path": path,
+        "size_bytes": len(data),
+        "source_sha256": hashlib.sha256(data).hexdigest(),
+        "source_git_blob_sha1": None,
+    }
+
+
+def _git_blob_sha1(data: bytes) -> str:
+    return hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest()
 
 
 class MediaManifestTests(unittest.TestCase):
@@ -139,9 +153,9 @@ class MediaManifestTests(unittest.TestCase):
                 pass
             def model_info(self, repo_id, files_metadata=True):
                 siblings = [
-                    SimpleNamespace(rfilename="model.onnx", size=100),
-                    SimpleNamespace(rfilename="model.onnx.json", size=20),
-                    SimpleNamespace(rfilename="another-language/model.onnx", size=9000),
+                    SimpleNamespace(rfilename="model.onnx", size=100, lfs=SimpleNamespace(oid="a" * 64)),
+                    SimpleNamespace(rfilename="model.onnx.json", size=20, blob_id="b" * 40),
+                    SimpleNamespace(rfilename="another-language/model.onnx", size=9000, lfs=SimpleNamespace(oid="c" * 64)),
                 ]
                 return SimpleNamespace(sha="revision-1", siblings=siblings)
 
@@ -155,6 +169,27 @@ class MediaManifestTests(unittest.TestCase):
             {item["path"]: item["size_bytes"] for item in result["files"]},
             {"model.onnx": 100, "model.onnx.json": 20},
         )
+        self.assertEqual(result["files"][0]["source_sha256"], "a" * 64)
+        self.assertEqual(result["files"][1]["source_git_blob_sha1"], "b" * 40)
+
+    def test_large_weight_without_lfs_sha256_is_not_source_verified(self):
+        class Api:
+            def __init__(self, token=None):
+                pass
+            def model_info(self, repo_id, files_metadata=True):
+                return SimpleNamespace(
+                    sha="revision-weight",
+                    siblings=[SimpleNamespace(
+                        rfilename="weights.safetensors",
+                        size=128 * 1024 * 1024,
+                        blob_id="c" * 40,
+                    )],
+                )
+
+        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
+            result = media._inspect_repo("org/weights", None)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "huggingface_source_integrity_metadata_incomplete")
 
     def test_artifact_inspection_rejects_unsafe_repository_paths(self):
         class Api:
@@ -172,7 +207,7 @@ class MediaManifestTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
             result = media._inspect_repo("org/model", None)
         self.assertFalse(result["ok"])
-        self.assertEqual(result["error"], "huggingface_metadata_incomplete")
+        self.assertEqual(result["error"], "huggingface_source_integrity_metadata_incomplete")
 
     def test_invalid_category_and_model_id_are_rejected(self):
         manager = media.MediaDownloadManager(Path("/tmp/ialocal-test"), Path(__file__).resolve().parents[1])
@@ -344,14 +379,21 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
                 "job_id": "a" * 32, "status": "running", "target": str(destination),
                 "download_plan": [
                     {"repo_id": "models/main", "revision": "rev-main",
-                     "allow_patterns": ["model.safetensors"], "target_subdir": ""},
+                     "allow_patterns": ["model.safetensors"], "target_subdir": "",
+                     "files": [_source_file("model.safetensors", b"model-main")]},
                     {"repo_id": "models/vae", "revision": "rev-vae",
-                     "allow_patterns": ["vae.safetensors"], "target_subdir": "vae"},
+                     "allow_patterns": ["vae.safetensors"], "target_subdir": "vae",
+                     "files": [_source_file("vae.safetensors", b"model-vae")]},
                 ],
             })
             calls = []
             def snapshot_download(**kwargs):
                 calls.append(kwargs)
+                payload = b"model-main" if kwargs["repo_id"] == "models/main" else b"model-vae"
+                relative = "model.safetensors" if kwargs["repo_id"] == "models/main" else "vae.safetensors"
+                target = Path(kwargs["local_dir"]) / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(payload)
                 return kwargs["local_dir"]
             fake_hub = SimpleNamespace(snapshot_download=snapshot_download)
             with mock.patch.dict(sys.modules, {"huggingface_hub": fake_hub}):
@@ -422,10 +464,12 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
                 "download_plan": [
                     {"repo_id": "models/main", "revision": "rev-main",
                      "allow_patterns": ["model.safetensors"], "target_subdir": "",
-                     "total_bytes": 100 * 1024**2},
+                     "total_bytes": 100 * 1024**2,
+                     "files": [_source_file("model.safetensors", b"model-main")]},
                     {"repo_id": "models/vae", "revision": "rev-vae",
                      "allow_patterns": ["vae.safetensors"], "target_subdir": "vae",
-                     "total_bytes": 50 * 1024**2},
+                     "total_bytes": 50 * 1024**2,
+                     "files": [_source_file("vae.safetensors", b"model-vae")]},
                 ],
             })
             observations = []
@@ -440,6 +484,11 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
                     return None
 
             def snapshot_download(**kwargs):
+                payload = b"model-main" if kwargs["repo_id"] == "models/main" else b"model-vae"
+                relative = "model.safetensors" if kwargs["repo_id"] == "models/main" else "vae.safetensors"
+                target = Path(kwargs["local_dir"]) / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(payload)
                 bar_type = kwargs["tqdm_class"]
                 if kwargs["repo_id"] == "models/main":
                     transfer = bar_type(total=100 * 1024**2, desc="Downloading bytes")
@@ -534,12 +583,38 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             (root / "model.safetensors").write_bytes(b"weights")
             plan = [{"target_subdir": "", "files": [{"path": "model.safetensors", "size_bytes": 7}]}]
             self.assertTrue(media._download_plan_complete(root, plan))
+            source_file = _source_file("model.safetensors", b"weights")
+            source_plan = [{"target_subdir": "", "files": [source_file]}]
+            self.assertFalse(media._download_plan_complete(root, source_plan))
+            media.artifact_integrity.write_directory_manifest(
+                root, source_files=[source_file]
+            )
+            self.assertTrue(media._download_plan_complete(root, source_plan))
             plan[0]["files"][0]["size_bytes"] = 8
             self.assertFalse(media._download_plan_complete(root, plan))
             plan[0]["files"][0]["size_bytes"] = 7
             (root / "config.json").symlink_to(root / "model.safetensors")
             plan[0]["files"].append({"path": "config.json", "size_bytes": 7})
             self.assertFalse(media._download_plan_complete(root, plan))
+
+    def test_download_plan_completeness_checks_expected_git_blob_sha1(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data = b"small config"
+            (root / "config.json").write_bytes(data)
+            entry = {
+                "path": "config.json",
+                "size_bytes": len(data),
+                "source_sha256": None,
+                "source_git_blob_sha1": _git_blob_sha1(data),
+            }
+            plan = [{"target_subdir": "", "files": [entry]}]
+            self.assertFalse(media._download_plan_complete(root, plan))
+            media.artifact_integrity.write_directory_manifest(root, source_files=[entry])
+            self.assertTrue(media._download_plan_complete(root, plan))
+            wrong = dict(entry)
+            wrong["source_git_blob_sha1"] = "0" * 40
+            self.assertFalse(media._download_plan_complete(root, [{"target_subdir": "", "files": [wrong]}]))
 
     def test_list_separates_active_attention_and_deduplicated_history(self):
         with tempfile.TemporaryDirectory() as temporary:
