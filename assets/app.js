@@ -245,6 +245,7 @@ const CHAT_SYSTEM_PROMPT = [
   "Quando o usuário pedir somente uma explicação ou um pequeno trecho, responda normalmente sem criar um arquivo desnecessário."
 ].join("\n");
 const SETUP_STATUS_URL = "http://127.0.0.1:47653/v1/setup/status";
+const OLLAMA_OPTIMIZATION_URL = "http://127.0.0.1:47653/v1/ollama/optimization";
 const ENVIRONMENT_STATUS_URL = "http://127.0.0.1:47653/v1/environment/status";
 const GPU_POWER_URL = "http://127.0.0.1:47653/v1/settings/gpu";
 const GPU_FAN_URL = "http://127.0.0.1:47653/v1/settings/gpu-fan";
@@ -6819,6 +6820,11 @@ function setupSetupPage(){
   const notice=$("setupNotice"),checks=$("setupChecks"),runtimeStatus=$("setupRuntimeStatus");
   const runtimeInfo=$("setupRuntimeInfo"),refresh=$("setupRefreshButton");
   const start=$("setupStartButton"),stop=$("setupStopButton"),restart=$("setupRestartButton");
+  const ollamaOptimizationInfo=$("ollamaOptimizationInfo");
+  const ollamaOptimizationStatus=$("ollamaOptimizationStatus");
+  const ollamaOptimizationApply=$("ollamaOptimizationApply");
+  const ollamaOptimizationRestore=$("ollamaOptimizationRestore");
+  let ollamaOptimizationBusy=false;
   const copy=$("setupCopyInstall"),command=$("setupInstallCommand");
   const gpuStatus=$("gpuPowerStatus"),gpuValue=$("gpuPowerValue"),gpuWatts=$("gpuPowerWatts");
   const gpuRange=$("gpuPowerRange"),gpuDetail=$("gpuPowerDetail"),gpuApply=$("gpuPowerApply");
@@ -7635,6 +7641,7 @@ function setupSetupPage(){
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
       const agent=data.agent||{},ollama=data.ollama||{};
+      const optimization=data.optimization||{};
       const manager=ollama.manager||"missing";
       const state=ollama.state||"unknown";
       const managerLabel={user:"systemd do usuário",system:"systemd do sistema",external:"processo externo/manual",manual:"instalado, sem serviço",missing:"não instalado"};
@@ -7678,6 +7685,34 @@ function setupSetupPage(){
         runtimeInfo.appendChild(note);
       }
       const controllable=manager==="user";
+      const activeEnvironment=optimization.active_environment||{};
+      const vulkan=optimization.vulkan||{};
+      const process=optimization.process||{};
+      const recommended=optimization.recommended_environment||{};
+      if(ollamaOptimizationStatus){
+        const managed=optimization.managed_dropin_present===true;
+        ollamaOptimizationStatus.textContent=managed?"Perfil do IAlocal instalado":vulkan.available?"RADV detectado":"Vulkan não confirmado";
+        ollamaOptimizationStatus.className="status "+(managed?"ok":vulkan.available?"warn":"");
+      }
+      if(ollamaOptimizationInfo){
+        const lines=[
+          "GPU: "+((Array.isArray(vulkan.devices)&&vulkan.devices.length)?vulkan.devices.join(", "):"não detectada"),
+          "Driver: "+String(vulkan.driver_name||"não identificado")+" · Mesa "+String(vulkan.mesa_version||"não identificada"),
+          "RADV_PERFTEST ativo: "+String(activeEnvironment.RADV_PERFTEST||"padrão"),
+          "Vulkan Ollama: "+String(activeEnvironment.OLLAMA_VULKAN||"padrão"),
+          "Flash Attention: "+String(activeEnvironment.OLLAMA_FLASH_ATTENTION||"padrão"),
+          "KV Cache: "+String(activeEnvironment.OLLAMA_KV_CACHE_TYPE||"F16/padrão"),
+          "Paralelismo: "+String(activeEnvironment.OLLAMA_NUM_PARALLEL||"padrão"),
+          "Modelos residentes: "+String(activeEnvironment.OLLAMA_MAX_LOADED_MODELS||"padrão"),
+          "GPU overhead: "+(Number(activeEnvironment.OLLAMA_GPU_OVERHEAD)>0?bytes(Number(activeEnvironment.OLLAMA_GPU_OVERHEAD)):"padrão")
+        ];
+        if(!process.readable)lines.push("Ambiente efetivo do processo: indisponível (permissão de leitura /proc ou processo ausente).");
+        if(optimization.context_policy)lines.push(String(optimization.context_policy));
+        if(optimization.managed_dropin_conflict)lines.push("Conflito: existe um arquivo com o nome do perfil, mas ele não pertence ao IAlocal; nada foi sobrescrito.");
+        ollamaOptimizationInfo.textContent=lines.join("\\n");
+      }
+      if(ollamaOptimizationApply)ollamaOptimizationApply.disabled=ollamaOptimizationBusy||optimization.apply_supported!==true||optimization.managed_dropin_conflict===true;
+      if(ollamaOptimizationRestore)ollamaOptimizationRestore.disabled=ollamaOptimizationBusy||optimization.apply_supported!==true||optimization.managed_dropin_present!==true;
       if(start)start.disabled=!controllable||state==="active"||ollama.online;
       if(stop)stop.disabled=!controllable||state!=="active";
       if(restart)restart.disabled=!controllable||state!=="active";
@@ -7696,12 +7731,52 @@ function setupSetupPage(){
       note.textContent="Execute o instalador e permita a conexão local do navegador. Depois atualize esta verificação. ("+(error.message||"falha de conexão")+")";
       runtimeInfo.appendChild(note);
       if(start)start.disabled=true;
+      if(ollamaOptimizationApply)ollamaOptimizationApply.disabled=true;
+      if(ollamaOptimizationRestore)ollamaOptimizationRestore.disabled=true;
       if(stop)stop.disabled=true;
       if(restart)restart.disabled=true;
       setAgentStatus(false,"","","Agente offline");
       setNotice("O IAlocal Agent não está respondendo. Instale ou atualize o ambiente abaixo.");
     }finally{
       refresh.disabled=false;
+    }
+  }
+  async function ollamaOptimizationAction(action){
+    if(!["apply","restore"].includes(action)||ollamaOptimizationBusy)return;
+    const applying=action==="apply";
+    if(applying&&!window.confirm("Aplicar o perfil recomendado do IAlocal? O serviço Ollama do usuário será reiniciado. O KV Cache Q8_0 é uma configuração global do servidor; a alteração pode mudar levemente a precisão numérica, mas reduz o consumo de memória. Nenhum serviço systemd do sistema será modificado."))return;
+    if(!applying&&!window.confirm("Remover apenas o perfil gerenciado pelo IAlocal e restaurar as configurações anteriores do serviço Ollama?"))return;
+    ollamaOptimizationBusy=true;
+    if(ollamaOptimizationApply)ollamaOptimizationApply.disabled=true;
+    if(ollamaOptimizationRestore)ollamaOptimizationRestore.disabled=true;
+    setNotice(applying?"Aplicando perfil Vulkan/RADV ao Ollama…":"Restaurando as configurações anteriores do Ollama…");
+    try{
+      const response=await fetch(OLLAMA_OPTIMIZATION_URL+"/"+action,{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",body:"{}"
+      });
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok){
+        const errors={
+          ollama_service_admin_required:"Ollama usa um serviço systemd global. O IAlocal não o altera automaticamente; configure-o manualmente com privilégios administrativos.",
+          ollama_user_service_not_managed:"Ollama não está sob uma unidade systemd do usuário gerenciada. Nenhuma configuração foi alterada.",
+          ollama_external_process_active:"Foi detectado um processo Ollama externo/manual. Encerre-o ou gerencie o serviço antes de aplicar o perfil.",
+          ollama_profile_dropin_conflict:"Já existe um drop-in com o nome reservado, mas ele não pertence ao IAlocal. Ele foi preservado.",
+          ollama_profile_restart_failed:"O serviço não reiniciou com o novo perfil. A configuração anterior foi restaurada."
+        };
+        throw new Error(errors[data.error]||data.error||("HTTP "+response.status));
+      }
+      await refreshStatus();
+      setNotice(applying
+        ?"Perfil aplicado. Confirme no diagnóstico se o processo Ollama já está usando as novas variáveis."
+        :"Perfil removido. As configurações originais do Ollama foram restauradas.");
+    }catch(error){
+      await refreshStatus();
+      setNotice("Não foi possível "+(applying?"aplicar":"restaurar")+" o perfil: "+(error.message||"falha de conexão"));
+    }finally{
+      ollamaOptimizationBusy=false;
+      await refreshStatus();
     }
   }
   async function runtimeAction(action){
@@ -7762,6 +7837,8 @@ function setupSetupPage(){
     try{await navigator.clipboard.writeText(gpuPermissionCommand.textContent);gpuCopyPermission.textContent="Comando copiado";}
     catch{gpuCopyPermission.textContent="Selecione e copie o comando acima";}
   });
+  if(ollamaOptimizationApply)ollamaOptimizationApply.addEventListener("click",()=>ollamaOptimizationAction("apply"));
+  if(ollamaOptimizationRestore)ollamaOptimizationRestore.addEventListener("click",()=>ollamaOptimizationAction("restore"));
   if(start)start.addEventListener("click",()=>runtimeAction("start"));
   if(stop)stop.addEventListener("click",()=>runtimeAction("stop"));
   if(restart)restart.addEventListener("click",()=>runtimeAction("restart"));
