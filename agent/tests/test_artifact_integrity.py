@@ -86,7 +86,7 @@ class ArtifactIntegrityTests(unittest.TestCase):
     def test_manifest_writer_rejects_same_size_source_tampering(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / "weights.safetensors").write_bytes(b"bad bytes")
+            (root / "weights.safetensors").write_bytes(b"bad bytes!")
             expected = b"good bytes"
             with self.assertRaises(artifact_integrity.IntegrityError) as raised:
                 artifact_integrity.write_directory_manifest(
@@ -139,7 +139,7 @@ class ArtifactIntegrityTests(unittest.TestCase):
     def test_manifest_writer_rejects_same_size_tampering_before_publish(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / "weights.safetensors").write_bytes(b"bad weights")
+            (root / "weights.safetensors").write_bytes(b"evil weights")
             expected = b"good weights"
             with self.assertRaises(artifact_integrity.IntegrityError) as raised:
                 artifact_integrity.write_directory_manifest(
