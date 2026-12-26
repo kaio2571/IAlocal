@@ -578,6 +578,10 @@ class AgentWorkspaceTests(unittest.TestCase):
                 selected_roles.append(identity)
                 if identity == "Engenheiro de Software":
                     self.assertIn("IMPLEMENTAÇÃO OBRIGATÓRIA", latest)
+                    self.assertIn("calculadora", latest.casefold())
+                    self.assertIn("uma calculadora deve realizar cálculos", latest)
+                    self.assertNotIn("página de vendas", latest.casefold())
+                    self.assertNotIn("preço nem marca", latest.casefold())
                     return {"content": html_document, "metrics": {"eval_count": 180}}
                 if identity == "Auditor de Qualidade e Segurança":
                     inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
