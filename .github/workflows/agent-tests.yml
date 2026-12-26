@@ -50,7 +50,7 @@ jobs:
       - name: Install compatibility static-analysis tools
         run: python -m pip install --disable-pip-version-check "ruff>=0.12" "mypy>=1.18"
       - name: Lint new compatibility modules
-        run: ruff check agent/http_router.py agent/openai_compat.py agent/mcp_server.py agent/artifact_integrity.py
+        run: ruff check agent/http_router.py agent/openai_compat.py agent/mcp_server.py agent/artifact_integrity.py agent/team_execution_runtime.py
       - name: Type-check new compatibility modules
         run: mypy --config-file pyproject.toml agent/http_router.py agent/openai_compat.py agent/mcp_server.py agent/artifact_integrity.py
       - name: Test HTTP router and OpenAPI contract
@@ -136,6 +136,8 @@ jobs:
         run: node tests/llama-cpp-runtime-ui.test.cjs
       - name: Test adaptive token manager
         run: PYTHONPATH=. python -m unittest discover -s tests -p "test_adaptive_token_manager.py" -v
+      - name: Test sequential Agents resource lifecycle
+        run: python -m unittest discover -s agent/tests -p "test_team_execution_runtime.py" -v
       - name: Run unit and security tests
         run: python -m unittest discover -s agent/tests -v
   benchmark-agent-runtime:

@@ -44,7 +44,7 @@ def _success(req_id: Any, result: dict[str, Any], *, version: str) -> dict[str, 
         result = {
             "resultType": "complete",
             **result,
-            "_meta": {_META_SERVER_INFO: {"name": "ialocal-mcp", "version": "0.31.88"}},
+            "_meta": {_META_SERVER_INFO: {"name": "ialocal-mcp", "version": "0.31.89"}},
         }
     return {"jsonrpc": JSONRPC_VERSION, "id": req_id, "result": result}
 
@@ -168,7 +168,7 @@ class MCPServer:
             return _success(req_id, {
                 "protocolVersion": requested,
                 "capabilities": {"tools": {"listChanged": False}, "resources": {"subscribe": False, "listChanged": False}},
-                "serverInfo": {"name": "ialocal-mcp", "version": str(getattr(self.agent_mod, "VERSION", "0.31.88"))},
+                "serverInfo": {"name": "ialocal-mcp", "version": str(getattr(self.agent_mod, "VERSION", "0.31.89"))},
             }, version=LEGACY_PROTOCOL_VERSION)
 
         requested_version = self._meta_version(params)
@@ -257,7 +257,7 @@ class MCPServer:
         models = self.agent_mod.ollama_chat_models()
         return {
             "status": "ok",
-            "version": str(getattr(self.agent_mod, "VERSION", "0.31.88")),
+            "version": str(getattr(self.agent_mod, "VERSION", "0.31.89")),
             "platform": platform.platform(),
             "online": bool(models.get("online")),
             "llama_cpp_online": bool(models.get("llama_cpp_online")),

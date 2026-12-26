@@ -1208,14 +1208,14 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["model_execution"]["requested_model"], "llama3.2:3b")
             self.assertEqual(session["model_execution"]["configured_roles"], 5)
             self.assertEqual(session["model_execution"]["max_parallel_inferences"], 1)
-            self.assertEqual(session["model_execution"]["model_placement_mode"], "cpu_fallback")
+            self.assertEqual(session["model_execution"]["model_placement_mode"], "ollama_auto")
             self.assertEqual(session["model_execution"]["admission_context_tokens"], 8192)
             self.assertEqual({item["model"] for item in session["participants"]}, {"llama3.2:3b"})
             self.assertEqual(session["reviews"][0]["model"], "llama3.2:3b")
             self.assertEqual(session["coordinator_model"], "llama3.2:3b")
             self.assertEqual(set(generated_models), {"llama3.2:3b"})
             self.assertGreater(len(generated_models), 1)
-            self.assertEqual(set(gpu_layer_options), {0})
+            self.assertEqual(set(gpu_layer_options), {None})
             self.assertLessEqual(maximum_running_roles, 1)
             self.assertGreater(resource_snapshot_calls, 1)
             self.assertEqual(len(planner_calls), 1)
@@ -2646,8 +2646,16 @@ class AgentWorkspaceTests(unittest.TestCase):
         fallback = agents_runtime.AgentWorkspace._select_auto_model(
             [model], resource_snapshot=constrained_gpu, context_tokens=4096, return_details=True
         )
-        self.assertEqual(fallback["execution_mode"], "cpu_fallback")
+        self.assertEqual(fallback["execution_mode"], "gpu_candidate")
+        self.assertFalse(fallback["gpu_fit"])
+        self.assertTrue(fallback["gpu_partial_offload_available"])
         self.assertEqual(fallback["gpu_memory_budget_bytes"], 4 * 1024**3)
+        self.assertLess(fallback["estimated_host_weight_bytes"], fallback["estimated_weights_bytes"])
+        self.assertGreater(fallback["estimated_gpu_weight_bytes"], 0)
+        self.assertEqual(
+            fallback["estimated_required_bytes"],
+            fallback["estimated_host_weight_bytes"] + fallback["estimated_kv_bytes"] + fallback["runtime_headroom_bytes"],
+        )
         self.assertEqual(fallback["gpu_budget_policy"], "minimum_free_memory_across_unpinned_devices")
 
     def test_auto_model_admission_rejects_missing_memory_or_unknown_model_size(self):

@@ -10603,7 +10603,7 @@ function setupFloatingResourceMonitor(){
     // composerInView upper/lower cutoff missed a composer partially visible
     // in the final 60px of the viewport, allowing the dock to overlap it.
     const shouldAvoid=page==="agents"
-      ?dockOverlapsComposer||expandedSideDockNeedsLane
+      ?dockOverlapsComposer||expandedSideDockNeedsLane||(!sidePlacement&&composerInView)
       :composerInView&&!sidePlacement;
     if(shouldAvoid)bottom=Math.max(18,window.innerHeight-rect.top+composerClearance);
     applyDockBottom();

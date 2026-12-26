@@ -4,7 +4,7 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.88";
+  const MINIMUM_AGENT_VERSION = "0.31.89";
   const $ = id => document.getElementById(id);
   const TEAM_MODEL_STORAGE_KEY = "ialocal.agents.shared-model.v1";
   const state = {
@@ -1283,6 +1283,98 @@
     const metricsPre = document.createElement("pre");
     metricsPre.textContent = JSON.stringify(metrics, null, 2);
     metricsSection.append(metricsPre);
+
+    const resourceLifecycle = session.resource_lifecycle && typeof session.resource_lifecycle === "object"
+      ? session.resource_lifecycle : null;
+    if (resourceLifecycle) {
+      const formatResourceBytes = value => {
+        if (value === null || value === undefined || value === "") return "Não informado";
+        const bytes = Number(value);
+        if (!Number.isFinite(bytes) || bytes < 0) return "Não informado";
+        if (bytes >= 1024 ** 3) return (bytes / (1024 ** 3)).toFixed(2) + " GiB";
+        if (bytes >= 1024 ** 2) return (bytes / (1024 ** 2)).toFixed(1) + " MiB";
+        if (bytes >= 1024) return (bytes / 1024).toFixed(1) + " KiB";
+        return bytes + " B";
+      };
+      const resourceStatusLabels = {
+        unloaded_verified: "Descarregado · ausência confirmada em /api/ps",
+        unload_not_verified: "Ainda aparece como residente no Ollama",
+        unload_verification_unavailable: "Não foi possível confirmar o estado final",
+        unload_deferred_or_failed: "Descarregamento falhou ou foi adiado",
+        no_model_loaded: "Nenhum modelo chegou a ser carregado"
+      };
+      const resourceSection = makeSection(
+        "Ciclo de memória e GPU",
+        "Medições do Ollama e do sistema. Offload solicitado e ocupação real são exibidos separadamente.",
+        { collapsible: true, open: true }
+      );
+      addField(resourceSection, "Modelo compartilhado", resourceLifecycle.model || "Não carregado");
+      addField(resourceSection, "Estado de liberação", resourceStatusLabels[resourceLifecycle.status] || resourceLifecycle.status || "Não informado");
+      addField(resourceSection, "Presença antes do unload", resourceLifecycle.resident_before_unload === true ? "Residente" : resourceLifecycle.resident_before_unload === false ? "Não residente" : "Desconhecida");
+      addField(resourceSection, "Presença após o unload", resourceLifecycle.resident_after_unload === false ? "Não residente · confirmado" : resourceLifecycle.resident_after_unload === true ? "Ainda residente" : "Desconhecida");
+      addField(resourceSection, "Verificação", resourceLifecycle.verification_source || "Não disponível");
+      if (resourceLifecycle.unload_error) addField(resourceSection, "Falha do unload", resourceLifecycle.unload_error);
+
+      const appendMemorySnapshot = (label, snapshot) => {
+        if (!snapshot || typeof snapshot !== "object") return;
+        const card = document.createElement("article");
+        card.className = "agents-team-resource-snapshot";
+        const heading = document.createElement("strong");
+        heading.textContent = label;
+        card.append(heading);
+        const ram = snapshot.system_ram || {};
+        addField(card, "RAM disponível", formatResourceBytes(ram.available_bytes));
+        addField(card, "RAM total", formatResourceBytes(ram.total_bytes));
+        const runner = snapshot.ollama_runner_processes || {};
+        addField(card, "RSS dos runners Ollama", formatResourceBytes(runner.rss_total_bytes));
+        addField(card, "Processos runner", typeof runner.count === "number" && Number.isFinite(runner.count) ? String(runner.count) : "Não identificado");
+        const serverCgroup = snapshot.ollama_server_cgroup || {};
+        addField(card, "Cgroup Ollama (uso atual)", formatResourceBytes(serverCgroup.current_bytes));
+        const models = snapshot.ollama_models || {};
+        addField(card, "Modelo mantido na RAM (estimativa /api/ps)", formatResourceBytes(models.host_resident_model_bytes));
+        resourceSection.append(card);
+      };
+      appendMemorySnapshot("Antes da liberação", resourceLifecycle.memory_before_unload);
+      appendMemorySnapshot("Após a liberação", resourceLifecycle.memory_after_unload);
+
+      const placement = resourceLifecycle.placement_before_unload || {};
+      const placementCard = document.createElement("article");
+      placementCard.className = "agents-team-resource-snapshot";
+      const placementHeading = document.createElement("strong");
+      placementHeading.textContent = "Distribuição de memória do modelo";
+      placementCard.append(placementHeading);
+      addField(placementCard, "Offload observado na VRAM", placement.gpu_offload_percent === undefined ? "Não medido" : Number(placement.gpu_offload_percent).toFixed(1) + "%");
+      addField(placementCard, "Residência no host", placement.host_resident_percent === undefined ? "Não medida" : Number(placement.host_resident_percent).toFixed(1) + "%");
+      addField(placementCard, "VRAM ocupada pelo modelo", formatResourceBytes(placement.model_vram_bytes));
+      addField(placementCard, "Memória do modelo no host", formatResourceBytes(placement.model_host_bytes));
+      resourceSection.append(placementCard);
+
+      const inferences = Array.isArray(resourceLifecycle.inferences) ? resourceLifecycle.inferences : [];
+      if (inferences.length) {
+        const stages = document.createElement("div");
+        stages.className = "agents-team-resource-stages";
+        const stagesHeading = document.createElement("strong");
+        stagesHeading.textContent = "Medição por inferência";
+        stages.append(stagesHeading);
+        for (const [index, inference] of inferences.entries()) {
+          const item = document.createElement("article");
+          item.className = "agents-team-resource-inference";
+          const title = document.createElement("strong");
+          title.textContent = "Etapa " + (index + 1) + " · " + String(inference.model || "Modelo");
+          item.append(title);
+          const options = inference.request_options || {};
+          const observed = inference.ollama_model_placement || {};
+          addField(item, "Pedido ao backend", inference.gpu_offload_requested ? "num_gpu = -1 · offload máximo solicitado" : ("num_gpu = " + (options.num_gpu ?? "automático")));
+          addField(item, "VRAM real observada", observed.available ? formatResourceBytes(observed.model_vram_bytes) : "Não disponível");
+          addField(item, "Percentual GPU real", observed.gpu_offload_percent === undefined ? "Não medido" : Number(observed.gpu_offload_percent).toFixed(1) + "%");
+          const ramBefore = inference.memory_before?.system_ram?.available_bytes;
+          const ramAfter = inference.memory_after?.system_ram?.available_bytes;
+          addField(item, "RAM disponível (antes → depois)", formatResourceBytes(ramBefore) + " → " + formatResourceBytes(ramAfter));
+          stages.append(item);
+        }
+        resourceSection.append(stages);
+      }
+    }
   }
 
   function renderTeamSession(session) {
