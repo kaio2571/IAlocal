@@ -2006,7 +2006,7 @@ class AgentWorkspace:
         code = str(getattr(exc, "code", "") or "")
         if code in {
             "agent_model_empty_response", "agent_model_invalid_action_json",
-            "agent_model_invalid_action", "ollama_connection_failed",
+            "agent_model_invalid_action", "ollama_empty_response", "ollama_connection_failed",
             "ollama_request_timeout", "ollama_server_overloaded", "generation_timeout",
         }:
             return True
@@ -5204,7 +5204,11 @@ class _TeamOrchestrator:
                             result["run"].setdefault("metrics", {})["team_recovery_attempts"] = attempt
                         return profile["id"], result, "", {}
                     except Exception as exc:
-                        if attempt == 0 and attempts > 1 and self._is_retryable_team_inference_error(exc):
+                        if attempt == 0 and attempts > 1 and (
+                            self._is_retryable_team_inference_error(exc)
+                            or isinstance(exc, chat_context_budget.ChatContextBudgetError)
+                            or getattr(exc, "code", "") == "chat_context_budget_exceeded"
+                        ):
                             retry_error = self._format_exception_diagnostic(exc)
 
                             def record_specialist_retry() -> None:
@@ -5694,7 +5698,7 @@ class _TeamOrchestrator:
                                 audit_text if audit_attempt else "",
                                 current_contract,
                                 maximum_chars=(
-                                    max(2_500, MAX_TEAM_AUDIT_INPUT_CHARS // 3)
+                                    max(800, MAX_TEAM_AUDIT_INPUT_CHARS // 12)
                                     if audit_retry_compact else MAX_TEAM_AUDIT_INPUT_CHARS
                                 ),
                                 compact=audit_retry_compact,
@@ -5718,7 +5722,8 @@ class _TeamOrchestrator:
                             )
                         except Exception as audit_attempt_error:
                             audit_budget_error = (
-                                getattr(audit_attempt_error, "code", "") == "chat_context_budget_exceeded"
+                                isinstance(audit_attempt_error, chat_context_budget.ChatContextBudgetError)
+                                or getattr(audit_attempt_error, "code", "") == "chat_context_budget_exceeded"
                                 or str(audit_attempt_error).strip() == "chat_context_budget_exceeded"
                             )
                             if (
@@ -6236,7 +6241,11 @@ class _TeamOrchestrator:
                         or str(exc).strip() == "chat_context_budget_exceeded"
                     )
                 )
-                if self._is_retryable_team_inference_error(exc) or synthesis_budget_error:
+                if (
+                    self._is_retryable_team_inference_error(exc)
+                    or synthesis_budget_error
+                    or isinstance(exc, chat_context_budget.ChatContextBudgetError)
+                ):
                     try:
                         compact_retry_input = self._build_team_synthesis_input(
                             user_message=user_message,
