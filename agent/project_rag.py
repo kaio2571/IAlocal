@@ -888,7 +888,8 @@ class ProjectRagIndex:
                 ).fetchall()
         except sqlite3.DatabaseError as exc:
             raise ProjectRagError("project_rag_query_failed") from exc
-        results = self._rank(rows, query, limit)
+        candidate_limit = min(16, max(limit, limit * 3))
+        results = self._rank(rows, query, candidate_limit)
         retriever = "bm25_codebase"
         semantic_fallback = None
         semantic_metadata: dict[str, Any] = {}
@@ -902,7 +903,7 @@ class ProjectRagIndex:
                     lexical_index_path=path,
                     snapshot=metadata,
                     query=query,
-                    limit=limit,
+                    limit=candidate_limit,
                 )
                 semantic_metadata = dict(semantic.get("metadata") or {})
                 semantic_results = list(semantic.get("results") or [])
@@ -910,7 +911,7 @@ class ProjectRagIndex:
                     fused = retrieval_fusion.reciprocal_rank_fusion(
                         [results, semantic_results],
                         candidate_key="candidate_id",
-                        limit=limit,
+                        limit=candidate_limit,
                         payload_preference=[0, 1],
                     )
                     for item in fused:
@@ -950,6 +951,8 @@ class ProjectRagIndex:
                     "error": type(exc).__name__,
                 }
                 results = results[:limit]
+        else:
+            results = results[:limit]
 
         return {
             **metadata,
