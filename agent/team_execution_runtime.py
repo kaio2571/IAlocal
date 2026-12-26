@@ -324,9 +324,19 @@ class TeamExecutionRuntime:
                 placement = {"available": False, "reason": type(exc).__name__}
             gpu_after = _safe_snapshot(self._gpu_snapshot_reader)
             memory_after = _safe_snapshot(self._memory_snapshot_reader)
+            generation_metrics = result.get("metrics")
+            generation_metrics = generation_metrics if isinstance(generation_metrics, dict) else {}
+            measured_generation = {
+                key: generation_metrics[key]
+                for key in ("eval_count", "eval_duration_ns", "observed_output_tokens_per_second")
+                if isinstance(generation_metrics.get(key), (int, float))
+                and not isinstance(generation_metrics.get(key), bool)
+                and generation_metrics.get(key) >= 0
+            }
             record = {
                 "status": "completed",
                 "model": model,
+                "generation_metrics": measured_generation,
                 "keep_alive": self._keep_alive,
                 "think_enabled": self._think_enabled,
                 "request_options": {
