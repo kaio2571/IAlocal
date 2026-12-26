@@ -47,7 +47,19 @@ const LUCIDE_PATHS = {
   github: '<path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/>',
   // Lucide 1.85.0 "users" from IARoadMap-for-Projects/resources/icon-libraries/lucide/icons/users.svg.
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
-  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  history: '<path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+  plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+  workflow: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><path d="M10 6h2a2 2 0 0 1 2 2v6"/><path d="M7 10v3a3 3 0 0 0 3 3h4"/>',
+  "brain-circuit": '<path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"/><path d="M17.7 6.3A3 3 0 1 0 12 5a3 3 0 1 0-5.7 1.3"/><path d="M18 18a4 4 0 0 0 2-7.5"/><path d="M6 18a4 4 0 0 1-2-7.5"/><circle cx="19" cy="5" r="1"/><path d="M20 5h2"/>',
+  "arrow-right": '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  "arrow-left": '<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>',
+  "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+  "shield-check": '<path d="M20 13c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V5l8-3 8 3z"/><path d="m9 12 2 2 4-4"/>',
+  "list-checks": '<path d="m3 5 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="m3 17 2 2 4-4"/><path d="M13 18h8"/>',
+  "arrow-up-right": '<path d="M7 17 17 7"/><path d="M7 7h10v10"/>',
+  "loader-circle": '<path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 2v4"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>'
 };
 function lucideSvg(name, className = "") {
   const paths = LUCIDE_PATHS[name];
@@ -55,6 +67,8 @@ function lucideSvg(name, className = "") {
   const classAttr = className ? ' class="'+className+'"' : "";
   return '<svg'+classAttr+' xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+paths+'</svg>';
 }
+// Shared renderer for dynamic controls on pages whose runtime loads before app.js.
+window.IAlocalLucideSvg = lucideSvg;
 const NAV_ICONS = {
   home: "house",
   overview: "layout-dashboard",
