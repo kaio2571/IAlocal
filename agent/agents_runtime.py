@@ -6108,7 +6108,7 @@ class _TeamOrchestrator:
                             maximum_chars=1_200,
                         )
                         compact_retry_context = (
-                            "Produza a resposta final ao usuário em até 100 palavras. "
+                            "REPETIÇÃO DE CONTINGÊNCIA: produza a resposta final ao usuário em até 100 palavras. "
                             "Use somente as evidências do pacote compacto. Não invente fatos."
                         )
                         final_result = self.run_agent(
