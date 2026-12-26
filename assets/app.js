@@ -10575,7 +10575,11 @@ function setupFloatingResourceMonitor(){
     }
 
     const rect=composer&&composer.getBoundingClientRect();
+    // Keep Chat's established visibility threshold; Agents also needs the
+    // exact viewport intersection because short landscape screens can place
+    // the sticky composer in the final 60px of the viewport.
     const composerInView=Boolean(rect&&rect.top>120&&rect.top<window.innerHeight-60);
+    const composerVisible=Boolean(rect&&rect.bottom>0&&rect.top<window.innerHeight);
     const expandedDock=root.classList.contains("is-expanded");
     const composerClearance=12;
     // Always evaluate the dock at its natural bottom anchor first. Measuring
@@ -10587,23 +10591,32 @@ function setupFloatingResourceMonitor(){
     };
     applyDockBottom();
     const dockRect=root.getBoundingClientRect();
+    // Include the intended 12px visual gutter. Strict rectangle intersection
+    // misses the common case where the side dock starts exactly at the
+    // composer's right edge, leaving two controls visually touching.
     const sideDockSharesComposerLane=Boolean(
-      page==="agents"&&rect&&dockRect.left<rect.right&&dockRect.right>rect.left
+      page==="agents"&&rect
+      &&dockRect.left<rect.right+composerClearance
+      &&dockRect.right>rect.left-composerClearance
     );
-    // A collapsed pill moves only when its natural bottom position intersects
-    // the composer. An expanded dock reserves the lane before growing.
     const dockOverlapsComposer=Boolean(
       rect&&dockRect.left<rect.right&&dockRect.right>rect.left
       &&dockRect.top<rect.bottom&&dockRect.bottom>rect.top
     );
-    const expandedSideDockNeedsLane=Boolean(
-      sideDockSharesComposerLane&&composerInView&&expandedDock
+    const dockNearComposer=Boolean(
+      rect&&dockRect.left<rect.right+composerClearance
+      &&dockRect.right>rect.left-composerClearance
+      &&dockRect.top<rect.bottom+composerClearance
+      &&dockRect.bottom>rect.top-composerClearance
     );
-    // Collision detection is based on the actual rectangles. The previous
-    // composerInView upper/lower cutoff missed a composer partially visible
-    // in the final 60px of the viewport, allowing the dock to overlap it.
+    const expandedSideDockNeedsLane=Boolean(
+      sideDockSharesComposerLane&&composerVisible&&expandedDock
+    );
+    // Move the side dock when it enters the composer's 12px clearance zone,
+    // even if the two boxes only touch at one edge. This is especially
+    // important on low-height landscape viewports.
     const shouldAvoid=page==="agents"
-      ?dockOverlapsComposer||expandedSideDockNeedsLane||(!sidePlacement&&composerInView)
+      ?dockOverlapsComposer||expandedSideDockNeedsLane||dockNearComposer||(!sidePlacement&&composerVisible)
       :composerInView&&!sidePlacement;
     if(shouldAvoid)bottom=Math.max(18,window.innerHeight-rect.top+composerClearance);
     applyDockBottom();

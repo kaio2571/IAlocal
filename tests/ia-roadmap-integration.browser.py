@@ -588,6 +588,64 @@ def main() -> int:
             assert abs(collapsed_position["rightGap"] - 24) <= 1, (
                 f"Idle Agents must preserve Chat's 24px viewport-edge inset: {collapsed_position}"
             )
+
+            # Reproduce the short-landscape screenshot: the collapsed dock
+            # begins exactly where the composer ends, so strict overlap alone
+            # cannot detect the missing visual gutter.
+            page.set_viewport_size({"width": 1594, "height": 396})
+            page.locator("#ialocalResourceMonitor").evaluate("""dock => {
+              const composer = document.querySelector("#agentTeamRunForm");
+              composer.style.position = "fixed";
+              composer.style.top = "123px";
+              composer.style.left = "100px";
+              composer.style.right = "424px";
+              composer.style.margin = "0";
+              dock.style.insetInlineStart = (window.innerWidth - 424) + "px";
+              dock.style.insetInlineEnd = "auto";
+              dock.style.insetBlockEnd = "18px";
+            }""")
+            page.evaluate("window.dispatchEvent(new Event('resize'))")
+            page.wait_for_timeout(100)
+            short_landscape = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
+              const box = dock.getBoundingClientRect();
+              const composer = document.querySelector("#agentTeamRunForm").getBoundingClientRect();
+              return {
+                width: window.innerWidth,
+                height: window.innerHeight,
+                edgeGap: composer.right - box.left,
+                verticalGap: composer.top - box.bottom,
+                rightGap: window.innerWidth - box.right,
+                composerTop: composer.top,
+                dockBottom: box.bottom,
+                nearHorizontal: box.left < composer.right + 12 && box.right > composer.left - 12,
+                nearVertical: box.top < composer.bottom + 12 && box.bottom > composer.top - 12,
+              };
+            }""")
+            assert abs(short_landscape["edgeGap"]) <= 1, (
+                f"Short-landscape fixture must reproduce an edge-touching composer/dock: {short_landscape}"
+            )
+            assert short_landscape["nearHorizontal"], (
+                f"Short-landscape dock must share the composer's horizontal clearance zone: {short_landscape}"
+            )
+            assert not short_landscape["nearVertical"] and 10 <= short_landscape["verticalGap"] <= 14, (
+                f"Short-landscape resource dock must move above the composer with 12px clearance: {short_landscape}"
+            )
+            assert abs(short_landscape["rightGap"] - 24) <= 1, (
+                f"Short-landscape resource dock must remain fully inside the viewport: {short_landscape}"
+            )
+            page.locator("#agentTeamRunForm").evaluate("""composer => {
+              for (const property of ["position", "top", "left", "right", "margin"]) {
+                composer.style.removeProperty(property);
+              }
+            }""")
+            page.locator("#ialocalResourceMonitor").evaluate("""dock => {
+              for (const property of ["inset-inline-start", "inset-inline-end", "inset-block-end"]) {
+                dock.style.removeProperty(property);
+              }
+            }""")
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.evaluate("window.dispatchEvent(new Event('resize'))")
+            page.wait_for_timeout(100)
             toggle = page.locator("#resourceMonitorToggle")
             collapsed_toggle = toggle.bounding_box()
             assert collapsed_toggle, "Idle Agents collapsed monitor toggle must be measurable"

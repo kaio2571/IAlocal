@@ -125,6 +125,12 @@ assert.ok(app.includes("const resourceWidth=Math.max(180,Math.floor(railRect.wid
 assert.ok(app.includes('document.body.style.setProperty("--agents-resource-monitor-end-inset",endInset+"px");'),"the active Agent dock must align to the progress column's right edge");
 assert.ok(app.includes('document.body.style.removeProperty("--agents-resource-monitor-end-inset");'),"leaving the active side lane must clear its dynamic right inset");
 assert.ok(app.includes("const composerClearance=12;"),"Agents and Chat must share the same composer clearance");
+assert.ok(app.includes("const composerVisible=Boolean(rect&&rect.bottom>0&&rect.top<window.innerHeight);"),
+  "Agents must detect a composer partially visible in a short viewport");
+assert.ok(app.includes("const dockNearComposer=Boolean(")
+  && app.includes("dockRect.left<rect.right+composerClearance")
+  && app.includes("dockRect.bottom>rect.top-composerClearance"),
+  "Agents must reserve the visual clearance zone when the side dock touches or nearly touches the composer");
 assert.ok(app.includes("const dockOverlapsComposer=Boolean("), "resource monitor placement must measure actual dock/composer rectangle intersection");
 assert.ok(app.includes('const shouldAvoid=page==="agents"'), "the additional geometry collision policy must be scoped to Agents");
 assert.ok(app.includes('?dockOverlapsComposer||expandedSideDockNeedsLane'), "Agents must detect actual dock/composer intersection");
