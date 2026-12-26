@@ -2120,7 +2120,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
             )
             session = result["session"]
-            self.assertEqual(synthesis_calls, [768, 512])
+            self.assertEqual(synthesis_calls, [512, 512])
             self.assertEqual(session["status"], "completed")
             self.assertEqual(session["finalization_mode"], "coordinator_model")
             self.assertEqual(session["synthesis_retry"], "reduced_output_budget")
@@ -2183,7 +2183,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 },
             )
             session = result["session"]
-            self.assertEqual(synthesis_calls, [768, 512])
+            self.assertEqual(synthesis_calls, [512, 512])
             self.assertEqual(session["status"], "completed")
             self.assertEqual(session["finalization_mode"], "coordinator_model")
             self.assertEqual(session["synthesis_retry"], "reduced_output_budget")
