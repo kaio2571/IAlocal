@@ -1547,8 +1547,7 @@ class AgentWorkspace:
         return normalized in {
             "oi", "ola", "ola tudo bem", "oi tudo bem", "bom dia", "boa tarde",
             "boa noite", "e ai", "eai", "tudo bem", "obrigado", "obrigada",
-            "valeu", "obg", "ok", "certo", "beleza", "show", "entendi",
-            "perfeito", "sim", "nao", "ta", "tudo certo",
+            "valeu", "obg",
         }
 
     @staticmethod
@@ -2032,6 +2031,86 @@ class AgentWorkspace:
             packet = "\n\n".join(sections)
             if len(packet) <= maximum_chars:
                 return packet
+        # Last-resort structured packet: keep all role IDs that fit, explicit
+        # coverage counts, the original-request hash and the audit state.
+        # This is preferable to replaying an over-budget transcript or silently
+        # discarding the provenance of omitted material.
+        compact_payload = {
+            "request_sha256": original_hash,
+            "request_characters": len(user_message),
+            "request_excerpt": cls._compact_team_context_excerpt(
+                user_message, max(80, min(220, maximum_chars // 8))
+            ),
+            "objective": cls._compact_team_context_excerpt(
+                objective, max(60, min(180, maximum_chars // 10))
+            ),
+            "task_count_total": len(assignments),
+            "tasks": [
+                {
+                    "task": cls._compact_team_context_excerpt(
+                        item.get("task"), max(48, min(90, maximum_chars // 24))
+                    )
+                }
+                for item in assignments[:MAX_TEAM_SPECIALISTS] if isinstance(item, dict)
+            ],
+            "report_count_total": len(reports),
+            "reports": [
+                {
+                    "role": str(item.get("preset_id") or item.get("role") or "specialist")[:32],
+                    "run_id": str(item.get("run_id") or "")[:12],
+                    "summary": cls._compact_team_context_excerpt(
+                        item.get("report"), max(48, min(90, maximum_chars // 24))
+                    ),
+                }
+                for item in safe_reports
+            ],
+            "failure_count": len(failed_reports),
+            "failures": [
+                cls._compact_team_context_excerpt(item.get("error"), max(40, min(70, maximum_chars // 32)))
+                for item in safe_failures[:2]
+            ],
+            "audit": {
+                "verdict": audit_payload.get("verdict") if audit_payload else "unverified",
+                "summary": cls._compact_team_context_excerpt(
+                    audit_payload.get("summary") if audit_payload else audit_text,
+                    max(60, min(120, maximum_chars // 18)),
+                ),
+            },
+            "artifact_count_total": len(artifacts or []),
+            "artifacts": [
+                {
+                    "filename": str(item.get("filename") or "artifact")[:48],
+                    "sha256_prefix": str(item.get("sha256") or "")[:12],
+                }
+                for item in safe_artifacts
+            ],
+            "full_evidence_location": "persisted_team_session",
+        }
+        compact_packet = (
+            "SÍNTESE DE CONTINGÊNCIA · EVIDÊNCIAS COMPACTADAS\n"
+            + json.dumps(compact_payload, ensure_ascii=False, separators=(",", ":"))
+            + "\nResponda em português em até 100 palavras; não invente fatos."
+        )
+        if len(compact_packet) <= maximum_chars:
+            return compact_packet
+        # Tighten only excerpt strings; structural fields and hashes remain intact.
+        for field in ("request_excerpt", "objective"):
+            compact_payload[field] = cls._compact_team_context_excerpt(
+                compact_payload[field], max(40, maximum_chars // 20)
+            )
+        compact_payload["tasks"] = compact_payload["tasks"][:2]
+        compact_payload["reports"] = compact_payload["reports"][:2]
+        compact_payload["failures"] = compact_payload["failures"][:1]
+        compact_payload["artifacts"] = compact_payload["artifacts"][:1]
+        compact_payload["audit"]["summary"] = cls._compact_team_context_excerpt(
+            compact_payload["audit"]["summary"], max(40, maximum_chars // 24)
+        )
+        compact_packet = (
+            "SÍNTESE COMPACTA · consulte o registro integral da sessão para a evidência completa.\n"
+            + json.dumps(compact_payload, ensure_ascii=False, separators=(",", ":"))
+        )
+        if len(compact_packet) <= maximum_chars:
+            return compact_packet
         raise ValueError("team_synthesis_packet_cannot_fit_without_losing_required_provenance")
 
     @staticmethod
