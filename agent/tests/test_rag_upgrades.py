@@ -86,9 +86,9 @@ class RagRecoveryIntegrationTests(unittest.TestCase):
 
     def test_project_chunks_index_context_headers_without_polluting_source_evidence(self) -> None:
         raw = (
-            b"class AdaptiveMemoryController:\\n"
-            b"    def calculate_context_budget(self, available_ram):\\n"
-            b"        return int(available_ram * 0.4)\\n"
+            b"class AdaptiveMemoryController:\n"
+            b"    def calculate_context_budget(self, available_ram):\n"
+            b"        return int(available_ram * 0.4)\n"
         )
         chunks = project_rag._chunks("agent/memory.py", "a" * 40, raw)
         self.assertTrue(chunks)
