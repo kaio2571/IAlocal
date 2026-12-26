@@ -43,7 +43,7 @@ assert.ok(page.includes('class="agents-model-control agents-team-model-picker"')
 assert.ok(page.includes('class="agents-history-view agents-team-history-view panel chat-history-view"'));
 assert.ok(page.includes('class="agents-load-more agents-team-history-load-more"'));
 
-assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.90"/);
+assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.91"/);
 assert.match(runtime, /async function loadThinkPreferences\(\)/);
 assert.match(runtime, /async function selectThinkMode\(mode\)/);
 assert.match(runtime, /async function uploadTeamAttachment\(file, conversationId\)/);
