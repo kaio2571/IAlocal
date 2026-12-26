@@ -2235,16 +2235,24 @@ class AgentWorkspace:
         previous_attempt_output: str = "",
         artifact_scan: dict[str, Any] | None = None,
         maximum_chars: int = MAX_TEAM_AUDIT_INPUT_CHARS,
+        compact: bool = False,
     ) -> str:
         """Build a bounded, provenance-aware audit packet instead of concatenating raw reports."""
         if type(maximum_chars) is not int or not 512 <= maximum_chars <= MAX_TEAM_AUDIT_INPUT_CHARS:
             raise ValueError("invalid_team_audit_context_budget")
+        if not isinstance(compact, bool):
+            raise ValueError("invalid_team_audit_compaction_mode")
+        request_excerpt_chars = 360 if compact else 650
+        task_excerpt_chars = 96 if compact else 160
+        report_excerpt_chars = 220 if compact else 420
+        artifact_excerpt_chars = 110 if compact else 220
+        finding_excerpt_chars = 80 if compact else 160
         compact_plan = {
             "objective": cls._compact_team_context_excerpt(plan.get("objective"), 360),
             "assignments": [
                 {
                     "agent_id": str(item.get("agent_id") or "")[:64],
-                    "task": cls._compact_team_context_excerpt(item.get("task"), 160),
+                    "task": cls._compact_team_context_excerpt(item.get("task"), task_excerpt_chars),
                     "deliverable": cls._compact_team_context_excerpt(item.get("deliverable"), 100),
                     "depends_on": list(item.get("depends_on", []))[:4],
                     "acceptance_criteria": [
@@ -2263,8 +2271,8 @@ class AgentWorkspace:
                 "agent": cls._compact_team_context_excerpt(item.get("agent"), 80),
                 "role": cls._compact_team_context_excerpt(item.get("role"), 80),
                 "status": str(item.get("status") or "completed")[:24],
-                "report_excerpt": cls._compact_team_context_excerpt(item.get("report"), 420),
-                "report_truncated": len(str(item.get("report") or "")) > 420,
+                "report_excerpt": cls._compact_team_context_excerpt(item.get("report"), report_excerpt_chars),
+                "report_truncated": len(str(item.get("report") or "")) > report_excerpt_chars,
             }
             for item in reports[:MAX_TEAM_SPECIALISTS] if isinstance(item, dict)
         ]
@@ -2285,8 +2293,8 @@ class AgentWorkspace:
                 "size_bytes": item.get("size_bytes") if type(item.get("size_bytes")) is int else 0,
                 "sha256": str(item.get("sha256") or "")[:64],
                 "validation": item.get("validation") if isinstance(item.get("validation"), dict) else {},
-                "content_excerpt": cls._compact_team_context_excerpt(item.get("content"), 220),
-                "content_excerpt_is_partial": len(str(item.get("content") or "")) > 220,
+                "content_excerpt": cls._compact_team_context_excerpt(item.get("content"), artifact_excerpt_chars),
+                "content_excerpt_is_partial": len(str(item.get("content") or "")) > artifact_excerpt_chars,
             }
             for item in artifacts[:4] if isinstance(item, dict)
         ]
@@ -2315,7 +2323,7 @@ class AgentWorkspace:
                     "severity": str(item.get("severity") or "")[:16],
                     "code": str(item.get("code") or "")[:80],
                     "line": int(item.get("line") or 0),
-                    "evidence": cls._compact_team_context_excerpt(item.get("evidence"), 160),
+                    "evidence": cls._compact_team_context_excerpt(item.get("evidence"), finding_excerpt_chars),
                 }
                 for item in (artifact_scan.get("findings") or [])[:32]
                 if isinstance(item, dict)
@@ -2323,7 +2331,7 @@ class AgentWorkspace:
         } if isinstance(artifact_scan, dict) else {}
         sections = [
             "REVISÃO CRUZADA DA EQUIPE · RODADA " + str(review_round),
-            "PEDIDO ORIGINAL:\n" + cls._compact_team_context_excerpt(user_message, 650),
+            "PEDIDO ORIGINAL:\n" + cls._compact_team_context_excerpt(user_message, request_excerpt_chars),
             "PLANO E CRITÉRIOS (seleção determinística):\n"
             + json.dumps(compact_plan, ensure_ascii=False, separators=(",", ":")),
             "RELATÓRIOS COMPARTILHADOS (trechos identificados):\n"
@@ -5450,6 +5458,7 @@ class _TeamOrchestrator:
                     previous_attempt_output: str = "",
                     current_contract: str = "",
                     maximum_chars: int = MAX_TEAM_AUDIT_INPUT_CHARS,
+                    compact: bool = False,
                 ) -> str:
                     audit_model = selected_shared_model
                     audit_has_artifacts = bool(session.get("artifacts"))
@@ -5463,7 +5472,6 @@ class _TeamOrchestrator:
                         max(512, int(audit_profile.get("output_tokens", 1024))),
                         maximum_context // 2,
                     )
-                    audit_has_artifacts = bool(session.get("artifacts"))
                     audit_tools = list(audit_profile.get("tools", [])) if audit_has_artifacts else []
                     audit_system = self._build_system_prompt(
                         audit_profile,
@@ -5487,6 +5495,7 @@ class _TeamOrchestrator:
                             previous_attempt_output=previous_attempt_output,
                             artifact_scan=latest_artifact_scan,
                             maximum_chars=candidate_limit,
+                            compact=compact,
                         )
                         try:
                             _fit_agent_generation_context(
@@ -5548,6 +5557,7 @@ class _TeamOrchestrator:
                                     max(2_500, MAX_TEAM_AUDIT_INPUT_CHARS // 3)
                                     if audit_retry_compact else MAX_TEAM_AUDIT_INPUT_CHARS
                                 ),
+                                compact=audit_retry_compact,
                             )
                             audit_result = self.run_agent(
                                 audit_profile["id"], audit_input,
@@ -6095,7 +6105,7 @@ class _TeamOrchestrator:
                             failed_reports=failed_reports,
                             audit_text=audit_text,
                             artifacts=session.get("artifacts", []),
-                            maximum_chars=2_200,
+                            maximum_chars=1_200,
                         )
                         compact_retry_context = (
                             "Produza a resposta final ao usuário em até 100 palavras. "
