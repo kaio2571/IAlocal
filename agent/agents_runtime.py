@@ -3424,6 +3424,7 @@ class AgentWorkspace:
             ]
             tools_used: list[dict[str, Any]] = []
             latest_metrics: dict[str, Any] = {}
+            generation_metrics_history: list[dict[str, int | float]] = []
             final_content = ""
             protocol_repairs = 0
             generation_repairs = 0
@@ -3589,6 +3590,13 @@ class AgentWorkspace:
                 if not isinstance(raw, str) or not raw.strip():
                     raise AgentWorkspaceError("agent_model_empty_response", 502)
                 latest_metrics = result.get("metrics") if isinstance(result.get("metrics"), dict) else {}
+                measured_call: dict[str, int | float] = {}
+                for key in ("eval_count", "eval_duration_ns"):
+                    value = latest_metrics.get(key)
+                    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value)) and value >= 0:
+                        measured_call[key] = value
+                if measured_call.get("eval_count", 0) > 0 and measured_call.get("eval_duration_ns", 0) > 0:
+                    generation_metrics_history.append(measured_call)
                 if isinstance(model_admission, dict):
                     latest_metrics = {**latest_metrics, "model_admission": model_admission}
                 if context_admission:
@@ -3714,6 +3722,21 @@ class AgentWorkspace:
                 raise AgentWorkspaceError("agent_tool_budget_exhausted", 502)
             if artifact_mode and not self._is_complete_html_document(final_content):
                 raise AgentWorkspaceError("agent_html_artifact_incomplete", 502)
+            if generation_metrics_history:
+                stage_output_tokens = sum(int(item["eval_count"]) for item in generation_metrics_history)
+                stage_generation_ns = sum(int(item["eval_duration_ns"]) for item in generation_metrics_history)
+                latest_metrics = {
+                    **latest_metrics,
+                    "generation_summary": {
+                        "eval_count": stage_output_tokens,
+                        "eval_duration_ns": stage_generation_ns,
+                        "observed_output_tokens_per_second": (
+                            round(stage_output_tokens / (stage_generation_ns / 1_000_000_000), 3)
+                            if stage_generation_ns > 0 else None
+                        ),
+                        "inference_count": len(generation_metrics_history),
+                    },
+                }
             if artifact_mode:
                 latest_metrics = {
                     **latest_metrics,
