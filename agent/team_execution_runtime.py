@@ -385,11 +385,28 @@ class TeamExecutionRuntime:
             self._closed = True
             model = self._model
             records = list(self._records)
+        total_output_tokens = sum(
+            int(item.get("generation_metrics", {}).get("eval_count") or 0)
+            for item in records if isinstance(item.get("generation_metrics"), dict)
+        )
+        total_generation_ns = sum(
+            int(item.get("generation_metrics", {}).get("eval_duration_ns") or 0)
+            for item in records if isinstance(item.get("generation_metrics"), dict)
+        )
+        generation_summary = {
+            "eval_count": total_output_tokens,
+            "eval_duration_ns": total_generation_ns,
+            "observed_output_tokens_per_second": (
+                round(total_output_tokens / (total_generation_ns / 1_000_000_000), 3)
+                if total_output_tokens > 0 and total_generation_ns > 0 else None
+            ),
+        }
         if not model:
             report = {
                 "status": "no_model_loaded",
                 "model": None,
                 "inference_count": len(records),
+                "generation_summary": generation_summary,
                 "inferences": records[-8:],
             }
             with self._lock:
@@ -430,6 +447,7 @@ class TeamExecutionRuntime:
             "status": status,
             "model": model,
             "inference_count": len(records),
+            "generation_summary": generation_summary,
             "resident_before_unload": resident_before,
             "resident_after_unload": resident_after,
             "placement_before_unload": placement_before,
