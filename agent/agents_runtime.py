@@ -1730,6 +1730,81 @@ class AgentWorkspace:
         return complexity_markers.search(normalized) is None
 
     @staticmethod
+    def _ensure_software_engineer_assignment(
+        plan: dict[str, Any],
+        specialists: list[dict[str, Any]],
+        *,
+        html_artifact: bool = False,
+    ) -> bool:
+        """Guarantee that a software deliverable has an Engineer owner and concrete acceptance criteria."""
+        if not isinstance(plan, dict) or not isinstance(plan.get("assignments"), list):
+            raise AgentWorkspaceError("agent_team_software_plan_invalid", 502)
+        engineer = next(
+            (item for item in specialists if item.get("preset_id") == "engenheiro-software"),
+            None,
+        )
+        if engineer is None:
+            raise AgentWorkspaceError("agent_team_software_engineer_missing", 409)
+        assignments = [
+            item for item in plan["assignments"]
+            if isinstance(item, dict) and isinstance(item.get("agent_id"), str)
+        ]
+        engineer_assignment = next(
+            (item for item in assignments if item.get("agent_id") == engineer["id"]),
+            None,
+        )
+        if engineer_assignment is None:
+            if len(assignments) >= MAX_TEAM_SPECIALISTS:
+                assignments = assignments[:MAX_TEAM_SPECIALISTS - 1]
+            dependencies = [
+                item["agent_id"] for item in assignments
+                if item.get("agent_id") != engineer["id"]
+            ]
+            engineer_assignment = {
+                "agent_id": engineer["id"],
+                "task": "Implemente o entregável solicitado; não encerre na análise ou no plano.",
+                "depends_on": dependencies,
+                "deliverable": "Implementação completa, instruções mínimas de uso e limitações.",
+                "acceptance_criteria": [
+                    "Implementação corresponde ao pedido original",
+                    "Funcionalidades principais estão presentes",
+                    "Limitações e dependências estão declaradas",
+                ],
+            }
+            assignments.append(engineer_assignment)
+        task = str(engineer_assignment.get("task") or "").strip()
+        if html_artifact:
+            required_task = (
+                " IMPLEMENTAÇÃO OBRIGATÓRIA: produza um único documento HTML5 completo em index.html, "
+                "autocontido, responsivo e funcional. Inclua CSS e JavaScript inline quando necessários, "
+                "implemente a interação principal, não entregue somente uma descrição e use placeholders "
+                "explícitos para informações que o usuário não forneceu."
+            )
+            engineer_assignment["deliverable"] = "index.html completo, autocontido e validável."
+            engineer_assignment["acceptance_criteria"] = [
+                "HTML5 completo com doctype, head, body e fechamento",
+                "Interação principal implementada, não apenas descrita",
+                "Layout utilizável em desktop e dispositivos móveis",
+                "Sem preços, marcas ou resultados comerciais inventados",
+            ]
+        else:
+            required_task = (
+                " IMPLEMENTAÇÃO OBRIGATÓRIA: produza código ou artefato de software completo e utilizável, "
+                "com instruções de execução, dependências e limitações; não entregue somente um plano."
+            )
+            engineer_assignment["deliverable"] = "Implementação completa, instruções mínimas de uso e limitações."
+            engineer_assignment["acceptance_criteria"] = [
+                "Implementação corresponde ao pedido original",
+                "Funcionalidades principais estão presentes",
+                "Instruções e dependências estão declaradas",
+                "Limitações conhecidas estão registradas",
+            ]
+        if required_task.strip() not in task:
+            engineer_assignment["task"] = (task + required_task).strip()
+        plan["assignments"] = assignments[:MAX_TEAM_SPECIALISTS]
+        return True
+
+    @staticmethod
     def _is_html_artifact_request(message: str) -> bool:
         lowered = message.casefold()
         return artifact_validator.prefers_single_html_output([
@@ -4883,6 +4958,11 @@ class _TeamOrchestrator:
                 attachment_security_context=attachment_security_context,
                 artifact_intent_message=original_message,
             )
+            if prioritize_software:
+                self._ensure_software_engineer_assignment(
+                    plan, specialists, html_artifact=html_artifact_requested,
+                )
+                planner_metrics["software_implementation_owner"] = "engenheiro-software"
             ensure_not_cancelled()
             selected_shared_model = (
                 planner_metrics.get("selected_model")
