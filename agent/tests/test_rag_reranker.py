@@ -51,6 +51,35 @@ class RagRerankerTests(unittest.TestCase):
         self.assertEqual(mode, "heuristic_fallback")
         self.assertEqual(out[0]["id"], "x")
 
+    def test_partial_cross_encoder_scores_do_not_mix_bm25_and_model_scales(self) -> None:
+        class _Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, _limit):
+                return json.dumps({"results": [{"index": 0, "relevance_score": 0.1}]}).encode("utf-8")
+
+        class _Opener:
+            def open(self, _request, timeout):
+                self.timeout = timeout
+                return _Response()
+
+        reranker = rag_reranker.LocalCrossEncoderReranker(url="http://127.0.0.1:8085/v1/rerank")
+        reranker._opener = _Opener()
+        candidates = [
+            {"id": "scored", "content": "exact match", "score": 20.0},
+            {"id": "unscored-b", "content": "candidate b", "score": 8.0},
+            {"id": "unscored-c", "content": "candidate c", "score": 4.0},
+        ]
+        ranked, mode = reranker.rerank("query", candidates, score_key="score")
+        self.assertEqual(mode, "cross_encoder")
+        self.assertEqual([item["id"] for item in ranked], ["scored", "unscored-b", "unscored-c"])
+        self.assertIsNone(ranked[1]["cross_encoder_score"])
+        self.assertEqual(ranked[2]["pre_rerank_score"], 4.0)
+
     def test_cross_encoder_loopback_reranking_and_pipeline(self) -> None:
         class _FakeRerankHandler(BaseHTTPRequestHandler):
             def log_message(self, format, *args):
