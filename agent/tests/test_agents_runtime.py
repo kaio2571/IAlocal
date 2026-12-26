@@ -1226,7 +1226,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["reviews"][0]["status"], "completed")
             self.assertIn("Síntese consolidada", session["final_output"])
             self.assertEqual(session["parallelism"]["effective"], 1)
-            self.assertEqual(session["parallelism"]["reason"], "single_shared_model_sequential_execution")
+            self.assertEqual(session["parallelism"]["reason"], "ollama_server_parallelism_is_one")
             self.assertEqual(session["shared_model"], "llama3.2:3b")
             self.assertEqual(session["execution_mode"], "sequential")
             self.assertEqual(session["model_execution"]["policy"], "single_shared_model_sequential_roles_v1")
