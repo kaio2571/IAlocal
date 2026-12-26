@@ -557,7 +557,13 @@ class TeamExecutionController:
     ) -> dict[str, Any]:
         if type(think) is not bool or type(create_conversation) is not bool:
             raise ValueError("team_runtime_request_flags_invalid")
-        if not isinstance(attachment_context, str) or len(attachment_context.encode("utf-8")) > 131072:
+        if not isinstance(attachment_context, str):
+            raise ValueError("team_runtime_attachment_context_invalid")
+        try:
+            attachment_context_size = len(attachment_context.encode("utf-8", errors="strict"))
+        except UnicodeEncodeError:
+            raise ValueError("team_runtime_attachment_context_invalid") from None
+        if attachment_context_size > 131072:
             raise ValueError("team_runtime_attachment_context_invalid")
         started_at_epoch = time.time()
         runtime = TeamExecutionRuntime(**self._runtime_dependencies, think_enabled=think)
