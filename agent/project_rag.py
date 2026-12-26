@@ -12,15 +12,15 @@ import os
 import re
 import sqlite3
 import stat
-
-import rag_chunking
-import rag_reranker
-from contextlib import contextmanager
 import threading
 import unicodedata
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+import rag_chunking
+import rag_reranker
 
 
 SCHEMA_VERSION = 2
