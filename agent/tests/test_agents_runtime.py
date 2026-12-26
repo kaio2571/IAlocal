@@ -2275,7 +2275,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(by_id[analyst_id]["error_details"]["blocked_by"], [engineer_id])
             self.assertNotIn("agent_team_dependency_cycle", [item.get("error") for item in session["errors"]])
 
-    def test_team_dispatches_independent_dag_nodes_in_parallel_when_server_and_memory_allow(self):
+    def test_team_dispatches_independent_dag_nodes_in_parallel_and_recovers_transient_failures(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
             workspace.install_predefined_agents()
@@ -2284,7 +2284,12 @@ class AgentWorkspaceTests(unittest.TestCase):
                 for item in workspace.list_agents()["agents"]
             }
             guard = threading.Lock()
-            state = {"active": 0, "max_active": 0}
+            state = {
+                "active": 0,
+                "max_active": 0,
+                "research_attempts": 0,
+                "audit_attempts": 0,
+            }
 
             def fake_generate(_model, messages, **_kwargs):
                 system = messages[0]["content"]
@@ -2313,6 +2318,11 @@ class AgentWorkspaceTests(unittest.TestCase):
                     "Agente",
                 )
                 if "REVISÃO CRUZADA DA EQUIPE" in latest:
+                    with guard:
+                        state["audit_attempts"] += 1
+                        audit_attempt = state["audit_attempts"]
+                    if audit_attempt == 1:
+                        raise TimeoutError("temporary_auditor_timeout")
                     content = json.dumps({
                         "verdict": "approve",
                         "summary": "As duas contribuições atendem aos critérios.",
@@ -2325,8 +2335,15 @@ class AgentWorkspaceTests(unittest.TestCase):
                     with guard:
                         state["active"] += 1
                         state["max_active"] = max(state["max_active"], state["active"])
+                        if identity == "Pesquisador Técnico":
+                            state["research_attempts"] += 1
+                            research_attempt = state["research_attempts"]
+                        else:
+                            research_attempt = 0
                     try:
                         time.sleep(0.12)
+                        if identity == "Pesquisador Técnico" and research_attempt == 1:
+                            raise TimeoutError("temporary_research_timeout")
                         content = "Relatório independente de " + identity + "."
                     finally:
                         with guard:
@@ -2354,13 +2371,25 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["status"], "completed")
             self.assertEqual(session["parallelism"]["effective"], 2)
             self.assertEqual(session["model_execution"]["max_parallel_inferences"], 2)
+            self.assertEqual(session["execution_mode"], "hybrid_dag")
+            self.assertEqual(session["model_execution"]["execution_strategy"], "parallel_ready_waves")
             self.assertEqual(state["max_active"], 2)
+            self.assertEqual(state["research_attempts"], 2)
+            self.assertEqual(state["audit_attempts"], 2)
             first_wave = next(
                 item for item in session["messages"]
                 if item.get("stage") == "execution_wave_started"
             )
             self.assertEqual(first_wave["concurrency"], 2)
             self.assertEqual(len(first_wave["to_agent_ids"]), 2)
+            self.assertTrue(any(item.get("stage") == "specialist_retry" for item in session["messages"]))
+            self.assertTrue(any(item.get("stage") == "peer_review_retry" for item in session["messages"]))
+            recovered_phases = {item["phase"] for item in session["recovered_errors"]}
+            self.assertEqual(recovered_phases, {"specialist_execution", "peer_review"})
+            researcher = next(
+                item for item in session["participants"] if item["name"] == "Pesquisador Técnico"
+            )
+            self.assertEqual(researcher["metrics"]["team_recovery_attempts"], 1)
             self.assertEqual(
                 [item["name"] for item in session["participants"]],
                 ["Pesquisador Técnico", "Analista de Hardware e Recursos"],
