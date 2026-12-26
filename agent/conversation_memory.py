@@ -40,34 +40,34 @@ DEFAULT_EMBEDDING_MODEL = attachment_semantic.DEFAULT_EMBEDDING_MODEL
 DEFAULT_CONVERSATION_CALIBRATION_FILENAME = "conversation-relevance-calibration.json"
 
 _CHITCHAT_ABSTAIN_RE = re.compile(
-    r"^\\s*(?:oi|ol[aá]|hey|hi|hello|bom dia|boa tarde|boa noite|tudo bem|ok|okay|certo|beleza|valeu|obrigad[oa]|thanks|thank you|sim|n[aã]o|yes|no|blz|tmj)[!?.\\s]*$",
+    r"^\s*(?:oi|ol[aá]|hey|hi|hello|bom dia|boa tarde|boa noite|tudo bem|ok|okay|certo|beleza|valeu|obrigad[oa]|thanks|thank you|sim|n[aã]o|yes|no|blz|tmj)[!?.\s]*$",
     re.IGNORECASE,
 )
 _MULTILINGUAL_MEMORY_REFERENCE_RE = re.compile(
-    r"\\b(?:remember|recall|earlier|previously|last time|before this|"
+    r"\b(?:remember|recall|earlier|previously|last time|before this|"
     r"what did we|which (?:model|version|config|setting|parameter) did we|"
     r"we decided|we chose|we configured|we agreed|"
     r"previous conversation|other conversation|past conversation|"
-    r"recuerdas|anteriormente|que decidimos|en la conversaci[oó]n anterior)\\b",
+    r"recuerdas|anteriormente|que decidimos|en la conversaci[oó]n anterior)\b",
     re.IGNORECASE,
 )
 _PERSONAL_PROJECT_REFERENCE_RE = re.compile(
-    r"\\b(?:"
-    r"(?:meu|minha|nosso|nossa)\\s+(?:projeto|c[oó]digo|arquitetura|configura[cç][aã]o|m[aá]quina|servidor|setup|modelo|pipeline|reposit[oó]rio|banco)|"
-    r"(?:my|our)\\s+(?:project|codebase|architecture|config|configuration|setup|machine|server|repo|repository|pipeline|database)|"
-    r"(?:aquele|aquela|o|a)\\s+(?:bug|erro|arquivo|patch|branch|commit)\\s+que|"
-    r"(?:that|the)\\s+(?:bug|error|file|patch|branch|commit)\\s+(?:we|i)"
-    r")\\b",
+    r"\b(?:"
+    r"(?:meu|minha|nosso|nossa)\s+(?:projeto|c[oó]digo|arquitetura|configura[cç][aã]o|m[aá]quina|servidor|setup|modelo|pipeline|reposit[oó]rio|banco)|"
+    r"(?:my|our)\s+(?:project|codebase|architecture|config|configuration|setup|machine|server|repo|repository|pipeline|database)|"
+    r"(?:aquele|aquela|o|a)\s+(?:bug|erro|arquivo|patch|branch|commit)\s+que|"
+    r"(?:that|the)\s+(?:bug|error|file|patch|branch|commit)\s+(?:we|i)"
+    r")\b",
     re.IGNORECASE,
 )
 _MULTILINGUAL_FOLLOWUP_RE = re.compile(
-    r"^\\s*(?:and what about|what about|what changed|how did (?:it|that)|and the (?:value|version|config))\\b",
+    r"^\s*(?:and what about|what about|what changed|how did (?:it|that)|and the (?:value|version|config))\b",
     re.IGNORECASE,
 )
 _CROSS_CONVERSATION_REFERENCE_RE = re.compile(
-    r"\\b(?:em outra conversa|na conversa anterior|conversa passada|outra conversa|"
+    r"\b(?:em outra conversa|na conversa anterior|conversa passada|outra conversa|"
     r"previous conversation|other conversation|past conversation|another chat|earlier chat|"
-    r"en otra conversaci[oó]n|conversaci[oó]n anterior)\\b",
+    r"en otra conversaci[oó]n|conversaci[oó]n anterior)\b",
     re.IGNORECASE,
 )
 
