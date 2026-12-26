@@ -4783,18 +4783,30 @@ class _TeamOrchestrator:
                         return profile["id"], result, "", {}
                     except Exception as exc:
                         if attempt == 0 and attempts > 1 and self._is_retryable_team_inference_error(exc):
-                            persist_progress(lambda: session["messages"].append({
-                                "stage": "specialist_retry",
-                                "from_agent_id": profile["id"],
-                                "from_agent": profile["name"],
-                                "to_agent_ids": [coordinator["id"]],
-                                "content": (
-                                    "Falha transitória detectada. Este papel terá uma única tentativa adicional "
-                                    "com a mesma atribuição e os mesmos critérios."
-                                ),
-                                "retry_attempt": 1,
-                                "created_at": _now(),
-                            }))
+                            retry_error = self._format_exception_diagnostic(exc)
+
+                            def record_specialist_retry() -> None:
+                                session.setdefault("recovered_errors", []).append({
+                                    "agent_id": profile["id"],
+                                    "phase": "specialist_execution",
+                                    "error": retry_error,
+                                    "recovery_attempts": 1,
+                                })
+                                session["messages"].append({
+                                    "stage": "specialist_retry",
+                                    "from_agent_id": profile["id"],
+                                    "from_agent": profile["name"],
+                                    "to_agent_ids": [coordinator["id"]],
+                                    "content": (
+                                        "Falha transitória detectada. Este papel terá uma única tentativa adicional "
+                                        "com a mesma atribuição e os mesmos critérios."
+                                    ),
+                                    "retry_attempt": 1,
+                                    "error_type": type(exc).__name__,
+                                    "created_at": _now(),
+                                })
+
+                            persist_progress(record_specialist_retry)
                             continue
                         diagnostics = getattr(exc, "diagnostics", None)
                         error_details = {
@@ -4906,10 +4918,10 @@ class _TeamOrchestrator:
                         "from_agent": coordinator["name"],
                         "to_agent_ids": batch_ids,
                         "content": (
-                            "Iniciando etapa " + str(execution_wave)
-                            + " de " + str(len(plan["assignments"]))
-                            + ": " + str(len(batch)) + " papel(is) independente(s) "
-                            + ("em paralelo." if len(batch) > 1 else "em execução sequencial.")
+                            "Iniciando onda " + str(execution_wave) + " do DAG: "
+                            + str(len(batch)) + " tarefa(s) prontas de "
+                            + str(len(plan["assignments"])) + " atribuições. "
+                            + ("Execução paralela autorizada." if len(batch) > 1 else "Execução serial.")
                             + " As dependências concluídas foram disponibilizadas."
                         ),
                         "execution_wave": execution_wave,
@@ -5266,19 +5278,30 @@ class _TeamOrchestrator:
                                 audit_attempt == 0
                                 and self._is_retryable_team_inference_error(audit_attempt_error)
                             ):
-                                session["messages"].append({
-                                    "stage": "peer_review_retry",
-                                    "from_agent_id": audit_profile["id"],
-                                    "from_agent": audit_profile["name"],
-                                    "to_agent_ids": [coordinator["id"]],
-                                    "content": (
-                                        "A revisão sofreu uma falha transitória. O Auditor terá uma única "
-                                        "tentativa adicional com o mesmo pacote de evidências."
-                                    ),
-                                    "retry_attempt": 1,
-                                    "created_at": _now(),
-                                })
-                                persist_progress()
+                                audit_retry_error = self._format_exception_diagnostic(audit_attempt_error)
+
+                                def record_audit_retry() -> None:
+                                    session.setdefault("recovered_errors", []).append({
+                                        "agent_id": audit_profile["id"],
+                                        "phase": "peer_review",
+                                        "error": audit_retry_error,
+                                        "recovery_attempts": 1,
+                                    })
+                                    session["messages"].append({
+                                        "stage": "peer_review_retry",
+                                        "from_agent_id": audit_profile["id"],
+                                        "from_agent": audit_profile["name"],
+                                        "to_agent_ids": [coordinator["id"]],
+                                        "content": (
+                                            "A revisão sofreu uma falha transitória. O Auditor terá uma única "
+                                            "tentativa adicional com o mesmo pacote de evidências."
+                                        ),
+                                        "retry_attempt": 1,
+                                        "error_type": type(audit_attempt_error).__name__,
+                                        "created_at": _now(),
+                                    })
+
+                                persist_progress(record_audit_retry)
                                 continue
                             raise
                         ensure_not_cancelled()
