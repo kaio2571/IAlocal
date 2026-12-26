@@ -164,7 +164,10 @@
     const renderer = window.IAlocalLucideSvg;
     if (typeof renderer === "function") {
       const markup = renderer(name, "agents-team-icon");
-      if (markup) return markup;
+      if (markup) {
+        // Keep the same wrapper > SVG DOM used by static [data-lucide] controls.
+        return '<span data-lucide="' + name + '" aria-hidden="true">' + markup + '</span>';
+      }
     }
     return '<span data-lucide="' + name + '" aria-hidden="true"></span>';
   }
