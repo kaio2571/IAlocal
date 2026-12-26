@@ -2008,7 +2008,7 @@ class AgentWorkspace:
                 for item in safe_artifacts
             ]
             sections = [
-                "SÍNTESE FINAL · MAP-REDUCE",
+                "SÍNTESE FINAL DA EQUIPE · MAP-REDUCE",
                 "PEDIDO ORIGINAL (excerto; solicitação integral preservada no registro da sessão):\n"
                 + cls._compact_team_context_excerpt(user_message, request_limit),
                 "RASTREABILIDADE DO PEDIDO:\n" + json.dumps({
@@ -6092,7 +6092,8 @@ class _TeamOrchestrator:
                             cancel_event=cancel_event,
                         )
                         ensure_not_cancelled()
-                        session["synthesis_retry"] = "reduced_context_packet_and_output_budget"
+                        session["synthesis_retry"] = "reduced_output_budget"
+                        session["synthesis_retry_details"] = "reduced_context_packet_and_output_budget"
                         session["synthesis_retry_reason"] = type(exc).__name__
                         session["recovered_errors"].append(synthesis_error_record)
                         session["errors"].remove(synthesis_error_record)
