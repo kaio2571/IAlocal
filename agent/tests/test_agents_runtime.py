@@ -638,21 +638,44 @@ class AgentWorkspaceTests(unittest.TestCase):
                     }
                 raise AssertionError("Unexpected team role/call: " + identity + " / " + latest[:100])
 
-            result = workspace.run_team(
-                message,
-                available_models=[{
-                    "name": "qwen3.5:4b",
-                    "ready": True,
-                    "size_bytes": 3_100_000_000,
-                    "backend": "ollama",
-                }],
-                generate=fake_generate,
-                resource_snapshot={
-                    "cpu": {"logical_threads": 12},
-                    "memory": {"available_bytes": 15 * 1024**3},
-                    "gpus": [],
-                },
-            )
+            try:
+                result = workspace.run_team(
+                    message,
+                    available_models=[{
+                        "name": "qwen3.5:4b",
+                        "ready": True,
+                        "size_bytes": 3_100_000_000,
+                        "backend": "ollama",
+                    }],
+                    generate=fake_generate,
+                    resource_snapshot={
+                        "cpu": {"logical_threads": 12},
+                        "memory": {"available_bytes": 15 * 1024**3},
+                        "gpus": [],
+                    },
+                )
+            except agents_runtime.AgentWorkspaceError as exc:
+                session_id = (exc.diagnostics or {}).get("session_id")
+                saved_session = (
+                    workspace.get_team_session(session_id)["session"]
+                    if isinstance(session_id, str) else {}
+                )
+                debug = {
+                    "error": exc.code,
+                    "diagnostics": exc.diagnostics,
+                    "errors": saved_session.get("errors", []),
+                    "participants": [
+                        {
+                            "name": item.get("name"),
+                            "status": item.get("status"),
+                            "error": item.get("error"),
+                            "error_details": item.get("error_details"),
+                        }
+                        for item in saved_session.get("participants", [])
+                    ],
+                    "run_roles": selected_roles,
+                }
+                raise AssertionError(json.dumps(debug, ensure_ascii=False)) from exc
             session = result["session"]
             self.assertTrue(result["success"])
             self.assertEqual(session["plan_source"], "policy_direct_engineer")
