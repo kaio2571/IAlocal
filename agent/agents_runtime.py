@@ -1917,27 +1917,6 @@ class AgentWorkspace:
         safe_failures = [item for item in failed_reports if isinstance(item, dict)][:MAX_TEAM_SPECIALISTS]
         safe_artifacts = [item for item in (artifacts or []) if isinstance(item, dict)][:4]
         audit_payload = cls._parse_team_audit_output(audit_text)
-        if audit_payload is not None:
-            audit_summary: Any = {
-                "verdict": audit_payload.get("verdict"),
-                "summary": str(audit_payload.get("summary") or "")[:700],
-                "findings": [
-                    {
-                        "severity": item.get("severity"),
-                        "title": str(item.get("title") or "")[:120],
-                        "evidence": str(item.get("evidence") or "")[:180],
-                        "recommendation": str(item.get("recommendation") or "")[:180],
-                    }
-                    for item in audit_payload.get("findings", [])[:4]
-                    if isinstance(item, dict)
-                ],
-                "must_fix": [str(item)[:180] for item in audit_payload.get("must_fix", [])[:4]],
-            }
-        else:
-            audit_summary = {
-                "verdict": "unverified",
-                "summary": str(audit_text or "Auditoria não disponível.")[:500],
-            }
 
         original_hash = hashlib.sha256(user_message.encode("utf-8", errors="strict")).hexdigest()
         objective = str(safe_plan.get("objective") or "")
@@ -1951,6 +1930,36 @@ class AgentWorkspace:
 
         # Reduce optional excerpts progressively. Provenance IDs and the original-request hash remain.
         for scale in (1.0, 0.8, 0.65, 0.5, 0.35, 0.22, 0.12, 0.08):
+            if audit_payload is not None:
+                audit_summary: Any = {
+                    "verdict": audit_payload.get("verdict"),
+                    "summary": cls._compact_team_context_excerpt(
+                        audit_payload.get("summary"), max(60, int(700 * scale))
+                    ),
+                    "findings": [
+                        {
+                            "severity": item.get("severity"),
+                            "title": cls._compact_team_context_excerpt(item.get("title"), max(48, int(120 * scale))),
+                            "evidence": cls._compact_team_context_excerpt(item.get("evidence"), max(60, int(180 * scale))),
+                            "recommendation": cls._compact_team_context_excerpt(
+                                item.get("recommendation"), max(60, int(180 * scale))
+                            ),
+                        }
+                        for item in audit_payload.get("findings", [])[:max(1, int(4 * scale))]
+                        if isinstance(item, dict)
+                    ],
+                    "must_fix": [
+                        cls._compact_team_context_excerpt(item, max(60, int(180 * scale)))
+                        for item in audit_payload.get("must_fix", [])[:max(1, int(4 * scale))]
+                    ],
+                }
+            else:
+                audit_summary = {
+                    "verdict": "unverified",
+                    "summary": cls._compact_team_context_excerpt(
+                        audit_text or "Auditoria não disponível.", max(60, int(500 * scale))
+                    ),
+                }
             request_limit = max(180, int(1_400 * scale))
             report_limit = max(100, int(1_000 * scale))
             task_limit = max(80, int(240 * scale))
@@ -5369,7 +5378,7 @@ class _TeamOrchestrator:
                         int(audit_profile.get("context_tokens", 8192)),
                     )
                     audit_output = min(
-                        1024,
+                        1024 if audit_has_artifacts else 512,
                         max(512, int(audit_profile.get("output_tokens", 1024))),
                         maximum_context // 2,
                     )
@@ -5455,7 +5464,7 @@ class _TeamOrchestrator:
                                 model_override=selected_shared_model,
                                 model_override_execution_mode=selected_shared_execution_mode,
                                 context_tokens_override=8192,
-                                output_tokens_override=1024,
+                                output_tokens_override=1024 if audit_has_artifacts else 512,
                                 include_memory_context=False,
                                 system_context=current_contract,
                                 context_window_resolver=context_window_resolver,
@@ -5983,7 +5992,7 @@ class _TeamOrchestrator:
                             failed_reports=failed_reports,
                             audit_text=audit_text,
                             artifacts=session.get("artifacts", []),
-                            maximum_chars=1_200,
+                            maximum_chars=2_200,
                         )
                         compact_retry_context = (
                             "Produza a resposta final ao usuário em até 100 palavras. "
