@@ -103,7 +103,7 @@ assert.match(execution, /unloaded_verified/);
 assert.match(execution, /memory\.current/);
 assert.match(execution, /host_resident_model_bytes/);
 assert.match(execution, /measurements_are_not_additive/);
-assert.match(resourceRuntime, /dockOverlapsComposer\|\|expandedSideDockNeedsLane\|\|\(!sidePlacement&&composerInView\)/);
+assert.match(resourceRuntime, /dockOverlapsComposer\|\|expandedSideDockNeedsLane\|\|dockNearComposer\|\|\(!sidePlacement&&composerVisible\)/);
 
 assert.match(styles, /\.agents-composer-tools/);
 assert.match(styles, /\.agents-think-panel/);
