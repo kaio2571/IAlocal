@@ -115,6 +115,40 @@ class AgentWorkspaceTests(unittest.TestCase):
                 systemd_state / "agent-workspaces" / identity,
             )
 
+    def test_systemd_state_directory_is_first_read_only_workspace_fallback(self):
+        import errno
+        with tempfile.TemporaryDirectory() as temporary:
+            primary = Path(temporary) / "configured-ai"
+            state_directory = Path(temporary) / "systemd-state"
+            with patch.dict(
+                agents_runtime.os.environ,
+                {
+                    "IALOCAL_AGENT_STATE_ROOT": "",
+                    "STATE_DIRECTORY": str(state_directory),
+                    "XDG_STATE_HOME": str(Path(temporary) / "xdg-state"),
+                },
+            ):
+                workspace = agents_runtime.AgentWorkspace(primary)
+                primary_agents = primary / "Agents"
+                original_ensure = workspace._ensure_directory
+
+                def read_only_primary(path, *, create):
+                    try:
+                        Path(path).relative_to(primary_agents)
+                    except ValueError:
+                        return original_ensure(path, create=create)
+                    raise OSError(errno.EROFS, "Read-only file system")
+
+                with patch.object(workspace, "_ensure_directory", side_effect=read_only_primary):
+                    created = workspace.create_agent(self._profile("Systemd Fallback Agent"))
+
+                self.assertTrue(workspace.storage_status()["fallback_active"])
+                self.assertEqual(workspace._fallback_root.parent, state_directory / "agent-workspaces")
+                self.assertTrue((workspace.registry_dir / (created["agent"]["id"] + ".json")).is_file())
+                restarted = agents_runtime.AgentWorkspace(primary)
+                self.assertTrue(restarted.storage_status()["fallback_active"])
+                self.assertEqual(restarted.list_agents()["count"], 1)
+
     def test_read_only_primary_automatically_uses_private_persistent_fallback(self):
         import errno
         with tempfile.TemporaryDirectory() as temporary:
