@@ -7,7 +7,9 @@ stored separately: requesting offload is not evidence that VRAM was used.
 """
 from __future__ import annotations
 
+import datetime as dt
 import threading
+import time
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Callable
@@ -58,18 +60,57 @@ def _process_memory(proc_root: Path, pid: int | None) -> dict[str, Any]:
     }
 
 
+def _read_cgroup_memory(proc: Path, cgroup_root: Path, pid: int) -> dict[str, Any]:
+    """Read cgroup v2 memory for the actual Ollama server service scope."""
+    try:
+        records = (proc / str(pid) / "cgroup").read_text(encoding="ascii").splitlines()
+    except (OSError, UnicodeError):
+        return {"available": False, "reason": "cgroup_path_unavailable"}
+    relative = next((line.split("::", 1)[1] for line in records if "::" in line), None)
+    if not isinstance(relative, str) or not relative.startswith("/"):
+        return {"available": False, "reason": "cgroup_v2_unavailable"}
+    root = cgroup_root.resolve()
+    candidate = (root / relative.lstrip("/")).resolve()
+    if not candidate.is_relative_to(root):
+        return {"available": False, "reason": "cgroup_path_outside_root"}
+    values: dict[str, int] = {}
+    for filename, key in (("memory.current", "current_bytes"), ("memory.peak", "peak_bytes")):
+        try:
+            raw = (candidate / filename).read_text(encoding="ascii").strip()
+            if raw.isdigit():
+                values[key] = int(raw)
+        except (OSError, UnicodeError):
+            pass
+    stat_values: dict[str, int] = {}
+    try:
+        for line in (candidate / "memory.stat").read_text(encoding="ascii").splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1].isdigit() and parts[0] in {"anon", "file", "kernel"}:
+                stat_values[parts[0]] = int(parts[1])
+    except (OSError, UnicodeError):
+        pass
+    if not values:
+        return {"available": False, "reason": "cgroup_memory_files_unavailable", "scope": relative}
+    return {
+        "available": True, "scope": relative, **values,
+        "anon_bytes": stat_values.get("anon"), "file_bytes": stat_values.get("file"),
+        "kernel_bytes": stat_values.get("kernel"), "source": "cgroup-v2-memory",
+    }
+
+
 def read_system_memory_snapshot(
     *,
     server_environment_reader: Callable[[], dict[str, Any]] | None = None,
     ps_reader: Callable[[], dict[str, Any] | None] | None = None,
     proc_root: str | Path = "/proc",
     meminfo_path: str | Path = "/proc/meminfo",
+    cgroup_root: str | Path = "/sys/fs/cgroup",
 ) -> dict[str, Any]:
-    """Read MemAvailable, Ollama server RSS and host-resident model bytes.
+    """Read host RAM, Ollama RSS/cgroup use and /api/ps model host residency.
 
-    /api/ps size-size_vram is reported separately from process RSS. It estimates
-    the model allocation kept in host memory; it is not mislabeled as total
-    machine RAM usage. MemAvailable may include reclaimable page cache.
+    MemAvailable includes reclaimable page cache. Model bytes kept on the host,
+    runner RSS and service cgroup usage are separate metrics and must not be
+    added together as if they were disjoint allocations.
     """
     proc = Path(proc_root)
     meminfo: dict[str, int] = {}
@@ -93,6 +134,37 @@ def read_system_memory_snapshot(
                 server_pid = candidate
         except Exception:
             server_pid = None
+    server_process = (
+        _process_memory(proc, server_pid) if server_pid else
+        {"available": False, "reason": "server_pid_unavailable"}
+    )
+    server_cgroup = (
+        _read_cgroup_memory(proc, Path(cgroup_root), server_pid) if server_pid else
+        {"available": False, "reason": "server_pid_unavailable"}
+    )
+
+    runners: list[dict[str, Any]] = []
+    try:
+        process_dirs = [entry for entry in proc.iterdir() if entry.name.isdigit()]
+    except OSError:
+        process_dirs = []
+    for entry in process_dirs:
+        try:
+            command = (entry / "cmdline").read_bytes()
+            executable = str((entry / "exe").resolve())
+        except OSError:
+            continue
+        if b"runner" not in command or not (
+            b"ollama" in command.lower() or "ollama" in executable.lower()
+        ):
+            continue
+        try:
+            pid = int(entry.name)
+        except ValueError:
+            continue
+        observed = _process_memory(proc, pid)
+        if observed.get("available"):
+            runners.append(observed)
 
     ps_payload = _safe_snapshot(ps_reader)
     models = ps_payload.get("models") if isinstance(ps_payload, dict) else None
@@ -116,38 +188,39 @@ def read_system_memory_snapshot(
                 })
                 continue
             model_memory.append({
-                "model": name,
-                "available": True,
-                "model_size_bytes": size,
-                "vram_bytes": vram,
-                "host_resident_model_bytes": size - vram,
+                "model": name, "available": True, "model_size_bytes": size,
+                "vram_bytes": vram, "host_resident_model_bytes": size - vram,
                 "context_length": item.get("context_length")
                 if isinstance(item.get("context_length"), int) else None,
-                "processor": str(item.get("details", {}).get("format") or "")
-                if isinstance(item.get("details"), dict) else "",
             })
-
-    available_model_memory = [item for item in model_memory if item.get("available") is True]
+    available_models = [item for item in model_memory if item.get("available") is True]
     return {
         "system_ram": {
             "total_bytes": meminfo.get("MemTotal"),
             "available_bytes": meminfo.get("MemAvailable"),
             "reclaimable_bytes": meminfo.get("SReclaimable"),
         },
-        "ollama_server_process": _process_memory(proc, server_pid),
+        "ollama_server_process": server_process,
+        "ollama_server_cgroup": server_cgroup,
+        "ollama_runner_processes": {
+            "count": len(runners),
+            "rss_total_bytes": sum(int(item.get("rss_bytes") or 0) for item in runners),
+            "processes": runners[:12], "source": "procfs_vm_rss",
+        },
         "ollama_models": {
             "available": isinstance(models, list),
             "count": len(models) if isinstance(models, list) else None,
             "host_resident_model_bytes": sum(
-                int(item["host_resident_model_bytes"]) for item in available_model_memory
-            ) if available_model_memory else None,
-            "models": model_memory[:12],
-            "source": "ollama_api_ps",
+                int(item["host_resident_model_bytes"]) for item in available_models
+            ) if available_models else None,
+            "models": model_memory[:12], "source": "ollama_api_ps",
         },
         "memory_semantics": {
             "system_ram_available": "MemAvailable; includes reclaimable cache",
             "host_resident_model_bytes": "Ollama size minus size_vram for each resident model",
-            "server_rss": "VmRSS of the ollama serve process, not model runner RSS",
+            "runner_rss": "VmRSS for Ollama runner processes",
+            "server_cgroup": "memory.current and memory.stat for the Ollama service cgroup",
+            "measurements_are_not_additive": True,
         },
     }
 
@@ -345,3 +418,132 @@ class TeamExecutionRuntime:
         with self._lock:
             self._close_report = report
         return report
+
+
+class TeamExecutionController:
+    """Own the complete resource lifecycle around AgentWorkspace.run_team()."""
+
+    def __init__(
+        self,
+        *,
+        generate: Callable[..., dict[str, Any]],
+        gpu_snapshot_reader: Callable[[], dict[str, Any]],
+        gpu_options_reader: Callable[[dict[str, Any]], dict[str, Any]],
+        ps_reader: Callable[[], dict[str, Any] | None],
+        placement_reader: Callable[[Any, str], dict[str, Any]],
+        memory_snapshot_reader: Callable[[], dict[str, Any]],
+        unload_model: Callable[[str], None],
+        exclusive_lease: Callable[..., Any] | None = None,
+    ) -> None:
+        self._runtime_dependencies = {
+            "generate": generate,
+            "gpu_snapshot_reader": gpu_snapshot_reader,
+            "gpu_options_reader": gpu_options_reader,
+            "ps_reader": ps_reader,
+            "placement_reader": placement_reader,
+            "memory_snapshot_reader": memory_snapshot_reader,
+            "unload_model": unload_model,
+            "exclusive_lease": exclusive_lease,
+        }
+
+    @staticmethod
+    def _timestamp_epoch(value: Any) -> float | None:
+        if not isinstance(value, str) or not value:
+            return None
+        try:
+            parsed = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=dt.timezone.utc)
+            return parsed.timestamp()
+        except (ValueError, OverflowError):
+            return None
+
+    @classmethod
+    def _persist_failure_report(
+        cls,
+        workspace: Any,
+        report: dict[str, Any],
+        *,
+        message: str,
+        requested_conversation_id: str | None,
+        started_at_epoch: float,
+    ) -> bool:
+        """Persist cleanup telemetry for failed/cancelled runs without masking errors."""
+        try:
+            listing = workspace.list_team_sessions(limit=50)
+            summaries = listing.get("sessions") if isinstance(listing, dict) else None
+            if not isinstance(summaries, list):
+                return False
+            matches: list[tuple[float, str]] = []
+            for item in summaries:
+                if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+                    continue
+                if requested_conversation_id and item.get("conversation_id") != requested_conversation_id:
+                    continue
+                preview = str(item.get("message") or "")
+                if not preview or not (message.startswith(preview) or preview.startswith(message[:280])):
+                    continue
+                created = cls._timestamp_epoch(item.get("created_at"))
+                if created is not None and created < started_at_epoch - 5:
+                    continue
+                matches.append((created or 0.0, item["id"]))
+            if not matches:
+                return False
+            _created, session_id = max(matches)
+            workspace.record_team_resource_lifecycle(session_id, report)
+            return True
+        except Exception:
+            return False
+
+    def run(
+        self,
+        *,
+        workspace: Any,
+        message: str,
+        available_models: list[dict[str, Any]],
+        tool_handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] | None = None,
+        resource_snapshot: dict[str, Any] | None = None,
+        resource_snapshot_provider: Callable[[], dict[str, Any]] | None = None,
+        max_parallel: Any = "auto",
+        conversation_id: str | None = None,
+        context_window_resolver: Callable[[str], int] | None = None,
+        requested_model: str = "auto",
+    ) -> dict[str, Any]:
+        started_at_epoch = time.time()
+        runtime = TeamExecutionRuntime(**self._runtime_dependencies)
+        try:
+            result = workspace.run_team(
+                message,
+                available_models=available_models,
+                generate=runtime.generate,
+                tool_handlers=tool_handlers,
+                resource_snapshot=resource_snapshot,
+                resource_snapshot_provider=resource_snapshot_provider,
+                max_parallel=max_parallel,
+                conversation_id=conversation_id,
+                context_window_resolver=context_window_resolver,
+                requested_model=requested_model,
+            )
+        except Exception:
+            report = runtime.close()
+            self._persist_failure_report(
+                workspace,
+                report,
+                message=message,
+                requested_conversation_id=conversation_id,
+                started_at_epoch=started_at_epoch,
+            )
+            raise
+
+        report = runtime.close()
+        session = result.get("session") if isinstance(result, dict) else None
+        if not isinstance(session, dict) or not isinstance(session.get("id"), str):
+            raise TeamExecutionRuntimeError("team_runtime_session_result_missing")
+        session["resource_lifecycle"] = report
+        try:
+            persisted = workspace.record_team_resource_lifecycle(session["id"], report)
+            if isinstance(persisted, dict) and isinstance(persisted.get("session"), dict):
+                result["session"] = persisted["session"]
+        except Exception as exc:
+            session["resource_lifecycle_persistence_error"] = type(exc).__name__
+        return result
