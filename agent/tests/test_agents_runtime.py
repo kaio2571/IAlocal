@@ -482,6 +482,42 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(len(session["artifacts"]), 1)
             self.assertIn("addEventListener", session["artifacts"][0]["content"])
 
+    def test_software_plan_repair_adds_engineer_when_coordinator_omits_implementation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            specialists = [
+                item for item in workspace.list_agents()["agents"]
+                if item.get("preset_id") not in {"coordenador", "auditor-qualidade-seguranca"}
+            ]
+            researcher = next(item for item in specialists if item["preset_id"] == "pesquisador-tecnico")
+            engineer = next(item for item in specialists if item["preset_id"] == "engenheiro-software")
+            plan = {
+                "objective": "Criar uma pequena ferramenta web.",
+                "assignments": [{
+                    "agent_id": researcher["id"],
+                    "task": "Mapear os requisitos mínimos.",
+                    "depends_on": [],
+                    "deliverable": "Requisitos",
+                    "acceptance_criteria": ["Requisitos registrados"],
+                }],
+            }
+            repaired = agents_runtime.AgentWorkspace._ensure_software_engineer_assignment(
+                plan, specialists, html_artifact=True
+            )
+            self.assertTrue(repaired)
+            engineer_tasks = [
+                item for item in plan["assignments"] if item["agent_id"] == engineer["id"]
+            ]
+            self.assertEqual(len(engineer_tasks), 1)
+            self.assertEqual(engineer_tasks[0]["depends_on"], [researcher["id"]])
+            self.assertEqual(engineer_tasks[0]["deliverable"], "index.html completo, autocontido e validável.")
+            self.assertTrue(any(
+                "IMPLEMENTAÇÃO OBRIGATÓRIA" in criterion
+                for criterion in [engineer_tasks[0]["task"]]
+            ))
+            self.assertLessEqual(len(plan["assignments"]), agents_runtime.MAX_TEAM_SPECIALISTS)
+
     def test_calculator_request_routes_to_engineer_and_auditor_reads_the_saved_artifact(self):
         message = "me gere uma calculadora"
         self.assertTrue(artifact_validator.prefers_single_html_output([
