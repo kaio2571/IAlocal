@@ -30,8 +30,8 @@ for (const id of [
   assert.ok(page.includes('id="' + id + '"'), "Agents v2 must preserve controller target #" + id);
 }
 
-assert.match(page, /agents-workspace-v2\.3\.0/);
-assert.match(page, /agents-runtime\.js\?v=agents-workspace-v2\.3\.0/);
+assert.match(page, /agents-workspace-v2\.4\.0/);
+assert.match(page, /agents-runtime\.js\?v=agents-workspace-v2\.4\.0/);
 for (const mode of ["off", "normal", "deep", "extended"]) {
   assert.ok(page.includes('data-think-mode="' + mode + '"'), "Agents must expose Think mode " + mode);
 }
