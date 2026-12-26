@@ -21,13 +21,20 @@ for (const id of [
   "agentTeamHistorySearch", "agentTeamHistoryBack", "agentTeamHistoryLoadMore",
   "agentTeamConversationHistory", "agentTeamLiveProgress", "agentTeamProgress",
   "agentTeamProgressList", "agentTeamDetailsDialog", "agentTeamTimeline",
-  "agentTeamArtifacts", "agentTeamResourceSummary"
+  "agentTeamArtifacts", "agentTeamResourceSummary", "agentTeamTokenRate",
+  "agentTeamThinkToggle", "agentTeamThinkPanel", "agentTeamThinkModeLabel",
+  "agentTeamAttachmentButton", "agentTeamAttachmentInput", "agentTeamAttachmentList",
+  "agentTeamUserAttachments"
 ]) {
   if (id === "agentTeamResourceSummary") continue; // Resource cards are created from the session report.
   assert.ok(page.includes('id="' + id + '"'), "Agents v2 must preserve controller target #" + id);
 }
 
-assert.match(page, /agents-workspace-v2\.0\.0/);
+assert.match(page, /agents-workspace-v2\.1\.0/);
+for (const mode of ["off", "normal", "deep", "extended"]) {
+  assert.ok(page.includes('data-think-mode="' + mode + '"'), "Agents must expose Think mode " + mode);
+}
+assert.ok(page.includes('accept=".txt,.md,.csv,.json,.docx,.xlsx,.pptx,.pdf'));
 assert.match(page, /class="chat-workbench agents-chat-workbench"/);
 assert.match(page, /class="chat-main-column agents-main-column agents-workspace-main"/);
 assert.match(page, /class="agents-monitor-panel chat-runtime-dock agents-team-monitor-dock agents-team-progress agents-team-progress-rail" aria-label="Monitor da equipe" hidden/);
@@ -35,14 +42,24 @@ assert.ok(page.includes('class="agents-model-control agents-team-model-picker"')
 assert.ok(page.includes('class="agents-history-view agents-team-history-view panel chat-history-view"'));
 assert.ok(page.includes('class="agents-load-more agents-team-history-load-more"'));
 
-assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.89"/);
+assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.90"/);
+assert.match(runtime, /async function loadThinkPreferences\(\)/);
+assert.match(runtime, /async function selectThinkMode\(mode\)/);
+assert.match(runtime, /async function uploadTeamAttachment\(file, conversationId\)/);
+assert.match(runtime, /X-IAlocal-Chunk-SHA256/);
+assert.match(runtime, /function teamSessionThroughput\(session\)/);
+assert.match(runtime, /observed_output_tokens_per_second/);
+assert.match(runtime, /new_conversation: state\.currentConversationIsNew/);
+assert.match(runtime, /think: state\.thinkEnabled/);
 assert.match(runtime, /function renderTeamLiveProgress\(session\)/);
 assert.match(runtime, /function cancelTeamRun\(\)/);
 assert.match(runtime, /async function sendTeamCancellation\(sessionId\)/);
 assert.match(runtime, /function setHistoryView\(open\)/);
 assert.match(runtime, /function setHistoryNotice\(message, kind = "info"\)/);
 assert.match(runtime, /TEAM_MODEL_STORAGE_KEY/);
-assert.match(runtime, /const requestBody = \{ message, model: selectedModel \};/);
+assert.match(runtime, /const requestBody = \{\s*message,\s*model: selectedModel,\s*conversation_id: conversationId,\s*new_conversation: state\.currentConversationIsNew,\s*think: state\.thinkEnabled\s*\};/);
+assert.match(runtime, /requestBody\.attachments = uploadedReferences\.map\(item => item\.id\)/);
+assert.match(runtime, /attachment_context_budget_exceeded/);
 assert.match(runtime, /resourceLifecycle = session\.resource_lifecycle/);
 assert.match(runtime, /Ciclo de memória e GPU/);
 assert.match(runtime, /ollama_model_placement/);
@@ -50,11 +67,14 @@ assert.match(runtime, /Descarregado · ausência confirmada em \/api\/ps/);
 assert.match(runtime, /state\.availableTeamModels\.includes\(selectedModel\)/);
 assert.match(runtime, /agent_team_cancelled/);
 
-assert.match(agent, /^VERSION = "0\.31\.89"$/m);
+assert.match(agent, /^VERSION = "0\.31\.90"$/m);
+assert.match(agent, /attachment_processor\.prepare_full_context\(/);
+assert.match(agent, /think=think_enabled/);
+assert.match(agent, /create_conversation=new_conversation/);
 assert.match(agent, /TeamExecutionController/);
 assert.match(agent, /team_controller\.run\(/);
-assert.match(manifest.agent_version, /^0\.31\.89$/);
-assert.match(manifest.manifest_version, /^1\.1\.0$/);
+assert.match(manifest.agent_version, /^0\.31\.90$/);
+assert.match(manifest.manifest_version, /^1\.1\.1$/);
 assert.ok(manifest.agent_python_modules.includes("team_execution_runtime.py"));
 
 assert.match(workspace, /gpu_partial_offload_available/);
@@ -66,6 +86,11 @@ assert.match(workspace, /class _TeamOrchestrator/);
 assert.match(workspace, /return _TeamOrchestrator\(self\)\.run\(/);
 assert.match(execution, /class TeamExecutionRuntime/);
 assert.match(execution, /class TeamExecutionController/);
+assert.match(execution, /think_enabled/);
+assert.match(execution, /attachment_context/);
+assert.match(workspace, /input_attachments/);
+assert.match(workspace, /attachment_context/);
+assert.match(workspace, /create_conversation/);
 assert.match(execution, /keep_alive/);
 assert.match(execution, /unloaded_verified/);
 assert.match(execution, /memory\.current/);
@@ -73,6 +98,9 @@ assert.match(execution, /host_resident_model_bytes/);
 assert.match(execution, /measurements_are_not_additive/);
 assert.match(resourceRuntime, /dockOverlapsComposer\|\|expandedSideDockNeedsLane\|\|\(!sidePlacement&&composerInView\)/);
 
+assert.match(styles, /\.agents-composer-tools/);
+assert.match(styles, /\.agents-think-panel/);
+assert.match(styles, /\.agents-token-rate/);
 assert.match(styles, /grid-template-areas:\s*"conversation monitor"/);
 assert.match(styles, /grid-template-areas:\s*"conversation"\s*"monitor"/);
 assert.match(styles, /grid-template-columns:\s*minmax\(0,1fr\)\s+minmax\(300px,min\(360px,32%\)\)/);
