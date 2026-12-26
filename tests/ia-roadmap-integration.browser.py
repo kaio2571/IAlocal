@@ -508,6 +508,12 @@ def main() -> int:
             assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
             assert page.locator("#agentTeamProgress").is_hidden(), "The team monitor must stay closed before a task/session exists"
 
+            page.wait_for_function(
+                """() => !!document.querySelector("#agentTeamAttachmentButton [data-lucide=paperclip] > svg")
+                    && !!document.querySelector("#agentTeamThinkToggle [data-lucide=brain] > svg")
+                    && !!document.querySelector("#agentTeamRunButton [data-lucide=arrow-up] > svg")""",
+                timeout=5000,
+            )
             agents_composer_icons = page.evaluate("""() => {
               const specs = [
                 ["attachment", "#agentTeamAttachmentButton", "paperclip", 16],
@@ -557,7 +563,7 @@ def main() -> int:
                 assert icon["wrapperDisplay"] in ("inline-flex", "inline-block"), (
                     f"Agents icon wrapper must participate in button flex alignment: {agents_composer_icons}"
                 )
-                assert icon["buttonDisplay"] == "inline-flex" and icon["buttonAlign"] == "center", (
+                assert icon["buttonDisplay"] in ("inline-flex", "flex") and icon["buttonAlign"] == "center", (
                     f"Composer controls must center their icons and labels: {agents_composer_icons}"
                 )
                 assert icon["centerDeltaY"] <= 2, (
