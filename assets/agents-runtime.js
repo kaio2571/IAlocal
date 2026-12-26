@@ -2286,7 +2286,9 @@
     const userPrompt = $("agentTeamUserPrompt");
     const resultTitle = $("agentTeamResultTitle");
     let conversationId = state.currentConversationId || "";
-    if (!conversationId) {
+    // A client-generated ID is required before the first attachment upload.
+    // Text-only first turns let the Agent create its own canonical conversation ID.
+    if (!conversationId && state.stagedAttachments.length) {
       conversationId = createTeamConversationId();
       state.currentConversationId = conversationId;
       state.currentConversationIsNew = true;
@@ -2326,10 +2328,10 @@
       const requestBody = {
         message,
         model: selectedModel,
-        conversation_id: conversationId,
         new_conversation: state.currentConversationIsNew,
         think: state.thinkEnabled
       };
+      if (conversationId) requestBody.conversation_id = conversationId;
       if (uploadedReferences.length) requestBody.attachments = uploadedReferences.map(item => item.id);
       const data = await request("/v1/agents/team/run", {
         method: "POST",
