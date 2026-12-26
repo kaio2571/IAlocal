@@ -10755,9 +10755,12 @@ function setupFloatingResourceMonitor(){
   window.addEventListener("scroll",syncDockPosition,{passive:true,capture:true});
   let workbenchObserver=null;
   if(workbench&&typeof MutationObserver==="function"){
-    workbenchObserver=new MutationObserver(()=>{
-      resolveComposer();
-      syncDockPosition();
+    workbenchObserver=new MutationObserver(records=>{
+      const previousComposer=observedComposer;
+      const currentComposer=resolveComposer();
+      const composerChanged=currentComposer!==previousComposer;
+      const layoutAttributeChanged=records.some(record=>record.type==="attributes");
+      if(composerChanged||layoutAttributeChanged)syncDockPosition();
     });
     workbenchObserver.observe(workbench,{
       attributes:true,
