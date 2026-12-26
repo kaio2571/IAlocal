@@ -356,7 +356,15 @@ class TeamExecutionRuntime:
             generation_metrics = generation_metrics if isinstance(generation_metrics, dict) else {}
             measured_generation = {
                 key: generation_metrics[key]
-                for key in ("eval_count", "eval_duration_ns", "observed_output_tokens_per_second")
+                for key in (
+                    "prompt_eval_count",
+                    "prompt_eval_duration_ns",
+                    "prompt_eval_cached_count",
+                    "observed_prompt_tokens_per_second",
+                    "eval_count",
+                    "eval_duration_ns",
+                    "observed_output_tokens_per_second",
+                )
                 if isinstance(generation_metrics.get(key), (int, float))
                 and not isinstance(generation_metrics.get(key), bool)
                 and generation_metrics.get(key) >= 0
@@ -434,12 +442,32 @@ class TeamExecutionRuntime:
             int(item.get("generation_metrics", {}).get("eval_duration_ns") or 0)
             for item in records if isinstance(item.get("generation_metrics"), dict)
         )
+        total_prompt_tokens = sum(
+            int(item.get("generation_metrics", {}).get("prompt_eval_count") or 0)
+            for item in records if isinstance(item.get("generation_metrics"), dict)
+        )
+        total_prompt_duration_ns = sum(
+            int(item.get("generation_metrics", {}).get("prompt_eval_duration_ns") or 0)
+            for item in records if isinstance(item.get("generation_metrics"), dict)
+        )
+        total_cached_prompt_tokens = sum(
+            int(item.get("generation_metrics", {}).get("prompt_eval_cached_count") or 0)
+            for item in records if isinstance(item.get("generation_metrics"), dict)
+        )
         generation_summary = {
+            "inference_count": len(records),
             "eval_count": total_output_tokens,
             "eval_duration_ns": total_generation_ns,
             "observed_output_tokens_per_second": (
                 round(total_output_tokens / (total_generation_ns / 1_000_000_000), 3)
                 if total_output_tokens > 0 and total_generation_ns > 0 else None
+            ),
+            "prompt_eval_count": total_prompt_tokens,
+            "prompt_eval_duration_ns": total_prompt_duration_ns,
+            "prompt_eval_cached_count": total_cached_prompt_tokens,
+            "observed_prompt_tokens_per_second": (
+                round(total_prompt_tokens / (total_prompt_duration_ns / 1_000_000_000), 3)
+                if total_prompt_tokens > 0 and total_prompt_duration_ns > 0 else None
             ),
         }
         if not model:

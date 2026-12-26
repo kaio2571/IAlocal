@@ -1857,7 +1857,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 next(item for item in session["participants"] if item["name"] == "Engenheiro de Software")["revision_count"],
                 1,
             )
-            self.assertEqual(coordinator_options[0]["num_predict"], 768)
+            self.assertEqual(coordinator_options[0]["num_predict"], 512)
             self.assertEqual(coordinator_options[1]["num_predict"], 512)
             self.assertIn("index.html", session["final_output"])
             self.assertIn("execução funcional no navegador não foi comprovada", session["final_output"])
@@ -2120,7 +2120,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
             )
             session = result["session"]
-            self.assertEqual(synthesis_calls, [768, 512])
+            self.assertEqual(synthesis_calls, [512, 512])
             self.assertEqual(session["status"], "completed")
             self.assertEqual(session["finalization_mode"], "coordinator_model")
             self.assertEqual(session["synthesis_retry"], "reduced_output_budget")
@@ -2183,7 +2183,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 },
             )
             session = result["session"]
-            self.assertEqual(synthesis_calls, [768, 512])
+            self.assertEqual(synthesis_calls, [512, 512])
             self.assertEqual(session["status"], "completed")
             self.assertEqual(session["finalization_mode"], "coordinator_model")
             self.assertEqual(session["synthesis_retry"], "reduced_output_budget")
@@ -2491,7 +2491,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             self.assertTrue(result["success"])
             self.assertEqual(result["session"]["plan_source"], "fallback_specialty_policy")
-            self.assertEqual(len(result["session"]["participants"]), 2)
+            self.assertEqual(len(result["session"]["participants"]), 1)
             selected_roles = {item["role"] for item in result["session"]["participants"]}
             self.assertIn("Pesquisa e análise técnica", selected_roles)
 
@@ -2532,7 +2532,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(result["success"])
             self.assertEqual(session["plan_source"], "fallback_planner_error")
             self.assertEqual(session["planner_metrics"]["planner_error"], "TimeoutError")
-            self.assertEqual(len(session["participants"]), 2)
+            self.assertEqual(len(session["participants"]), 1)
             selected_roles = {item["role"] for item in session["participants"]}
             self.assertIn("Pesquisa e análise técnica", selected_roles)
             self.assertEqual(session["status"], "completed")

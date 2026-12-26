@@ -31,6 +31,10 @@ class TeamExecutionRuntimeTests(unittest.TestCase):
             return {
                 "content": "ok",
                 "metrics": {
+                    "prompt_eval_count": 24,
+                    "prompt_eval_duration_ns": 200_000_000,
+                    "prompt_eval_cached_count": 8,
+                    "observed_prompt_tokens_per_second": 120.0,
                     "eval_count": 4,
                     "eval_duration_ns": 2_000_000_000,
                     "observed_output_tokens_per_second": 2.0,
@@ -95,6 +99,8 @@ class TeamExecutionRuntimeTests(unittest.TestCase):
         self.assertTrue(metrics["gpu_offload_requested"])
         self.assertEqual(metrics["ollama_model_placement"]["gpu_offload_percent"], 58.0)
         self.assertEqual(metrics["keep_alive"], "5m")
+        self.assertEqual(metrics["generation_metrics"]["prompt_eval_count"], 24)
+        self.assertEqual(metrics["generation_metrics"]["observed_prompt_tokens_per_second"], 120.0)
 
     def test_thermal_policy_leaves_placement_automatic_without_cpu_override(self):
         runtime, state = self._runtime(
@@ -121,6 +127,10 @@ class TeamExecutionRuntimeTests(unittest.TestCase):
         self.assertEqual(report["generation_summary"]["eval_count"], 4)
         self.assertEqual(report["generation_summary"]["eval_duration_ns"], 2_000_000_000)
         self.assertEqual(report["generation_summary"]["observed_output_tokens_per_second"], 2.0)
+        self.assertEqual(report["generation_summary"]["prompt_eval_count"], 24)
+        self.assertEqual(report["generation_summary"]["prompt_eval_duration_ns"], 200_000_000)
+        self.assertEqual(report["generation_summary"]["prompt_eval_cached_count"], 8)
+        self.assertEqual(report["generation_summary"]["observed_prompt_tokens_per_second"], 120.0)
         self.assertIn("memory_before_unload", report)
         self.assertIn("memory_after_unload", report)
 
