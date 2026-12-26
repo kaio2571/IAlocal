@@ -246,6 +246,7 @@ class TeamExecutionRuntime:
         unload_model: Callable[[str], None],
         exclusive_lease: Callable[..., Any] | None = None,
         keep_alive: str = "5m",
+        think_enabled: bool = False,
     ) -> None:
         if not callable(generate):
             raise ValueError("team_runtime_generate_invalid")
@@ -257,6 +258,9 @@ class TeamExecutionRuntime:
             raise ValueError("team_runtime_dependency_invalid")
         if keep_alive != "5m":
             raise ValueError("team_runtime_keep_alive_policy_invalid")
+        if type(think_enabled) is not bool:
+            raise ValueError("team_runtime_think_flag_invalid")
+        self._think_enabled = think_enabled
         self._generate = generate
         self._gpu_snapshot_reader = gpu_snapshot_reader
         self._gpu_options_reader = gpu_options_reader
@@ -303,6 +307,8 @@ class TeamExecutionRuntime:
             if isinstance(requested_layers, int) and not isinstance(requested_layers, bool):
                 options["num_gpu"] = requested_layers
         kwargs["options"] = options
+        # Apply the same Think decision to planning, every specialist, audit and synthesis.
+        kwargs["think"] = self._think_enabled
         # Keep one runner available between sequential roles; close() unloads
         # it once after synthesis and verifies that /api/ps no longer lists it.
         kwargs["keep_alive"] = self._keep_alive
@@ -322,6 +328,7 @@ class TeamExecutionRuntime:
                 "status": "completed",
                 "model": model,
                 "keep_alive": self._keep_alive,
+                "think_enabled": self._think_enabled,
                 "request_options": {
                     key: options.get(key)
                     for key in ("num_ctx", "num_predict", "num_gpu", "temperature")
@@ -349,6 +356,7 @@ class TeamExecutionRuntime:
                     "model": model,
                     "error": type(exc).__name__,
                     "keep_alive": self._keep_alive,
+                    "think_enabled": self._think_enabled,
                     "request_options": {
                         key: options.get(key)
                         for key in ("num_ctx", "num_predict", "num_gpu", "temperature")
@@ -514,9 +522,17 @@ class TeamExecutionController:
         conversation_id: str | None = None,
         context_window_resolver: Callable[[str], int] | None = None,
         requested_model: str = "auto",
+        think: bool = False,
+        attachment_context: str = "",
+        input_attachments: list[dict[str, Any]] | None = None,
+        create_conversation: bool = False,
     ) -> dict[str, Any]:
+        if type(think) is not bool or type(create_conversation) is not bool:
+            raise ValueError("team_runtime_request_flags_invalid")
+        if not isinstance(attachment_context, str) or len(attachment_context.encode("utf-8")) > 131072:
+            raise ValueError("team_runtime_attachment_context_invalid")
         started_at_epoch = time.time()
-        runtime = TeamExecutionRuntime(**self._runtime_dependencies)
+        runtime = TeamExecutionRuntime(**self._runtime_dependencies, think_enabled=think)
         try:
             result = workspace.run_team(
                 message,
@@ -529,6 +545,10 @@ class TeamExecutionController:
                 conversation_id=conversation_id,
                 context_window_resolver=context_window_resolver,
                 requested_model=requested_model,
+                think_enabled=think,
+                attachment_context=attachment_context,
+                input_attachments=input_attachments,
+                create_conversation=create_conversation,
             )
         except Exception:
             report = runtime.close()
