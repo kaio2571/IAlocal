@@ -1570,7 +1570,7 @@ class ConversationMemoryManager:
         if token_budget <= 0:
             return ""
         lines: list[str] = []
-        for item in results[:RETRIEVAL_LIMIT]:
+        for item in results[:16]:
             content = str(item.get("content") or "").strip()
             if not content:
                 continue
