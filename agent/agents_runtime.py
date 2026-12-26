@@ -1377,29 +1377,37 @@ class AgentWorkspace:
                 continue
             selected_context = min(requested_context, model_context)
             estimated_weights = int(size_bytes * 1.25)
-            # A deliberately conservative generic fallback until the inference
-            # backend exposes its exact KV layout and placement to this controller.
+            # Keep a conservative host KV/runtime reserve, but subtract the
+            # safely usable VRAM from the estimated weight allocation. This is
+            # an admission estimate for partial layer offload, not a promise:
+            # /api/ps placement is measured after each actual inference.
             estimated_kv = max(512 * 1024**2, selected_context * 256 * 1024)
             runtime_headroom = 512 * 1024**2
-            required_host = estimated_weights + estimated_kv + runtime_headroom
+            estimated_gpu_weight_bytes = min(estimated_weights, gpu_usable) if gpu_partial_offload_available else 0
+            estimated_host_weight_bytes = max(0, estimated_weights - estimated_gpu_weight_bytes)
+            required_host = estimated_host_weight_bytes + estimated_kv + runtime_headroom
+            required_total = estimated_weights + estimated_kv + runtime_headroom
             if required_host > host_budget:
                 rejected.append({
                     "name": name,
                     "reason": "estimated_host_memory_exceeds_budget",
                     "estimated_required_bytes": required_host,
+                    "estimated_host_weight_bytes": estimated_host_weight_bytes,
+                    "estimated_gpu_weight_bytes": estimated_gpu_weight_bytes,
                     "host_budget_bytes": host_budget,
                 })
                 continue
             # gpu_fit means the complete estimated model+KV budget fits in VRAM.
-            # It is not the admission criterion for GPU use: Ollama can offload a
-            # subset of layers when the full model does not fit.
-            gpu_fit = gpu_partial_offload_available and required_host <= gpu_usable
+            # gpu_candidate also includes models that need a safe subset of layers on GPU.
+            gpu_fit = gpu_partial_offload_available and required_total <= gpu_usable
             admitted.append({
                 "name": name,
                 "size_bytes": size_bytes,
                 "context_tokens": selected_context,
                 "context_source": context_source,
                 "estimated_weights_bytes": estimated_weights,
+                "estimated_gpu_weight_bytes": estimated_gpu_weight_bytes,
+                "estimated_host_weight_bytes": estimated_host_weight_bytes,
                 "estimated_kv_bytes": estimated_kv,
                 "runtime_headroom_bytes": runtime_headroom,
                 "estimated_required_bytes": required_host,

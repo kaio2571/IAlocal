@@ -2650,6 +2650,12 @@ class AgentWorkspaceTests(unittest.TestCase):
         self.assertFalse(fallback["gpu_fit"])
         self.assertTrue(fallback["gpu_partial_offload_available"])
         self.assertEqual(fallback["gpu_memory_budget_bytes"], 4 * 1024**3)
+        self.assertLess(fallback["estimated_host_weight_bytes"], fallback["estimated_weights_bytes"])
+        self.assertGreater(fallback["estimated_gpu_weight_bytes"], 0)
+        self.assertEqual(
+            fallback["estimated_required_bytes"],
+            fallback["estimated_host_weight_bytes"] + fallback["estimated_kv_bytes"] + fallback["runtime_headroom_bytes"],
+        )
         self.assertEqual(fallback["gpu_budget_policy"], "minimum_free_memory_across_unpinned_devices")
 
     def test_auto_model_admission_rejects_missing_memory_or_unknown_model_size(self):
