@@ -10,11 +10,12 @@ import team_execution_runtime
 
 
 class TeamExecutionRuntimeTests(unittest.TestCase):
-    def _runtime(self, *, gpu_options=None, initial_models=None):
+    def _runtime(self, *, gpu_options=None, initial_models=None, think_enabled=False):
         state = {
             "models": list(initial_models or []),
             "unload_calls": [],
             "options": [],
+            "think_values": [],
             "memory_calls": 0,
         }
 
@@ -23,7 +24,15 @@ class TeamExecutionRuntimeTests(unittest.TestCase):
 
         def generate(model, messages, **kwargs):
             state["options"].append(dict(kwargs.get("options") or {}))
-            return {"content": "ok", "metrics": {"eval_count": 4}}
+            state["think_values"].append(kwargs.get("think"))
+            return {
+                "content": "ok",
+                "metrics": {
+                    "eval_count": 4,
+                    "eval_duration_ns": 2_000_000_000,
+                    "observed_output_tokens_per_second": 2.0,
+                },
+            }
 
         def memory_reader():
             state["memory_calls"] += 1
@@ -52,8 +61,22 @@ class TeamExecutionRuntimeTests(unittest.TestCase):
             ),
             memory_snapshot_reader=memory_reader,
             unload_model=unload,
+            think_enabled=think_enabled,
         )
         return runtime, state
+
+    def test_think_flag_is_forwarded_to_every_sequential_inference(self):
+        runtime, state = self._runtime(think_enabled=True)
+        first = runtime.generate("qwen3:4b", [{"role": "user", "content": "plan"}], options={})
+        second = runtime.generate("qwen3:4b", [{"role": "user", "content": "review"}], options={})
+        self.assertEqual(state["think_values"], [True, True])
+        self.assertEqual(first["metrics"]["eval_duration_ns"], 2_000_000_000)
+        self.assertEqual(second["metrics"]["eval_count"], 4)
+
+    def test_think_disabled_is_explicit_for_every_sequential_inference(self):
+        runtime, state = self._runtime(think_enabled=False)
+        runtime.generate("qwen3:4b", [{"role": "user", "content": "direct"}], options={})
+        self.assertEqual(state["think_values"], [False])
 
     def test_partial_gpu_capacity_requests_offload_not_cpu_only(self):
         model = "qwen3.5:9b"
