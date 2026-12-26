@@ -17,13 +17,13 @@ for (const id of [
   "agentTeamHistoryNotice", "agentTeamDetailsDialog", "agentTeamDetailsContent"
 ]) assert.ok(page.includes('id="' + id + '"'), "Missing Agents conversation target #" + id);
 
-assert.match(page, /agents-workspace-v2\.0\.0/);
+assert.match(page, /agents-workspace-v2\.1\.0/);
 assert.match(runtime, /historyCursor/);
 assert.match(runtime, /loadMoreTeamHistory/);
 assert.match(runtime, /\/v1\/agents\/team\/conversations\?limit=50/);
 assert.match(runtime, /currentConversationId/);
-assert.match(runtime, /const requestBody = \{ message, model: selectedModel \};/);
-assert.match(runtime, /if \(conversationId\) requestBody\.conversation_id = conversationId;/);
+assert.match(runtime, /const requestBody = \{\s*message,\s*model: selectedModel,\s*conversation_id: conversationId,\s*new_conversation: state\.currentConversationIsNew,\s*think: state\.thinkEnabled\s*\};/)
+assert.match(runtime, /requestBody\.attachments = uploadedReferences\.map\(item => item\.id\)/);
 assert.match(runtime, /function renderTeamConversationHistory\(/);
 assert.match(runtime, /function startNewTeamConversation\(/);
 assert.match(runtime, /function deleteTeamConversation\(/);
@@ -70,7 +70,7 @@ assert.match(styles, /grid-template-areas:\s*"conversation monitor"/);
 assert.match(styles, /@media\s*\(max-width:\s*1099px\)[\s\S]*?grid-template-areas:[\s\S]*?"conversation"[\s\S]*?"monitor"/);
 assert.match(styles, /\.agents-team-history-load-more\s*\{[^}]*display:\s*block/);
 assert.match(styles, /\.agents-team-history-load-more\[hidden\]\s*\{[^}]*display:\s*none\s*!important/);
-assert.match(page, /agents-workspace-v2\.0\.0/);
-assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.89"/);
+assert.match(page, /agents-workspace-v2\.1\.0/);
+assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.90"/);
 
 console.log("Shared-agent conversation continuity, deletion and workspace v2 contract tests passed.");
