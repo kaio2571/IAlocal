@@ -691,196 +691,20 @@ body[data-page="agents"] .agents-chat-workbench.has-team-progress {
 }
 
 
-/* Agents composer parity: bounded local attachments, Think controls and measured throughput. */
-body[data-page="agents"] .agents-composer-tools {
-  display:flex;
-  align-items:flex-start;
-  justify-content:space-between;
-  gap:12px;
-  min-width:0;
-  padding:2px 0 8px;
-}
-body[data-page="agents"] .agents-attachment-control {
-  display:flex;
-  flex:1 1 auto;
-  align-items:center;
-  flex-wrap:wrap;
-  gap:8px;
-  min-width:0;
-}
-body[data-page="agents"] .agents-tool-button {
-  display:inline-flex;
-  min-height:35px;
-  align-items:center;
-  justify-content:center;
-  gap:8px;
-  padding:0 11px;
-  border:1px solid var(--agents-line-strong);
-  border-radius:9px;
-  background:rgba(255,255,255,.025);
-  color:var(--agents-soft);
-  font-size:11px;
-  font-weight:650;
-  cursor:pointer;
-  transition:border-color .16s ease,background .16s ease,color .16s ease;
-}
-body[data-page="agents"] .agents-tool-button [data-lucide] { width:14px;height:14px; }
-body[data-page="agents"] .agents-tool-button:hover:not(:disabled),
-body[data-page="agents"] .agents-tool-button.is-active {
-  border-color:rgba(215,243,106,.42);
-  background:var(--agents-accent-dim);
-  color:var(--agents-text);
-}
-body[data-page="agents"] .agents-tool-button:disabled { opacity:.48;cursor:not-allowed; }
-body[data-page="agents"] .agents-attachment-list {
-  display:flex;
-  flex:1 1 100%;
-  flex-wrap:wrap;
-  gap:7px;
-  min-width:0;
-}
-body[data-page="agents"] .agents-attachment-list[hidden] { display:none; }
-body[data-page="agents"] .agents-attachment-chip {
-  display:flex;
-  max-width:min(100%,360px);
-  min-width:0;
-  align-items:center;
-  gap:8px;
-  padding:6px 8px;
-  border:1px solid var(--agents-line-strong);
-  border-radius:9px;
-  background:rgba(255,255,255,.025);
-}
-body[data-page="agents"] .agents-attachment-chip-icon {
-  display:grid;
-  width:27px;height:27px;flex:0 0 27px;
-  place-items:center;
-  border:1px solid var(--agents-line);
-  border-radius:7px;
-  background:#1a1e21;
-  color:var(--agents-accent);
-  font:700 8px/1 ui-monospace,SFMono-Regular,Consolas,monospace;
-}
-body[data-page="agents"] .agents-attachment-chip-meta {
-  display:grid;
-  flex:1 1 auto;
-  gap:3px;
-  min-width:0;
-}
-body[data-page="agents"] .agents-attachment-chip-meta strong {
-  overflow:hidden;
-  color:var(--agents-text);
-  font-size:10px;
-  font-weight:600;
-  text-overflow:ellipsis;
-  white-space:nowrap;
-}
-body[data-page="agents"] .agents-attachment-chip-meta small {
-  color:var(--agents-muted);
-  font-size:9px;
-}
-body[data-page="agents"] .agents-attachment-remove {
-  display:grid;
-  width:25px;height:25px;flex:0 0 25px;
-  place-items:center;
-  border:0;border-radius:6px;
-  background:transparent;color:var(--agents-muted);
-  font-size:17px;cursor:pointer;
-}
-body[data-page="agents"] .agents-attachment-remove:hover {
-  background:rgba(238,139,135,.12);color:var(--agents-danger);
-}
-body[data-page="agents"] .agents-think-control { position:relative;flex:0 0 auto; }
-body[data-page="agents"] .agents-think-toggle { min-width:132px; }
-body[data-page="agents"] .agents-think-current-mode {
-  color:var(--agents-accent);
-  font-size:10px;
-  font-weight:700;
-}
-body[data-page="agents"] .agents-think-panel {
-  position:absolute;
-  right:0;
-  bottom:calc(100% + 9px);
-  z-index:35;
-  display:grid;
-  width:min(290px,calc(100vw - 36px));
-  gap:4px;
-  padding:7px;
-  border:1px solid rgba(255,255,255,.14);
-  border-radius:12px;
-  background:#111518;
-  box-shadow:0 16px 45px rgba(0,0,0,.5);
-}
-body[data-page="agents"] .agents-think-panel[hidden] { display:none; }
-body[data-page="agents"] .agents-think-option {
-  display:flex;
-  width:100%;
-  min-height:49px;
-  align-items:center;
-  justify-content:space-between;
-  gap:12px;
-  padding:7px 9px;
-  border:1px solid transparent;
-  border-radius:8px;
-  background:transparent;
-  color:var(--agents-soft);
-  text-align:left;
-  cursor:pointer;
-}
-body[data-page="agents"] .agents-think-option:hover,
-body[data-page="agents"] .agents-think-option[aria-pressed="true"] {
-  border-color:rgba(215,243,106,.2);
-  background:var(--agents-accent-dim);
-  color:var(--agents-text);
-}
-body[data-page="agents"] .agents-think-option>span:first-child {
-  display:grid;gap:4px;
-}
-body[data-page="agents"] .agents-think-option strong { font-size:11px;font-weight:650; }
-body[data-page="agents"] .agents-think-option small { color:var(--agents-muted);font-size:9px; }
-body[data-page="agents"] .agents-think-option [data-lucide] {
-  width:14px;height:14px;color:var(--agents-accent);opacity:0;
-}
-body[data-page="agents"] .agents-think-option[aria-pressed="true"] [data-lucide] { opacity:1; }
-body[data-page="agents"] .agents-token-rate {
-  display:inline-flex;
-  align-items:center;
-  align-self:center;
-  width:max-content;
-  max-width:100%;
-  margin-left:8px;
-  padding:4px 8px;
-  border:1px solid rgba(215,243,106,.22);
-  border-radius:999px;
-  background:rgba(215,243,106,.07);
-  color:#d9efa0;
-  font:650 10px/1.2 ui-monospace,SFMono-Regular,Consolas,monospace;
-  white-space:nowrap;
-}
-body[data-page="agents"] .agents-token-rate[hidden] { display:none; }
-body[data-page="agents"] .agents-message-attachments {
-  width:min(100%,620px);
-  margin:8px 0 0 auto;
-}
-body[data-page="agents"] #agentTeamUserAttachments { margin-right:0; }
-body[data-page="agents"] .agents-chat-result-meta { display:inline-flex;flex-wrap:wrap;align-items:center; }
-@media(max-width:640px) {
-  body[data-page="agents"] .agents-composer-tools { align-items:flex-start;flex-wrap:wrap; }
-  body[data-page="agents"] .agents-attachment-control { flex-basis:100%; }
-  body[data-page="agents"] .agents-think-control { margin-left:auto; }
-  body[data-page="agents"] .agents-token-rate { margin:5px 0 0; }
-}
 
 
-/* Agents composer polish v2.3 — consistent controls and real Lucide SVG sizing. */
+/* Agents composer v2.4 — one source of truth for layout, controls and Lucide wrappers. */
 body[data-page="agents"] .agents-chat-composer {
+  flex: 0 0 auto;
   gap: 12px;
+  margin: 0 15px 15px;
   padding: 15px 16px 13px;
   border-color: rgba(255,255,255,.12);
   border-radius: 13px;
   background: linear-gradient(145deg,rgba(255,255,255,.025),transparent 42%),#0d1113;
 }
 body[data-page="agents"] .agents-chat-composer > textarea {
+  display: block;
   width: 100%;
   min-height: 50px;
   max-height: 160px;
@@ -890,15 +714,13 @@ body[data-page="agents"] .agents-chat-composer > textarea {
   font-size: 13px;
   line-height: 1.6;
 }
-body[data-page="agents"] .agents-chat-composer > textarea:focus-visible {
-  outline: 0;
-}
+body[data-page="agents"] .agents-chat-composer > textarea:focus-visible { outline: 0; }
 body[data-page="agents"] .agents-composer-tools {
   display: grid;
   grid-template-columns: minmax(0,1fr) auto;
   align-items: center;
-  justify-content: stretch;
   gap: 12px;
+  min-width: 0;
   min-height: 40px;
   padding: 0;
 }
@@ -912,42 +734,75 @@ body[data-page="agents"] .agents-attachment-control {
 }
 body[data-page="agents"] .agents-tool-button {
   box-sizing: border-box;
+  display: inline-flex;
   min-height: 38px;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
   padding: 0 13px;
+  border: 1px solid rgba(255,255,255,.15);
   border-radius: 10px;
-  border-color: rgba(255,255,255,.15);
   background: rgba(255,255,255,.035);
   color: #d2d9dc;
   font-size: 11px;
   font-weight: 650;
+  line-height: 1;
   letter-spacing: .01em;
+  cursor: pointer;
+  transition: border-color .16s ease,background .16s ease,color .16s ease;
 }
-body[data-page="agents"] .agents-tool-button > svg {
-  display: block;
-  width: 16px;
-  height: 16px;
-  flex: 0 0 16px;
-  stroke-width: 1.8;
+body[data-page="agents"] .agents-tool-button:hover:not(:disabled),
+body[data-page="agents"] .agents-tool-button.is-active {
+  border-color: rgba(215,243,106,.42);
+  background: var(--agents-accent-dim);
+  color: var(--agents-text);
 }
+body[data-page="agents"] .agents-tool-button:disabled { opacity: .48; cursor: not-allowed; }
 body[data-page="agents"] .agents-tool-button:focus-visible,
 body[data-page="agents"] .agents-send-button:focus-visible {
   outline: 2px solid rgba(215,243,106,.82);
   outline-offset: 3px;
 }
+
+/* The local renderer keeps the [data-lucide] span and nests its SVG inside it.
+   Style both levels; direct-child-SVG-only rules do not match the real markup. */
+body[data-page="agents"] .agents-tool-button > svg,
+body[data-page="agents"] .agents-tool-button > [data-lucide] {
+  display: inline-flex;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  line-height: 0;
+  vertical-align: middle;
+}
+body[data-page="agents"] .agents-tool-button > svg {
+  stroke-width: 1.8;
+}
+body[data-page="agents"] .agents-tool-button > [data-lucide] > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  flex: 0 0 auto;
+  stroke-width: 1.8;
+}
 body[data-page="agents"] .agents-attachment-button {
   min-width: 104px;
   justify-content: center;
 }
-body[data-page="agents"] .agents-attachment-button > svg {
-  color: #aebbc0;
-}
+body[data-page="agents"] .agents-attachment-button [data-lucide] { color: #aebbc0; }
+
 body[data-page="agents"] .agents-think-control {
+  position: relative;
   display: flex;
   flex: 0 0 auto;
   align-items: center;
   justify-self: end;
-  margin-left: 0;
+  min-width: 0;
 }
 body[data-page="agents"] .agents-think-toggle {
   min-width: 154px;
@@ -958,17 +813,18 @@ body[data-page="agents"] .agents-think-toggle {
   border-color: rgba(255,255,255,.16);
   background: rgba(255,255,255,.035);
 }
-body[data-page="agents"] .agents-think-toggle > svg:first-child {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 16px;
+body[data-page="agents"] .agents-think-toggle > [data-lucide="brain"] {
   color: #c5d5b0;
 }
-body[data-page="agents"] .agents-think-toggle > svg:last-child {
+body[data-page="agents"] .agents-think-toggle > [data-lucide="chevron-down"] {
+  flex-basis: 13px;
   width: 13px;
   height: 13px;
-  flex: 0 0 13px;
   color: #8c989e;
+}
+body[data-page="agents"] .agents-think-toggle > [data-lucide="chevron-down"] > svg {
+  width: 100%;
+  height: 100%;
 }
 body[data-page="agents"] .agents-think-toggle.is-active {
   border-color: rgba(215,243,106,.42);
@@ -985,44 +841,163 @@ body[data-page="agents"] .agents-think-current-mode {
   background: rgba(215,243,106,.09);
   color: #d8ee9b;
   font-size: 10px;
+  font-weight: 700;
   line-height: 1;
 }
 body[data-page="agents"] .agents-think-panel {
+  position: absolute;
   right: 0;
   bottom: calc(100% + 10px);
+  z-index: 35;
+  display: grid;
   width: min(300px,calc(100vw - 32px));
+  gap: 4px;
   padding: 8px;
-  border-color: rgba(255,255,255,.16);
+  border: 1px solid rgba(255,255,255,.16);
   border-radius: 13px;
   background: #121719;
+  box-shadow: 0 16px 45px rgba(0,0,0,.5);
 }
-body[data-page="agents"] .agents-think-option > svg {
+body[data-page="agents"] .agents-think-panel[hidden] { display: none !important; }
+body[data-page="agents"] .agents-think-option {
+  display: flex;
+  width: 100%;
+  min-height: 49px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--agents-soft);
+  text-align: left;
+  cursor: pointer;
+}
+body[data-page="agents"] .agents-think-option:hover,
+body[data-page="agents"] .agents-think-option[aria-pressed="true"] {
+  border-color: rgba(215,243,106,.2);
+  background: var(--agents-accent-dim);
+  color: var(--agents-text);
+}
+body[data-page="agents"] .agents-think-option > span:first-child {
+  display: grid;
+  gap: 4px;
+}
+body[data-page="agents"] .agents-think-option strong { font-size: 11px; font-weight: 650; }
+body[data-page="agents"] .agents-think-option small { color: var(--agents-muted); font-size: 9px; }
+body[data-page="agents"] .agents-think-option [data-lucide] {
+  display: inline-flex;
   width: 15px;
   height: 15px;
   flex: 0 0 15px;
+  align-items: center;
+  justify-content: center;
   color: var(--agents-accent);
   opacity: 0;
 }
-body[data-page="agents"] .agents-think-option[aria-pressed="true"] > svg {
-  opacity: 1;
+body[data-page="agents"] .agents-think-option [data-lucide] > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
+body[data-page="agents"] .agents-think-option[aria-pressed="true"] [data-lucide] { opacity: 1; }
+
+body[data-page="agents"] .agents-attachment-list {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+body[data-page="agents"] .agents-attachment-list[hidden] { display: none; }
+body[data-page="agents"] .agents-attachment-chip {
+  display: flex;
+  max-width: min(100%,360px);
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--agents-line-strong);
+  border-radius: 9px;
+  background: rgba(255,255,255,.025);
+}
+body[data-page="agents"] .agents-attachment-chip-icon {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
+  place-items: center;
+  border: 1px solid var(--agents-line);
+  border-radius: 7px;
+  background: #1a1e21;
+  color: var(--agents-accent);
+  font: 700 8px/1 ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+body[data-page="agents"] .agents-attachment-chip-meta {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 3px;
+  min-width: 0;
+}
+body[data-page="agents"] .agents-attachment-chip-meta strong {
+  overflow: hidden;
+  color: var(--agents-text);
+  font-size: 10px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body[data-page="agents"] .agents-attachment-chip-meta small {
+  color: var(--agents-muted);
+  font-size: 9px;
+}
+body[data-page="agents"] .agents-attachment-remove {
+  display: grid;
+  width: 25px;
+  height: 25px;
+  flex: 0 0 25px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--agents-muted);
+  font-size: 17px;
+  cursor: pointer;
+}
+body[data-page="agents"] .agents-attachment-remove:hover {
+  background: rgba(238,139,135,.12);
+  color: var(--agents-danger);
+}
+
 body[data-page="agents"] .agents-composer-bottom {
   display: grid;
   grid-template-columns: minmax(0,1fr) auto;
   align-items: center;
   gap: 16px;
   padding-top: 12px;
-  border-top-color: rgba(255,255,255,.09);
+  border-top: 1px solid rgba(255,255,255,.09);
 }
 body[data-page="agents"] .agents-composer-info {
+  display: flex;
   min-width: 0;
+  align-items: center;
   gap: 10px;
 }
-body[data-page="agents"] .agents-composer-info > svg {
+body[data-page="agents"] .agents-composer-info > [data-lucide] {
+  display: inline-flex;
   width: 17px;
   height: 17px;
   flex: 0 0 17px;
-  stroke-width: 1.8;
+  align-items: center;
+  justify-content: center;
+  color: var(--agents-accent);
+  line-height: 0;
+}
+body[data-page="agents"] .agents-composer-info > [data-lucide] > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 body[data-page="agents"] .agents-composer-info strong {
   color: #d6dfe0;
@@ -1030,14 +1005,19 @@ body[data-page="agents"] .agents-composer-info strong {
   font-weight: 650;
 }
 body[data-page="agents"] .agents-composer-info small {
+  max-width: 100%;
   color: #849096;
   font-size: 10px;
   line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 body[data-page="agents"] .agents-send-button {
   box-sizing: border-box;
+  display: inline-flex;
   min-width: 142px;
   min-height: 42px;
+  align-items: center;
+  justify-content: center;
   gap: 9px;
   padding: 0 17px;
   border: 1px solid rgba(215,243,106,.55);
@@ -1046,19 +1026,30 @@ body[data-page="agents"] .agents-send-button {
   color: #171d09;
   font-size: 12px;
   font-weight: 750;
+  line-height: 1;
   box-shadow: 0 4px 18px rgba(215,243,106,.09);
 }
-body[data-page="agents"] .agents-send-button > svg {
+body[data-page="agents"] .agents-send-button > svg,
+body[data-page="agents"] .agents-send-button > [data-lucide] {
+  display: inline-flex;
   width: 16px;
   height: 16px;
   flex: 0 0 16px;
-  stroke-width: 2;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+body[data-page="agents"] .agents-send-button > [data-lucide] > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 body[data-page="agents"] .agents-send-button:hover:not(:disabled) {
   border-color: #eaff9c;
   background: #e4ff85;
   box-shadow: 0 5px 22px rgba(215,243,106,.15);
 }
+body[data-page="agents"] .agents-send-button:disabled { opacity: .48; cursor: not-allowed; }
 body[data-page="agents"] .agents-composer-footnote {
   display: flex;
   align-items: center;
@@ -1070,7 +1061,34 @@ body[data-page="agents"] .agents-composer-footnote {
   line-height: 1.4;
 }
 body[data-page="agents"] .agents-composer-footnote span + span::before {
+  content: "·";
   margin-right: 13px;
+}
+body[data-page="agents"] .agents-token-rate {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  width: max-content;
+  max-width: 100%;
+  margin-left: 8px;
+  padding: 4px 8px;
+  border: 1px solid rgba(215,243,106,.22);
+  border-radius: 999px;
+  background: rgba(215,243,106,.07);
+  color: #d9efa0;
+  font: 650 10px/1.2 ui-monospace,SFMono-Regular,Consolas,monospace;
+  white-space: nowrap;
+}
+body[data-page="agents"] .agents-token-rate[hidden] { display: none !important; }
+body[data-page="agents"] .agents-message-attachments {
+  width: min(100%,620px);
+  margin: 8px 0 0 auto;
+}
+body[data-page="agents"] #agentTeamUserAttachments { margin-right: 0; }
+body[data-page="agents"] .agents-chat-result-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
 }
 @media(max-width:640px) {
   body[data-page="agents"] .agents-chat-composer {
@@ -1083,10 +1101,8 @@ body[data-page="agents"] .agents-composer-footnote span + span::before {
     gap: 9px;
   }
   body[data-page="agents"] .agents-attachment-control { flex-basis: auto; }
-  body[data-page="agents"] .agents-think-control {
-    justify-self: end;
-    margin-left: 0;
-  }
+  body[data-page="agents"] .agents-think-control { justify-self: end; }
+  body[data-page="agents"] .agents-token-rate { margin: 5px 0 0; }
 }
 @media(max-width:480px) {
   body[data-page="agents"] .agents-composer-tools {

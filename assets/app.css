@@ -2784,26 +2784,12 @@ body[data-page="agents"] .agents-chat-toolbar{
 .agents-chat-timeline-details[open]>summary::after{content:"−"}
 .agents-chat-timeline-details>summary span{margin-left:auto;color:#858585;font-size:.55rem;font-weight:400}
 .agents-chat-timeline-details[open] .agents-team-timeline{padding:0 10px 10px}
-.agents-chat-composer{flex:0 0 auto;gap:7px;margin:0 15px 15px;padding:10px 12px;border-color:#3b3b3b;background:#0b0b0b}
-.agents-chat-composer textarea{min-height:48px;max-height:160px;resize:vertical;padding:8px 7px;font-size:.78rem;line-height:1.5}
-.agents-chat-composer-actions{align-items:center;min-height:42px;padding-top:8px}
-.agents-chat-composer-meta{display:flex;align-items:center;gap:9px;min-width:0;color:#888}
-.agents-chat-composer-icon{display:grid;place-items:center;width:27px;height:27px;flex:0 0 27px;border:1px solid #333;border-radius:7px;color:#9db4d2}
-.agents-chat-composer-icon svg{width:14px;height:14px}
-.agents-chat-composer-meta>div{display:grid;gap:3px;min-width:0}
-.agents-chat-composer-meta strong{color:#c7c7c7;font-size:.61rem;font-weight:650}
-.agents-chat-composer-meta small{max-width:65vw;color:#797979;font-size:.55rem;line-height:1.35}
-.agents-chat-send{min-width:112px}
-.agents-chat-send:disabled{opacity:.45}
+/* Agents composer styles are owned by agents-responsive.css. */
 .agents-chat-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 body[data-page="agents"] .agents-chat-content footer{display:none}
 @media(max-width:560px){
   .agents-chat-monitor{padding:16px 11px}
   .agents-chat-user-message{max-width:96%}
-  .agents-chat-composer-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
-  .agents-chat-composer-meta{max-width:calc(100% - 92px)}
-  .agents-chat-composer-meta small{max-width:100%}
-  .agents-chat-send{min-width:92px;padding:0 12px}
   .agents-chat-timeline-details>summary{align-items:flex-start;flex-direction:column;gap:4px}
   .agents-chat-timeline-details>summary span{margin-left:0}
 }

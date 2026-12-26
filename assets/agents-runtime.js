@@ -160,6 +160,18 @@
   }
 
   const THINK_MODE_LABELS = { off: "Desligado", normal: "Normal", deep: "Deep", extended: "Extended" };
+  function renderTeamIcon(name) {
+    const renderer = window.IAlocalLucideSvg;
+    if (typeof renderer === "function") {
+      const markup = renderer(name, "agents-team-icon");
+      if (markup) {
+        // Keep the same wrapper > SVG DOM used by static [data-lucide] controls.
+        return '<span data-lucide="' + name + '" aria-hidden="true">' + markup + '</span>';
+      }
+    }
+    return '<span data-lucide="' + name + '" aria-hidden="true"></span>';
+  }
+
   const TEAM_ATTACHMENT_EXTENSIONS = new Set([
     ".txt", ".md", ".csv", ".json", ".docx", ".xlsx", ".pptx", ".pdf",
     ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".py", ".js", ".mjs",
@@ -189,7 +201,6 @@
     document.querySelectorAll("#agentTeamThinkPanel [data-think-mode]").forEach(option => {
       option.setAttribute("aria-pressed", String(option.dataset.thinkMode === mode));
     });
-    if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
   }
 
   async function loadThinkPreferences() {
@@ -507,9 +518,9 @@
       button.title = state.busy ? (state.cancelRequested ? "Aguardando a parada segura" : "Parar execução") : "Enviar mensagem à equipe";
       button.innerHTML = state.busy
         ? (state.cancelRequested
-          ? '<span data-lucide="loader-circle" aria-hidden="true"></span><span>Cancelando…</span>'
-          : '<span data-lucide="square" aria-hidden="true"></span><span>Parar</span>')
-        : '<span data-lucide="send" aria-hidden="true"></span><span>Enviar</span>';
+          ? renderTeamIcon("loader-circle") + '<span>Cancelando…</span>'
+          : renderTeamIcon("square") + '<span>Parar</span>')
+        : renderTeamIcon("arrow-up") + '<span>Enviar</span>';
     }
     const prompt = $("agentTeamTask");
     if (prompt) prompt.disabled = state.busy || !state.ready;
@@ -537,9 +548,6 @@
     });
     const monitor = $("agentTeamMonitor");
     if (monitor) monitor.setAttribute("aria-busy", state.busy ? "true" : "false");
-    if (window.lucide && typeof window.lucide.createIcons === "function") {
-      window.lucide.createIcons();
-    }
   }
 
   async function request(path, options = {}) {

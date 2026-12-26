@@ -30,8 +30,8 @@ for (const id of [
   assert.ok(page.includes('id="' + id + '"'), "Agents v2 must preserve controller target #" + id);
 }
 
-assert.match(page, /agents-workspace-v2\.3\.0/);
-assert.match(page, /agents-runtime\.js\?v=agents-workspace-v2\.3\.0/);
+assert.match(page, /agents-workspace-v2\.4\.0/);
+assert.match(page, /agents-runtime\.js\?v=agents-workspace-v2\.4\.0/);
 for (const mode of ["off", "normal", "deep", "extended"]) {
   assert.ok(page.includes('data-think-mode="' + mode + '"'), "Agents must expose Think mode " + mode);
 }
@@ -109,6 +109,34 @@ assert.match(execution, /measurements_are_not_additive/);
 assert.match(resourceRuntime, /dockOverlapsComposer\|\|expandedSideDockNeedsLane\|\|dockNearComposer\|\|\(!sidePlacement&&composerVisible\)/);
 
 assert.match(styles, /\.agents-composer-tools/);
+
+assert.match(runtime, /function renderTeamIcon\(name\)/);
+assert.ok(runtime.includes("return '<span data-lucide=\"" + "' + name + '" + "\" aria-hidden=\"true\">" + "' + markup + '" + "</span>';"),
+  "dynamic send/stop icons must preserve the same data-lucide wrapper DOM as static controls");
+assert.match(runtime, /window\.IAlocalLucideSvg/);
+assert.doesNotMatch(runtime, /window\.lucide\.createIcons/);
+assert.match(resourceRuntime, /window\.IAlocalLucideSvg = lucideSvg/);
+assert.match(resourceRuntime, /async function initialize\(\)\{\s*applyReducedTransparencyPreference\(\);\s*\/\/ Paint local SVGs before any network-backed preference loading can delay the UI\.\s*renderNavigationIcons\(\);\s*await loadLocalSettings\(\);/,
+  "local Lucide icons must render before asynchronous settings initialization");
+for (const iconName of ["paperclip", "brain", "chevron-down", "shield-check", "arrow-left", "arrow-right", "list-checks", "arrow-up-right", "loader-circle", "arrow-up"]) {
+  assert.ok(
+    resourceRuntime.includes("  " + iconName + ":") || resourceRuntime.includes('  "' + iconName + '":'),
+    "Bundled Lucide renderer must contain " + iconName
+  );
+}
+assert.match(styles, /\.agents-tool-button > \[data-lucide\]/);
+assert.match(styles, /\.agents-tool-button > \[data-lucide\] > svg/);
+assert.match(styles, /\.agents-think-option \[data-lucide\] > svg/);
+assert.match(styles, /\.agents-composer-info > \[data-lucide\] > svg/);
+assert.doesNotMatch(styles, /\.agents-tool-button \[data-lucide\] \{ width:14px;height:14px; \}/);
+assert.doesNotMatch(appStyles, /\.agents-chat-composer\{/);
+
+assert.equal((styles.match(/\.agents-composer-tools\s*\{[^}]*display:\s*grid;/g) || []).length, 1,
+  "Agents composer layout must have one canonical grid rule");
+assert.equal((styles.match(/\.agents-tool-button\s*\{/g) || []).length, 1,
+  "Agents tool button base must not be duplicated");
+assert.equal((styles.match(/\.agents-think-toggle\s*\{/g) || []).length, 1,
+  "Think toggle base must not be duplicated");
 assert.match(styles, /\.agents-tool-button > svg/);
 assert.match(styles, /\.agents-chat-composer > textarea/);
 assert.match(styles, /\.agents-send-button > svg/);

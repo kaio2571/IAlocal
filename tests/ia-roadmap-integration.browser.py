@@ -495,7 +495,9 @@ def main() -> int:
             browser = playwright.chromium.launch(headless=True)
             context = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
             page = context.new_page()
+            console_errors: list[str] = []
             page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("console", lambda message: console_errors.append(message.text) if message.type == "error" else None)
             page.route("http://127.0.0.1:47653/**", agent_mock)
 
             response = page.goto(f"{origin}/pages/agents.html", wait_until="networkidle", timeout=30000)
@@ -507,6 +509,106 @@ def main() -> int:
             assert page.locator('[data-page-link="agents"]').count() == 1, "Agents page must expose one nav entry"
             assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
             assert page.locator("#agentTeamProgress").is_hidden(), "The team monitor must stay closed before a task/session exists"
+
+            try:
+                page.wait_for_function(
+                    """() => !!document.querySelector("#agentTeamAttachmentButton [data-lucide=paperclip] > svg")
+                        && !!document.querySelector("#agentTeamThinkToggle [data-lucide=brain] > svg")
+                        && !!document.querySelector("#agentTeamRunButton [data-lucide=arrow-up] > svg")""",
+                    timeout=5000,
+                )
+            except Exception as error:
+                icon_diagnostics = page.evaluate("""() => {
+                  const selectors = {
+                    attachment: "#agentTeamAttachmentButton",
+                    think: "#agentTeamThinkToggle",
+                    send: "#agentTeamRunButton"
+                  };
+                  const controls = Object.fromEntries(Object.entries(selectors).map(([name, selector]) => {
+                    const node = document.querySelector(selector);
+                    return [name, {
+                      exists: !!node,
+                      html: node?.outerHTML || null,
+                      iconWrappers: [...(node?.querySelectorAll("[data-lucide]") || [])].map(icon => ({
+                        name: icon.dataset.lucide,
+                        html: icon.outerHTML,
+                        svgCount: icon.querySelectorAll("svg").length
+                      })),
+                      directSvgCount: node?.querySelectorAll(":scope > svg").length || 0
+                    }];
+                  }));
+                  return {
+                    readyState: document.readyState,
+                    rendererType: typeof window.IAlocalLucideSvg,
+                    scripts: [...document.scripts].map(script => script.src).filter(Boolean),
+                    loadedScripts: performance.getEntriesByType("resource")
+                      .map(entry => entry.name).filter(url => url.includes("/assets/app.js") || url.includes("/assets/agents-runtime.js")),
+                    controls
+                  };
+                }""")
+                raise AssertionError(
+                    "Agents Lucide render did not produce the expected wrapper DOM. "
+                    + json.dumps({
+                        "diagnostics": icon_diagnostics,
+                        "page_errors": errors,
+                        "console_errors": console_errors[-20:]
+                    }, ensure_ascii=False)
+                ) from error
+            agents_composer_icons = page.evaluate("""() => {
+              const specs = [
+                ["attachment", "#agentTeamAttachmentButton", "paperclip", 16],
+                ["think", "#agentTeamThinkToggle", "brain", 16],
+                ["thinkChevron", "#agentTeamThinkToggle", "chevron-down", 13],
+                ["status", ".agents-composer-info", "shield-check", 17],
+                ["send", "#agentTeamRunButton", "arrow-up", 16]
+              ];
+              const results = specs.map(([name, selector, icon, expected]) => {
+                const button = document.querySelector(selector);
+                const wrapper = button?.querySelector(':scope > [data-lucide="' + icon + '"]');
+                const directSvg = button?.querySelector(':scope > svg.agents-team-icon');
+                const svg = wrapper?.querySelector(':scope > svg') || directSvg;
+                if (!button || !svg) return {name, missing: true};
+                const buttonRect = button.getBoundingClientRect();
+                const wrapperRect = (wrapper || svg).getBoundingClientRect();
+                const svgRect = svg.getBoundingClientRect();
+                const wrapperStyle = getComputedStyle(wrapper || svg);
+                const buttonStyle = getComputedStyle(button);
+                return {
+                  name,
+                  missing: false,
+                  wrapperWidth: wrapperRect.width,
+                  wrapperHeight: wrapperRect.height,
+                  svgWidth: svgRect.width,
+                  svgHeight: svgRect.height,
+                  centerDeltaY: Math.abs((wrapperRect.top + wrapperRect.height / 2) - (buttonRect.top + buttonRect.height / 2)),
+                  wrapperDisplay: wrapperStyle.display,
+                  buttonDisplay: buttonStyle.display,
+                  buttonAlign: buttonStyle.alignItems,
+                  expected
+                };
+              });
+              return results;
+            }""")
+            for icon in agents_composer_icons:
+                assert not icon["missing"], f"Agents composer icon was not rendered: {agents_composer_icons}"
+                assert abs(icon["wrapperWidth"] - icon["expected"]) <= 1, (
+                    f"Agents icon wrapper width must be normalized: {agents_composer_icons}"
+                )
+                assert abs(icon["wrapperHeight"] - icon["expected"]) <= 1, (
+                    f"Agents icon wrapper height must be normalized: {agents_composer_icons}"
+                )
+                assert abs(icon["svgWidth"] - icon["expected"]) <= 1 and abs(icon["svgHeight"] - icon["expected"]) <= 1, (
+                    f"Agents SVG must fit its wrapper instead of keeping the 24px source size: {agents_composer_icons}"
+                )
+                assert icon["wrapperDisplay"] in ("inline-flex", "inline-block", "flex"), (
+                    f"Agents icon wrapper must participate in button flex alignment: {agents_composer_icons}"
+                )
+                assert icon["buttonDisplay"] in ("inline-flex", "flex") and icon["buttonAlign"] == "center", (
+                    f"Composer controls must center their icons and labels: {agents_composer_icons}"
+                )
+                assert icon["centerDeltaY"] <= 2, (
+                    f"Agents icons must be vertically centered to their controls: {agents_composer_icons}"
+                )
             assert "has-team-progress" not in page.locator(".agents-chat-workbench").get_attribute("class"), "Idle Agents must not reserve the monitor column"
             # The visible rail, not a stale workbench class, owns the second grid track.
             page.locator(".agents-chat-workbench").evaluate("(workbench) => workbench.classList.add('has-team-progress')")
