@@ -8,7 +8,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:* http://localhost:*; frame-src 'self' blob: data:; media-src 'self' blob: data:; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests">
 <title>IAlocal — Agentes</title>
 <link rel="stylesheet" href="../assets/app.css?v=agents-chat-workspace-0.6.8&resourceMonitor=1.0.8&sidebarBrand=geometric-logo-centered-0.3.0&chatRuntimePreview=0.1.1&chatCodeCards=0.1.1">
-<link rel="stylesheet" href="../assets/agents-responsive.css?v=agents-workspace-v2.0.0">
+<link rel="stylesheet" href="../assets/agents-responsive.css?v=agents-workspace-v2.1.0">
+<link rel="stylesheet" href="../assets/chat-file-cards.css?v=0.3.0">
 </head>
 <body data-page="agents">
 <div class="app-shell">
@@ -103,11 +104,12 @@
               <article id="agentTeamUserMessage" class="chat-message user agents-user-message" hidden>
                 <div class="agents-message-label">VOCÊ</div>
                 <div id="agentTeamUserPrompt" class="chat-bubble agents-user-bubble"></div>
+                <div id="agentTeamUserAttachments" class="agents-message-attachments" aria-label="Arquivos enviados nesta mensagem" hidden></div>
               </article>
 
               <section id="agentTeamResult" class="agents-team-result" hidden>
                 <article class="chat-message assistant agents-assistant-message">
-                  <div class="agents-result-heading"><div><span class="agents-result-kicker">RESPOSTA DA EQUIPE</span><strong id="agentTeamResultTitle">Resultado da equipe</strong></div><span id="agentTeamMeta" class="agents-chat-result-meta"></span></div>
+                  <div class="agents-result-heading"><div><span class="agents-result-kicker">RESPOSTA DA EQUIPE</span><strong id="agentTeamResultTitle">Resultado da equipe</strong></div><span id="agentTeamMeta" class="agents-chat-result-meta"></span><span id="agentTeamTokenRate" class="agents-token-rate" aria-live="polite" hidden></span></div>
                   <div class="chat-bubble agents-team-assistant-bubble">
                     <div id="agentTeamLiveProgress" class="agents-team-live-progress" role="status" aria-live="polite" hidden></div>
                     <div id="agentTeamOutput" class="agents-team-output" aria-live="polite">Os resultados aparecerão aqui.</div>
@@ -120,6 +122,41 @@
             <form id="agentTeamRunForm" class="chat-composer agents-chat-composer">
               <label class="agents-sr-only" for="agentTeamTask">Descreva a tarefa para a equipe</label>
               <textarea id="agentTeamTask" rows="1" maxlength="24000" required placeholder="Descreva uma tarefa para a equipe de agentes…" aria-label="Mensagem para a equipe de agentes"></textarea>
+              <div class="agents-composer-tools">
+                <div class="agents-attachment-control">
+                  <input id="agentTeamAttachmentInput" type="file" multiple hidden
+                    accept=".txt,.md,.csv,.json,.docx,.xlsx,.pptx,.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.py,.js,.mjs,.cjs,.ts,.tsx,.jsx,.html,.htm,.css,.scss,.sh,.bash,.rs,.toml,.yaml,.yml,.xml,.sql,.c,.h,.cc,.cpp,.hpp,.java,.go,.rb,.php,.swift,.kt,.kts"
+                    aria-label="Selecionar arquivos para anexar">
+                  <button id="agentTeamAttachmentButton" class="agents-tool-button agents-attachment-button" type="button"
+                    aria-label="Anexar arquivos" title="Anexar arquivos locais" disabled>
+                    <span data-lucide="paperclip" aria-hidden="true"></span><span>Anexar</span>
+                  </button>
+                  <div id="agentTeamAttachmentList" class="agents-attachment-list" aria-label="Arquivos selecionados" aria-live="polite" hidden></div>
+                </div>
+                <div id="agentTeamThinkControl" class="agents-think-control">
+                  <button id="agentTeamThinkToggle" class="agents-tool-button agents-think-toggle" type="button"
+                    aria-haspopup="true" aria-expanded="false" aria-controls="agentTeamThinkPanel"
+                    aria-pressed="false" aria-label="Modo Think desligado. Abrir opções de raciocínio" disabled>
+                    <span data-lucide="brain" aria-hidden="true"></span><span>Think</span>
+                    <span id="agentTeamThinkModeLabel" class="agents-think-current-mode">Desligado</span>
+                    <span data-lucide="chevron-down" aria-hidden="true"></span>
+                  </button>
+                  <div id="agentTeamThinkPanel" class="agents-think-panel" role="group" aria-label="Nível de raciocínio" hidden>
+                    <button class="agents-think-option" type="button" data-think-mode="off" aria-pressed="true">
+                      <span><strong>Desligado</strong><small>Resposta direta, sem Think</small></span><span data-lucide="check" aria-hidden="true"></span>
+                    </button>
+                    <button class="agents-think-option" type="button" data-think-mode="normal" aria-pressed="false">
+                      <span><strong>Normal</strong><small>Até 2.048 tokens · 10 min</small></span><span data-lucide="check" aria-hidden="true"></span>
+                    </button>
+                    <button class="agents-think-option" type="button" data-think-mode="deep" aria-pressed="false">
+                      <span><strong>Deep</strong><small>Até 4.096 tokens · 15 min</small></span><span data-lucide="check" aria-hidden="true"></span>
+                    </button>
+                    <button class="agents-think-option" type="button" data-think-mode="extended" aria-pressed="false">
+                      <span><strong>Extended</strong><small>Até 6.144 tokens · 20 min</small></span><span data-lucide="check" aria-hidden="true"></span>
+                    </button>
+                  </div>
+                </div>
+              </div>
               <div class="agents-composer-bottom">
                 <div class="agents-composer-info"><span data-lucide="shield-check" aria-hidden="true"></span><div><strong>Execução local e sequencial</strong><small id="agentTeamStatus" role="status" aria-live="polite">Verificando modelos e recursos disponíveis…</small></div></div>
                 <button id="agentTeamRunButton" class="agents-send-button chat-send" type="submit" disabled><span data-lucide="arrow-up" aria-hidden="true"></span><span>Enviar tarefa</span></button>
@@ -168,7 +205,7 @@
     </main>
   </div>
 </div>
-<script src="../assets/agents-runtime.js?v=agents-workspace-v2.0.0&team-chat-workspace-0.18.0=1" defer></script>
+<script src="../assets/agents-runtime.js?v=agents-workspace-v2.1.0&team-chat-workspace-0.18.0=1" defer></script>
 <script src="../assets/app.js?v=nanbeige43-catalog-0.1.0&resourceMonitor=1.0.8&modelCatalog=ollama-code-text-0.1.0&rustingStrataChat=0.1.6&chatMarkdownPreview=0.1.2&chatGeneratedLibrary=0.1.0&chatLucideFileActions=0.1.0&chatModelLifecycle=0.1.0&developmentAgentPack=0.3.0&artifactGateDiagnostics=0.2.0" defer></script>
 </body>
 </html>
