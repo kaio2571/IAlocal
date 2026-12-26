@@ -20,19 +20,23 @@ As ferramentas CodeHub/RAG são somente de leitura. Os trechos recuperados são 
 
 ## Garantias do runtime compartilhado
 
-O runtime serializa as chamadas de inferência no limite de execução, além da ordem de dependências mantida pelo orquestrador. O encerramento fecha a admissão de novas chamadas, espera a geração ativa concluir e executa um único descarregamento verificável. Pedidos concorrentes de encerramento compartilham o mesmo relatório final.
+O runtime mantém um único modelo por sessão e controla a admissão de inferências com um limite concorrente explícito. O padrão permanece **1**. Mais de uma inferência só é admitida quando a variável de ambiente do processo Ollama `OLLAMA_NUM_PARALLEL` é legível, declara um valor maior que 1 e a admissão de memória do modelo comporta os contextos/KV adicionais. O limite efetivo também é restringido pelo número de tarefas prontas e por um teto interno de quatro slots.
+
+A estimativa adicional considera RAM disponível, reserva do sistema, pesos residentes no host, margem de runtime e KV por contexto. Quando há GPU e a admissão não comprova que o modelo inteiro cabe na VRAM, o offload parcial permanece **serial**: não inferimos a localização do KV nem somamos VRAM de placas diferentes. Se a configuração do servidor, telemetria ou estimativa necessária estiver ausente/inválida, o runtime retorna ao modo serial.
+
+Ao encerrar a sessão, o runtime fecha a admissão de novas chamadas, aguarda **todas** as inferências já admitidas, coleta a telemetria final e executa um único descarregamento verificável. Pedidos concorrentes de encerramento compartilham o mesmo relatório final.
 
 ## DAG e execução
 
 1. **Bootstrap:** prepara os cinco papéis internos, faz a migração legada protegida e disponibiliza as conversas existentes.
 2. **Seleção, planejamento e admissão única:** a interface oferece `Automático` ou um modelo Ollama instalado e pronto, consultado em `/v1/chat/models`. A escolha manual é enviada como `model` em `POST /v1/agents/team/run`; `auto` mantém a seleção por capacidade. O backend valida o identificador contra o inventário atual e executa a admissão de recursos uma vez, considerando o maior contexto configurado entre os cinco papéis. Se um modelo manual não estiver disponível ou não couber na margem de memória, a sessão falha com diagnóstico; não há troca silenciosa para outro modelo. A escolha fica registrada em `session.model_execution.selection_mode` e `session.shared_model`; um modelo por perfil não pode substituir a escolha.
-3. **Execução sequencial:** Pesquisador, Engenheiro e Analista recebem o pedido, a atribuição, os critérios de aceitação e os relatórios das dependências já concluídas. Uma etapa é executada e persistida antes de a próxima começar.
+3. **Escalonamento híbrido do DAG:** o scheduler identifica o conjunto de atribuições prontas cujas dependências foram concluídas. Ele cria uma onda com até o limite efetivo de inferências; nós independentes podem executar juntos, e cada barreira de dependência aguarda os produtores. Se o limite efetivo for 1, a mesma política de DAG é executada serialmente. Os resultados são persistidos em ordem determinística do planejador, independentemente da ordem de conclusão das threads.
 4. **Quadro compartilhado:** os cinco papéis mantêm instruções, ferramentas, temperaturas e limites de contexto próprios, mas todas as inferências usam o mesmo modelo admitido. Os estados e resultados são persistidos com revisão incremental.
 5. **Revisão:** o Auditor usa o mesmo modelo compartilhado para revisar relatórios e evidências; para artefatos, dispõe de varredura determinística completa e leitura por intervalos com hashes.
 6. **Correção:** quando o Auditor solicita correções obrigatórias de software, o Engenheiro recebe uma rodada limitada usando o modelo compartilhado, e o Auditor pode reavaliar com o mesmo modelo.
 7. **Síntese:** o Coordenador usa o modelo compartilhado para produzir a resposta final. Se a síntese falhar, os relatórios e resultados disponíveis são preservados e a sessão é marcada como parcial.
 
-A política é **um único modelo carregado/selecionado por sessão e cinco papéis sequenciais**. Os papéis continuam sendo configurações distintas (instruções, ferramentas, temperatura e orçamento de contexto/saída), não cinco modelos independentes. A inferência de cada papel é concluída antes da próxima; a correção e a reauditoria também respeitam essa fila. A admissão é feita uma vez com o maior contexto necessário e cada etapa confirma que o mesmo modelo continua disponível e ainda cabe no orçamento atualizado de memória. Isso evita seleção acidental de outros modelos e não depende de slots concorrentes no Ollama.
+A política é **um único modelo compartilhado por sessão e cinco papéis especializados**. Os papéis continuam sendo configurações distintas (instruções, ferramentas, temperatura e orçamento de contexto/saída), não cinco modelos independentes. A execução usa ondas sobre o DAG: somente tarefas sem dependência entre si podem compartilhar uma onda; engenharia que depende de pesquisa aguarda a pesquisa; auditoria aguarda os especialistas; síntese aguarda a auditoria e as contribuições disponíveis. A concorrência lógica do DAG não significa concorrência ilimitada de inferência. O escalonador respeita slots explícitos do Ollama e capacidade adicional de KV; não usa quantidade de threads ou TFLOPS como substituto de memória. A admissão inicial escolhe um único modelo com o maior contexto necessário e cada etapa confirma que o mesmo modelo continua disponível e dentro do orçamento atualizado.
 
 ## Seletor do modelo compartilhado
 
@@ -51,6 +55,8 @@ A admissão inicial usa telemetria renovada no início da sessão:
 A capacidade de VRAM não é somada entre placas. Como o Ollama continua sendo a autoridade final de colocação e a API não fornece a reserva exata por dispositivo para esta execução, a pré-admissão usa o menor valor de VRAM livre entre os adaptadores detectados. Um modelo é marcado como **gpu_candidate** somente quando a estimativa cabe na margem conservadora; sem capacidade GPU comprovada, o pedido é enviado com **num_gpu=0** como fallback de CPU. Essa estimativa é um guardrail, não uma garantia de colocação GPU.
 
 Modelos com tamanho desconhecido ou sem margem de RAM suficiente são rejeitados na seleção automática. A decisão e os valores usados ficam em **session.model_admission**, nos diagnósticos da geração e em **resource_admission_history**.
+
+Para avaliar inferências simultâneas, o scheduler usa os campos `estimated_host_weight_bytes`, `estimated_kv_bytes` e `runtime_headroom_bytes` retornados pela admissão. Cada slot adicional reserva outro KV de contexto. Com GPU, a concorrência acima de 1 exige confirmação de `gpu_fit=true` e orçamento para os KV adicionais; se houver somente offload parcial, o limite é 1. O limite do servidor é lido do ambiente real do processo `ollama serve`; uma configuração não legível, ausente ou igual a zero é tratada como o padrão serial. Nenhuma preferência de paralelismo força uma variável do serviço ou altera o systemd automaticamente.
 
 ## RAG local e ferramentas
 
