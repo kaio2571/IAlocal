@@ -96,9 +96,11 @@ assert.ok(app.includes('root.dataset.agentsProgress=String(hasTeamProgress);'), 
 assert.ok(app.includes("const sideDockSharesComposerLane=Boolean(") &&
   app.includes("let bottom=18;") &&
   app.includes("applyDockBottom();\n    const dockRect=root.getBoundingClientRect();") &&
-  app.includes("expandedDock||dockRect.top<rect.bottom&&dockRect.bottom>rect.top") &&
+  app.includes("const dockOverlapsComposer=Boolean(") &&
+  app.includes("const expandedSideDockNeedsLane=Boolean(") &&
+  app.includes("const shouldAvoid=dockOverlapsComposer||expandedSideDockNeedsLane;") &&
   app.includes("if(shouldAvoid)bottom=Math.max(18,window.innerHeight-rect.top+composerClearance);"),
-  "Agents dock must measure overlap from its natural bottom anchor and reserve the composer lane before expanding");
+  "Agents dock must detect actual natural-anchor collisions and reserve the composer lane before expansion");
 assert.ok(app.includes('hoverSuppressed=root.matches(":hover");'),
   "closing the resource monitor must suppress hover only while the pointer is still inside it");
 assert.ok(resourceMonitorSource.includes("function pointInsideRect(rect,x,y)"),
