@@ -2106,7 +2106,7 @@ class AgentWorkspace:
             compact_payload["audit"]["summary"], max(40, maximum_chars // 24)
         )
         compact_packet = (
-            "SÍNTESE COMPACTA · consulte o registro integral da sessão para a evidência completa.\n"
+            "SÍNTESE FINAL DA EQUIPE · CONTINGÊNCIA COMPACTA · consulte o registro integral da sessão para a evidência completa.\n"
             + json.dumps(compact_payload, ensure_ascii=False, separators=(",", ":"))
         )
         if len(compact_packet) <= maximum_chars:
@@ -6008,7 +6008,7 @@ class _TeamOrchestrator:
 
             synthesis_system_context = (
                 attachment_security_context
-                + "Consolide o quadro de evidências em uma resposta final curta para o usuário. "
+                + "Sua função nesta chamada é exclusivamente consolidar o quadro de evidências em uma resposta final curta para o usuário. "
                 "Informe o que foi concluído e o resultado concreto. Se houver arquivo, mencione seu nome. "
                 "Declare limitações importantes sem expor logs, agentes, auditoria interna ou métricas. "
                 "Não afirme ações ou testes sem evidência."
