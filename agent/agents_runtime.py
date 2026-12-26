@@ -13,6 +13,7 @@ import re
 import shutil
 import stat
 import threading
+import unicodedata
 import uuid
 import weakref
 import zipfile
@@ -1533,6 +1534,24 @@ class AgentWorkspace:
         return result if return_details else str(selected["name"])
 
     @staticmethod
+    def _is_trivial_conversation_message(message: Any) -> bool:
+        """Recognize only exact, short greetings/acknowledgements that need no inference."""
+        if not isinstance(message, str):
+            return False
+        raw = " ".join(message.strip().casefold().split())
+        if not raw or len(raw) > 80:
+            return False
+        normalized = unicodedata.normalize("NFKD", raw)
+        normalized = "".join(char for char in normalized if not unicodedata.combining(char))
+        normalized = re.sub(r"[.!?,;:]+$", "", normalized).strip()
+        return normalized in {
+            "oi", "ola", "ola tudo bem", "oi tudo bem", "bom dia", "boa tarde",
+            "boa noite", "e ai", "eai", "tudo bem", "obrigado", "obrigada",
+            "valeu", "obg", "ok", "certo", "beleza", "show", "entendi",
+            "perfeito", "sim", "nao", "ta", "tudo certo",
+        }
+
+    @staticmethod
     def _team_fallback_tasks(specialists: list[dict[str, Any]], user_message: str) -> list[dict[str, Any]]:
         """Role-aware safety net; the Coordinator model remains the primary planner."""
         by_role = {item.get("preset_id"): item for item in specialists}
@@ -1581,32 +1600,20 @@ class AgentWorkspace:
                 "acceptance_criteria": ["Capacidade nominal e livre separadas", "Premissas explicitadas"],
             })
         if not tasks:
-            tasks = [{
-                "agent_id": item["id"],
-                "task": (
-                    "Analise o pedido sob sua especialidade. Entregue diagnóstico, evidências, incertezas, riscos e "
-                    "recomendação específica; não repita o enunciado."
-                ),
-                "depends_on": [],
-                "deliverable": "Relatório especializado com evidências e limitações.",
-                "acceptance_criteria": ["Conclusões justificadas", "Lacunas declaradas"],
-            } for item in specialists[:MAX_TEAM_SPECIALISTS]]
-        if len(tasks) < 2:
-            for item in specialists:
-                if any(task["agent_id"] == item["id"] for task in tasks):
-                    continue
-                tasks.append({
-                    "agent_id": item["id"],
+            # A failed planner must not fan out to every role by default.
+            # Choose one broad specialist and preserve a single accountable owner.
+            primary = researcher or engineer or hardware or (specialists[0] if specialists else None)
+            if primary is not None:
+                tasks = [{
+                    "agent_id": primary["id"],
                     "task": (
-                        "Faça uma revisão complementar dos requisitos, riscos, dependências e critérios de aceitação, "
-                        "apontando apenas informação nova que ajude o responsável pela execução."
+                        "Analise o pedido sob sua especialidade. Entregue uma resposta objetiva com evidências, "
+                        "incertezas e próximos passos estritamente necessários. Não invente execução nem repita o enunciado."
                     ),
                     "depends_on": [],
-                    "deliverable": "Revisão complementar independente.",
-                    "acceptance_criteria": ["Contribuição não redundante", "Riscos verificáveis"],
-                })
-                if len(tasks) >= 2:
-                    break
+                    "deliverable": "Resposta especializada, evidências e limitações.",
+                    "acceptance_criteria": ["Pedido atendido", "Fatos e hipóteses separados", "Lacunas declaradas"],
+                }]
         return tasks[:MAX_TEAM_SPECIALISTS]
 
     @staticmethod
@@ -1889,6 +1896,134 @@ class AgentWorkspace:
             }:
                 return True
         return False
+
+    @classmethod
+    def _build_team_synthesis_input(
+        cls,
+        *,
+        user_message: str,
+        plan: dict[str, Any],
+        reports: list[dict[str, Any]],
+        failed_reports: list[dict[str, Any]],
+        audit_text: str,
+        artifacts: list[dict[str, Any]] | None = None,
+        maximum_chars: int = 8_000,
+    ) -> str:
+        """Build a bounded map-reduce packet; full evidence remains in the session ledger."""
+        if type(maximum_chars) is not int or not 512 <= maximum_chars <= 16_000:
+            raise ValueError("invalid_team_synthesis_context_budget")
+        safe_plan = plan if isinstance(plan, dict) else {}
+        safe_reports = [item for item in reports if isinstance(item, dict)][:MAX_TEAM_SPECIALISTS]
+        safe_failures = [item for item in failed_reports if isinstance(item, dict)][:MAX_TEAM_SPECIALISTS]
+        safe_artifacts = [item for item in (artifacts or []) if isinstance(item, dict)][:4]
+        audit_payload = cls._parse_team_audit_output(audit_text)
+        if audit_payload is not None:
+            audit_summary: Any = {
+                "verdict": audit_payload.get("verdict"),
+                "summary": str(audit_payload.get("summary") or "")[:700],
+                "findings": [
+                    {
+                        "severity": item.get("severity"),
+                        "title": str(item.get("title") or "")[:120],
+                        "evidence": str(item.get("evidence") or "")[:180],
+                        "recommendation": str(item.get("recommendation") or "")[:180],
+                    }
+                    for item in audit_payload.get("findings", [])[:4]
+                    if isinstance(item, dict)
+                ],
+                "must_fix": [str(item)[:180] for item in audit_payload.get("must_fix", [])[:4]],
+            }
+        else:
+            audit_summary = {
+                "verdict": "unverified",
+                "summary": str(audit_text or "Auditoria não disponível.")[:500],
+            }
+
+        original_hash = hashlib.sha256(user_message.encode("utf-8", errors="strict")).hexdigest()
+        objective = str(safe_plan.get("objective") or "")
+        assignments = safe_plan.get("assignments")
+        assignments = assignments if isinstance(assignments, list) else []
+        base_instruction = (
+            "Consolide apenas resultados registrados. Diferencie entrega, evidência, hipótese e limitação. "
+            "Não alegue testes ou ações sem registro. Responda em português ao usuário, em até 120 palavras. "
+            "Não exponha nomes de agentes, logs, telemetria ou erros internos."
+        )
+
+        # Reduce optional excerpts progressively. Provenance IDs and the original-request hash remain.
+        for scale in (1.0, 0.8, 0.65, 0.5, 0.35, 0.22, 0.12, 0.08):
+            request_limit = max(180, int(1_400 * scale))
+            report_limit = max(100, int(1_000 * scale))
+            task_limit = max(80, int(240 * scale))
+            failure_limit = max(60, int(180 * scale))
+            compact_plan = {
+                "objective": cls._compact_team_context_excerpt(objective, max(120, int(500 * scale))),
+                "assignments": [
+                    {
+                        "task": cls._compact_team_context_excerpt(item.get("task"), task_limit),
+                        "deliverable": cls._compact_team_context_excerpt(item.get("deliverable"), max(60, int(120 * scale))),
+                        "acceptance_criteria": [
+                            cls._compact_team_context_excerpt(value, max(40, int(100 * scale)))
+                            for value in item.get("acceptance_criteria", [])[:4]
+                        ] if isinstance(item.get("acceptance_criteria"), list) else [],
+                    }
+                    for item in assignments[:MAX_TEAM_SPECIALISTS] if isinstance(item, dict)
+                ],
+            }
+            compact_reports = [
+                {
+                    "agent": str(item.get("agent") or item.get("role") or "Especialista")[:80],
+                    "preset_id": str(item.get("preset_id") or "")[:64],
+                    "run_id": str(item.get("run_id") or "")[:64],
+                    "status": str(item.get("status") or "completed")[:24],
+                    "result_excerpt": cls._compact_team_context_excerpt(item.get("report"), report_limit),
+                    "excerpt_only": len(str(item.get("report") or "")) > report_limit,
+                }
+                for item in safe_reports
+            ]
+            compact_failures = [
+                {
+                    "agent": str(item.get("agent") or item.get("role") or "Especialista")[:80],
+                    "error": cls._compact_team_context_excerpt(item.get("error"), failure_limit),
+                }
+                for item in safe_failures
+            ]
+            compact_artifacts = [
+                {
+                    "filename": str(item.get("filename") or "artifact")[:120],
+                    "sha256": str(item.get("sha256") or "")[:64],
+                    "validation_status": str(
+                        (item.get("validation") or {}).get("status")
+                        if isinstance(item.get("validation"), dict) else "not_checked"
+                    )[:32],
+                    "preview_status": str(item.get("preview_status") or "")[:32],
+                }
+                for item in safe_artifacts
+            ]
+            sections = [
+                "SÍNTESE FINAL · MAP-REDUCE",
+                "PEDIDO ORIGINAL (excerto; solicitação integral preservada no registro da sessão):\n"
+                + cls._compact_team_context_excerpt(user_message, request_limit),
+                "RASTREABILIDADE DO PEDIDO:\n" + json.dumps({
+                    "sha256": original_hash,
+                    "original_characters": len(user_message),
+                    "excerpt_is_partial": len(user_message) > request_limit,
+                }, ensure_ascii=False, separators=(",", ":")),
+                "OBJETIVO E CRITÉRIOS:\n"
+                + json.dumps(compact_plan, ensure_ascii=False, separators=(",", ":")),
+                "RESULTADOS DOS ESPECIALISTAS (excertos atribuídos; relatórios completos no registro):\n"
+                + json.dumps(compact_reports, ensure_ascii=False, separators=(",", ":")),
+                "FALHAS REGISTRADAS:\n"
+                + json.dumps(compact_failures, ensure_ascii=False, separators=(",", ":")),
+                "PARECER DE QUALIDADE:\n"
+                + json.dumps(audit_summary, ensure_ascii=False, separators=(",", ":")),
+                "ARTEFATOS ENTREGUES (metadados; conteúdo integral preservado separadamente):\n"
+                + json.dumps(compact_artifacts, ensure_ascii=False, separators=(",", ":")),
+                base_instruction,
+            ]
+            packet = "\n\n".join(sections)
+            if len(packet) <= maximum_chars:
+                return packet
+        raise ValueError("team_synthesis_packet_cannot_fit_without_losing_required_provenance")
 
     @staticmethod
     def _build_team_fallback_output(
@@ -2254,7 +2389,7 @@ class AgentWorkspace:
                 "objective": {"type": "string"},
                 "tasks": {
                     "type": "array",
-                    "minItems": 2,
+                    "minItems": 1,
                     "maxItems": MAX_TEAM_SPECIALISTS,
                     "items": {
                         "type": "object",
@@ -2308,7 +2443,7 @@ class AgentWorkspace:
                 "content": (
                     "PEDIDO ORIGINAL DO USUÁRIO:\n" + user_message + "\n\n"
                     "ESPECIALISTAS DISPONÍVEIS:\n" + json.dumps(candidates, ensure_ascii=False) + "\n\n"
-                    "Crie o DAG de trabalho e atribua pelo menos dois especialistas distintos. Cada dependência deve "
+                    "Crie o DAG de trabalho e atribua somente os especialistas necessários, com pelo menos um responsável. Cada dependência deve "
                     "apontar para um agent_id incluído no plano; não crie ciclos."
                 ),
             },
@@ -2443,7 +2578,7 @@ class AgentWorkspace:
             planner_error = planner_error or "planner_dependency_cycle"
             metrics = {**metrics, "planner_validation_error": "planner_dependency_cycle"}
 
-        if len(assignments) < 2:
+        if len(assignments) < 1:
             assignments = self._team_fallback_tasks(specialists, user_message)
             plan_source = "fallback_planner_error" if planner_error else "fallback_specialty_policy"
             plan_objective = user_message[:500]
@@ -3413,6 +3548,7 @@ class AgentWorkspace:
         context_tokens_override: int | None = None,
         output_tokens_override: int | None = None,
         include_memory_context: bool = True,
+        disable_tools: bool = False,
         system_context: str = "",
         artifact_mode: bool = False,
         context_window_resolver: Callable[[str], int] | None = None,
@@ -3435,6 +3571,8 @@ class AgentWorkspace:
             raise AgentWorkspaceError("invalid_agent_output_tokens", 400)
         if not isinstance(include_memory_context, bool):
             raise AgentWorkspaceError("invalid_agent_memory_context", 400)
+        if not isinstance(disable_tools, bool):
+            raise AgentWorkspaceError("invalid_agent_tools_override", 400)
         if not isinstance(artifact_mode, bool):
             raise AgentWorkspaceError("invalid_agent_artifact_mode", 400)
         if artifact_workspace_store is not None and not artifact_mode:
@@ -3548,7 +3686,7 @@ class AgentWorkspace:
                 memory["messages"][-MAX_CONTEXT_MESSAGES:]
                 if profile["memory_enabled"] and include_memory_context else []
             )
-            tools = list(profile["tools"])
+            tools = [] if disable_tools else list(profile["tools"])
             handlers = tool_handlers or {}
             if artifact_mode and profile.get("preset_id") != "engenheiro-software":
                 raise AgentWorkspaceError("agent_artifact_role_not_authorized", 403)
@@ -4565,6 +4703,51 @@ class _TeamOrchestrator:
             specialists = specialists[:MAX_TEAM_SPECIALISTS]
             if coordinator is None:
                 raise AgentWorkspaceError("agent_team_coordinator_missing", 409)
+            if not normalized_attachments and self._is_trivial_conversation_message(original_message):
+                # A greeting should not create a DAG, load a model or invoke five roles.
+                direct_reply = (
+                    "Olá! O Zyphon está pronto. Descreva o que você quer pesquisar, projetar ou construir; "
+                    "a equipe será acionada conforme a complexidade da tarefa."
+                )
+                session.update({
+                    "status": "completed",
+                    "finished_at": _now(),
+                    "plan": {"objective": "Interação conversacional simples.", "assignments": []},
+                    "plan_source": "direct_conversation_fast_path",
+                    "model_selection_policy": "direct_conversation_fast_path_v1",
+                    "shared_model": "",
+                    "execution_mode": "no_inference",
+                    "parallelism": {
+                        "requested": str(max_parallel),
+                        "effective": 0,
+                        "automatic_limit": 0,
+                        "task_limit": 0,
+                        "server_parallelism": server_parallelism,
+                        "reason": "trivial_conversation_no_inference_required",
+                    },
+                    "model_execution": {
+                        "policy": "no_inference_fast_path_v1",
+                        "configured_roles": len(agents),
+                        "inference_count": 0,
+                    },
+                    "planner_metrics": {"phase": "skipped", "reason": "trivial_conversation"},
+                    "final_output": direct_reply,
+                    "finalization_mode": "direct_conversation_fast_path",
+                })
+                session["messages"].append({
+                    "stage": "final",
+                    "from_agent_id": coordinator["id"],
+                    "from_agent": coordinator["name"],
+                    "to_agent_ids": [],
+                    "content": direct_reply,
+                    "created_at": _now(),
+                })
+                persist_progress()
+                if conversation is not None:
+                    self._append_team_conversation_message(
+                        conversation, role="assistant", content=direct_reply, execution_id=session_id,
+                    )
+                return {"success": True, "conversation_id": conversation_id, "session": session}
             if len(specialists) < 2:
                 raise AgentWorkspaceError("agent_team_specialists_missing", 409)
 
@@ -5190,10 +5373,12 @@ class _TeamOrchestrator:
                         max(512, int(audit_profile.get("output_tokens", 1024))),
                         maximum_context // 2,
                     )
+                    audit_has_artifacts = bool(session.get("artifacts"))
+                    audit_tools = list(audit_profile.get("tools", [])) if audit_has_artifacts else []
                     audit_system = self._build_system_prompt(
                         audit_profile,
                         {"facts": []},
-                        list(audit_profile.get("tools", [])),
+                        audit_tools,
                     ) + "\n\nCONTEXTO CONTROLADO DA SESSÃO:\n" + (current_contract or audit_contract)
                     latest_artifact_scan = inspect_team_artifacts({})
                     candidate_limit = MAX_TEAM_AUDIT_INPUT_CHARS
@@ -5233,16 +5418,18 @@ class _TeamOrchestrator:
                         "reason": "auditor_context_cannot_fit_minimum_evidence_packet",
                     })
 
+                audit_has_artifacts = bool(session.get("artifacts"))
                 audit_contract = (
                     attachment_security_context
-                    + "Você é o Auditor independente. O campo content da resposta final deve conter somente um objeto "
-                    "JSON válido com as chaves verdict, summary, findings e must_fix. verdict deve ser approve, revise "
-                    "ou blocked. Cada finding contém severity (critical/high/medium/low/info), title, evidence e "
-                    "recommendation. must_fix é uma lista de correções obrigatórias. Não aprove por cortesia; se não "
-                    "conseguir verificar o conteúdo, use revise ou blocked e explique a limitação. "
-                    "Quando houver artefatos, use artifact_inspect e artifact_read, leia os blocos em sequência "
-                    "até cobrir integralmente cada arquivo antes de aprovar. Hash comprova identidade, não correção. "
-                    "Se a cobertura de leitura integral não for possível, não aprove."
+                    + "Você é o Auditor independente. Retorne somente JSON válido com verdict, summary, findings e must_fix. "
+                    "Use approve, revise ou blocked; não aprove por cortesia e não declare verificações sem evidência. "
+                    + (
+                        "Há artefatos: use artifact_inspect e artifact_read e leia integralmente cada arquivo antes de aprovar. "
+                        "Hash comprova identidade, não correção. Sem cobertura semântica integral, não aprove."
+                        if audit_has_artifacts else
+                        "Não há artefatos nesta execução; revise apenas o pedido, o plano e os relatórios fornecidos, "
+                        "sem solicitar ferramentas de leitura de arquivos."
+                    )
                 )
                 audit_result = None
                 audit_run = None
@@ -5272,7 +5459,10 @@ class _TeamOrchestrator:
                                 include_memory_context=False,
                                 system_context=current_contract,
                                 context_window_resolver=context_window_resolver,
-                                max_tool_calls_override=MAX_TEAM_AUDIT_TOOL_CALLS,
+                                max_tool_calls_override=(
+                                    MAX_TEAM_AUDIT_TOOL_CALLS if audit_has_artifacts else 0
+                                ),
+                                disable_tools=not audit_has_artifacts,
                                 model_admission_snapshot=current_resource_snapshot(),
                                 cancel_event=cancel_event,
                             )
@@ -5681,15 +5871,6 @@ class _TeamOrchestrator:
                     for item in plan.get("assignments", []) if isinstance(item, dict)
                 ],
             }
-            synthesis_reports = [
-                {
-                    **item,
-                    "report": str(item.get("report", ""))[
-                         :(2500 if item.get("preset_id") == "engenheiro-software" else 900)
-                    ],
-                }
-                for item in reports
-            ]
             ensure_not_cancelled()
             def begin_synthesis() -> None:
                 session["status"] = "synthesizing"
@@ -5698,24 +5879,66 @@ class _TeamOrchestrator:
                     "from_agent_id": coordinator["id"],
                     "from_agent": coordinator["name"],
                     "to_agent_ids": [],
-                    "content": "Coordenador está consolidando os relatórios e a revisão cruzada.",
+                    "content": "Coordenador está consolidando o quadro compacto de evidências.",
                     "created_at": _now(),
                 })
             persist_progress(begin_synthesis)
-            final_input = (
-                "SÍNTESE FINAL DA EQUIPE\nPEDIDO ORIGINAL DO USUÁRIO:\n" + user_message[:4000]
-                + "\n\nPLANO DO COORDENADOR:\n" + json.dumps(compact_plan, ensure_ascii=False)
-                + "\n\nRELATÓRIOS DOS ESPECIALISTAS:\n" + json.dumps(synthesis_reports, ensure_ascii=False)
-                + "\n\nFALHAS PARCIAIS:\n" + json.dumps(failed_reports, ensure_ascii=False)
-                + "\n\nREVISÃO DO AUDITOR:\n" + (audit_text[:1800] or "Auditoria indisponível; declare essa limitação.")
-                + "\n\nProduza somente a resposta final destinada ao usuário, em português, com no máximo 120 palavras. "
-                "Informe o resultado concreto, o que foi efetivamente entregue e, somente se necessário, uma limitação "
-                "ou uma próxima informação essencial. Não inclua plano de trabalho, lista de agentes, relatórios, consenso, "
-                "divergências, auditoria, telemetria, métricas de CPU/RAM/VRAM, erros internos, códigos de falha ou logs. "
-                "Não copie código-fonte para a resposta: arquivos gerados serão anexados separadamente ao chat. "
-                "Os dados técnicos e as contribuições individuais permanecem no painel Detalhes da geração. "
-                "Não afirme que ferramentas executaram ações não registradas."
+
+            synthesis_system_context = (
+                attachment_security_context
+                + "Consolide o quadro de evidências em uma resposta final curta para o usuário. "
+                "Informe o que foi concluído e o resultado concreto. Se houver arquivo, mencione seu nome. "
+                "Declare limitações importantes sem expor logs, agentes, auditoria interna ou métricas. "
+                "Não afirme ações ou testes sem evidência."
             )
+            synthesis_context_window, _synthesis_context_source = _resolve_model_context_window(
+                context_window_resolver, selected_shared_model, 8192,
+            )
+            synthesis_context_window = min(16384, max(2048, synthesis_context_window))
+            synthesis_output_tokens = 512
+            synthesis_system_prompt = self._build_system_prompt(
+                coordinator, {"facts": []}, [],
+            ) + "\n\nCONTEXTO CONTROLADO DA SESSÃO:\n" + synthesis_system_context
+            final_input = ""
+            synthesis_packet_limit = 8_000
+            synthesis_admission: dict[str, Any] | None = None
+            last_synthesis_budget_error: Exception | None = None
+            while synthesis_packet_limit >= 512:
+                candidate_input = self._build_team_synthesis_input(
+                    user_message=user_message,
+                    plan=compact_plan,
+                    reports=reports,
+                    failed_reports=failed_reports,
+                    audit_text=audit_text,
+                    artifacts=session.get("artifacts", []),
+                    maximum_chars=synthesis_packet_limit,
+                )
+                try:
+                    _fit_agent_generation_context(
+                        [
+                            {"role": "system", "content": synthesis_system_prompt},
+                            {"role": "user", "content": candidate_input},
+                        ],
+                        anchor_message=candidate_input,
+                        maximum_context_tokens=synthesis_context_window,
+                        output_tokens=synthesis_output_tokens,
+                    )
+                    final_input = candidate_input
+                    synthesis_admission = {
+                        "context_window_tokens": synthesis_context_window,
+                        "output_tokens": synthesis_output_tokens,
+                        "packet_characters": len(candidate_input),
+                        "packet_limit_characters": synthesis_packet_limit,
+                    }
+                    break
+                except chat_context_budget.ChatContextBudgetError as exc:
+                    last_synthesis_budget_error = exc
+                    synthesis_packet_limit = int(synthesis_packet_limit * 0.75)
+            if not final_input:
+                if last_synthesis_budget_error is not None:
+                    raise last_synthesis_budget_error
+                raise ValueError("team_synthesis_context_preflight_failed")
+            session["synthesis_context_admission"] = synthesis_admission
             synthesis_error = ""
             final_result: dict[str, Any] | None = None
             try:
@@ -5724,21 +5947,11 @@ class _TeamOrchestrator:
                     available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
                     model_override=selected_shared_model,
                     model_override_execution_mode=selected_shared_execution_mode,
-                    context_tokens_override=8192,
-                    output_tokens_override=768,
+                    context_tokens_override=synthesis_context_window,
+                    output_tokens_override=synthesis_output_tokens,
                     include_memory_context=False,
-                    system_context=(
-                        attachment_security_context
-                        + "O IAlocal já executou o plano desta sessão e reuniu os relatórios abaixo. "
-                        "Sua função nesta chamada é exclusivamente consolidar o material fornecido em uma resposta final curta ao usuário, "
-                        "não narrar o processo interno. Limite a resposta a 120 palavras e 1 a 3 parágrafos. "
-                        "Diga o que foi concluído e qual resultado concreto foi entregue. Quando houver arquivo, "
-                        "mencione apenas seu nome; o arquivo será anexado à mensagem. Se faltar contexto essencial, "
-                        "faça uma pergunta objetiva em vez de despejar diagnósticos. Nunca inclua lista de agentes, "
-                        "plano, relatórios, consenso, divergências, auditoria, logs, métricas de hardware ou códigos "
-                        "de erro. Esses dados estão disponíveis em Detalhes da geração. Não afirme ações além das "
-                        "execuções, ferramentas e relatórios registrados."
-                    ),
+                    disable_tools=True,
+                    system_context=synthesis_system_context,
                     context_window_resolver=context_window_resolver,
                     model_admission_snapshot=current_resource_snapshot(),
                     cancel_event=cancel_event,
@@ -5755,30 +5968,43 @@ class _TeamOrchestrator:
                 session["errors"].append(synthesis_error_record)
                 synthesis_budget_error = (
                     isinstance(exc, ValueError)
-                    and str(exc).strip() in {"invalid_context_budget", "synthetic_context_budget_retry"}
+                    and (
+                        str(exc).strip() in {"invalid_context_budget", "synthetic_context_budget_retry"}
+                        or getattr(exc, "code", "") == "chat_context_budget_exceeded"
+                        or str(exc).strip() == "chat_context_budget_exceeded"
+                    )
                 )
                 if self._is_retryable_team_inference_error(exc) or synthesis_budget_error:
                     try:
+                        compact_retry_input = self._build_team_synthesis_input(
+                            user_message=user_message,
+                            plan=compact_plan,
+                            reports=reports,
+                            failed_reports=failed_reports,
+                            audit_text=audit_text,
+                            artifacts=session.get("artifacts", []),
+                            maximum_chars=1_200,
+                        )
+                        compact_retry_context = (
+                            "Produza a resposta final ao usuário em até 100 palavras. "
+                            "Use somente as evidências do pacote compacto. Não invente fatos."
+                        )
                         final_result = self.run_agent(
-                            coordinator["id"], final_input,
+                            coordinator["id"], compact_retry_input,
                             available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
                             model_override=selected_shared_model,
                             model_override_execution_mode=selected_shared_execution_mode,
-                            context_tokens_override=8192,
+                            context_tokens_override=synthesis_context_window,
                             output_tokens_override=512,
                             include_memory_context=False,
-                            system_context=(
-                                "REPETIÇÃO DE CONTINGÊNCIA: entregue somente a resposta final ao usuário em até 120 palavras. "
-                                "Não reproduza relatórios, plano, detalhes de agentes, auditoria, logs ou métricas. "
-                                "Diga o resultado entregue e uma limitação essencial, se houver. Arquivos aparecem como anexos. "
-                                "Os detalhes internos estão no painel Detalhes da geração. Não invente fatos."
-                            ),
+                            disable_tools=True,
+                            system_context=compact_retry_context,
                             context_window_resolver=context_window_resolver,
                             model_admission_snapshot=current_resource_snapshot(),
                             cancel_event=cancel_event,
                         )
                         ensure_not_cancelled()
-                        session["synthesis_retry"] = "reduced_output_budget"
+                        session["synthesis_retry"] = "reduced_context_packet_and_output_budget"
                         session["synthesis_retry_reason"] = type(exc).__name__
                         session["recovered_errors"].append(synthesis_error_record)
                         session["errors"].remove(synthesis_error_record)
