@@ -2030,6 +2030,45 @@ class AgentWorkspace:
                 return True
         return False
 
+    @staticmethod
+    def _team_specialist_task_context(
+        user_message: str,
+        task: str,
+        *,
+        deliverable: str = "",
+        acceptance_criteria: list[str] | None = None,
+        maximum_chars: int = 5_000,
+    ) -> str:
+        """Build a compact task packet while retaining request provenance."""
+        if type(maximum_chars) is not int or not 512 <= maximum_chars <= 16_000:
+            raise ValueError("invalid_team_specialist_context_budget")
+        criteria = [
+            str(item)[:180]
+            for item in (acceptance_criteria or [])[:4]
+            if isinstance(item, str) and item.strip()
+        ]
+        request_hash = hashlib.sha256(user_message.encode("utf-8", errors="strict")).hexdigest()
+        for scale in (1.0, 0.8, 0.6, 0.4, 0.25, 0.12):
+            request_limit = max(180, int(1_500 * scale))
+            task_limit = max(120, int(1_600 * scale))
+            sections = [
+                "PEDIDO ORIGINAL (excerto; conteúdo integral preservado no registro da sessão):\n"
+                + AgentWorkspace._compact_team_context_excerpt(user_message, request_limit),
+                "RASTREABILIDADE: sha256=" + request_hash + "; caracteres=" + str(len(user_message)),
+                "TAREFA ATRIBUÍDA:\n"
+                + AgentWorkspace._compact_team_context_excerpt(task, task_limit),
+                "ENTREGÁVEL:\n"
+                + AgentWorkspace._compact_team_context_excerpt(deliverable, max(80, int(300 * scale))),
+                "CRITÉRIOS DE ACEITAÇÃO:\n"
+                + json.dumps(criteria, ensure_ascii=False, separators=(",", ":")),
+                "Use o pedido e a tarefa em conjunto. Diferencie fatos de premissas. "
+                "Não invente evidências, testes ou resultados.",
+            ]
+            packet = "\n\n".join(sections)
+            if len(packet) <= maximum_chars:
+                return packet
+        raise ValueError("team_specialist_context_packet_cannot_fit")
+
     @classmethod
     def _build_team_synthesis_input(
         cls,
@@ -5124,17 +5163,18 @@ class _TeamOrchestrator:
                     and profile.get("preset_id") == "engenheiro-software"
                 )
                 html_artifact = software_artifact and self._is_html_artifact_request(user_message)
-                task_input = (
-                    "PEDIDO ORIGINAL DO USUÁRIO (contexto comum da equipe):\n"
-                    + user_message
-                    + "\n\nATRIBUIÇÃO DESTA ETAPA:\n"
-                    + assignment["task"]
-                    + "\n\nENTREGÁVEL ESPERADO:\n"
-                    + str(assignment.get("deliverable") or "Relatório especializado")
-                    + "\n\nCRITÉRIOS DE ACEITAÇÃO:\n"
-                    + json.dumps(assignment.get("acceptance_criteria", []), ensure_ascii=False)
-                    + "\n\nRELATÓRIOS DAS DEPENDÊNCIAS JÁ CONCLUÍDAS:\n"
-                    + json.dumps(dependency_reports, ensure_ascii=False)
+                task_input = self._team_specialist_task_context(
+                    user_message,
+                    assignment["task"],
+                    deliverable=str(assignment.get("deliverable") or "Relatório especializado"),
+                    acceptance_criteria=assignment.get("acceptance_criteria", []),
+                    maximum_chars=5_000 if software_artifact else 8_000,
+                )
+                if dependency_reports:
+                    dependency_packet = json.dumps(dependency_reports, ensure_ascii=False)
+                    task_input += "\n\nRELATÓRIOS DAS DEPENDÊNCIAS (excertos):\n" + self._compact_team_context_excerpt(
+                        dependency_packet, 1_200 if software_artifact else 3_000,
+                    )
                     + (
                         "\n\nIMPLEMENTAÇÃO OBRIGATÓRIA: entregue agora um documento HTML5 completo e autocontido, "
                         "não um título, plano, descrição ou explicação. Inclua <!doctype html>, <html lang='pt-BR'>, "
