@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import sys
 import tempfile
+import threading
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -233,6 +236,132 @@ class TeamExecutionRuntimeTests(unittest.TestCase):
             result["ollama_models"]["host_resident_model_bytes"],
             4 * 1024**3,
         )
+
+
+    def test_concurrent_generate_calls_are_serialized_at_runtime_boundary(self):
+        model = "qwen3:4b"
+        state = {
+            "models": [{"name": model, "size": 9, "size_vram": 5}],
+            "active": 0,
+            "max_active": 0,
+            "calls": 0,
+            "unload_calls": [],
+        }
+        guard = threading.Lock()
+        first_started = threading.Event()
+        release = threading.Event()
+
+        def generate(_model, _messages, **_kwargs):
+            with guard:
+                state["active"] += 1
+                state["calls"] += 1
+                state["max_active"] = max(state["max_active"], state["active"])
+            first_started.set()
+            try:
+                release.wait(timeout=3)
+                return {
+                    "content": "ok",
+                    "metrics": {"eval_count": 2, "eval_duration_ns": 1_000_000_000},
+                }
+            finally:
+                with guard:
+                    state["active"] -= 1
+
+        def unload(selected):
+            state["unload_calls"].append(selected)
+            state["models"] = []
+
+        runtime = team_execution_runtime.TeamExecutionRuntime(
+            generate,
+            gpu_snapshot_reader=lambda: {"detected": True},
+            gpu_options_reader=lambda _snapshot: {},
+            ps_reader=lambda: {"models": list(state["models"])},
+            placement_reader=lambda _payload, selected: {"available": True, "model": selected},
+            memory_snapshot_reader=lambda: {"available": True},
+            unload_model=unload,
+        )
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first = executor.submit(runtime.generate, model, [], options={})
+            self.assertTrue(first_started.wait(timeout=1))
+            second = executor.submit(runtime.generate, model, [], options={})
+            time.sleep(0.05)
+            with guard:
+                self.assertEqual(state["calls"], 1)
+                self.assertEqual(state["max_active"], 1)
+            release.set()
+            first.result(timeout=2)
+            second.result(timeout=2)
+        self.assertEqual(state["calls"], 2)
+        self.assertEqual(state["max_active"], 1)
+        runtime.close()
+
+    def test_close_waits_for_active_generation_and_concurrent_close_unloads_once(self):
+        model = "qwen3:4b"
+        state = {
+            "models": [{"name": model, "size": 9, "size_vram": 5}],
+            "unload_calls": [],
+        }
+        generation_started = threading.Event()
+        release_generation = threading.Event()
+        unload_started = threading.Event()
+        release_unload = threading.Event()
+
+        def generate(_model, _messages, **_kwargs):
+            generation_started.set()
+            release_generation.wait(timeout=3)
+            return {
+                "content": "ok",
+                "metrics": {"eval_count": 4, "eval_duration_ns": 2_000_000_000},
+            }
+
+        def unload(selected):
+            state["unload_calls"].append(selected)
+            unload_started.set()
+            release_unload.wait(timeout=3)
+            state["models"] = []
+
+        runtime = team_execution_runtime.TeamExecutionRuntime(
+            generate,
+            gpu_snapshot_reader=lambda: {"detected": True},
+            gpu_options_reader=lambda _snapshot: {},
+            ps_reader=lambda: {"models": list(state["models"])},
+            placement_reader=lambda _payload, selected: {"available": True, "model": selected},
+            memory_snapshot_reader=lambda: {"available": True},
+            unload_model=unload,
+        )
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            inference = executor.submit(runtime.generate, model, [], options={})
+            self.assertTrue(generation_started.wait(timeout=1))
+            first_close = executor.submit(runtime.close)
+
+            deadline = time.monotonic() + 1
+            closed_gate = False
+            while time.monotonic() < deadline:
+                with runtime._lock:
+                    closed_gate = runtime._closed
+                if closed_gate:
+                    break
+                time.sleep(0.005)
+            self.assertTrue(closed_gate, "close must stop accepting new inference immediately")
+            second_close = executor.submit(runtime.close)
+            time.sleep(0.05)
+            self.assertFalse(unload_started.is_set(), "runner must not unload during an active inference")
+            self.assertEqual(state["unload_calls"], [])
+
+            release_generation.set()
+            inference.result(timeout=2)
+            self.assertTrue(unload_started.wait(timeout=1))
+            self.assertEqual(state["unload_calls"], [model])
+            release_unload.set()
+            first_report = first_close.result(timeout=2)
+            second_report = second_close.result(timeout=2)
+
+        self.assertEqual(first_report, second_report)
+        self.assertEqual(first_report["status"], "unloaded_verified")
+        self.assertEqual(first_report["inference_count"], 1)
+        self.assertEqual(first_report["generation_summary"]["eval_count"], 4)
+        self.assertEqual(state["unload_calls"], [model])
+
 
 
 if __name__ == "__main__":
