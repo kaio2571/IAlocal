@@ -109,6 +109,27 @@ assert.match(execution, /measurements_are_not_additive/);
 assert.match(resourceRuntime, /dockOverlapsComposer\|\|expandedSideDockNeedsLane\|\|dockNearComposer\|\|\(!sidePlacement&&composerVisible\)/);
 
 assert.match(styles, /\.agents-composer-tools/);
+
+assert.match(runtime, /function renderTeamIcon\(name\)/);
+assert.match(runtime, /window\.IAlocalLucideSvg/);
+assert.doesNotMatch(runtime, /window\.lucide\.createIcons/);
+assert.match(appStyles, /window\.IAlocalLucideSvg = lucideSvg/);
+for (const iconName of ["paperclip", "brain", "chevron-down", "shield-check", "arrow-left", "arrow-right", "list-checks", "arrow-up-right", "loader-circle", "send"]) {
+  assert.ok(appStyles.includes(iconName + ":"), "Bundled Lucide renderer must contain " + iconName);
+}
+assert.match(styles, /\.agents-tool-button > \[data-lucide\]/);
+assert.match(styles, /\.agents-tool-button > \[data-lucide\] > svg/);
+assert.match(styles, /\.agents-think-option \[data-lucide\] > svg/);
+assert.match(styles, /\.agents-composer-info > \[data-lucide\] > svg/);
+assert.doesNotMatch(styles, /\.agents-tool-button \[data-lucide\] \{ width:14px;height:14px; \}/);
+assert.doesNotMatch(appStyles, /\.agents-chat-composer\{/);
+
+assert.equal((styles.match(/\.agents-composer-tools\s*\{/g) || []).length, 1,
+  "Agents composer layout must have one canonical grid rule");
+assert.equal((styles.match(/\.agents-tool-button\s*\{/g) || []).length, 1,
+  "Agents tool button base must not be duplicated");
+assert.equal((styles.match(/\.agents-think-toggle\s*\{/g) || []).length, 1,
+  "Think toggle base must not be duplicated");
 assert.match(styles, /\.agents-tool-button > svg/);
 assert.match(styles, /\.agents-chat-composer > textarea/);
 assert.match(styles, /\.agents-send-button > svg/);
