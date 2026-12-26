@@ -495,7 +495,9 @@ def main() -> int:
             browser = playwright.chromium.launch(headless=True)
             context = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
             page = context.new_page()
+            console_errors: list[str] = []
             page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("console", lambda message: console_errors.append(message.text) if message.type == "error" else None)
             page.route("http://127.0.0.1:47653/**", agent_mock)
 
             response = page.goto(f"{origin}/pages/agents.html", wait_until="networkidle", timeout=30000)
@@ -508,12 +510,50 @@ def main() -> int:
             assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
             assert page.locator("#agentTeamProgress").is_hidden(), "The team monitor must stay closed before a task/session exists"
 
-            page.wait_for_function(
-                """() => !!document.querySelector("#agentTeamAttachmentButton [data-lucide=paperclip] > svg")
-                    && !!document.querySelector("#agentTeamThinkToggle [data-lucide=brain] > svg")
-                    && !!document.querySelector("#agentTeamRunButton [data-lucide=arrow-up] > svg")""",
-                timeout=5000,
-            )
+            try:
+                page.wait_for_function(
+                    """() => !!document.querySelector("#agentTeamAttachmentButton [data-lucide=paperclip] > svg")
+                        && !!document.querySelector("#agentTeamThinkToggle [data-lucide=brain] > svg")
+                        && !!document.querySelector("#agentTeamRunButton [data-lucide=arrow-up] > svg")""",
+                    timeout=5000,
+                )
+            except Exception as error:
+                icon_diagnostics = page.evaluate("""() => {
+                  const selectors = {
+                    attachment: "#agentTeamAttachmentButton",
+                    think: "#agentTeamThinkToggle",
+                    send: "#agentTeamRunButton"
+                  };
+                  const controls = Object.fromEntries(Object.entries(selectors).map(([name, selector]) => {
+                    const node = document.querySelector(selector);
+                    return [name, {
+                      exists: !!node,
+                      html: node?.outerHTML || null,
+                      iconWrappers: [...(node?.querySelectorAll("[data-lucide]") || [])].map(icon => ({
+                        name: icon.dataset.lucide,
+                        html: icon.outerHTML,
+                        svgCount: icon.querySelectorAll("svg").length
+                      })),
+                      directSvgCount: node?.querySelectorAll(":scope > svg").length || 0
+                    }];
+                  }));
+                  return {
+                    readyState: document.readyState,
+                    rendererType: typeof window.IAlocalLucideSvg,
+                    scripts: [...document.scripts].map(script => script.src).filter(Boolean),
+                    loadedScripts: performance.getEntriesByType("resource")
+                      .map(entry => entry.name).filter(url => url.includes("/assets/app.js") || url.includes("/assets/agents-runtime.js")),
+                    controls
+                  };
+                }""")
+                raise AssertionError(
+                    "Agents Lucide render did not produce the expected wrapper DOM. "
+                    + json.dumps({
+                        "diagnostics": icon_diagnostics,
+                        "page_errors": errors,
+                        "console_errors": console_errors[-20:]
+                    }, ensure_ascii=False)
+                ) from error
             agents_composer_icons = page.evaluate("""() => {
               const specs = [
                 ["attachment", "#agentTeamAttachmentButton", "paperclip", 16],
