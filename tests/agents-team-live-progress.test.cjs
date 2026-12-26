@@ -118,7 +118,7 @@ assert.doesNotMatch(runtime, /window\.lucide\.createIcons/);
 assert.match(resourceRuntime, /window\.IAlocalLucideSvg = lucideSvg/);
 assert.match(resourceRuntime, /async function initialize\(\)\{\s*applyReducedTransparencyPreference\(\);\s*\/\/ Paint local SVGs before any network-backed preference loading can delay the UI\.\s*renderNavigationIcons\(\);\s*await loadLocalSettings\(\);/,
   "local Lucide icons must render before asynchronous settings initialization");
-for (const iconName of ["paperclip", "brain", "chevron-down", "shield-check", "arrow-left", "arrow-right", "list-checks", "arrow-up-right", "loader-circle", "arrow-up"]) {
+for (const iconName of ["paperclip", "brain", "chevron-down", "shield-check", "arrow-left", "arrow-right", "list-checks", "arrow-up-right", "loader-circle", "arrow-up", "history", "plus"]) {
   assert.ok(
     resourceRuntime.includes("  " + iconName + ":") || resourceRuntime.includes('  "' + iconName + '":'),
     "Bundled Lucide renderer must contain " + iconName
@@ -126,6 +126,21 @@ for (const iconName of ["paperclip", "brain", "chevron-down", "shield-check", "a
 }
 assert.match(styles, /\.agents-tool-button > \[data-lucide\]/);
 assert.match(styles, /\.agents-tool-button > \[data-lucide\] > svg/);
+assert.match(styles, /\.agents-quiet-button > \[data-lucide\]/);
+assert.match(styles, /\.agents-quiet-button > \[data-lucide\] > svg/);
+assert.match(styles, /\.agents-header-actions \.chat-history-count/);
+assert.equal(
+  styles.split('body[data-page="agents"] .agents-quiet-button {').length - 1,
+  1,
+  "Quiet button layout must have one canonical base rule"
+);
+assert.equal(
+  styles.split('body[data-page="agents"] .agents-quiet-button > [data-lucide] > svg {').length - 1,
+  1,
+  "Quiet button nested SVG must have one canonical sizing rule"
+);
+assert.match(page, /agentTeamHistoryToggle[\s\S]*data-lucide="history"/);
+assert.match(page, /agentTeamNewConversation[\s\S]*data-lucide="plus"/);
 assert.match(styles, /\.agents-think-option \[data-lucide\] > svg/);
 assert.match(styles, /\.agents-composer-info > \[data-lucide\] > svg/);
 assert.doesNotMatch(styles, /\.agents-tool-button \[data-lucide\] \{ width:14px;height:14px; \}/);

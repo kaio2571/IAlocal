@@ -514,7 +514,9 @@ def main() -> int:
                 page.wait_for_function(
                     """() => !!document.querySelector("#agentTeamAttachmentButton [data-lucide=paperclip] > svg")
                         && !!document.querySelector("#agentTeamThinkToggle [data-lucide=brain] > svg")
-                        && !!document.querySelector("#agentTeamRunButton [data-lucide=arrow-up] > svg")""",
+                        && !!document.querySelector("#agentTeamRunButton [data-lucide=arrow-up] > svg")
+                        && !!document.querySelector("#agentTeamHistoryToggle [data-lucide=history] > svg")
+                        && !!document.querySelector("#agentTeamNewConversation [data-lucide=plus] > svg")""",
                     timeout=5000,
                 )
             except Exception as error:
@@ -522,7 +524,9 @@ def main() -> int:
                   const selectors = {
                     attachment: "#agentTeamAttachmentButton",
                     think: "#agentTeamThinkToggle",
-                    send: "#agentTeamRunButton"
+                    send: "#agentTeamRunButton",
+                    history: "#agentTeamHistoryToggle",
+                    newConversation: "#agentTeamNewConversation"
                   };
                   const controls = Object.fromEntries(Object.entries(selectors).map(([name, selector]) => {
                     const node = document.querySelector(selector);
@@ -560,7 +564,9 @@ def main() -> int:
                 ["think", "#agentTeamThinkToggle", "brain", 16],
                 ["thinkChevron", "#agentTeamThinkToggle", "chevron-down", 13],
                 ["status", ".agents-composer-info", "shield-check", 17],
-                ["send", "#agentTeamRunButton", "arrow-up", 16]
+                ["send", "#agentTeamRunButton", "arrow-up", 16],
+                ["history", "#agentTeamHistoryToggle", "history", 16],
+                ["newConversation", "#agentTeamNewConversation", "plus", 16]
               ];
               const results = specs.map(([name, selector, icon, expected]) => {
                 const button = document.querySelector(selector);
@@ -609,6 +615,24 @@ def main() -> int:
                 assert icon["centerDeltaY"] <= 2, (
                     f"Agents icons must be vertically centered to their controls: {agents_composer_icons}"
                 )
+            history_badge = page.locator("#agentTeamHistoryCount").evaluate("""node => {
+              const rect = node.getBoundingClientRect();
+              const style = getComputedStyle(node);
+              return {
+                width: rect.width,
+                height: rect.height,
+                display: style.display,
+                radius: style.borderRadius,
+                centerDeltaY: Math.abs((rect.top + rect.height / 2) -
+                  (node.parentElement.getBoundingClientRect().top + node.parentElement.getBoundingClientRect().height / 2))
+              };
+            }""")
+            assert abs(history_badge["width"] - 18) <= 1 and abs(history_badge["height"] - 18) <= 1, (
+                f"History count must remain a compact 18px circular badge: {history_badge}"
+            )
+            assert history_badge["display"] in ("inline-flex", "flex") and history_badge["centerDeltaY"] <= 2, (
+                f"History count must align with the header button content: {history_badge}"
+            )
             assert "has-team-progress" not in page.locator(".agents-chat-workbench").get_attribute("class"), "Idle Agents must not reserve the monitor column"
             # The visible rail, not a stale workbench class, owns the second grid track.
             page.locator(".agents-chat-workbench").evaluate("(workbench) => workbench.classList.add('has-team-progress')")
