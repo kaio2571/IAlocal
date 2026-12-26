@@ -44,6 +44,7 @@ class RagRecoveryIntegrationTests(unittest.TestCase):
             self.assertTrue(prepared["cross_conversation_search"])
             self.assertGreaterEqual(prepared["retrieval_results"], 1)
             self.assertIn("47653", prepared["messages"][0]["content"])
+            self.assertIn("conversa conv_past", prepared["messages"][0]["content"])
 
     def test_cross_conversation_search_is_off_by_default(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -95,6 +96,21 @@ class RagRecoveryIntegrationTests(unittest.TestCase):
         self.assertNotIn("[Contexto:", chunks[0]["content"])
         terms = json.loads(chunks[0]["terms_json"])
         self.assertTrue(any("memory" in token or "python" in token for token in terms))
+
+    def test_memory_evidence_includes_cross_conversation_provenance(self) -> None:
+        evidence = conversation_memory.ConversationMemoryManager._format_evidence(
+            [{
+                "conversation_id": "conv_past",
+                "message_id": "message-42",
+                "role": "assistant",
+                "created_at": 0,
+                "content": "O endpoint MCP foi configurado na porta 47653.",
+            }],
+            token_budget=120,
+        )
+        self.assertIn("conversa conv_past", evidence)
+        self.assertIn("mensagem message-42", evidence)
+        self.assertIn("47653", evidence)
 
     def test_synthetic_offline_benchmark_is_deterministic_and_regression_only(self) -> None:
         first = rag_benchmark.run_benchmark()
