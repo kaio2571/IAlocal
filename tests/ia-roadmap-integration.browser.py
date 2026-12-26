@@ -507,6 +507,62 @@ def main() -> int:
             assert page.locator('[data-page-link="agents"]').count() == 1, "Agents page must expose one nav entry"
             assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
             assert page.locator("#agentTeamProgress").is_hidden(), "The team monitor must stay closed before a task/session exists"
+
+            agents_composer_icons = page.evaluate("""() => {
+              const specs = [
+                ["attachment", "#agentTeamAttachmentButton", "paperclip", 16],
+                ["think", "#agentTeamThinkToggle", "brain", 16],
+                ["thinkChevron", "#agentTeamThinkToggle", "chevron-down", 13],
+                ["status", ".agents-composer-info", "shield-check", 17],
+                ["send", "#agentTeamRunButton", "arrow-up", 16]
+              ];
+              const results = specs.map(([name, selector, icon, expected]) => {
+                const button = document.querySelector(selector);
+                const wrapper = button?.querySelector(':scope > [data-lucide="' + icon + '"]');
+                const directSvg = button?.querySelector(':scope > svg.agents-team-icon');
+                const svg = wrapper?.querySelector(':scope > svg') || directSvg;
+                if (!button || !svg) return {name, missing: true};
+                const buttonRect = button.getBoundingClientRect();
+                const wrapperRect = (wrapper || svg).getBoundingClientRect();
+                const svgRect = svg.getBoundingClientRect();
+                const wrapperStyle = getComputedStyle(wrapper || svg);
+                const buttonStyle = getComputedStyle(button);
+                return {
+                  name,
+                  missing: false,
+                  wrapperWidth: wrapperRect.width,
+                  wrapperHeight: wrapperRect.height,
+                  svgWidth: svgRect.width,
+                  svgHeight: svgRect.height,
+                  centerDeltaY: Math.abs((wrapperRect.top + wrapperRect.height / 2) - (buttonRect.top + buttonRect.height / 2)),
+                  wrapperDisplay: wrapperStyle.display,
+                  buttonDisplay: buttonStyle.display,
+                  buttonAlign: buttonStyle.alignItems,
+                  expected
+                };
+              });
+              return results;
+            }""")
+            for icon in agents_composer_icons:
+                assert not icon["missing"], f"Agents composer icon was not rendered: {agents_composer_icons}"
+                assert abs(icon["wrapperWidth"] - icon["expected"]) <= 1, (
+                    f"Agents icon wrapper width must be normalized: {agents_composer_icons}"
+                )
+                assert abs(icon["wrapperHeight"] - icon["expected"]) <= 1, (
+                    f"Agents icon wrapper height must be normalized: {agents_composer_icons}"
+                )
+                assert abs(icon["svgWidth"] - icon["expected"]) <= 1 and abs(icon["svgHeight"] - icon["expected"]) <= 1, (
+                    f"Agents SVG must fit its wrapper instead of keeping the 24px source size: {agents_composer_icons}"
+                )
+                assert icon["wrapperDisplay"] in ("inline-flex", "inline-block"), (
+                    f"Agents icon wrapper must participate in button flex alignment: {agents_composer_icons}"
+                )
+                assert icon["buttonDisplay"] == "inline-flex" and icon["buttonAlign"] == "center", (
+                    f"Composer controls must center their icons and labels: {agents_composer_icons}"
+                )
+                assert icon["centerDeltaY"] <= 2, (
+                    f"Agents icons must be vertically centered to their controls: {agents_composer_icons}"
+                )
             assert "has-team-progress" not in page.locator(".agents-chat-workbench").get_attribute("class"), "Idle Agents must not reserve the monitor column"
             # The visible rail, not a stale workbench class, owns the second grid track.
             page.locator(".agents-chat-workbench").evaluate("(workbench) => workbench.classList.add('has-team-progress')")
