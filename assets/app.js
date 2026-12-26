@@ -10861,10 +10861,11 @@ function setupFloatingResourceMonitor(){
 }
 async function initialize(){
   applyReducedTransparencyPreference();
+  // Paint local SVGs before any network-backed preference loading can delay the UI.
+  renderNavigationIcons();
   await loadLocalSettings();
   applyChatFontSize();
   setupCodehubNavigation();
-  renderNavigationIcons();
   const title=titles[page]||titles.home;
   const heading=$("pageHeading");
   if(heading&&page!=="home")heading.textContent=title[1];
