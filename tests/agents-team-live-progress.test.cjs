@@ -129,6 +129,10 @@ assert.match(styles, /\.agents-tool-button > \[data-lucide\] > svg/);
 assert.match(styles, /\.agents-quiet-button > \[data-lucide\]/);
 assert.match(styles, /\.agents-quiet-button > \[data-lucide\] > svg/);
 assert.match(styles, /\.agents-header-actions \.chat-history-count/);
+assert.equal((styles.match(/\.agents-quiet-button\s*\{/g) || []).length, 1,
+  "Quiet button layout must have one canonical base rule");
+assert.equal((styles.match(/\.agents-quiet-button > \\[data-lucide\\] > svg\s*\{/g) || []).length, 1,
+  "Quiet button nested SVG must have one canonical sizing rule");
 assert.match(page, /agentTeamHistoryToggle[\s\S]*data-lucide="history"/);
 assert.match(page, /agentTeamNewConversation[\s\S]*data-lucide="plus"/);
 assert.match(styles, /\.agents-think-option \[data-lucide\] > svg/);
