@@ -203,6 +203,24 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(workspace.storage_status()["fallback_active"])
             self.assertEqual(workspace.list_agents()["count"], 1)
 
+    def test_context_fitter_compacts_oversized_mandatory_task_without_dropping_system_role(self):
+        messages = [
+            {"role": "system", "content": "Você é um especialista. Preserve segurança e precisão."},
+            {"role": "user", "content": "REQUISITOS " + ("detalhe funcional obrigatório " * 2500)},
+        ]
+        fitted, admission = agents_runtime._fit_agent_generation_context(
+            messages,
+            anchor_message=messages[-1]["content"],
+            maximum_context_tokens=2048,
+            output_tokens=256,
+            margin_tokens=128,
+        )
+        self.assertEqual(len(fitted), 2)
+        self.assertLess(len(fitted[-1]["content"]), len(messages[-1]["content"]))
+        self.assertTrue(admission["task_compacted"])
+        self.assertGreater(admission["original_task_characters"], admission["admitted_task_characters"])
+        self.assertIn("[... ", fitted[-1]["content"])
+
     def test_five_predefined_agents_install_idempotently(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
