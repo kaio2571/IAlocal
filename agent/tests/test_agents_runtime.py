@@ -1857,7 +1857,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 next(item for item in session["participants"] if item["name"] == "Engenheiro de Software")["revision_count"],
                 1,
             )
-            self.assertEqual(coordinator_options[0]["num_predict"], 768)
+            self.assertEqual(coordinator_options[0]["num_predict"], 512)
             self.assertEqual(coordinator_options[1]["num_predict"], 512)
             self.assertIn("index.html", session["final_output"])
             self.assertIn("execução funcional no navegador não foi comprovada", session["final_output"])
