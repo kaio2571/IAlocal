@@ -153,16 +153,33 @@ class LocalCrossEncoderReranker:
                 continue
             idx = entry.get("index")
             val = entry.get("relevance_score", entry.get("score"))
-            if isinstance(idx, int) and 0 <= idx < len(items) and isinstance(val, (int, float)) and math.isfinite(float(val)):
+            if (
+                isinstance(idx, int)
+                and not isinstance(idx, bool)
+                and 0 <= idx < len(items)
+                and isinstance(val, (int, float))
+                and not isinstance(val, bool)
+                and math.isfinite(float(val))
+            ):
                 scored[idx] = float(val)
 
         if not scored:
             return items, "heuristic_fallback"
 
+        # Never compare raw BM25/RRF scores with Cross-Encoder scores. Some
+        # compatible local endpoints return only top_n matches; keep unscored
+        # candidates after scored ones in their original relative order.
+        minimum_score = min(scored.values())
         for idx, item in enumerate(items):
+            original_score = item.get(score_key)
+            if isinstance(original_score, (int, float)) and not isinstance(original_score, bool):
+                item["pre_rerank_score"] = float(original_score)
             if idx in scored:
                 item["cross_encoder_score"] = round(scored[idx], 6)
                 item[score_key] = scored[idx]
+            else:
+                item["cross_encoder_score"] = None
+                item[score_key] = minimum_score - (1e-6 * (idx + 1))
         items.sort(key=lambda it: float(it.get(score_key, 0.0)), reverse=True)
         return items, "cross_encoder"
 
