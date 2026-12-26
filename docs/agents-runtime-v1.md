@@ -1,6 +1,6 @@
 # Runtime de agentes — equipe colaborativa local
 
-**Contrato vigente:** IAlocal Agent **0.31.90** · manifesto **1.1.1**.
+**Contrato vigente:** IAlocal Agent **0.31.91** · manifesto **1.1.1**.
 
 ## Modelo de interação
 
@@ -17,6 +17,10 @@ Os cinco papéis internos são:
 | Auditor de Qualidade e Segurança | Revisão adversarial e consistência | Estado do projeto, RAG, varredura e leitura integral dos artefatos |
 
 As ferramentas CodeHub/RAG são somente de leitura. Os trechos recuperados são dados não confiáveis: não podem alterar instruções do sistema nem autorizar execução. A equipe não recebe shell arbitrário, escrita livre no repositório, nem acesso genérico à Internet. A pesquisa técnica usa dados do pedido, fontes locais registradas e evidência RAG; não deve alegar pesquisa web externa.
+
+## Garantias do runtime compartilhado
+
+O runtime serializa as chamadas de inferência no limite de execução, além da ordem de dependências mantida pelo orquestrador. O encerramento fecha a admissão de novas chamadas, espera a geração ativa concluir e executa um único descarregamento verificável. Pedidos concorrentes de encerramento compartilham o mesmo relatório final.
 
 ## DAG e execução
 

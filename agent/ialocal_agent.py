@@ -90,7 +90,7 @@ import openai_compat
 import mcp_server
 import artifact_integrity
 
-VERSION = "0.31.90"
+VERSION = "0.31.91"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()

@@ -4,7 +4,7 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.90";
+  const MINIMUM_AGENT_VERSION = "0.31.91";
   const $ = id => document.getElementById(id);
   const TEAM_MODEL_STORAGE_KEY = "ialocal.agents.shared-model.v1";
   const state = {

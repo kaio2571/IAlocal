@@ -271,12 +271,19 @@ class TeamExecutionRuntime:
         self._exclusive_lease = exclusive_lease
         self._keep_alive = keep_alive
         self._lock = threading.RLock()
+        self._generation_lock = threading.Lock()
+        self._close_lock = threading.Lock()
         self._model: str | None = None
         self._closed = False
         self._records: list[dict[str, Any]] = []
         self._close_report: dict[str, Any] | None = None
 
     def generate(self, model: str, messages: Any, **kwargs: Any) -> dict[str, Any]:
+        """Serialize shared-runner inference, even if callers race outside the orchestrator."""
+        with self._generation_lock:
+            return self._generate_serialized(model, messages, **kwargs)
+
+    def _generate_serialized(self, model: str, messages: Any, **kwargs: Any) -> dict[str, Any]:
         if not isinstance(model, str) or not model or len(model) > 200:
             raise ValueError("team_runtime_model_invalid")
         with self._lock:
@@ -378,7 +385,19 @@ class TeamExecutionRuntime:
             raise
 
     def close(self) -> dict[str, Any]:
-        """Unload the single team runner and report only verified outcomes."""
+        """Stop accepting new inference, wait for in-flight work, then unload once."""
+        with self._close_lock:
+            with self._lock:
+                if self._close_report is not None:
+                    return dict(self._close_report)
+                self._closed = True
+            # A running generation may still be using the shared runner. Wait for
+            # the generation mutex before taking the final telemetry snapshot or unloading.
+            with self._generation_lock:
+                return self._close_after_generation()
+
+    def _close_after_generation(self) -> dict[str, Any]:
+        """Unload after all in-flight inference has completed."""
         with self._lock:
             if self._close_report is not None:
                 return dict(self._close_report)
