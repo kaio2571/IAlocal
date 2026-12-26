@@ -557,12 +557,14 @@ def main() -> int:
               const box=dock.getBoundingClientRect();
               const composer=document.querySelector("#agentTeamRunForm").getBoundingClientRect();
               const composerInView=composer.top>120&&composer.top<window.innerHeight-60;
+              const composerPartiallyVisible=composer.bottom>0&&composer.top<window.innerHeight;
               const sharesComposerLane=box.left<composer.right&&box.right>composer.left;
               return {
                 bottomGap:window.innerHeight-box.bottom,
                 rightGap:(document.documentElement.clientWidth||window.innerWidth)-box.right,
                 composerGap:composer.top-box.bottom,
                 composerInView,
+                composerPartiallyVisible,
                 sharesComposerLane,
                 dockAboveComposer:box.bottom<=composer.top+1,
                 overlapsComposer:sharesComposerLane&&box.top<composer.bottom&&box.bottom>composer.top,
@@ -572,7 +574,7 @@ def main() -> int:
                 f"Collapsed resource monitor must not intersect the composer: {collapsed_position}"
             )
             if (
-                collapsed_position["composerInView"]
+                (collapsed_position["composerInView"] or collapsed_position["composerPartiallyVisible"])
                 and collapsed_position["sharesComposerLane"]
                 and collapsed_position["dockAboveComposer"]
             ):
