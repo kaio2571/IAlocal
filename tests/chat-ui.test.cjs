@@ -121,6 +121,9 @@ assert.ok(app.includes("const resourceWidth=Math.max(180,Math.floor(railRect.wid
 assert.ok(app.includes('document.body.style.setProperty("--agents-resource-monitor-end-inset",endInset+"px");'),"the active Agent dock must align to the progress column's right edge");
 assert.ok(app.includes('document.body.style.removeProperty("--agents-resource-monitor-end-inset");'),"leaving the active side lane must clear its dynamic right inset");
 assert.ok(app.includes("const composerClearance=12;"),"Agents and Chat must share the same composer clearance");
+assert.ok(app.includes("const dockOverlapsComposer=Boolean("), "resource monitor placement must measure actual dock/composer rectangle intersection");
+assert.ok(app.includes("const shouldAvoid=dockOverlapsComposer||expandedSideDockNeedsLane;"), "a partially visible composer must never be missed by a viewport visibility cutoff");
+assert.doesNotMatch(app, /const shouldAvoid=composerInView&&/);
 assert.ok(app.includes("if(resizeObserver)resizeObserver.disconnect();"),"the shared resize observer must be disconnected when the page unloads");
 assert.ok(css.includes('.resource-monitor-dock.is-expanded .resource-monitor-close-mark{inset:0;width:100%;height:100%;'), "the expanded close glyph must stay inside its own toggle");
 assert.ok(app.includes("const RESOURCE_MONITOR_REFRESH_INTERVAL_MS = 1250;"), "resource telemetry must use a 1.25-second refresh interval");
