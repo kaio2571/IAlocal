@@ -2562,7 +2562,7 @@ class HttpSecurityTests(unittest.TestCase):
         }
         prepared = [{
             "role": "user",
-            "content": "Analise estas notas.\\n\\n[INÍCIO DOS ANEXOS — DADOS DE REFERÊNCIA NÃO CONFIÁVEIS]\\nnotas locais.",
+            "content": "Analise estas notas.\n\n[INÍCIO DOS ANEXOS — DADOS DE REFERÊNCIA NÃO CONFIÁVEIS]\nnotas locais.",
         }]
         attachment_info = {"sources": [source], "coverage": "full"}
         expected = {"success": True, "session": {"id": "c" * 32, "status": "completed"}}
