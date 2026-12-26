@@ -560,16 +560,16 @@ def prefers_single_html_output(messages: list[dict[str, Any]]) -> bool:
         normalized,
     ))
     direct_generation = bool(re.search(
-        r"\\b(?:crie|criar|faca|fazer|faz|gere|gerar|desenvolva|desenvolver|"
+        r"\b(?:crie|criar|faca|fazer|faz|gere|gerar|desenvolva|desenvolver|"
         r"implemente|implementar|construa|construir|produza|produzir|monte|montar|"
-        r"entregue|entregar)\\b",
+        r"entregue|entregar)\b",
         normalized,
     ))
     explicit_non_html_language = bool(re.search(
-        r"\\b(?:em|no|na|in|using|written\\s+in)\\s+"
-        r"(?:python|rust|java|javascript|typescript|c\\+\\+|c#|go|ruby|bash)\\b"
-        r"|\\b(?:python|rust|java|javascript|typescript|c\\+\\+|c#|go|ruby|bash)"
-        r"\\s+(?:script|programa|program|file|arquivo)\\b",
+        r"\b(?:em|no|na|in|using|written\s+in)\s+"
+        r"(?:python|rust|java|javascript|typescript|c\+\+|c#|go|ruby|bash)\b"
+        r"|\b(?:python|rust|java|javascript|typescript|c\+\+|c#|go|ruby|bash)"
+        r"\s+(?:script|programa|program|file|arquivo)\b",
         normalized,
     ))
     small_tool_request = small_tool and (web_request or direct_generation)
