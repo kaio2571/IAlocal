@@ -4647,8 +4647,19 @@ class _TeamOrchestrator:
                 {"available": False, "reason": "server_parallelism_details_unavailable"}
             )
             session["parallelism"] = parallelism
+            execution_strategy = "hybrid_dag" if _workers > 1 else "sequential"
+            execution_policy = (
+                "single_shared_model_dependency_dag_v2"
+                if _workers > 1 else "single_shared_model_sequential_roles_v1"
+            )
+            session["execution_mode"] = execution_strategy
+            session["model_selection_policy"] = execution_policy
             if isinstance(session.get("model_execution"), dict):
                 session["model_execution"]["max_parallel_inferences"] = _workers
+                session["model_execution"]["policy"] = execution_policy
+                session["model_execution"]["execution_strategy"] = (
+                    "parallel_ready_waves" if _workers > 1 else "sequential_ready_nodes"
+                )
             session["status"] = "executing"
             profiles_by_id = {item["id"]: item for item in specialists}
             for assignment in plan["assignments"]:
