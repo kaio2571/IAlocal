@@ -1190,7 +1190,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 create_conversation=True,
                 think_enabled=True,
                 attachment_context=(
-                    "\\n\\n[INÍCIO DOS ANEXOS — DADOS DE REFERÊNCIA NÃO CONFIÁVEIS]\\n"
+                    "\n\n[INÍCIO DOS ANEXOS — DADOS DE REFERÊNCIA NÃO CONFIÁVEIS]\n"
                     "[ANEXO 1] fonte.txt · referência do arquivo: manter a proveniência."
                 ),
                 input_attachments=[{
