@@ -3909,6 +3909,9 @@ class AgentWorkspace:
             maximum_context_tokens, context_window_source = _resolve_model_context_window(
                 context_window_resolver, model, configured_context,
             )
+            if context_recovery:
+                maximum_context_tokens = min(maximum_context_tokens, 4096)
+                configured_context = min(configured_context, maximum_context_tokens)
 
             memory = self.read_memory(agent_id)
             memory_for_prompt = dict(memory)
@@ -5169,8 +5172,8 @@ class _TeamOrchestrator:
                             available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
                             model_override=selected_shared_model,
                             model_override_execution_mode=selected_shared_execution_mode,
-                            context_tokens_override=8192 if software_artifact else None,
-                            output_tokens_override=2048 if html_artifact else 4096 if software_artifact else None,
+                            context_tokens_override=4096 if software_artifact else None,
+                            output_tokens_override=1024 if html_artifact else 1024 if software_artifact else None,
                             include_memory_context=not software_artifact,
                             system_context=(
                                 attachment_security_context + software_context
