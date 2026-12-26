@@ -10602,7 +10602,9 @@ function setupFloatingResourceMonitor(){
     // Collision detection is based on the actual rectangles. The previous
     // composerInView upper/lower cutoff missed a composer partially visible
     // in the final 60px of the viewport, allowing the dock to overlap it.
-    const shouldAvoid=dockOverlapsComposer||expandedSideDockNeedsLane;
+    const shouldAvoid=page==="agents"
+      ?dockOverlapsComposer||expandedSideDockNeedsLane
+      :composerInView&&!sidePlacement;
     if(shouldAvoid)bottom=Math.max(18,window.innerHeight-rect.top+composerClearance);
     applyDockBottom();
 
