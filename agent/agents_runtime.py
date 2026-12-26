@@ -5656,7 +5656,7 @@ class _TeamOrchestrator:
                     )
                     audit_output = min(
                         768 if audit_has_artifacts else 384,
-                        max(384, int(audit_profile.get("output_tokens", 1024))),
+                        max(128, int(audit_profile.get("output_tokens", 1024))),
                         maximum_context // 2,
                     )
                     audit_tools = list(audit_profile.get("tools", [])) if audit_has_artifacts else []
@@ -5751,9 +5751,10 @@ class _TeamOrchestrator:
                                 available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
                                 model_override=selected_shared_model,
                                 model_override_execution_mode=selected_shared_execution_mode,
-                                context_tokens_override=8192,
-                                output_tokens_override=1024 if audit_has_artifacts else 512,
+                                context_tokens_override=min(8192, maximum_context),
+                                output_tokens_override=audit_output,
                                 include_memory_context=False,
+                                context_recovery=audit_retry_compact,
                                 system_context=current_contract,
                                 context_window_resolver=context_window_resolver,
                                 max_tool_calls_override=(
@@ -5768,6 +5769,7 @@ class _TeamOrchestrator:
                                 isinstance(audit_attempt_error, chat_context_budget.ChatContextBudgetError)
                                 or getattr(audit_attempt_error, "code", "") == "chat_context_budget_exceeded"
                                 or str(audit_attempt_error).strip() == "chat_context_budget_exceeded"
+                                or getattr(audit_attempt_error, "code", "") == "agent_model_empty_response"
                             )
                             if (
                                 audit_attempt == 0
