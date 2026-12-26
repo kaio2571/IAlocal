@@ -1353,6 +1353,7 @@ class AgentWorkspace:
         gpu_budget = min(gpu_free_values) if gpus and len(gpu_free_values) == len(gpus) else 0
         gpu_reserve = max(512 * 1024**2, int(gpu_budget * 0.10)) if gpu_budget else 0
         gpu_usable = max(0, gpu_budget - gpu_reserve)
+        gpu_partial_offload_available = bool(gpus) and len(gpu_free_values) == len(gpus) and gpu_usable > 0 and not gpu_utilization_high
         admitted: list[dict[str, Any]] = []
         rejected: list[dict[str, Any]] = []
 
@@ -1389,9 +1390,10 @@ class AgentWorkspace:
                     "host_budget_bytes": host_budget,
                 })
                 continue
-            gpu_fit = bool(gpus) and len(gpu_free_values) == len(gpus) and not gpu_utilization_high and (
-                required_host <= gpu_usable
-            )
+            # gpu_fit means the complete estimated model+KV budget fits in VRAM.
+            # It is not the admission criterion for GPU use: Ollama can offload a
+            # subset of layers when the full model does not fit.
+            gpu_fit = gpu_partial_offload_available and required_host <= gpu_usable
             admitted.append({
                 "name": name,
                 "size_bytes": size_bytes,
@@ -1402,7 +1404,7 @@ class AgentWorkspace:
                 "runtime_headroom_bytes": runtime_headroom,
                 "estimated_required_bytes": required_host,
                 "gpu_fit": gpu_fit,
-                "execution_mode": "gpu_candidate" if gpu_fit else "cpu_fallback",
+                "execution_mode": "gpu_candidate" if gpu_partial_offload_available else "ollama_auto",
             })
 
         if not admitted:
@@ -1421,8 +1423,9 @@ class AgentWorkspace:
             (item for item in admitted if item["name"].casefold() == "qwen3.5:9b"),
             None,
         )
-        gpu_admitted = [item for item in admitted if item["gpu_fit"]]
-        # Prefer a candidate that is safe on GPU, then the largest safe model.
+        # Prefer a GPU-capable candidate even when only a subset of its layers
+        # fits. The complete-model fit is reported separately from GPU eligibility.
+        gpu_admitted = admitted if gpu_partial_offload_available else []
         pool = gpu_admitted or admitted
         selected = preferred if preferred is not None and preferred in pool else sorted(
             pool, key=lambda item: (-int(item["size_bytes"]), item["name"].casefold())
@@ -1436,6 +1439,7 @@ class AgentWorkspace:
             "gpu_memory_budget_bytes": gpu_budget,
             "gpu_memory_reserve_bytes": gpu_reserve,
             "gpu_utilization_high": gpu_utilization_high,
+            "gpu_partial_offload_available": gpu_partial_offload_available,
             "gpu_device_count": len(gpus),
             "gpu_budget_policy": "minimum_free_memory_across_unpinned_devices",
             "rejected_candidates": rejected[:12],
@@ -2183,8 +2187,7 @@ class AgentWorkspace:
                 "num_ctx": planner_context,
                 "num_predict": planner_output,
             }
-            if isinstance(model_admission, dict) and model_admission.get("execution_mode") == "cpu_fallback":
-                planner_options["num_gpu"] = 0
+            # Never force CPU-only execution because the complete model does not fit in VRAM.
             generation_kwargs = {
                 "format_schema": schema,
                 "options": planner_options,
@@ -3583,7 +3586,7 @@ class AgentWorkspace:
                 else {}
             )
             selected_shared_execution_mode = str(selected_admission.get("execution_mode") or "shared_model_resident")
-            if selected_shared_execution_mode not in {"cpu_fallback", "gpu_candidate"}:
+            if selected_shared_execution_mode not in {"cpu_fallback", "gpu_candidate", "ollama_auto"}:
                 selected_shared_execution_mode = "shared_model_resident"
             session["shared_model"] = selected_shared_model
             session["execution_mode"] = "sequential"
@@ -4704,6 +4707,23 @@ class AgentWorkspace:
             conversation_lock.release()
             _TEAM_EXECUTION_LOCK.release()
 
+    def record_team_resource_lifecycle(self, session_id: str, report: dict[str, Any]) -> dict[str, Any]:
+        """Persist measured model placement and final runner-unload verification."""
+        if not isinstance(report, dict):
+            raise AgentWorkspaceError("invalid_agent_team_resource_report", 400)
+        current = self.get_team_session(session_id).get("session")
+        if not isinstance(current, dict):
+            raise AgentWorkspaceError("agent_team_session_not_found", 404)
+        try:
+            safe_report = json.loads(json.dumps(report, ensure_ascii=False, allow_nan=False))
+        except (TypeError, ValueError):
+            raise AgentWorkspaceError("invalid_agent_team_resource_report", 400) from None
+        current["resource_lifecycle"] = safe_report
+        current["updated_at"] = _now()
+        current["progress_revision"] = int(current.get("progress_revision", 0)) + 1
+        self._write_team_session(current)
+        return {"session": current}
+
     def update_agent(self, agent_id: str, payload: Any) -> dict[str, Any]:
         current = self._read_profile(agent_id)
         profile = self._normalize_profile(payload, existing=current)
@@ -4954,7 +4974,7 @@ class AgentWorkspace:
                 raise AgentWorkspaceError("agent_ollama_model_unavailable", 503)
             model_admission = None
             if model_override_execution_mode is not None and model_override_execution_mode not in {
-                "cpu_fallback", "gpu_candidate", "shared_model_resident",
+                "cpu_fallback", "gpu_candidate", "ollama_auto", "shared_model_resident",
             }:
                 raise AgentWorkspaceError("invalid_agent_model_execution_mode", 400)
             if model_override is not None:
@@ -5003,7 +5023,7 @@ class AgentWorkspace:
                     "runtime_headroom_bytes": runtime_headroom,
                     "execution_mode": (
                         model_override_execution_mode
-                        if model_override_execution_mode in {"cpu_fallback", "gpu_candidate"}
+                        if model_override_execution_mode in {"cpu_fallback", "gpu_candidate", "ollama_auto"}
                         else "shared_model_resident"
                     ),
                     "weights_admitted_at_session_start": True,
@@ -5200,8 +5220,7 @@ class AgentWorkspace:
                     "num_ctx": generation_context_tokens,
                     "num_predict": generation_output_tokens,
                 }
-                if isinstance(model_admission, dict) and model_admission.get("execution_mode") == "cpu_fallback":
-                    generation_options["num_gpu"] = 0
+                # Ollama decides the safe layer placement; partial VRAM offload remains enabled.
                 if generation_repairs:
                     generation_options["temperature"] = min(float(generation_options["temperature"]), 0.1)
                     generation_options["num_predict"] = min(int(generation_options["num_predict"]), 1024)
