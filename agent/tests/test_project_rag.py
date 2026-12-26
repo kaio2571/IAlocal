@@ -136,6 +136,30 @@ class ProjectRagIntegrationTests(unittest.TestCase):
         self.assertNotEqual(third["head"], previous_head)
         self.assertTrue(any(item["path"] == "new_component.md" for item in third["results"]))
 
+    def test_index_schema_upgrade_rebuilds_cached_legacy_chunks(self):
+        initial = self.index.retrieve(
+            self.project_id, worktree_id=None, query="Adaptive Memory Controller"
+        )
+        self.assertEqual(initial["cache"], "rebuilt")
+        index_path = self.index._database_path(self.project_id, None)
+        with sqlite3.connect(index_path) as db:
+            db.execute(
+                "UPDATE metadata SET value=? WHERE key=?",
+                ("2", "schema_version"),
+            )
+            db.commit()
+
+        rebuilt = self.index.retrieve(
+            self.project_id, worktree_id=None, query="Adaptive Memory Controller"
+        )
+        self.assertEqual(rebuilt["cache"], "rebuilt")
+        with sqlite3.connect(index_path) as db:
+            stored_version = db.execute(
+                "SELECT value FROM metadata WHERE key=?",
+                ("schema_version",),
+            ).fetchone()[0]
+        self.assertEqual(stored_version, "3")
+
     def test_chat_router_injects_project_rag_into_original_conversation(self):
         class MustNotRunToolLoop:
             def inspect(self, *args, **kwargs):
