@@ -500,6 +500,80 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(len(session["artifacts"]), 1)
             self.assertIn("addEventListener", session["artifacts"][0]["content"])
 
+    def test_auditor_retries_context_budget_with_smaller_context_and_packet(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            calls = []
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    return {
+                        "content": json.dumps({
+                            "objective": "Revisar um requisito técnico.",
+                            "tasks": [{
+                                "agent_id": next(
+                                    item["id"] for item in workspace.list_agents()["agents"]
+                                    if item["preset_id"] == "pesquisador-tecnico"
+                                ),
+                                "task": "Analise o requisito e registre evidências suficientes.",
+                            }],
+                        }),
+                        "metrics": {},
+                    }
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in system.splitlines() if line.startswith("IDENTIDADE:")),
+                    "",
+                )
+                if identity == "Auditor de Qualidade e Segurança":
+                    calls.append({
+                        "num_ctx": kwargs.get("options", {}).get("num_ctx"),
+                        "num_predict": kwargs.get("options", {}).get("num_predict"),
+                        "input_chars": len(latest),
+                    })
+                    if len(calls) == 1:
+                        raise agents_runtime.chat_context_budget.ChatContextBudgetError({
+                            "estimated_prompt_tokens": 4000,
+                            "context_window_tokens": 4096,
+                        })
+                    answer = json.dumps({
+                        "verdict": "approve",
+                        "summary": "Revisão concluída com base nos relatórios disponíveis.",
+                        "findings": [],
+                        "must_fix": [],
+                    })
+                elif "SÍNTESE FINAL DA EQUIPE" in latest:
+                    answer = "A revisão técnica foi concluída e a limitação de contexto foi recuperada."
+                else:
+                    answer = "Foram analisados os requisitos e as evidências fornecidas."
+                return {
+                    "content": json.dumps({"action": "final", "content": answer}, ensure_ascii=False),
+                    "metrics": {},
+                }
+
+            result = workspace.run_team(
+                "Analise um requisito técnico simples.",
+                available_models=[{
+                    "name": "qwen3.5:4b", "ready": True,
+                    "size_bytes": 3 * 1024**3, "backend": "ollama",
+                }],
+                generate=fake_generate,
+                context_window_resolver=lambda _model: 8192,
+                resource_snapshot={
+                    "cpu": {"logical_threads": 12},
+                    "memory": {"available_bytes": 16 * 1024**3},
+                    "gpus": [],
+                },
+            )
+            session = result["session"]
+            self.assertEqual(len(calls), 2)
+            self.assertLess(calls[1]["num_ctx"], calls[0]["num_ctx"])
+            self.assertLess(calls[1]["input_chars"], calls[0]["input_chars"])
+            self.assertEqual(session["reviews"][-1]["status"], "completed")
+            self.assertTrue(session["recovered_errors"])
+
     def test_auditor_failure_keeps_generation_guard_cause_and_sample(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
