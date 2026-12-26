@@ -1104,6 +1104,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             worker_inputs = []
             generated_models = []
             gpu_layer_options = []
+            team_system_prompts = []
             maximum_running_roles = 0
             resource_snapshot_calls = 0
 
@@ -1123,6 +1124,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 nonlocal maximum_running_roles
                 generated_models.append(model)
                 gpu_layer_options.append(kwargs.get("options", {}).get("num_gpu"))
+                team_system_prompts.append(messages[0].get("content", ""))
                 visible = workspace.list_team_sessions()["sessions"]
                 if visible:
                     latest_session = workspace.get_team_session(visible[0]["id"])["session"]
@@ -1245,6 +1247,8 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(any(item["stage"] == "synthesis_started" for item in session["messages"]))
             self.assertTrue(any("PEDIDO ORIGINAL DO USUÁRIO" in prompt for _, prompt in worker_inputs))
             self.assertTrue(any("referência do arquivo: manter a proveniência" in prompt for _, prompt in worker_inputs))
+            self.assertTrue(team_system_prompts)
+            self.assertTrue(all("SEGURANÇA DE ANEXOS" in prompt for prompt in team_system_prompts))
             saved_conversation = workspace.get_team_conversation("a" * 32)["conversation"]
             user_turn = next(item for item in saved_conversation["messages"] if item.get("role") == "user")
             self.assertEqual(user_turn["attachments"][0]["attachment_id"], "b" * 32)
