@@ -114,6 +114,18 @@ assert.ok(resourceMonitorSource.includes('document.addEventListener("pointermove
 assert.ok(resourceMonitorSource.includes("document.removeEventListener(\"pointermove\",handleHoverHandoff);"),
   "the hover handoff listener must be cleaned up when the page unloads");
 assert.ok(app.includes("const availableHeight=Math.max(0,Math.floor(window.innerHeight-railRect.bottom-18-16));"), "the floating resource monitor must fit below the full 50vh team rail with a visible gap");
+assert.ok(app.includes('const composerId=page==="agents"?"agentTeamRunForm":"chatForm";')
+  && app.includes("function resolveComposer(){")
+  && app.includes("const current=document.getElementById(composerId);"),
+  "the floating resource monitor must resolve the current composer rather than retain a detached DOM node");
+assert.ok(app.includes("if(resizeObserver&&observedComposer)resizeObserver.unobserve(observedComposer);")
+  && app.includes("if(resizeObserver&&observedComposer)resizeObserver.observe(observedComposer);"),
+  "composer replacement must transfer ResizeObserver ownership to the live form");
+assert.ok(app.includes("childList:true,")
+  && app.includes("subtree:true")
+  && app.includes("const composerChanged=currentComposer!==previousComposer;"),
+  "the Agents workspace observer must detect composer replacement and reposition the resource monitor");
+
 assert.ok(app.includes("let pollTimer=null,requestController=null,resizeObserver=null;") &&
   app.includes("resizeObserver.observe(root);") && app.includes("resizeObserver.observe(progressRail);") &&
   app.includes("if(resizeObserver)resizeObserver.disconnect();"),
