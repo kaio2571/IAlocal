@@ -111,6 +111,8 @@ assert.match(resourceRuntime, /dockOverlapsComposer\|\|expandedSideDockNeedsLane
 assert.match(styles, /\.agents-composer-tools/);
 
 assert.match(runtime, /function renderTeamIcon\(name\)/);
+assert.match(runtime, /return '<span data-lucide="' \+ name \+ '" aria-hidden="true">' \+ markup \+ '<\\/span>'/,
+  "dynamic send/stop icons must preserve the same data-lucide wrapper DOM as static controls");
 assert.match(runtime, /window\.IAlocalLucideSvg/);
 assert.doesNotMatch(runtime, /window\.lucide\.createIcons/);
 assert.match(resourceRuntime, /window\.IAlocalLucideSvg = lucideSvg/);
