@@ -520,7 +520,7 @@
         ? (state.cancelRequested
           ? renderTeamIcon("loader-circle") + '<span>Cancelando…</span>'
           : renderTeamIcon("square") + '<span>Parar</span>')
-        : renderTeamIcon("send") + '<span>Enviar</span>';
+        : renderTeamIcon("arrow-up") + '<span>Enviar</span>';
     }
     const prompt = $("agentTeamTask");
     if (prompt) prompt.disabled = state.busy || !state.ready;
