@@ -46,16 +46,16 @@ class RagChunkingTests(unittest.TestCase):
         self.assertIn("Architecture > RAG Pipeline > MMR Stage", symbols)
 
     def test_large_class_split_preserves_members_between_methods(self) -> None:
-        large_body = "\\n".join(f"        value_{i} = {i}" for i in range(220))
+        large_body = "\n".join(f"        value_{i} = {i}" for i in range(220))
         code = (
-            "class LargeRuntime:\\n"
-            "    def first(self):\\n"
+            "class LargeRuntime:\n"
+            "    def first(self):\n"
             + large_body
-            + "\\n    important_member = 'must_remain_indexed'\\n"
-            + "    def second(self):\\n        return True\\n"
+            + "\n    important_member = 'must_remain_indexed'\n"
+            + "    def second(self):\n        return True\n"
         )
         chunks = rag_chunking.chunk_code_or_document("agent/large_runtime.py", code, max_chunk_chars=2800)
-        indexed = "\\n".join(item["content"] for item in chunks)
+        indexed = "\n".join(item["content"] for item in chunks)
         self.assertIn("must_remain_indexed", indexed)
         self.assertIn("def first", indexed)
         self.assertIn("def second", indexed)
