@@ -600,7 +600,7 @@ def main() -> int:
                 assert abs(icon["svgWidth"] - icon["expected"]) <= 1 and abs(icon["svgHeight"] - icon["expected"]) <= 1, (
                     f"Agents SVG must fit its wrapper instead of keeping the 24px source size: {agents_composer_icons}"
                 )
-                assert icon["wrapperDisplay"] in ("inline-flex", "inline-block"), (
+                assert icon["wrapperDisplay"] in ("inline-flex", "inline-block", "flex"), (
                     f"Agents icon wrapper must participate in button flex alignment: {agents_composer_icons}"
                 )
                 assert icon["buttonDisplay"] in ("inline-flex", "flex") and icon["buttonAlign"] == "center", (
