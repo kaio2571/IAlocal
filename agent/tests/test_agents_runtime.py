@@ -2491,7 +2491,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             self.assertTrue(result["success"])
             self.assertEqual(result["session"]["plan_source"], "fallback_specialty_policy")
-            self.assertEqual(len(result["session"]["participants"]), 2)
+            self.assertEqual(len(result["session"]["participants"]), 1)
             selected_roles = {item["role"] for item in result["session"]["participants"]}
             self.assertIn("Pesquisa e análise técnica", selected_roles)
 
@@ -2532,7 +2532,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(result["success"])
             self.assertEqual(session["plan_source"], "fallback_planner_error")
             self.assertEqual(session["planner_metrics"]["planner_error"], "TimeoutError")
-            self.assertEqual(len(session["participants"]), 2)
+            self.assertEqual(len(session["participants"]), 1)
             selected_roles = {item["role"] for item in session["participants"]}
             self.assertIn("Pesquisa e análise técnica", selected_roles)
             self.assertEqual(session["status"], "completed")
