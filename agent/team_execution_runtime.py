@@ -247,6 +247,7 @@ class TeamExecutionRuntime:
         exclusive_lease: Callable[..., Any] | None = None,
         keep_alive: str = "5m",
         think_enabled: bool = False,
+        max_concurrent_generations: int = 1,
     ) -> None:
         if not callable(generate):
             raise ValueError("team_runtime_generate_invalid")
@@ -260,7 +261,13 @@ class TeamExecutionRuntime:
             raise ValueError("team_runtime_keep_alive_policy_invalid")
         if type(think_enabled) is not bool:
             raise ValueError("team_runtime_think_flag_invalid")
+        if (
+            type(max_concurrent_generations) is not int
+            or not 1 <= max_concurrent_generations <= 4
+        ):
+            raise ValueError("team_runtime_parallelism_invalid")
         self._think_enabled = think_enabled
+        self._max_concurrent_generations = max_concurrent_generations
         self._generate = generate
         self._gpu_snapshot_reader = gpu_snapshot_reader
         self._gpu_options_reader = gpu_options_reader
@@ -271,7 +278,8 @@ class TeamExecutionRuntime:
         self._exclusive_lease = exclusive_lease
         self._keep_alive = keep_alive
         self._lock = threading.RLock()
-        self._generation_lock = threading.Lock()
+        self._generation_condition = threading.Condition()
+        self._active_generations = 0
         self._close_lock = threading.Lock()
         self._model: str | None = None
         self._closed = False
@@ -279,16 +287,29 @@ class TeamExecutionRuntime:
         self._close_report: dict[str, Any] | None = None
 
     def generate(self, model: str, messages: Any, **kwargs: Any) -> dict[str, Any]:
-        """Serialize shared-runner inference, even if callers race outside the orchestrator."""
-        with self._generation_lock:
+        """Admit bounded concurrent calls only when the Ollama server permits them."""
+        with self._generation_condition:
+            if self._closed:
+                raise TeamExecutionRuntimeError("team_runtime_already_closed")
+            while (
+                self._active_generations >= self._max_concurrent_generations
+                and not self._closed
+            ):
+                self._generation_condition.wait()
+            if self._closed:
+                raise TeamExecutionRuntimeError("team_runtime_already_closed")
+            self._active_generations += 1
+        try:
             return self._generate_serialized(model, messages, **kwargs)
+        finally:
+            with self._generation_condition:
+                self._active_generations = max(0, self._active_generations - 1)
+                self._generation_condition.notify_all()
 
     def _generate_serialized(self, model: str, messages: Any, **kwargs: Any) -> dict[str, Any]:
         if not isinstance(model, str) or not model or len(model) > 200:
             raise ValueError("team_runtime_model_invalid")
         with self._lock:
-            if self._closed:
-                raise TeamExecutionRuntimeError("team_runtime_already_closed")
             if self._model is not None and self._model != model:
                 raise TeamExecutionRuntimeError("team_runtime_shared_model_changed")
             self._model = model
@@ -385,16 +406,17 @@ class TeamExecutionRuntime:
             raise
 
     def close(self) -> dict[str, Any]:
-        """Stop accepting new inference, wait for in-flight work, then unload once."""
+        """Stop admission, drain every in-flight inference, then unload exactly once."""
         with self._close_lock:
-            with self._lock:
-                if self._close_report is not None:
-                    return dict(self._close_report)
-                self._closed = True
-            # A running generation may still be using the shared runner. Wait for
-            # the generation mutex before taking the final telemetry snapshot or unloading.
-            with self._generation_lock:
-                return self._close_after_generation()
+            with self._generation_condition:
+                with self._lock:
+                    if self._close_report is not None:
+                        return dict(self._close_report)
+                    self._closed = True
+                self._generation_condition.notify_all()
+                while self._active_generations:
+                    self._generation_condition.wait()
+            return self._close_after_generation()
 
     def _close_after_generation(self) -> dict[str, Any]:
         """Unload after all in-flight inference has completed."""
@@ -424,6 +446,7 @@ class TeamExecutionRuntime:
             report = {
                 "status": "no_model_loaded",
                 "model": None,
+                "max_concurrent_generations": self._max_concurrent_generations,
                 "inference_count": len(records),
                 "generation_summary": generation_summary,
                 "inferences": records[-8:],
@@ -465,6 +488,7 @@ class TeamExecutionRuntime:
         report = {
             "status": status,
             "model": model,
+            "max_concurrent_generations": self._max_concurrent_generations,
             "inference_count": len(records),
             "generation_summary": generation_summary,
             "resident_before_unload": resident_before,
@@ -495,7 +519,9 @@ class TeamExecutionController:
         memory_snapshot_reader: Callable[[], dict[str, Any]],
         unload_model: Callable[[str], None],
         exclusive_lease: Callable[..., Any] | None = None,
+        parallelism_reader: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
+        self._parallelism_reader = parallelism_reader
         self._runtime_dependencies = {
             "generate": generate,
             "gpu_snapshot_reader": gpu_snapshot_reader,
@@ -505,6 +531,58 @@ class TeamExecutionController:
             "memory_snapshot_reader": memory_snapshot_reader,
             "unload_model": unload_model,
             "exclusive_lease": exclusive_lease,
+        }
+
+    @staticmethod
+    def _configured_server_parallelism(
+        reader: Callable[[], dict[str, Any]] | None,
+    ) -> tuple[int, dict[str, Any]]:
+        """Use only an explicit, readable Ollama parallel-slot setting.
+
+        Ollama defaults to one parallel request on non-Metal backends when
+        OLLAMA_NUM_PARALLEL is unset or zero. Do not infer server capability
+        from CPU threads, TFLOPS, or RAM alone.
+        """
+        if not callable(reader):
+            return 1, {"available": False, "reason": "server_environment_reader_unavailable"}
+        try:
+            payload = reader()
+        except Exception as exc:
+            return 1, {"available": False, "reason": type(exc).__name__}
+        if not isinstance(payload, dict) or payload.get("readable") is not True:
+            return 1, {"available": False, "reason": "server_environment_unreadable"}
+        environment = payload.get("environment")
+        environment = environment if isinstance(environment, dict) else {}
+        raw = environment.get("OLLAMA_NUM_PARALLEL")
+        if raw in (None, ""):
+            return 1, {
+                "available": True,
+                "configured": None,
+                "effective_server_limit": 1,
+                "reason": "ollama_backend_default",
+            }
+        try:
+            configured = int(raw)
+        except (TypeError, ValueError):
+            return 1, {
+                "available": False,
+                "configured": str(raw)[:24],
+                "effective_server_limit": 1,
+                "reason": "ollama_parallelism_invalid",
+            }
+        if configured <= 0:
+            return 1, {
+                "available": True,
+                "configured": configured,
+                "effective_server_limit": 1,
+                "reason": "ollama_backend_default",
+            }
+        effective = min(4, configured)
+        return effective, {
+            "available": True,
+            "configured": configured,
+            "effective_server_limit": effective,
+            "reason": "explicit_ollama_parallelism",
         }
 
     @staticmethod
@@ -585,7 +663,14 @@ class TeamExecutionController:
         if attachment_context_size > 131072:
             raise ValueError("team_runtime_attachment_context_invalid")
         started_at_epoch = time.time()
-        runtime = TeamExecutionRuntime(**self._runtime_dependencies, think_enabled=think)
+        server_parallelism, server_parallelism_details = self._configured_server_parallelism(
+            self._parallelism_reader
+        )
+        runtime = TeamExecutionRuntime(
+            **self._runtime_dependencies,
+            think_enabled=think,
+            max_concurrent_generations=server_parallelism,
+        )
         try:
             result = workspace.run_team(
                 message,
@@ -595,6 +680,8 @@ class TeamExecutionController:
                 resource_snapshot=resource_snapshot,
                 resource_snapshot_provider=resource_snapshot_provider,
                 max_parallel=max_parallel,
+                server_parallelism=server_parallelism,
+                server_parallelism_details=server_parallelism_details,
                 conversation_id=conversation_id,
                 context_window_resolver=context_window_resolver,
                 requested_model=requested_model,
