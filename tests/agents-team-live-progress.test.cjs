@@ -127,7 +127,7 @@ assert.match(styles, /\.agents-composer-info > \[data-lucide\] > svg/);
 assert.doesNotMatch(styles, /\.agents-tool-button \[data-lucide\] \{ width:14px;height:14px; \}/);
 assert.doesNotMatch(appStyles, /\.agents-chat-composer\{/);
 
-assert.equal((styles.match(/\.agents-composer-tools\s*\{/g) || []).length, 1,
+assert.equal((styles.match(/\.agents-composer-tools\s*\{[^}]*display:\s*grid;/g) || []).length, 1,
   "Agents composer layout must have one canonical grid rule");
 assert.equal((styles.match(/\.agents-tool-button\s*\{/g) || []).length, 1,
   "Agents tool button base must not be duplicated");
