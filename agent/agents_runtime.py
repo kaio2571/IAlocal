@@ -2087,7 +2087,7 @@ class AgentWorkspace:
             "full_evidence_location": "persisted_team_session",
         }
         compact_packet = (
-            "SÍNTESE DE CONTINGÊNCIA · EVIDÊNCIAS COMPACTADAS\n"
+            "SÍNTESE FINAL DA EQUIPE · CONTINGÊNCIA · EVIDÊNCIAS COMPACTADAS\n"
             + json.dumps(compact_payload, ensure_ascii=False, separators=(",", ":"))
             + "\nResponda em português em até 100 palavras; não invente fatos."
         )
