@@ -98,7 +98,9 @@ assert.ok(app.includes("const sideDockSharesComposerLane=Boolean(") &&
   app.includes("applyDockBottom();\n    const dockRect=root.getBoundingClientRect();") &&
   app.includes("const dockOverlapsComposer=Boolean(") &&
   app.includes("const expandedSideDockNeedsLane=Boolean(") &&
-  app.includes("const shouldAvoid=dockOverlapsComposer||expandedSideDockNeedsLane;") &&
+  app.includes('const shouldAvoid=page==="agents"') &&
+  app.includes("?dockOverlapsComposer||expandedSideDockNeedsLane") &&
+  app.includes(":composerInView&&!sidePlacement;") &&
   app.includes("if(shouldAvoid)bottom=Math.max(18,window.innerHeight-rect.top+composerClearance);"),
   "Agents dock must detect actual natural-anchor collisions and reserve the composer lane before expansion");
 assert.ok(app.includes('hoverSuppressed=root.matches(":hover");'),
