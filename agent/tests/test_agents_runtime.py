@@ -1322,6 +1322,7 @@ class AgentWorkspaceTests(unittest.TestCase):
     def test_team_manual_model_memory_failure_is_specific_and_never_falls_back(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
             with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
                 workspace.run_team(
                     "Use exatamente o modelo selecionado.",
@@ -1361,6 +1362,7 @@ class AgentWorkspaceTests(unittest.TestCase):
     def test_team_rejects_unavailable_manual_model_without_fallback(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
             with self.assertRaises(agents_runtime.AgentWorkspaceError) as unavailable:
                 workspace.run_team(
                     "Teste de modelo manual.",
@@ -1394,6 +1396,7 @@ class AgentWorkspaceTests(unittest.TestCase):
     def test_team_rejects_ready_models_from_other_backends(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
             with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
                 workspace.run_team(
                     "Analise a capacidade local.",
