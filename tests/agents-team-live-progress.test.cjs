@@ -74,13 +74,13 @@ assert.match(runtime, /Descarregado · ausência confirmada em \/api\/ps/);
 assert.match(runtime, /state\.availableTeamModels\.includes\(selectedModel\)/);
 assert.match(runtime, /agent_team_cancelled/);
 
-assert.match(agent, /^VERSION = "0\.31\.90"$/m);
+assert.match(agent, /^VERSION = "0\.31\.91"$/m);
 assert.match(agent, /attachment_processor\.prepare_full_context\(/);
 assert.match(agent, /think=think_enabled/);
 assert.match(agent, /create_conversation=new_conversation/);
 assert.match(agent, /TeamExecutionController/);
 assert.match(agent, /team_controller\.run\(/);
-assert.match(manifest.agent_version, /^0\.31\.90$/);
+assert.match(manifest.agent_version, /^0\.31\.91$/);
 assert.match(manifest.manifest_version, /^1\.1\.1$/);
 assert.ok(manifest.agent_python_modules.includes("team_execution_runtime.py"));
 
