@@ -124,7 +124,9 @@ assert.ok(app.includes('document.body.style.setProperty("--agents-resource-monit
 assert.ok(app.includes('document.body.style.removeProperty("--agents-resource-monitor-end-inset");'),"leaving the active side lane must clear its dynamic right inset");
 assert.ok(app.includes("const composerClearance=12;"),"Agents and Chat must share the same composer clearance");
 assert.ok(app.includes("const dockOverlapsComposer=Boolean("), "resource monitor placement must measure actual dock/composer rectangle intersection");
-assert.ok(app.includes("const shouldAvoid=dockOverlapsComposer||expandedSideDockNeedsLane;"), "a partially visible composer must never be missed by a viewport visibility cutoff");
+assert.ok(app.includes('const shouldAvoid=page==="agents"'), "the additional geometry collision policy must be scoped to Agents");
+assert.ok(app.includes('?dockOverlapsComposer||expandedSideDockNeedsLane'), "Agents must detect actual dock/composer intersection");
+assert.ok(app.includes(':composerInView&&!sidePlacement;'), "Chat must retain its original centered-dock avoidance and bottom-side anchoring");
 assert.doesNotMatch(app, /const shouldAvoid=composerInView&&/);
 assert.ok(app.includes("if(resizeObserver)resizeObserver.disconnect();"),"the shared resize observer must be disconnected when the page unloads");
 assert.ok(css.includes('.resource-monitor-dock.is-expanded .resource-monitor-close-mark{inset:0;width:100%;height:100%;'), "the expanded close glyph must stay inside its own toggle");
