@@ -5449,8 +5449,10 @@ class _TeamOrchestrator:
                     review_round: int,
                     previous_attempt_output: str = "",
                     current_contract: str = "",
+                    maximum_chars: int = MAX_TEAM_AUDIT_INPUT_CHARS,
                 ) -> str:
                     audit_model = selected_shared_model
+                    audit_has_artifacts = bool(session.get("artifacts"))
                     maximum_context, _context_source = _resolve_model_context_window(
                         context_window_resolver,
                         audit_model,
@@ -5469,7 +5471,10 @@ class _TeamOrchestrator:
                         audit_tools,
                     ) + "\n\nCONTEXTO CONTROLADO DA SESSÃO:\n" + (current_contract or audit_contract)
                     latest_artifact_scan = inspect_team_artifacts({})
-                    candidate_limit = MAX_TEAM_AUDIT_INPUT_CHARS
+                    candidate_limit = min(
+                        MAX_TEAM_AUDIT_INPUT_CHARS,
+                        max(800, int(maximum_chars)),
+                    )
                     last_budget_error = None
                     while candidate_limit >= 800:
                         packet = self._build_team_audit_input(
@@ -5511,6 +5516,8 @@ class _TeamOrchestrator:
                     attachment_security_context
                     + "Você é o Auditor independente. Retorne somente JSON válido com verdict, summary, findings e must_fix. "
                     "Use approve, revise ou blocked; não aprove por cortesia e não declare verificações sem evidência. "
+                    "findings deve ser uma lista; cada finding contém severity (critical/high/medium/low/info), title, evidence e recommendation. "
+                    "must_fix deve ser uma lista de strings; use-a quando verdict=revise. "
                     + (
                         "Há artefatos: use artifact_inspect e artifact_read e leia integralmente cada arquivo antes de aprovar. "
                         "Hash comprova identidade, não correção. Sem cobertura semântica integral, não aprove."
@@ -5523,6 +5530,7 @@ class _TeamOrchestrator:
                 audit_run = None
                 audit_payload = None
                 audit_text = ""
+                audit_retry_compact = False
                 try:
                     for audit_attempt in range(2):
                         current_contract = audit_contract
@@ -5535,6 +5543,10 @@ class _TeamOrchestrator:
                             audit_attempt + 1,
                             audit_text if audit_attempt else "",
                             current_contract,
+                            maximum_chars=(
+                                max(2_500, MAX_TEAM_AUDIT_INPUT_CHARS // 3)
+                                if audit_retry_compact else MAX_TEAM_AUDIT_INPUT_CHARS
+                            ),
                         )
                         try:
                             audit_result = self.run_agent(
@@ -5555,10 +5567,18 @@ class _TeamOrchestrator:
                                 cancel_event=cancel_event,
                             )
                         except Exception as audit_attempt_error:
+                            audit_budget_error = (
+                                getattr(audit_attempt_error, "code", "") == "chat_context_budget_exceeded"
+                                or str(audit_attempt_error).strip() == "chat_context_budget_exceeded"
+                            )
                             if (
                                 audit_attempt == 0
-                                and self._is_retryable_team_inference_error(audit_attempt_error)
+                                and (
+                                    self._is_retryable_team_inference_error(audit_attempt_error)
+                                    or audit_budget_error
+                                )
                             ):
+                                audit_retry_compact = audit_budget_error
                                 audit_retry_error = self._format_exception_diagnostic(audit_attempt_error)
 
                                 def record_audit_retry() -> None:
@@ -5574,8 +5594,12 @@ class _TeamOrchestrator:
                                         "from_agent": audit_profile["name"],
                                         "to_agent_ids": [coordinator["id"]],
                                         "content": (
-                                            "A revisão sofreu uma falha transitória. O Auditor terá uma única "
-                                            "tentativa adicional com o mesmo pacote de evidências."
+                                            "A revisão sofreu uma falha de inferência/contexto. O Auditor terá uma única "
+                                            + (
+                                                "tentativa adicional com um pacote de evidências menor."
+                                                if audit_budget_error else
+                                                "tentativa adicional com o pacote de evidências já admitido."
+                                            )
                                         ),
                                         "retry_attempt": 1,
                                         "error_type": type(audit_attempt_error).__name__,
