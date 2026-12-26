@@ -1740,6 +1740,11 @@
     const fallbackRates = [];
     const addMetrics = metrics => {
       if (!metrics || typeof metrics !== "object") return;
+      const summary = metrics.generation_summary;
+      if (summary && typeof summary === "object") {
+        addMetrics(summary);
+        return;
+      }
       const count = Number(metrics.eval_count);
       const duration = Number(metrics.eval_duration_ns);
       if (Number.isFinite(count) && count > 0 && Number.isFinite(duration) && duration > 0) {
