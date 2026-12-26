@@ -110,6 +110,7 @@ class TeamExecutionRuntimeTests(unittest.TestCase):
 
         class Workspace:
             def run_team(self, message, **kwargs):
+                kwargs["generate"](model, [], options={})
                 raise RuntimeError("simulated_team_cancelled")
 
             def list_team_sessions(self, limit=50):
