@@ -1174,7 +1174,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                     answer = f"Relatório de {identity}: análise especializada concluída."
                 return {
                     "content": json.dumps({"action": "final", "content": answer}, ensure_ascii=False),
-                    "metrics": {"eval_count": 24},
+                    "metrics": {"eval_count": 24, "eval_duration_ns": 2_000_000_000},
                 }
 
             result = workspace.run_team(
