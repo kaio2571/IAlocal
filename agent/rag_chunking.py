@@ -193,13 +193,19 @@ def _chunk_python_ast(
                 if not method_nodes:
                     spans.append((start, end, f"class {node.name}"))
                 else:
-                    first_method_start = _node_start_line(method_nodes[0])
-                    if first_method_start > start:
-                        spans.append((start, first_method_start - 1, f"class {node.name} (header)"))
+                    # Preserve every class-body line, including constants, decorators,
+                    # comments and assignments between methods. A methods-only split
+                    # silently drops those gaps from the index.
+                    cursor = start
                     for method in method_nodes:
                         m_start = _node_start_line(method)
                         m_end = int(getattr(method, "end_lineno", m_start) or m_start)
+                        if m_start > cursor:
+                            spans.append((cursor, m_start - 1, f"class {node.name} (members)"))
                         spans.append((m_start, m_end, f"class {node.name}.{method.name}"))
+                        cursor = max(cursor, m_end + 1)
+                    if cursor <= end:
+                        spans.append((cursor, end, f"class {node.name} (members)"))
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             prefix = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
             spans.append((start, end, f"{prefix} {node.name}"))
