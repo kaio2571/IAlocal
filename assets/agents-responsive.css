@@ -94,6 +94,7 @@ body[data-page="agents"] .agents-header-actions {
   gap: 8px;
 }
 body[data-page="agents"] .agents-quiet-button {
+  box-sizing: border-box;
   display: inline-flex;
   min-height: 38px;
   align-items: center;
@@ -113,11 +114,6 @@ body[data-page="agents"] .agents-quiet-button:hover {
   border-color: rgba(215,243,106,.35);
   background: var(--agents-accent-dim);
   color: var(--agents-text);
-}
-body[data-page="agents"] .agents-quiet-button {
-  box-sizing: border-box;
-  line-height: 1;
-  white-space: nowrap;
 }
 body[data-page="agents"] .agents-quiet-button > [data-lucide] {
   display: inline-flex;
