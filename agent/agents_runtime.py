@@ -242,14 +242,14 @@ def _fit_agent_generation_context(
     output_tokens: int,
     margin_tokens: int = 256,
 ) -> tuple[list[dict[str, str]], dict[str, Any]]:
-    """Admit a context bundle by dropping older optional messages, never the task."""
+    """Admit context, compacting only the current task as a last resort."""
     if not isinstance(messages, list) or not messages:
         raise ValueError("invalid_agent_context_messages")
     if type(maximum_context_tokens) is not int or not 2048 <= maximum_context_tokens <= 16384:
         raise ValueError("invalid_agent_context_window")
     if type(output_tokens) is not int or output_tokens < 128:
         raise ValueError("invalid_agent_output_budget")
-    bounded_output = min(4096, max(512, output_tokens), maximum_context_tokens // 2)
+    bounded_output = min(4096, max(128, output_tokens), maximum_context_tokens // 2)
     margin = min(256, max(64, margin_tokens))
     available_prompt = maximum_context_tokens - bounded_output - margin
 
@@ -263,40 +263,76 @@ def _fit_agent_generation_context(
         len(messages) - 1,
     )
     mandatory = {0, anchor_index, len(messages) - 1}
-    selected = sorted(mandatory)
 
-    def estimate(indices: list[int]) -> int:
-        subset = [messages[index] for index in indices]
-        return chat_context_budget.estimate_prompt_tokens(subset)["estimated_prompt_tokens"]
+    def estimate(bundle: list[dict[str, str]]) -> int:
+        return chat_context_budget.estimate_prompt_tokens(bundle)["estimated_prompt_tokens"]
 
+    selected = [messages[index] for index in sorted(mandatory)]
     mandatory_estimate = estimate(selected)
+    compacted_anchor = False
+    admitted_anchor = str(messages[anchor_index].get("content") or "")
+
     if mandatory_estimate > available_prompt:
-        total = mandatory_estimate + bounded_output + margin
-        raise chat_context_budget.ChatContextBudgetError({
-            "estimated_prompt_tokens": mandatory_estimate,
-            "output_reserve_tokens": bounded_output,
-            "instruction_margin_tokens": margin,
-            "estimated_total_with_reserve": total,
-            "context_window_tokens": maximum_context_tokens,
-            "estimated_excess_tokens": total - maximum_context_tokens,
-            "available_prompt_tokens": available_prompt,
-            "token_estimator": chat_context_budget.TOKEN_ESTIMATOR_ID,
-            "mandatory_context_only": True,
-        })
+        system_message = messages[0] if isinstance(messages[0], dict) else {}
+        latest_message = messages[-1] if isinstance(messages[-1], dict) else {}
+        if (
+            system_message.get("role") != "system"
+            or latest_message.get("role") != "user"
+            or anchor_index != len(messages) - 1
+        ):
+            raise chat_context_budget.ChatContextBudgetError({
+                "estimated_prompt_tokens": mandatory_estimate,
+                "output_reserve_tokens": bounded_output,
+                "instruction_margin_tokens": margin,
+                "estimated_total_with_reserve": mandatory_estimate + bounded_output + margin,
+                "context_window_tokens": maximum_context_tokens,
+                "available_prompt_tokens": available_prompt,
+                "mandatory_context_only": True,
+                "task_compaction_available": False,
+            })
+        original = str(latest_message.get("content") or "")
+        low, high = 256, len(original)
+        best = None
+        while low <= high:
+            middle = (low + high) // 2
+            excerpt = AgentWorkspace._compact_team_context_excerpt(original, middle)
+            candidate = [dict(system_message), {"role": "user", "content": excerpt}]
+            if estimate(candidate) <= available_prompt:
+                best = candidate
+                low = middle + 1
+            else:
+                high = middle - 1
+        if best is None:
+            raise chat_context_budget.ChatContextBudgetError({
+                "estimated_prompt_tokens": mandatory_estimate,
+                "output_reserve_tokens": bounded_output,
+                "instruction_margin_tokens": margin,
+                "estimated_total_with_reserve": mandatory_estimate + bounded_output + margin,
+                "context_window_tokens": maximum_context_tokens,
+                "available_prompt_tokens": available_prompt,
+                "mandatory_context_only": True,
+                "task_compaction_available": False,
+            })
+        selected = best
+        admitted_anchor = selected[-1]["content"]
+        compacted_anchor = True
+        prompt_estimate = estimate(selected)
+    else:
+        selected_indices = sorted(mandatory)
+        for index in range(len(messages) - 1, -1, -1):
+            if index in mandatory:
+                continue
+            candidate_indices = sorted([*selected_indices, index])
+            candidate = [messages[item] for item in candidate_indices]
+            try:
+                candidate_estimate = estimate(candidate)
+            except ValueError:
+                continue
+            if candidate_estimate <= available_prompt:
+                selected_indices = candidate_indices
+        selected = [messages[item] for item in selected_indices]
+        prompt_estimate = estimate(selected)
 
-    for index in range(len(messages) - 1, -1, -1):
-        if index in mandatory:
-            continue
-        candidate = sorted([*selected, index])
-        try:
-            candidate_estimate = estimate(candidate)
-        except ValueError:
-            continue
-        if candidate_estimate <= available_prompt:
-            selected = candidate
-
-    selected_messages = [messages[index] for index in selected]
-    prompt_estimate = estimate(selected)
     selected_context = adaptive_token_manager.select_context_window(
         max_context_tokens=maximum_context_tokens,
         estimated_prompt_tokens=prompt_estimate,
@@ -304,22 +340,25 @@ def _fit_agent_generation_context(
         margin_tokens=margin,
     )
     plan = chat_context_budget.plan_chat_context(
-        selected_messages,
+        selected,
         context_tokens=selected_context,
         output_tokens=bounded_output,
         instruction_margin_tokens=margin,
     )
-    selected_set = set(selected)
     plan.update({
         "maximum_context_tokens": maximum_context_tokens,
-        "omitted_message_count": len(messages) - len(selected_messages),
-        "included_message_count": len(selected_messages),
-        "omitted_message_indexes": [
-            index for index in range(len(messages)) if index not in selected_set
-        ],
-        "admission_strategy": "pin_system_task_and_latest_then_select_recent_history",
+        "omitted_message_count": len(messages) - len(selected),
+        "included_message_count": len(selected),
+        "admission_strategy": (
+            "compact_current_task_when_mandatory_bundle_exceeds_context"
+            if compacted_anchor else
+            "pin_system_task_and_latest_then_select_recent_history"
+        ),
+        "task_compacted": compacted_anchor,
+        "original_task_characters": len(anchor_message),
+        "admitted_task_characters": len(admitted_anchor),
     })
-    return selected_messages, plan
+    return selected, plan
 
 
 def _default_profile() -> dict[str, Any]:
@@ -384,6 +423,9 @@ class AgentWorkspace:
     def __init__(self, ai_root: str | Path) -> None:
         self.ai_root = Path(ai_root).expanduser().resolve(strict=False)
         self._primary_agents_root = self.ai_root / "Agents"
+        # systemd StateDirectory=ialocal-agent may be exposed as STATE_DIRECTORY,
+        # but some manager versions only expose the root in their unit metadata.
+        # The installed service contract also guarantees %S/ialocal-agent is writable.
         self._fallback_roots = self._fallback_roots_for(self.ai_root)
         routed_root = next(
             (root for root in self._fallback_roots if self._fallback_marker_matches(root)),
@@ -402,7 +444,14 @@ class AgentWorkspace:
         state_directory_value = (
             os.environ.get("IALOCAL_AGENT_STATE_ROOT")
             or os.environ.get("STATE_DIRECTORY")
-            or ""
+            or (
+                str(Path(os.environ["STATE_DIRECTORY"]) / "agent-workspaces")
+                if os.environ.get("STATE_DIRECTORY", "").startswith("/") else ""
+            )
+            or (
+                str(Path(os.environ["XDG_STATE_HOME"]) / "ialocal-agent")
+                if os.environ.get("XDG_STATE_HOME", "").startswith("/") else ""
+            )
         )
         state_home_value = os.environ.get("XDG_STATE_HOME", "")
         candidates: list[Path] = []
@@ -1872,7 +1921,7 @@ class AgentWorkspace:
         code = str(getattr(exc, "code", "") or "")
         if code in {
             "agent_model_empty_response", "agent_model_invalid_action_json",
-            "agent_model_invalid_action", "ollama_connection_failed",
+            "agent_model_invalid_action", "ollama_empty_response", "ollama_connection_failed",
             "ollama_request_timeout", "ollama_server_overloaded", "generation_timeout",
         }:
             return True
@@ -1895,6 +1944,45 @@ class AgentWorkspace:
             }:
                 return True
         return False
+
+    @staticmethod
+    def _team_specialist_task_context(
+        user_message: str,
+        task: str,
+        *,
+        deliverable: str = "",
+        acceptance_criteria: list[str] | None = None,
+        maximum_chars: int = 5_000,
+    ) -> str:
+        """Build a compact task packet while retaining request provenance."""
+        if type(maximum_chars) is not int or not 512 <= maximum_chars <= 16_000:
+            raise ValueError("invalid_team_specialist_context_budget")
+        criteria = [
+            str(item)[:180]
+            for item in (acceptance_criteria or [])[:4]
+            if isinstance(item, str) and item.strip()
+        ]
+        request_hash = hashlib.sha256(user_message.encode("utf-8", errors="strict")).hexdigest()
+        for scale in (1.0, 0.8, 0.6, 0.4, 0.25, 0.12):
+            request_limit = max(180, int(1_500 * scale))
+            task_limit = max(120, int(1_600 * scale))
+            sections = [
+                "PEDIDO ORIGINAL (excerto; conteúdo integral preservado no registro da sessão):\n"
+                + AgentWorkspace._compact_team_context_excerpt(user_message, request_limit),
+                "RASTREABILIDADE: sha256=" + request_hash + "; caracteres=" + str(len(user_message)),
+                "TAREFA ATRIBUÍDA:\n"
+                + AgentWorkspace._compact_team_context_excerpt(task, task_limit),
+                "ENTREGÁVEL:\n"
+                + AgentWorkspace._compact_team_context_excerpt(deliverable, max(80, int(300 * scale))),
+                "CRITÉRIOS DE ACEITAÇÃO:\n"
+                + json.dumps(criteria, ensure_ascii=False, separators=(",", ":")),
+                "Use o pedido e a tarefa em conjunto. Diferencie fatos de premissas. "
+                "Não invente evidências, testes ou resultados.",
+            ]
+            packet = "\n\n".join(sections)
+            if len(packet) <= maximum_chars:
+                return packet
+        raise ValueError("team_specialist_context_packet_cannot_fit")
 
     @classmethod
     def _build_team_synthesis_input(
@@ -3645,6 +3733,7 @@ class AgentWorkspace:
         output_tokens_override: int | None = None,
         include_memory_context: bool = True,
         disable_tools: bool = False,
+        context_recovery: bool = False,
         system_context: str = "",
         artifact_mode: bool = False,
         context_window_resolver: Callable[[str], int] | None = None,
@@ -3669,6 +3758,8 @@ class AgentWorkspace:
             raise AgentWorkspaceError("invalid_agent_memory_context", 400)
         if not isinstance(disable_tools, bool):
             raise AgentWorkspaceError("invalid_agent_tools_override", 400)
+        if not isinstance(context_recovery, bool):
+            raise AgentWorkspaceError("invalid_agent_context_recovery", 400)
         if not isinstance(artifact_mode, bool):
             raise AgentWorkspaceError("invalid_agent_artifact_mode", 400)
         if artifact_workspace_store is not None and not artifact_mode:
@@ -3772,6 +3863,9 @@ class AgentWorkspace:
             maximum_context_tokens, context_window_source = _resolve_model_context_window(
                 context_window_resolver, model, configured_context,
             )
+            if context_recovery:
+                maximum_context_tokens = min(maximum_context_tokens, 4096)
+                configured_context = min(configured_context, maximum_context_tokens)
 
             memory = self.read_memory(agent_id)
             memory_for_prompt = dict(memory)
@@ -4984,17 +5078,18 @@ class _TeamOrchestrator:
                     and profile.get("preset_id") == "engenheiro-software"
                 )
                 html_artifact = software_artifact and self._is_html_artifact_request(user_message)
-                task_input = (
-                    "PEDIDO ORIGINAL DO USUÁRIO (contexto comum da equipe):\n"
-                    + user_message
-                    + "\n\nATRIBUIÇÃO DESTA ETAPA:\n"
-                    + assignment["task"]
-                    + "\n\nENTREGÁVEL ESPERADO:\n"
-                    + str(assignment.get("deliverable") or "Relatório especializado")
-                    + "\n\nCRITÉRIOS DE ACEITAÇÃO:\n"
-                    + json.dumps(assignment.get("acceptance_criteria", []), ensure_ascii=False)
-                    + "\n\nRELATÓRIOS DAS DEPENDÊNCIAS JÁ CONCLUÍDAS:\n"
-                    + json.dumps(dependency_reports, ensure_ascii=False)
+                task_input = self._team_specialist_task_context(
+                    user_message,
+                    assignment["task"],
+                    deliverable=str(assignment.get("deliverable") or "Relatório especializado"),
+                    acceptance_criteria=assignment.get("acceptance_criteria", []),
+                    maximum_chars=5_000 if software_artifact else 8_000,
+                )
+                if dependency_reports:
+                    dependency_packet = json.dumps(dependency_reports, ensure_ascii=False)
+                    task_input += "\n\nRELATÓRIOS DAS DEPENDÊNCIAS (excertos):\n" + self._compact_team_context_excerpt(
+                        dependency_packet, 1_200 if software_artifact else 3_000,
+                    )
                     + (
                         "\n\nIMPLEMENTAÇÃO OBRIGATÓRIA: entregue agora um documento HTML5 completo e autocontido, "
                         "não um título, plano, descrição ou explicação. Inclua <!doctype html>, <html lang='pt-BR'>, "
@@ -5032,17 +5127,19 @@ class _TeamOrchestrator:
                             available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
                             model_override=selected_shared_model,
                             model_override_execution_mode=selected_shared_execution_mode,
-                            context_tokens_override=8192 if software_artifact else None,
-                            output_tokens_override=2048 if html_artifact else 4096 if software_artifact else None,
+                            context_tokens_override=4096 if software_artifact else None,
+                            output_tokens_override=1024 if html_artifact else 1024 if software_artifact else None,
                             include_memory_context=not software_artifact,
                             system_context=(
                                 attachment_security_context + software_context
                                 + (
-                                    " A execução anterior sofreu uma falha transitória. Retome a mesma atribuição, "
-                                    "sem repetir efeitos externos, e entregue somente o resultado verificável."
+                                    " RECUPERAÇÃO DE CONTEXTO: produza somente o núcleo funcional do entregável. "
+                                    "Remova explicações, exemplos redundantes e detalhes opcionais; mantenha requisitos, "
+                                    "restrições, código necessário e critérios de aceitação."
                                     if attempt else ""
                                 )
                             ),
+                            context_recovery=bool(attempt),
                             artifact_mode=html_artifact,
                             context_window_resolver=context_window_resolver,
                             model_admission_snapshot=current_resource_snapshot(),
@@ -5062,9 +5159,14 @@ class _TeamOrchestrator:
                             }
                         if attempt:
                             result["run"].setdefault("metrics", {})["team_recovery_attempts"] = attempt
+                            result["run"].setdefault("metrics", {})["team_context_recovery"] = True
                         return profile["id"], result, "", {}
                     except Exception as exc:
-                        if attempt == 0 and attempts > 1 and self._is_retryable_team_inference_error(exc):
+                        if attempt == 0 and attempts > 1 and (
+                            self._is_retryable_team_inference_error(exc)
+                            or isinstance(exc, chat_context_budget.ChatContextBudgetError)
+                            or getattr(exc, "code", "") == "chat_context_budget_exceeded"
+                        ):
                             retry_error = self._format_exception_diagnostic(exc)
 
                             def record_specialist_retry() -> None:
@@ -5468,8 +5570,8 @@ class _TeamOrchestrator:
                         int(audit_profile.get("context_tokens", 8192)),
                     )
                     audit_output = min(
-                        1024 if audit_has_artifacts else 512,
-                        max(512, int(audit_profile.get("output_tokens", 1024))),
+                        768 if audit_has_artifacts else 384,
+                        max(128, int(audit_profile.get("output_tokens", 1024))),
                         maximum_context // 2,
                     )
                     audit_tools = list(audit_profile.get("tools", [])) if audit_has_artifacts else []
@@ -5554,7 +5656,7 @@ class _TeamOrchestrator:
                                 audit_text if audit_attempt else "",
                                 current_contract,
                                 maximum_chars=(
-                                    max(2_500, MAX_TEAM_AUDIT_INPUT_CHARS // 3)
+                                    max(800, MAX_TEAM_AUDIT_INPUT_CHARS // 12)
                                     if audit_retry_compact else MAX_TEAM_AUDIT_INPUT_CHARS
                                 ),
                                 compact=audit_retry_compact,
@@ -5564,9 +5666,10 @@ class _TeamOrchestrator:
                                 available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
                                 model_override=selected_shared_model,
                                 model_override_execution_mode=selected_shared_execution_mode,
-                                context_tokens_override=8192,
-                                output_tokens_override=1024 if audit_has_artifacts else 512,
+                                context_tokens_override=min(8192, maximum_context),
+                                output_tokens_override=audit_output,
                                 include_memory_context=False,
+                                context_recovery=audit_retry_compact,
                                 system_context=current_contract,
                                 context_window_resolver=context_window_resolver,
                                 max_tool_calls_override=(
@@ -5578,8 +5681,10 @@ class _TeamOrchestrator:
                             )
                         except Exception as audit_attempt_error:
                             audit_budget_error = (
-                                getattr(audit_attempt_error, "code", "") == "chat_context_budget_exceeded"
+                                isinstance(audit_attempt_error, chat_context_budget.ChatContextBudgetError)
+                                or getattr(audit_attempt_error, "code", "") == "chat_context_budget_exceeded"
                                 or str(audit_attempt_error).strip() == "chat_context_budget_exceeded"
+                                or getattr(audit_attempt_error, "code", "") == "agent_model_empty_response"
                             )
                             if (
                                 audit_attempt == 0
@@ -6096,7 +6201,12 @@ class _TeamOrchestrator:
                         or str(exc).strip() == "chat_context_budget_exceeded"
                     )
                 )
-                if self._is_retryable_team_inference_error(exc) or synthesis_budget_error:
+                if (
+                    self._is_retryable_team_inference_error(exc)
+                    or synthesis_budget_error
+                    or isinstance(exc, chat_context_budget.ChatContextBudgetError)
+                    or getattr(exc, "code", "") == "agent_model_empty_response"
+                ):
                     try:
                         compact_retry_input = self._build_team_synthesis_input(
                             user_message=user_message,

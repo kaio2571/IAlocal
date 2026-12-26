@@ -115,6 +115,40 @@ class AgentWorkspaceTests(unittest.TestCase):
                 systemd_state / "agent-workspaces" / identity,
             )
 
+    def test_systemd_state_directory_is_first_read_only_workspace_fallback(self):
+        import errno
+        with tempfile.TemporaryDirectory() as temporary:
+            primary = Path(temporary) / "configured-ai"
+            state_directory = Path(temporary) / "systemd-state"
+            with patch.dict(
+                agents_runtime.os.environ,
+                {
+                    "IALOCAL_AGENT_STATE_ROOT": "",
+                    "STATE_DIRECTORY": str(state_directory),
+                    "XDG_STATE_HOME": str(Path(temporary) / "xdg-state"),
+                },
+            ):
+                workspace = agents_runtime.AgentWorkspace(primary)
+                primary_agents = primary / "Agents"
+                original_ensure = workspace._ensure_directory
+
+                def read_only_primary(path, *, create):
+                    try:
+                        Path(path).relative_to(primary_agents)
+                    except ValueError:
+                        return original_ensure(path, create=create)
+                    raise OSError(errno.EROFS, "Read-only file system")
+
+                with patch.object(workspace, "_ensure_directory", side_effect=read_only_primary):
+                    created = workspace.create_agent(self._profile("Systemd Fallback Agent"))
+
+                self.assertTrue(workspace.storage_status()["fallback_active"])
+                self.assertEqual(workspace._fallback_root.parent, state_directory / "agent-workspaces")
+                self.assertTrue((workspace.registry_dir / (created["agent"]["id"] + ".json")).is_file())
+                restarted = agents_runtime.AgentWorkspace(primary)
+                self.assertTrue(restarted.storage_status()["fallback_active"])
+                self.assertEqual(restarted.list_agents()["count"], 1)
+
     def test_read_only_primary_automatically_uses_private_persistent_fallback(self):
         import errno
         with tempfile.TemporaryDirectory() as temporary:
@@ -202,6 +236,24 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(created["agent"]["name"], "Probe Agent")
             self.assertTrue(workspace.storage_status()["fallback_active"])
             self.assertEqual(workspace.list_agents()["count"], 1)
+
+    def test_context_fitter_compacts_oversized_mandatory_task_without_dropping_system_role(self):
+        messages = [
+            {"role": "system", "content": "Você é um especialista. Preserve segurança e precisão."},
+            {"role": "user", "content": "REQUISITOS " + ("detalhe funcional obrigatório " * 2500)},
+        ]
+        fitted, admission = agents_runtime._fit_agent_generation_context(
+            messages,
+            anchor_message=messages[-1]["content"],
+            maximum_context_tokens=2048,
+            output_tokens=256,
+            margin_tokens=128,
+        )
+        self.assertEqual(len(fitted), 2)
+        self.assertLess(len(fitted[-1]["content"]), len(messages[-1]["content"]))
+        self.assertTrue(admission["task_compacted"])
+        self.assertGreater(admission["original_task_characters"], admission["admitted_task_characters"])
+        self.assertIn("[... ", fitted[-1]["content"])
 
     def test_five_predefined_agents_install_idempotently(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -481,6 +533,80 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(all(model == "qwen3.5:9b" for model in selected_models))
             self.assertEqual(len(session["artifacts"]), 1)
             self.assertIn("addEventListener", session["artifacts"][0]["content"])
+
+    def test_auditor_retries_context_budget_with_smaller_context_and_packet(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            calls = []
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    return {
+                        "content": json.dumps({
+                            "objective": "Revisar um requisito técnico.",
+                            "tasks": [{
+                                "agent_id": next(
+                                    item["id"] for item in workspace.list_agents()["agents"]
+                                    if item["preset_id"] == "pesquisador-tecnico"
+                                ),
+                                "task": "Analise o requisito e registre evidências suficientes.",
+                            }],
+                        }),
+                        "metrics": {},
+                    }
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in system.splitlines() if line.startswith("IDENTIDADE:")),
+                    "",
+                )
+                if identity == "Auditor de Qualidade e Segurança":
+                    calls.append({
+                        "num_ctx": kwargs.get("options", {}).get("num_ctx"),
+                        "num_predict": kwargs.get("options", {}).get("num_predict"),
+                        "input_chars": len(latest),
+                    })
+                    if len(calls) == 1:
+                        raise agents_runtime.chat_context_budget.ChatContextBudgetError({
+                            "estimated_prompt_tokens": 4000,
+                            "context_window_tokens": 4096,
+                        })
+                    answer = json.dumps({
+                        "verdict": "approve",
+                        "summary": "Revisão concluída com base nos relatórios disponíveis.",
+                        "findings": [],
+                        "must_fix": [],
+                    })
+                elif "SÍNTESE FINAL DA EQUIPE" in latest:
+                    answer = "A revisão técnica foi concluída e a limitação de contexto foi recuperada."
+                else:
+                    answer = "Foram analisados os requisitos e as evidências fornecidas."
+                return {
+                    "content": json.dumps({"action": "final", "content": answer}, ensure_ascii=False),
+                    "metrics": {},
+                }
+
+            result = workspace.run_team(
+                "Analise um requisito técnico simples.",
+                available_models=[{
+                    "name": "qwen3.5:4b", "ready": True,
+                    "size_bytes": 3 * 1024**3, "backend": "ollama",
+                }],
+                generate=fake_generate,
+                context_window_resolver=lambda _model: 8192,
+                resource_snapshot={
+                    "cpu": {"logical_threads": 12},
+                    "memory": {"available_bytes": 16 * 1024**3},
+                    "gpus": [],
+                },
+            )
+            session = result["session"]
+            self.assertEqual(len(calls), 2)
+            self.assertLess(calls[1]["num_ctx"], calls[0]["num_ctx"])
+            self.assertLess(calls[1]["input_chars"], calls[0]["input_chars"])
+            self.assertEqual(session["reviews"][-1]["status"], "completed")
+            self.assertTrue(session["recovered_errors"])
 
     def test_auditor_failure_keeps_generation_guard_cause_and_sample(self):
         with tempfile.TemporaryDirectory() as temporary:
