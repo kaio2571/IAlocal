@@ -6410,8 +6410,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 }
                 snapshot = collect_hardware_snapshot()
                 hardware = snapshot.get("hardware", {}) if isinstance(snapshot, dict) else {}
-                team_runtime = team_execution_runtime.TeamExecutionRuntime(
-                    ollama_chat,
+                team_controller = team_execution_runtime.TeamExecutionController(
+                    generate=ollama_chat,
                     gpu_snapshot_reader=gpu_resource_manager.read_snapshot,
                     gpu_options_reader=gpu_resource_manager.ollama_inference_options,
                     ps_reader=lambda: _local_json_api("http://127.0.0.1:11434/api/ps", timeout=1.0),
@@ -6423,30 +6423,18 @@ class AgentHandler(BaseHTTPRequestHandler):
                     unload_model=_unload_ollama_model,
                     exclusive_lease=model_runtime_lifecycle.exclusive_runtime_lease,
                 )
-                try:
-                    result = workspace.run_team(
-                        payload.get("message"),
-                        available_models=team_models,
-                        generate=team_runtime.generate,
-                        tool_handlers=tool_handlers,
-                        resource_snapshot=hardware if isinstance(hardware, dict) else {},
-                        max_parallel="auto",
-                        conversation_id=conversation_id,
-                        context_window_resolver=ollama_attachment_context_window,
-                        requested_model=requested_model,
-                        resource_snapshot_provider=collect_hardware_snapshot,
-                    )
-                finally:
-                    resource_lifecycle = team_runtime.close()
-                session = result.get("session") if isinstance(result, dict) else None
-                if isinstance(session, dict) and isinstance(session.get("id"), str):
-                    session["resource_lifecycle"] = resource_lifecycle
-                    try:
-                        workspace.record_team_resource_lifecycle(session["id"], resource_lifecycle)
-                    except Exception:
-                        logging.getLogger("ialocal.agents").exception(
-                            "Could not persist final team resource telemetry"
-                        )
+                result = team_controller.run(
+                    workspace=workspace,
+                    message=payload.get("message"),
+                    available_models=team_models,
+                    tool_handlers=tool_handlers,
+                    resource_snapshot=hardware if isinstance(hardware, dict) else {},
+                    max_parallel="auto",
+                    conversation_id=conversation_id,
+                    context_window_resolver=ollama_attachment_context_window,
+                    requested_model=requested_model,
+                    resource_snapshot_provider=collect_hardware_snapshot,
+                )
                 self._json(200, result)
             except agents_runtime.AgentWorkspaceError as exc:
                 error_payload = {"error": exc.code}
