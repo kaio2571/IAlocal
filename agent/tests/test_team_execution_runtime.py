@@ -295,6 +295,99 @@ class TeamExecutionRuntimeTests(unittest.TestCase):
         self.assertEqual(state["max_active"], 1)
         runtime.close()
 
+    def test_configured_server_parallelism_requires_readable_explicit_ollama_setting(self):
+        reader = team_execution_runtime.TeamExecutionController._configured_server_parallelism
+        self.assertEqual(reader(None)[0], 1)
+        self.assertEqual(reader(lambda: {"readable": False, "environment": {}})[0], 1)
+        self.assertEqual(reader(lambda: {"readable": True, "environment": {}})[0], 1)
+        self.assertEqual(
+            reader(lambda: {"readable": True, "environment": {"OLLAMA_NUM_PARALLEL": "0"}})[0],
+            1,
+        )
+        self.assertEqual(
+            reader(lambda: {"readable": True, "environment": {"OLLAMA_NUM_PARALLEL": "2"}})[0],
+            2,
+        )
+        self.assertEqual(
+            reader(lambda: {"readable": True, "environment": {"OLLAMA_NUM_PARALLEL": "9"}})[0],
+            4,
+        )
+
+    def test_configured_parallel_generation_drains_all_slots_before_unload(self):
+        model = "qwen3:4b"
+        state = {
+            "models": [{"name": model, "size": 9, "size_vram": 5}],
+            "active": 0,
+            "max_active": 0,
+            "unload_calls": [],
+        }
+        guard = threading.Lock()
+        both_started = threading.Event()
+        release = threading.Event()
+        unload_started = threading.Event()
+
+        def generate(_model, _messages, **_kwargs):
+            with guard:
+                state["active"] += 1
+                state["max_active"] = max(state["max_active"], state["active"])
+                if state["active"] == 2:
+                    both_started.set()
+            try:
+                release.wait(timeout=3)
+                return {
+                    "content": "ok",
+                    "metrics": {"eval_count": 2, "eval_duration_ns": 1_000_000_000},
+                }
+            finally:
+                with guard:
+                    state["active"] -= 1
+
+        def unload(selected):
+            state["unload_calls"].append(selected)
+            unload_started.set()
+            state["models"] = []
+
+        runtime = team_execution_runtime.TeamExecutionRuntime(
+            generate,
+            gpu_snapshot_reader=lambda: {"detected": True},
+            gpu_options_reader=lambda _snapshot: {},
+            ps_reader=lambda: {"models": list(state["models"])},
+            placement_reader=lambda _payload, selected: {"available": True, "model": selected},
+            memory_snapshot_reader=lambda: {"available": True},
+            unload_model=unload,
+            max_concurrent_generations=2,
+        )
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            first = executor.submit(runtime.generate, model, [], options={})
+            second = executor.submit(runtime.generate, model, [], options={})
+            self.assertTrue(both_started.wait(timeout=1), "both configured inference slots should run")
+            with guard:
+                self.assertEqual(state["max_active"], 2)
+            close = executor.submit(runtime.close)
+
+            deadline = time.monotonic() + 1
+            closed_gate = False
+            while time.monotonic() < deadline:
+                with runtime._lock:
+                    closed_gate = runtime._closed
+                if closed_gate:
+                    break
+                time.sleep(0.005)
+            self.assertTrue(closed_gate, "close must stop new inference admission immediately")
+            with self.assertRaises(team_execution_runtime.TeamExecutionRuntimeError):
+                runtime.generate(model, [], options={})
+            release.set()
+            first.result(timeout=2)
+            second.result(timeout=2)
+            report = close.result(timeout=2)
+
+        self.assertEqual(report["status"], "unloaded_verified")
+        self.assertEqual(report["max_concurrent_generations"], 2)
+        self.assertEqual(report["inference_count"], 2)
+        self.assertEqual(state["max_active"], 2)
+        self.assertEqual(state["unload_calls"], [model])
+        self.assertTrue(unload_started.is_set())
+
     def test_close_waits_for_active_generation_and_concurrent_close_unloads_once(self):
         model = "qwen3:4b"
         state = {
