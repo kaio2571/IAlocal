@@ -6462,6 +6462,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     ),
                     unload_model=_unload_ollama_model,
                     exclusive_lease=model_runtime_lifecycle.exclusive_runtime_lease,
+                    parallelism_reader=ollama_runtime_tuning.read_server_environment,
                 )
                 result = team_controller.run(
                     workspace=workspace,
