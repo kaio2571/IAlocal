@@ -10507,11 +10507,11 @@ function setupFloatingResourceMonitor(){
 
   const toggle=root.querySelector("#resourceMonitorToggle");
   const content=root.querySelector("#resourceMonitorContent");
-  const composer=document.getElementById(page==="agents"?"agentTeamRunForm":"chatForm");
+  const composerId=page==="agents"?"agentTeamRunForm":"chatForm";
   const workbench=page==="agents"?document.getElementById("agentTeamConsole"):null;
   let hovered=false,focused=false,pinned=false,hoverSuppressed=false,refreshing=false;
   let hoverOriginRect=null,hoverHandoffRect=null;
-  let pollTimer=null,requestController=null,resizeObserver=null;
+  let pollTimer=null,requestController=null,resizeObserver=null,observedComposer=null;
   const valueNodes=new Map(Array.from(root.querySelectorAll("[data-resource-value]")).map(node=>[node.dataset.resourceValue,node]));
   const detailNodes=new Map(Array.from(root.querySelectorAll("[data-resource-detail]")).map(node=>[node.dataset.resourceDetail,node]));
   const statusNode=root.querySelector("[data-resource-status]");
@@ -10557,7 +10557,20 @@ function setupFloatingResourceMonitor(){
     syncExpanded();
   }
 
+  function resolveComposer(){
+    const current=document.getElementById(composerId);
+    if(current!==observedComposer){
+      if(resizeObserver&&observedComposer)resizeObserver.unobserve(observedComposer);
+      observedComposer=current;
+      if(resizeObserver&&observedComposer)resizeObserver.observe(observedComposer);
+    }
+    return observedComposer;
+  }
   function syncDockPosition(){
+    // Agents initialization can replace the composer node after this dock
+    // is mounted. Resolve the live element on every geometry pass instead
+    // of retaining a detached node from the first render.
+    const composer=resolveComposer();
     const desktopDock=window.matchMedia("(min-width: 1240px)").matches;
     const agentsDock=page==="agents"&&window.matchMedia("(min-width: 960px)").matches;
     const sidePlacement=(page==="chat"&&desktopDock)||agentsDock;
@@ -10734,7 +10747,7 @@ function setupFloatingResourceMonitor(){
     });
     resizeObserver.observe(root);
     resizeObserver.observe(content);
-    if(composer)resizeObserver.observe(composer);
+    resolveComposer();
     const progressRail=workbench&&workbench.querySelector(".agents-team-progress-rail");
     if(progressRail)resizeObserver.observe(progressRail);
   }
@@ -10742,8 +10755,19 @@ function setupFloatingResourceMonitor(){
   window.addEventListener("scroll",syncDockPosition,{passive:true,capture:true});
   let workbenchObserver=null;
   if(workbench&&typeof MutationObserver==="function"){
-    workbenchObserver=new MutationObserver(syncDockPosition);
-    workbenchObserver.observe(workbench,{attributes:true,attributeFilter:["class"]});
+    workbenchObserver=new MutationObserver(records=>{
+      const previousComposer=observedComposer;
+      const currentComposer=resolveComposer();
+      const composerChanged=currentComposer!==previousComposer;
+      const layoutAttributeChanged=records.some(record=>record.type==="attributes");
+      if(composerChanged||layoutAttributeChanged)syncDockPosition();
+    });
+    workbenchObserver.observe(workbench,{
+      attributes:true,
+      attributeFilter:["class"],
+      childList:true,
+      subtree:true
+    });
     const progressRail=workbench.querySelector(".agents-team-progress-rail");
     if(progressRail)workbenchObserver.observe(progressRail,{attributes:true,attributeFilter:["hidden"]});
   }

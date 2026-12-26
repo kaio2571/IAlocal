@@ -559,7 +559,25 @@ def prefers_single_html_output(messages: list[dict[str, Any]]) -> bool:
         r"|\b(?:single|one)\s+(?:index\.)?html\b",
         normalized,
     ))
-    return (small_tool and web_request or explicit_single_html) and not explicit_multiple
+    direct_generation = bool(re.search(
+        r"\b(?:crie|criar|faca|fazer|faz|gere|gerar|desenvolva|desenvolver|"
+        r"implemente|implementar|construa|construir|produza|produzir|monte|montar|"
+        r"entregue|entregar)\b",
+        normalized,
+    ))
+    explicit_non_html_language = bool(re.search(
+        r"\b(?:em|no|na|in|using|written\s+in)\s+"
+        r"(?:python|rust|java|javascript|typescript|c\+\+|c#|go|ruby|bash)\b"
+        r"|\b(?:python|rust|java|javascript|typescript|c\+\+|c#|go|ruby|bash)"
+        r"\s+(?:script|programa|program|file|arquivo)\b",
+        normalized,
+    ))
+    small_tool_request = small_tool and (web_request or direct_generation)
+    return (
+        (small_tool_request or explicit_single_html)
+        and not explicit_multiple
+        and not explicit_non_html_language
+    )
 
 
 def single_file_output_requested(messages: list[dict[str, Any]]) -> bool:

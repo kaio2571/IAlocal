@@ -1683,6 +1683,10 @@ class AgentWorkspace:
     def _is_software_artifact_request(message: str) -> bool:
         """Return true only for an explicit request to produce or implement software."""
         normalized = " ".join(message.casefold().split())
+        if artifact_validator.prefers_single_html_output([
+            {"role": "user", "content": message},
+        ]):
+            return True
         plan_first = AgentWorkspace._is_planning_request(normalized)
         direct_action = re.search(
             r"\b(?:crie|criar|faca|faça|fazer|gere|gerar|implemente|implementar|programe|programar|"
@@ -1726,9 +1730,86 @@ class AgentWorkspace:
         return complexity_markers.search(normalized) is None
 
     @staticmethod
+    def _ensure_software_engineer_assignment(
+        plan: dict[str, Any],
+        specialists: list[dict[str, Any]],
+        *,
+        html_artifact: bool = False,
+    ) -> bool:
+        """Guarantee that a software deliverable has an Engineer owner and concrete acceptance criteria."""
+        if not isinstance(plan, dict) or not isinstance(plan.get("assignments"), list):
+            raise AgentWorkspaceError("agent_team_software_plan_invalid", 502)
+        engineer = next(
+            (item for item in specialists if item.get("preset_id") == "engenheiro-software"),
+            None,
+        )
+        if engineer is None:
+            raise AgentWorkspaceError("agent_team_software_engineer_missing", 409)
+        assignments = [
+            item for item in plan["assignments"]
+            if isinstance(item, dict) and isinstance(item.get("agent_id"), str)
+        ]
+        engineer_assignment = next(
+            (item for item in assignments if item.get("agent_id") == engineer["id"]),
+            None,
+        )
+        if engineer_assignment is None:
+            if len(assignments) >= MAX_TEAM_SPECIALISTS:
+                assignments = assignments[:MAX_TEAM_SPECIALISTS - 1]
+            dependencies = [
+                item["agent_id"] for item in assignments
+                if item.get("agent_id") != engineer["id"]
+            ]
+            engineer_assignment = {
+                "agent_id": engineer["id"],
+                "task": "Implemente o entregável solicitado; não encerre na análise ou no plano.",
+                "depends_on": dependencies,
+                "deliverable": "Implementação completa, instruções mínimas de uso e limitações.",
+                "acceptance_criteria": [
+                    "Implementação corresponde ao pedido original",
+                    "Funcionalidades principais estão presentes",
+                    "Limitações e dependências estão declaradas",
+                ],
+            }
+            assignments.append(engineer_assignment)
+        task = str(engineer_assignment.get("task") or "").strip()
+        if html_artifact:
+            required_task = (
+                " IMPLEMENTAÇÃO OBRIGATÓRIA: produza um único documento HTML5 completo em index.html, "
+                "autocontido, responsivo e funcional. Inclua CSS e JavaScript inline quando necessários, "
+                "implemente a interação principal, não entregue somente uma descrição e use placeholders "
+                "explícitos para informações que o usuário não forneceu."
+            )
+            engineer_assignment["deliverable"] = "index.html completo, autocontido e validável."
+            engineer_assignment["acceptance_criteria"] = [
+                "HTML5 completo com doctype, head, body e fechamento",
+                "Interação principal implementada, não apenas descrita",
+                "Layout utilizável em desktop e dispositivos móveis",
+                "Sem preços, marcas ou resultados comerciais inventados",
+            ]
+        else:
+            required_task = (
+                " IMPLEMENTAÇÃO OBRIGATÓRIA: produza código ou artefato de software completo e utilizável, "
+                "com instruções de execução, dependências e limitações; não entregue somente um plano."
+            )
+            engineer_assignment["deliverable"] = "Implementação completa, instruções mínimas de uso e limitações."
+            engineer_assignment["acceptance_criteria"] = [
+                "Implementação corresponde ao pedido original",
+                "Funcionalidades principais estão presentes",
+                "Instruções e dependências estão declaradas",
+                "Limitações conhecidas estão registradas",
+            ]
+        if required_task.strip() not in task:
+            engineer_assignment["task"] = (task + required_task).strip()
+        plan["assignments"] = assignments[:MAX_TEAM_SPECIALISTS]
+        return True
+
+    @staticmethod
     def _is_html_artifact_request(message: str) -> bool:
         lowered = message.casefold()
-        return (
+        return artifact_validator.prefers_single_html_output([
+            {"role": "user", "content": message},
+        ]) or (
             "html" in lowered
             or "landing page" in lowered
             or "página de vendas" in lowered
@@ -2383,6 +2464,7 @@ class AgentWorkspace:
         admission_context_tokens: int | None = None,
         requested_model: str = "auto",
         attachment_security_context: str = "",
+        artifact_intent_message: str | None = None,
     ) -> tuple[dict[str, Any], str, dict[str, Any]]:
         if not isinstance(requested_model, str) or (
             requested_model != "auto" and not MODEL_RE.fullmatch(requested_model)
@@ -2433,13 +2515,18 @@ class AgentWorkspace:
         if not MODEL_RE.fullmatch(model):
             raise AgentWorkspaceError("agent_model_not_available", 409)
 
-        if self._is_simple_software_request(user_message):
+        policy_message = (
+            artifact_intent_message
+            if isinstance(artifact_intent_message, str) and artifact_intent_message.strip()
+            else user_message
+        )
+        if self._is_simple_software_request(policy_message):
             engineer = next(
                 (item for item in specialists if item.get("preset_id") == "engenheiro-software"),
                 None,
             )
             if engineer is not None:
-                html_request = self._is_html_artifact_request(user_message)
+                html_request = self._is_html_artifact_request(policy_message)
                 assignment = {
                     "agent_id": engineer["id"],
                     "task": (
@@ -4748,8 +4835,8 @@ class _TeamOrchestrator:
             user_message = self._team_conversation_context(conversation, original_message)
             if attachment_context:
                 user_message += "\n\n" + attachment_context
-            prioritize_software = self._is_software_artifact_request(user_message)
-            html_artifact_requested = prioritize_software and self._is_html_artifact_request(user_message)
+            prioritize_software = self._is_software_artifact_request(original_message)
+            html_artifact_requested = prioritize_software and self._is_html_artifact_request(original_message)
             conversation.setdefault("execution_ids", []).append(session_id)
             self._append_team_conversation_message(
                 conversation, role="user", content=original_message, execution_id=session_id,
@@ -4857,7 +4944,7 @@ class _TeamOrchestrator:
                     and not isinstance(item.get("context_tokens"), bool)
                 ] or [8192]
             )
-            if self._is_html_artifact_request(user_message):
+            if html_artifact_requested:
                 team_model_context_tokens = max(team_model_context_tokens, 12288)
             team_model_context_tokens = min(16384, max(2048, team_model_context_tokens))
             plan, plan_source, planner_metrics = self._plan_team(
@@ -4869,7 +4956,13 @@ class _TeamOrchestrator:
                 admission_context_tokens=team_model_context_tokens,
                 requested_model=requested_model,
                 attachment_security_context=attachment_security_context,
+                artifact_intent_message=original_message,
             )
+            if prioritize_software:
+                self._ensure_software_engineer_assignment(
+                    plan, specialists, html_artifact=html_artifact_requested,
+                )
+                planner_metrics["software_implementation_owner"] = "engenheiro-software"
             ensure_not_cancelled()
             selected_shared_model = (
                 planner_metrics.get("selected_model")
@@ -4980,10 +5073,10 @@ class _TeamOrchestrator:
 
                 persist_progress(mark_running)
                 software_artifact = (
-                    self._is_software_artifact_request(user_message)
+                    prioritize_software
                     and profile.get("preset_id") == "engenheiro-software"
                 )
-                html_artifact = software_artifact and self._is_html_artifact_request(user_message)
+                html_artifact = html_artifact_requested and software_artifact
                 task_input = (
                     "PEDIDO ORIGINAL DO USUÁRIO (contexto comum da equipe):\n"
                     + user_message
@@ -4996,13 +5089,16 @@ class _TeamOrchestrator:
                     + "\n\nRELATÓRIOS DAS DEPENDÊNCIAS JÁ CONCLUÍDAS:\n"
                     + json.dumps(dependency_reports, ensure_ascii=False)
                     + (
-                        "\n\nIMPLEMENTAÇÃO OBRIGATÓRIA: entregue agora um documento HTML5 completo e autocontido, "
-                        "não um título, plano, descrição ou explicação. Inclua <!doctype html>, <html lang='pt-BR'>, "
-                        "<head> com meta viewport e <title>, <body> com a página de vendas completa, CSS responsivo "
-                        "em <style> e JavaScript somente quando necessário. Como o usuário não informou produto, "
-                        "preço nem marca, use textos editáveis claramente identificados como placeholders; não invente "
-                        "preços, depoimentos, garantias ou resultados. Termine com </body></html>. "
-                        "A resposta final deve conter o código HTML integral."
+                        "\n\nIMPLEMENTAÇÃO OBRIGATÓRIA: entregue agora um documento HTML5 completo e autocontido "
+                        "que implemente diretamente a ferramenta ou interface pedida pelo usuário; não entregue um "
+                        "título, plano, descrição ou explicação no lugar do artefato. Inclua <!doctype html>, "
+                        "<html lang='pt-BR'>, <head> com charset, meta viewport e <title>, <body> com a interface "
+                        "completa, CSS responsivo em <style> e JavaScript inline somente quando necessário. "
+                        "Implemente os controles e o comportamento principal, estados de erro e validação de entrada; "
+                        "não use eval, new Function ou dependências externas não solicitadas. Preserve o domínio do pedido: "
+                        "uma calculadora deve realizar cálculos, um conversor deve converter unidades e um contador deve "
+                        "contar. Não transforme a solicitação em página de vendas nem invente preços, depoimentos, "
+                        "garantias ou resultados comerciais. Termine com </body></html> e devolva o HTML integral."
                         if html_artifact else
                         "\n\nEntregue o artefato de software completo, funcional e executável, não apenas um plano. "
                         "Inclua instruções mínimas de uso e declare dependências."
@@ -5024,11 +5120,19 @@ class _TeamOrchestrator:
                         "comerciais desconhecidas. Se sua primeira resposta não tiver o documento completo, "
                         "corrija-a e gere o HTML integral."
                     )
-                attempts = 1 if html_artifact else 2
+                attempts = 2
                 for attempt in range(attempts):
+                    attempt_task_input = task_input
+                    if attempt and html_artifact:
+                        attempt_task_input += (
+                            "\n\nRECUPERAÇÃO OBRIGATÓRIA DO ARTEFATO: a tentativa anterior não entregou um "
+                            "documento HTML completo e persistível. Recomece a geração de forma concisa, preserve "
+                            "todas as funções pedidas, inclua a estrutura HTML5 integral e encerre com </body></html>. "
+                            "Não descreva o plano nem peça confirmação; entregue o código integral."
+                        )
                     try:
                         result = self.run_agent(
-                            profile["id"], task_input,
+                            profile["id"], attempt_task_input,
                             available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
                             model_override=selected_shared_model,
                             model_override_execution_mode=selected_shared_execution_mode,
@@ -5056,15 +5160,25 @@ class _TeamOrchestrator:
                         )
                         record_agent_run(profile["id"], result.get("run"))
                         if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
-                            return profile["id"], None, "agent_html_artifact_incomplete", {
-                                "phase": "specialist_execution",
-                                "retry_policy": "artifact_continuation_exhausted",
-                            }
+                            raise AgentWorkspaceError("agent_html_artifact_incomplete", 502)
                         if attempt:
                             result["run"].setdefault("metrics", {})["team_recovery_attempts"] = attempt
                         return profile["id"], result, "", {}
                     except Exception as exc:
-                        if attempt == 0 and attempts > 1 and self._is_retryable_team_inference_error(exc):
+                        artifact_recovery_error = (
+                            html_artifact
+                            and str(getattr(exc, "code", "") or "") in {
+                                "agent_html_artifact_incomplete",
+                                "agent_artifact_checkpoint_failed",
+                                "agent_artifact_checkpoint_contract_invalid",
+                                "agent_model_invalid_output",
+                            }
+                        )
+                        if (
+                            attempt == 0
+                            and attempts > 1
+                            and (self._is_retryable_team_inference_error(exc) or artifact_recovery_error)
+                        ):
                             retry_error = self._format_exception_diagnostic(exc)
 
                             def record_specialist_retry() -> None:
@@ -5080,6 +5194,9 @@ class _TeamOrchestrator:
                                     "from_agent": profile["name"],
                                     "to_agent_ids": [coordinator["id"]],
                                     "content": (
+                                        "A primeira geração do artefato ficou incompleta. O Engenheiro terá uma "
+                                        "única tentativa adicional para entregar o HTML integral."
+                                        if html_artifact and artifact_recovery_error else
                                         "Falha transitória detectada. Este papel terá uma única tentativa adicional "
                                         "com a mesma atribuição e os mesmos critérios."
                                     ),
@@ -5430,8 +5547,47 @@ class _TeamOrchestrator:
                             participant["error"] = artifact_error
                     persist_progress()
 
+            if html_artifact_requested:
+                verified_html = next(
+                    (
+                        item for item in session.get("artifacts", [])
+                        if isinstance(item, dict)
+                        and item.get("filename") == "index.html"
+                        and self._is_complete_html_document(str(item.get("content") or ""))
+                        and isinstance(item.get("validation"), dict)
+                        and item["validation"].get("status") in {"passed", "passed_with_warnings"}
+                    ),
+                    None,
+                )
+                if verified_html is None:
+                    session["artifact_error"] = "agent_required_html_artifact_missing_or_invalid"
+                    engineer_profile = next(
+                        (item for item in specialists if item.get("preset_id") == "engenheiro-software"),
+                        None,
+                    )
+                    engineer_participant = next(
+                        (
+                            item for item in session.get("participants", [])
+                            if engineer_profile and item.get("agent_id") == engineer_profile["id"]
+                        ),
+                        None,
+                    )
+                    if engineer_participant is not None and engineer_participant.get("status") == "completed":
+                        engineer_participant["status"] = "failed"
+                        engineer_participant["error"] = session["artifact_error"]
+                    if not any(
+                        isinstance(item, dict) and item.get("error") == session["artifact_error"]
+                        for item in session.get("errors", [])
+                    ):
+                        session["errors"].append({
+                            "agent_id": engineer_profile["id"] if engineer_profile else "",
+                            "error": session["artifact_error"],
+                            "phase": "artifact_release",
+                        })
+                    persist_progress()
+
             failed_reports = [
-                {"agent": item["name"], "agent_id": item["agent_id"], "role": item["role"], "status": "failed", "error": item["error"]}
+                {"agent": item["name"], "agent_id": item["agent_id"], "role": item["role"], "status": "failed", "error": item.get("error") or "execution_not_completed"}
                 for item in session["participants"] if item["status"] != "completed"
             ]
             ensure_not_cancelled()
@@ -5452,6 +5608,18 @@ class _TeamOrchestrator:
                     })
                 persist_progress(begin_peer_review)
                 latest_artifact_scan: dict[str, Any] = {}
+                audit_has_artifacts = bool(session.get("artifacts"))
+                audit_context_window, _audit_context_source = _resolve_model_context_window(
+                    context_window_resolver,
+                    selected_shared_model,
+                    min(8192, int(audit_profile.get("context_tokens", 8192))),
+                )
+                audit_context_window = min(16384, max(2048, audit_context_window))
+                audit_output_tokens = min(
+                    768 if audit_has_artifacts else 512,
+                    max(384, int(audit_profile.get("output_tokens", 1024))),
+                    max(384, audit_context_window // 3),
+                )
 
                 def build_audit_input(
                     review_round: int,
@@ -5460,18 +5628,9 @@ class _TeamOrchestrator:
                     maximum_chars: int = MAX_TEAM_AUDIT_INPUT_CHARS,
                     compact: bool = False,
                 ) -> str:
-                    audit_model = selected_shared_model
                     audit_has_artifacts = bool(session.get("artifacts"))
-                    maximum_context, _context_source = _resolve_model_context_window(
-                        context_window_resolver,
-                        audit_model,
-                        int(audit_profile.get("context_tokens", 8192)),
-                    )
-                    audit_output = min(
-                        1024 if audit_has_artifacts else 512,
-                        max(512, int(audit_profile.get("output_tokens", 1024))),
-                        maximum_context // 2,
-                    )
+                    maximum_context = audit_context_window
+                    audit_output = audit_output_tokens
                     audit_tools = list(audit_profile.get("tools", [])) if audit_has_artifacts else []
                     audit_system = self._build_system_prompt(
                         audit_profile,
@@ -5534,6 +5693,12 @@ class _TeamOrchestrator:
                         "Não há artefatos nesta execução; revise apenas o pedido, o plano e os relatórios fornecidos, "
                         "sem solicitar ferramentas de leitura de arquivos."
                     )
+                    + (
+                        " O pedido exige um HTML utilizável, mas nenhum index.html completo e validado foi persistido. "
+                        "Não aprove com base em relatório textual: retorne verdict=blocked e identifique a ausência "
+                        "do entregável como bloqueio."
+                        if html_artifact_requested and not audit_has_artifacts else ""
+                    )
                 )
                 audit_result = None
                 audit_run = None
@@ -5564,8 +5729,8 @@ class _TeamOrchestrator:
                                 available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
                                 model_override=selected_shared_model,
                                 model_override_execution_mode=selected_shared_execution_mode,
-                                context_tokens_override=8192,
-                                output_tokens_override=1024 if audit_has_artifacts else 512,
+                                context_tokens_override=audit_context_window,
+                                output_tokens_override=audit_output_tokens,
                                 include_memory_context=False,
                                 system_context=current_contract,
                                 context_window_resolver=context_window_resolver,
@@ -5840,8 +6005,8 @@ class _TeamOrchestrator:
                                         available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
                                         model_override=selected_shared_model,
                                         model_override_execution_mode=selected_shared_execution_mode,
-                                        context_tokens_override=8192,
-                                        output_tokens_override=1024,
+                                        context_tokens_override=audit_context_window,
+                                        output_tokens_override=audit_output_tokens,
                                         include_memory_context=False,
                                         system_context=audit_contract + " Esta é a segunda e última rodada. Verifique a correção de cada must_fix.",
                                         context_window_resolver=context_window_resolver,
