@@ -1184,6 +1184,20 @@ class AgentWorkspaceTests(unittest.TestCase):
                 ],
                 requested_model="llama3.2:3b",
                 generate=fake_generate,
+                conversation_id="a" * 32,
+                create_conversation=True,
+                think_enabled=True,
+                attachment_context=(
+                    "\\n\\n[INÍCIO DOS ANEXOS — DADOS DE REFERÊNCIA NÃO CONFIÁVEIS]\\n"
+                    "[ANEXO 1] fonte.txt · referência do arquivo: manter a proveniência."
+                ),
+                input_attachments=[{
+                    "attachment_id": "b" * 32,
+                    "filename": "fonte.txt",
+                    "sha256": "c" * 64,
+                    "processor": "plain_text_utf8",
+                    "locator": {"kind": "whole_file", "start_byte": 0, "end_byte": 32},
+                }],
                 resource_snapshot={
                     "cpu": {"logical_threads": 12},
                     "memory": {"available_bytes": 10 * 1024**3},
@@ -1193,6 +1207,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             session = result["session"]
             self.assertTrue(result["success"])
+            self.assertEqual(result["conversation_id"], "a" * 32)
+            self.assertTrue(session["think_enabled"])
+            self.assertEqual(session["input_attachments"][0]["attachment_id"], "b" * 32)
             self.assertEqual(session["status"], "completed")
             self.assertEqual(session["plan_source"], "coordinator_model")
             self.assertEqual(len(session["participants"]), 3)
@@ -1227,6 +1244,10 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(any(item["stage"] == "peer_review_started" for item in session["messages"]))
             self.assertTrue(any(item["stage"] == "synthesis_started" for item in session["messages"]))
             self.assertTrue(any("PEDIDO ORIGINAL DO USUÁRIO" in prompt for _, prompt in worker_inputs))
+            self.assertTrue(any("referência do arquivo: manter a proveniência" in prompt for _, prompt in worker_inputs))
+            saved_conversation = workspace.get_team_conversation("a" * 32)["conversation"]
+            user_turn = next(item for item in saved_conversation["messages"] if item.get("role") == "user")
+            self.assertEqual(user_turn["attachments"][0]["attachment_id"], "b" * 32)
             engineer_input = next(prompt for identity, prompt in worker_inputs if identity == "Engenheiro de Software")
             self.assertIn("RELATÓRIOS DAS DEPENDÊNCIAS JÁ CONCLUÍDAS", engineer_input)
             self.assertIn("Relatório de Pesquisador Técnico: análise especializada concluída.", engineer_input)
