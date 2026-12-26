@@ -445,6 +445,10 @@ class AgentWorkspace:
             os.environ.get("IALOCAL_AGENT_STATE_ROOT")
             or os.environ.get("STATE_DIRECTORY")
             or (
+                str(Path(os.environ["STATE_DIRECTORY"]) / "agent-workspaces")
+                if os.environ.get("STATE_DIRECTORY", "").startswith("/") else ""
+            )
+            or (
                 str(Path(os.environ["XDG_STATE_HOME"]) / "ialocal-agent")
                 if os.environ.get("XDG_STATE_HOME", "").startswith("/") else ""
             )
