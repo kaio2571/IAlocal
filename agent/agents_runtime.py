@@ -293,14 +293,12 @@ def _fit_agent_generation_context(
         original = str(latest_message.get("content") or "")
         low, high = 256, len(original)
         best = None
-        best_chars = 0
         while low <= high:
             middle = (low + high) // 2
             excerpt = AgentWorkspace._compact_team_context_excerpt(original, middle)
             candidate = [dict(system_message), {"role": "user", "content": excerpt}]
             if estimate(candidate) <= available_prompt:
                 best = candidate
-                best_chars = middle
                 low = middle + 1
             else:
                 high = middle - 1
@@ -361,93 +359,6 @@ def _fit_agent_generation_context(
         "admitted_task_characters": len(admitted_anchor),
     })
     return selected, plan
-
-
-    messages: list[dict[str, str]],
-    *,
-    anchor_message: str,
-    maximum_context_tokens: int,
-    output_tokens: int,
-    margin_tokens: int = 256,
-) -> tuple[list[dict[str, str]], dict[str, Any]]:
-    """Admit a context bundle by dropping older optional messages, never the task."""
-    if not isinstance(messages, list) or not messages:
-        raise ValueError("invalid_agent_context_messages")
-    if type(maximum_context_tokens) is not int or not 2048 <= maximum_context_tokens <= 16384:
-        raise ValueError("invalid_agent_context_window")
-    if type(output_tokens) is not int or output_tokens < 128:
-        raise ValueError("invalid_agent_output_budget")
-    bounded_output = min(4096, max(512, output_tokens), maximum_context_tokens // 2)
-    margin = min(256, max(64, margin_tokens))
-    available_prompt = maximum_context_tokens - bounded_output - margin
-
-    anchor_index = next(
-        (
-            index for index in range(len(messages) - 1, -1, -1)
-            if isinstance(messages[index], dict)
-            and messages[index].get("role") == "user"
-            and messages[index].get("content") == anchor_message
-        ),
-        len(messages) - 1,
-    )
-    mandatory = {0, anchor_index, len(messages) - 1}
-    selected = sorted(mandatory)
-
-    def estimate(indices: list[int]) -> int:
-        subset = [messages[index] for index in indices]
-        return chat_context_budget.estimate_prompt_tokens(subset)["estimated_prompt_tokens"]
-
-    mandatory_estimate = estimate(selected)
-    if mandatory_estimate > available_prompt:
-        total = mandatory_estimate + bounded_output + margin
-        raise chat_context_budget.ChatContextBudgetError({
-            "estimated_prompt_tokens": mandatory_estimate,
-            "output_reserve_tokens": bounded_output,
-            "instruction_margin_tokens": margin,
-            "estimated_total_with_reserve": total,
-            "context_window_tokens": maximum_context_tokens,
-            "estimated_excess_tokens": total - maximum_context_tokens,
-            "available_prompt_tokens": available_prompt,
-            "token_estimator": chat_context_budget.TOKEN_ESTIMATOR_ID,
-            "mandatory_context_only": True,
-        })
-
-    for index in range(len(messages) - 1, -1, -1):
-        if index in mandatory:
-            continue
-        candidate = sorted([*selected, index])
-        try:
-            candidate_estimate = estimate(candidate)
-        except ValueError:
-            continue
-        if candidate_estimate <= available_prompt:
-            selected = candidate
-
-    selected_messages = [messages[index] for index in selected]
-    prompt_estimate = estimate(selected)
-    selected_context = adaptive_token_manager.select_context_window(
-        max_context_tokens=maximum_context_tokens,
-        estimated_prompt_tokens=prompt_estimate,
-        output_tokens=bounded_output,
-        margin_tokens=margin,
-    )
-    plan = chat_context_budget.plan_chat_context(
-        selected_messages,
-        context_tokens=selected_context,
-        output_tokens=bounded_output,
-        instruction_margin_tokens=margin,
-    )
-    selected_set = set(selected)
-    plan.update({
-        "maximum_context_tokens": maximum_context_tokens,
-        "omitted_message_count": len(messages) - len(selected_messages),
-        "included_message_count": len(selected_messages),
-        "omitted_message_indexes": [
-            index for index in range(len(messages)) if index not in selected_set
-        ],
-        "admission_strategy": "pin_system_task_and_latest_then_select_recent_history",
-    })
-    return selected_messages, plan
 
 
 def _default_profile() -> dict[str, Any]:
