@@ -6288,6 +6288,7 @@ class _TeamOrchestrator:
                     self._is_retryable_team_inference_error(exc)
                     or synthesis_budget_error
                     or isinstance(exc, chat_context_budget.ChatContextBudgetError)
+                    or getattr(exc, "code", "") == "agent_model_empty_response"
                 ):
                     try:
                         compact_retry_input = self._build_team_synthesis_input(
