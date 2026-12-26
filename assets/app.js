@@ -68,7 +68,7 @@ function lucideSvg(name, className = "") {
   return '<svg'+classAttr+' xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+paths+'</svg>';
 }
 // Shared renderer for dynamic controls on pages whose runtime loads before app.js.
-window.IAlocalLucideSvg = lucideSvg;
+if (typeof window !== "undefined") window.IAlocalLucideSvg = lucideSvg;
 const NAV_ICONS = {
   home: "house",
   overview: "layout-dashboard",
