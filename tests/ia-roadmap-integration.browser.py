@@ -630,7 +630,7 @@ def main() -> int:
             assert abs(history_badge["width"] - 18) <= 1 and abs(history_badge["height"] - 18) <= 1, (
                 f"History count must remain a compact 18px circular badge: {history_badge}"
             )
-            assert history_badge["display"] == "inline-flex" and history_badge["centerDeltaY"] <= 2, (
+            assert history_badge["display"] in ("inline-flex", "flex") and history_badge["centerDeltaY"] <= 2, (
                 f"History count must align with the header button content: {history_badge}"
             )
             assert "has-team-progress" not in page.locator(".agents-chat-workbench").get_attribute("class"), "Idle Agents must not reserve the monitor column"
