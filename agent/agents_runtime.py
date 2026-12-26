@@ -5539,16 +5539,16 @@ class _TeamOrchestrator:
                                 " A resposta anterior não cumpriu o contrato JSON. Reavalie e devolva o objeto "
                                 "estruturado exigido; não copie texto repetitivo."
                             )
-                        audit_input = build_audit_input(
-                            audit_attempt + 1,
-                            audit_text if audit_attempt else "",
-                            current_contract,
-                            maximum_chars=(
-                                max(2_500, MAX_TEAM_AUDIT_INPUT_CHARS // 3)
-                                if audit_retry_compact else MAX_TEAM_AUDIT_INPUT_CHARS
-                            ),
-                        )
                         try:
+                            audit_input = build_audit_input(
+                                audit_attempt + 1,
+                                audit_text if audit_attempt else "",
+                                current_contract,
+                                maximum_chars=(
+                                    max(2_500, MAX_TEAM_AUDIT_INPUT_CHARS // 3)
+                                    if audit_retry_compact else MAX_TEAM_AUDIT_INPUT_CHARS
+                                ),
+                            )
                             audit_result = self.run_agent(
                                 audit_profile["id"], audit_input,
                                 available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
