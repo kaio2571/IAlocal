@@ -114,6 +114,8 @@ assert.match(runtime, /function renderTeamIcon\(name\)/);
 assert.match(runtime, /window\.IAlocalLucideSvg/);
 assert.doesNotMatch(runtime, /window\.lucide\.createIcons/);
 assert.match(resourceRuntime, /window\.IAlocalLucideSvg = lucideSvg/);
+assert.match(resourceRuntime, /async function initialize\(\)\{\s*applyReducedTransparencyPreference\(\);\s*\/\/ Paint local SVGs before any network-backed preference loading can delay the UI\.\s*renderNavigationIcons\(\);\s*await loadLocalSettings\(\);/,
+  "local Lucide icons must render before asynchronous settings initialization");
 for (const iconName of ["paperclip", "brain", "chevron-down", "shield-check", "arrow-left", "arrow-right", "list-checks", "arrow-up-right", "loader-circle", "send"]) {
   assert.ok(
     resourceRuntime.includes("  " + iconName + ":") || resourceRuntime.includes('  "' + iconName + '":'),
