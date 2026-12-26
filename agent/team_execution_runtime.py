@@ -203,9 +203,15 @@ def read_system_memory_snapshot(
         "ollama_server_process": server_process,
         "ollama_server_cgroup": server_cgroup,
         "ollama_runner_processes": {
-            "count": len(runners),
-            "rss_total_bytes": sum(int(item.get("rss_bytes") or 0) for item in runners),
-            "processes": runners[:12], "source": "procfs_vm_rss",
+            "available": bool(runners),
+            "count": len(runners) if runners else None,
+            "rss_total_bytes": (
+                sum(int(item.get("rss_bytes") or 0) for item in runners)
+                if runners else None
+            ),
+            "processes": runners[:12],
+            "discovery_status": "matched" if runners else "no_runner_process_matched",
+            "source": "procfs_vm_rss",
         },
         "ollama_models": {
             "available": isinstance(models, list),

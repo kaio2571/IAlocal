@@ -1288,6 +1288,7 @@
       ? session.resource_lifecycle : null;
     if (resourceLifecycle) {
       const formatResourceBytes = value => {
+        if (value === null || value === undefined || value === "") return "Não informado";
         const bytes = Number(value);
         if (!Number.isFinite(bytes) || bytes < 0) return "Não informado";
         if (bytes >= 1024 ** 3) return (bytes / (1024 ** 3)).toFixed(2) + " GiB";
@@ -1326,7 +1327,7 @@
         addField(card, "RAM total", formatResourceBytes(ram.total_bytes));
         const runner = snapshot.ollama_runner_processes || {};
         addField(card, "RSS dos runners Ollama", formatResourceBytes(runner.rss_total_bytes));
-        addField(card, "Processos runner", Number.isFinite(Number(runner.count)) ? String(runner.count) : "Não identificado");
+        addField(card, "Processos runner", typeof runner.count === "number" && Number.isFinite(runner.count) ? String(runner.count) : "Não identificado");
         const serverCgroup = snapshot.ollama_server_cgroup || {};
         addField(card, "Cgroup Ollama (uso atual)", formatResourceBytes(serverCgroup.current_bytes));
         const models = snapshot.ollama_models || {};

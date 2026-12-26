@@ -62,6 +62,8 @@ assert.match(workspace, /execution_mode": "gpu_candidate" if gpu_partial_offload
 assert.doesNotMatch(workspace, /generation_options\["num_gpu"\]\s*=\s*0/);
 assert.doesNotMatch(workspace, /planner_options\["num_gpu"\]\s*=\s*0/);
 assert.match(workspace, /def record_team_resource_lifecycle\(/);
+assert.match(workspace, /class _TeamOrchestrator/);
+assert.match(workspace, /return _TeamOrchestrator\(self\)\.run\(/);
 assert.match(execution, /class TeamExecutionRuntime/);
 assert.match(execution, /class TeamExecutionController/);
 assert.match(execution, /keep_alive/);
