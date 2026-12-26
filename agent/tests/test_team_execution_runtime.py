@@ -184,12 +184,12 @@ class TeamExecutionRuntimeTests(unittest.TestCase):
             proc = Path(temporary) / "proc"
             (proc / "123").mkdir(parents=True)
             (proc / "123" / "status").write_text(
-                "Name:\tollama\\nVmRSS:\t512 kB\\nVmHWM:\t600 kB\\n",
+                "Name:\tollama\nVmRSS:\t512 kB\nVmHWM:\t600 kB\n",
                 encoding="ascii",
             )
             meminfo = Path(temporary) / "meminfo"
             meminfo.write_text(
-                "MemTotal:       16384000 kB\\nMemAvailable:   8192000 kB\\nSReclaimable:    512000 kB\\n",
+                "MemTotal:       16384000 kB\nMemAvailable:   8192000 kB\nSReclaimable:    512000 kB\n",
                 encoding="ascii",
             )
             result = team_execution_runtime.read_system_memory_snapshot(
