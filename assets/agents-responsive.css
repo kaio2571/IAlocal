@@ -549,3 +549,109 @@ body[data-page="agents"] #ialocalResourceMonitor.is-expanded #resourceMonitorTog
     grid-template-areas: "conversation" "monitor";
   }
 }
+
+
+/* Match the established Chat geometry: bounded centered idle column, optional
+   desktop monitor track, and a fully stacked compact workspace. */
+body[data-page="agents"] .agents-chat-content {
+  width: min(1080px,calc(100% - 48px));
+  max-width: 1080px;
+  min-width: 0;
+  margin-inline: auto;
+}
+body[data-page="agents"] .agents-chat-content:has(.agents-team-monitor-dock:not([hidden])) {
+  width: calc(100% - 48px);
+  max-width: 1320px;
+}
+body[data-page="agents"] .agents-chat-content .agents-chat-workbench {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  grid-template-areas: "conversation";
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+}
+body[data-page="agents"] .agents-chat-content .agents-main-column {
+  grid-area: conversation;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+body[data-page="agents"] .agents-chat-content .agents-chat-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+}
+body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock {
+  grid-area: monitor;
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 76px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+@media (min-width: 851px) {
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench:has(> .agents-team-monitor-dock:not([hidden])) {
+    grid-template-columns: minmax(0,1fr) minmax(300px,min(540px,42%));
+    grid-template-areas: "conversation monitor";
+    gap: 18px;
+  }
+  body[data-page="agents"] .agents-chat-content .agents-chat-panel {
+    min-height: 0;
+    height: calc(100dvh - 104px);
+  }
+  body[data-page="agents"] .agents-chat-content .agents-message-viewport {
+    min-height: 280px;
+    max-height: calc(100dvh - 410px);
+  }
+  body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock {
+    height: min(50dvh,540px);
+    min-height: min(420px,calc(100dvh - 180px));
+    max-height: min(540px,calc(100dvh - 180px));
+  }
+}
+@media (max-width: 850px) {
+  body[data-page="agents"] .agents-chat-content {
+    width: calc(100% - 32px);
+    padding: 18px 0 26px;
+  }
+  body[data-page="agents"] .agents-chat-content:has(.agents-team-monitor-dock:not([hidden])) {
+    width: calc(100% - 32px);
+    max-width: none;
+  }
+  body[data-page="agents"] .agents-chat-content .agents-chat-workbench:has(> .agents-team-monitor-dock:not([hidden])) {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-areas: "conversation" "monitor";
+  }
+  body[data-page="agents"] .agents-chat-content .agents-chat-panel {
+    height: auto;
+    min-height: 580px;
+  }
+  body[data-page="agents"] .agents-chat-content .agents-message-viewport {
+    max-height: none;
+    min-height: 300px;
+  }
+  body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock {
+    position: relative;
+    top: auto;
+    height: min(max(72dvh,500px),760px);
+    min-height: 500px;
+    max-height: 760px;
+  }
+}
+@media (max-width: 560px) {
+  body[data-page="agents"] .agents-chat-content {
+    width: calc(100% - 24px);
+  }
+  body[data-page="agents"] .agents-chat-content .agents-team-monitor-dock {
+    height: min(max(70dvh,460px),760px);
+    min-height: 460px;
+    max-height: 760px;
+  }
+}
