@@ -5089,13 +5089,16 @@ class _TeamOrchestrator:
                     + "\n\nRELATÓRIOS DAS DEPENDÊNCIAS JÁ CONCLUÍDAS:\n"
                     + json.dumps(dependency_reports, ensure_ascii=False)
                     + (
-                        "\n\nIMPLEMENTAÇÃO OBRIGATÓRIA: entregue agora um documento HTML5 completo e autocontido, "
-                        "não um título, plano, descrição ou explicação. Inclua <!doctype html>, <html lang='pt-BR'>, "
-                        "<head> com meta viewport e <title>, <body> com a página de vendas completa, CSS responsivo "
-                        "em <style> e JavaScript somente quando necessário. Como o usuário não informou produto, "
-                        "preço nem marca, use textos editáveis claramente identificados como placeholders; não invente "
-                        "preços, depoimentos, garantias ou resultados. Termine com </body></html>. "
-                        "A resposta final deve conter o código HTML integral."
+                        "\n\nIMPLEMENTAÇÃO OBRIGATÓRIA: entregue agora um documento HTML5 completo e autocontido "
+                        "que implemente diretamente a ferramenta ou interface pedida pelo usuário; não entregue um "
+                        "título, plano, descrição ou explicação no lugar do artefato. Inclua <!doctype html>, "
+                        "<html lang='pt-BR'>, <head> com charset, meta viewport e <title>, <body> com a interface "
+                        "completa, CSS responsivo em <style> e JavaScript inline somente quando necessário. "
+                        "Implemente os controles e o comportamento principal, estados de erro e validação de entrada; "
+                        "não use eval, new Function ou dependências externas não solicitadas. Preserve o domínio do pedido: "
+                        "uma calculadora deve realizar cálculos, um conversor deve converter unidades e um contador deve "
+                        "contar. Não transforme a solicitação em página de vendas nem invente preços, depoimentos, "
+                        "garantias ou resultados comerciais. Termine com </body></html> e devolva o HTML integral."
                         if html_artifact else
                         "\n\nEntregue o artefato de software completo, funcional e executável, não apenas um plano. "
                         "Inclua instruções mínimas de uso e declare dependências."
