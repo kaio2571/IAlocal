@@ -5042,7 +5042,7 @@ class _TeamOrchestrator:
                     attempt_task_input = task_input
                     if attempt and html_artifact:
                         attempt_task_input += (
-                            "\\n\\nRECUPERAÇÃO OBRIGATÓRIA DO ARTEFATO: a tentativa anterior não entregou um "
+                            "\n\nRECUPERAÇÃO OBRIGATÓRIA DO ARTEFATO: a tentativa anterior não entregou um "
                             "documento HTML completo e persistível. Recomece a geração de forma concisa, preserve "
                             "todas as funções pedidas, inclua a estrutura HTML5 integral e encerre com </body></html>. "
                             "Não descreva o plano nem peça confirmação; entregue o código integral."
@@ -5526,7 +5526,7 @@ class _TeamOrchestrator:
                 persist_progress(begin_peer_review)
                 latest_artifact_scan: dict[str, Any] = {}
                 audit_has_artifacts = bool(session.get("artifacts"))
-                audit_context_window, audit_context_source = _resolve_model_context_window(
+                audit_context_window, _audit_context_source = _resolve_model_context_window(
                     context_window_resolver,
                     selected_shared_model,
                     min(8192, int(audit_profile.get("context_tokens", 8192))),
