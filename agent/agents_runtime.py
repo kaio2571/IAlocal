@@ -5178,11 +5178,13 @@ class _TeamOrchestrator:
                             system_context=(
                                 attachment_security_context + software_context
                                 + (
-                                    " A execução anterior sofreu uma falha transitória. Retome a mesma atribuição, "
-                                    "sem repetir efeitos externos, e entregue somente o resultado verificável."
+                                    " RECUPERAÇÃO DE CONTEXTO: produza somente o núcleo funcional do entregável. "
+                                    "Remova explicações, exemplos redundantes e detalhes opcionais; mantenha requisitos, "
+                                    "restrições, código necessário e critérios de aceitação."
                                     if attempt else ""
                                 )
                             ),
+                            context_recovery=bool(attempt),
                             artifact_mode=html_artifact,
                             context_window_resolver=context_window_resolver,
                             model_admission_snapshot=current_resource_snapshot(),
@@ -5202,6 +5204,7 @@ class _TeamOrchestrator:
                             }
                         if attempt:
                             result["run"].setdefault("metrics", {})["team_recovery_attempts"] = attempt
+                            result["run"].setdefault("metrics", {})["team_context_recovery"] = True
                         return profile["id"], result, "", {}
                     except Exception as exc:
                         if attempt == 0 and attempts > 1 and (
