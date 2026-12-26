@@ -12,6 +12,9 @@ import os
 import re
 import sqlite3
 import stat
+
+import rag_chunking
+import rag_reranker
 from contextlib import contextmanager
 import threading
 import unicodedata
@@ -148,54 +151,77 @@ def _index_exclusion_reason(path: str) -> str | None:
 
 
 def _chunks(path: str, blob_oid: str, raw: bytes) -> list[dict[str, Any]]:
+    """Index bounded, source-faithful structural chunks with contextual BM25 terms."""
     if not raw or b"\x00" in raw:
         return []
     try:
-        content = raw.decode("utf-8-sig", "strict").replace("\r\n", "\n").replace("\r", "\n")
+        source = raw.decode("utf-8-sig", "strict").replace("\r\n", "\n").replace("\r", "\n")
     except UnicodeDecodeError:
         return []
-    lines = content.splitlines()
-    if not lines:
+    if not source.strip():
         return []
+
+    digest = hashlib.sha256(raw).hexdigest()
+    try:
+        structured = rag_chunking.chunk_code_or_document(
+            path, source, max_chunk_chars=MAX_CHUNK_CHARS, contextual_headers=True
+        )
+    except Exception:
+        # A parser edge case must never make a project index unavailable.
+        structured = []
+
+    if not structured:
+        # Keep the deterministic legacy line chunker as a bounded fallback.
+        lines = source.splitlines()
+        structured = []
+        cursor = 0
+        while cursor < len(lines):
+            end = cursor
+            size = 0
+            while end < len(lines):
+                line_size = len(lines[end]) + 1
+                if end > cursor and size + line_size > MAX_CHUNK_CHARS:
+                    break
+                if line_size > MAX_CHUNK_CHARS:
+                    break
+                size += line_size
+                end += 1
+            if end == cursor:
+                line = lines[cursor]
+                for offset in range(0, len(line), MAX_CHUNK_CHARS):
+                    piece = line[offset:offset + MAX_CHUNK_CHARS].strip()
+                    if piece:
+                        structured.append({
+                            "line_start": cursor + 1, "line_end": cursor + 1,
+                            "content": piece, "contextual_content": piece,
+                        })
+                cursor += 1
+                continue
+            piece = "\n".join(lines[cursor:end]).strip()
+            if piece:
+                structured.append({
+                    "line_start": cursor + 1, "line_end": end,
+                    "content": piece, "contextual_content": piece,
+                })
+            cursor = end
+
     result: list[dict[str, Any]] = []
-    cursor = 0
-    while cursor < len(lines):
-        end = cursor
-        size = 0
-        while end < len(lines):
-            line_size = len(lines[end]) + 1
-            if end > cursor and size + line_size > MAX_CHUNK_CHARS:
-                break
-            if line_size > MAX_CHUNK_CHARS:
-                break
-            size += line_size
-            end += 1
-        if end == cursor:
-            line = lines[cursor]
-            for offset in range(0, len(line), MAX_CHUNK_CHARS):
-                excerpt = line[offset:offset + MAX_CHUNK_CHARS]
-                if excerpt.strip():
-                    terms = Counter(_tokens(excerpt))
-                    result.append({
-                        "path": path, "blob_oid": blob_oid,
-                        "content_sha256": hashlib.sha256(raw).hexdigest(),
-                        "line_start": cursor + 1, "line_end": cursor + 1,
-                        "content": excerpt, "terms_json": json.dumps(terms, sort_keys=True),
-                        "token_count": sum(terms.values()),
-                    })
-            cursor += 1
+    for item in structured:
+        excerpt = str(item.get("content") or "").strip()
+        contextual = str(item.get("contextual_content") or excerpt).strip()
+        if not excerpt or not contextual:
             continue
-        excerpt = "\n".join(lines[cursor:end]).strip()
-        if excerpt:
-            terms = Counter(_tokens(excerpt))
-            result.append({
-                "path": path, "blob_oid": blob_oid,
-                "content_sha256": hashlib.sha256(raw).hexdigest(),
-                "line_start": cursor + 1, "line_end": end,
-                "content": excerpt, "terms_json": json.dumps(terms, sort_keys=True),
-                "token_count": sum(terms.values()),
-            })
-        cursor = end
+        terms = Counter(_tokens(contextual))
+        result.append({
+            "path": path,
+            "blob_oid": blob_oid,
+            "content_sha256": digest,
+            "line_start": int(item.get("line_start") or 1),
+            "line_end": int(item.get("line_end") or item.get("line_start") or 1),
+            "content": excerpt,
+            "terms_json": json.dumps(terms, sort_keys=True),
+            "token_count": sum(terms.values()),
+        })
     return result
 
 
@@ -895,6 +921,36 @@ class ProjectRagIndex:
             except Exception as exc:
                 semantic_fallback = getattr(exc, "code", "project_semantic_unavailable")
 
+        rerank_meta: dict[str, Any] = {
+            "reranker": "disabled",
+            "mmr_applied": False,
+            "litm_applied": False,
+        }
+        reranking_enabled = os.environ.get("IALOCAL_PROJECT_RERANKING", "1").strip().lower() not in {
+            "0", "false", "no", "off"
+        }
+        if reranking_enabled and len(results) > 1:
+            try:
+                results, rerank_meta = rag_reranker.rerank_pipeline(
+                    query,
+                    results,
+                    limit=limit,
+                    lambda_mult=0.75,
+                    apply_mmr=True,
+                    apply_litm=True,
+                    text_key="content",
+                    score_key="fusion_score" if retriever == "hybrid_project" else "score",
+                )
+            except Exception as exc:
+                # Retrieval remains available if an optional reranker is misconfigured.
+                rerank_meta = {
+                    "reranker": "fallback",
+                    "mmr_applied": False,
+                    "litm_applied": False,
+                    "error": type(exc).__name__,
+                }
+                results = results[:limit]
+
         return {
             **metadata,
             "project_id": project_id,
@@ -902,6 +958,7 @@ class ProjectRagIndex:
             "retriever": retriever,
             "semantic": semantic_metadata,
             "semantic_fallback": semantic_fallback,
+            "reranking": rerank_meta,
             "status": "ok" if results else "no_match",
         }
 
