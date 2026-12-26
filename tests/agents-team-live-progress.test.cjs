@@ -48,6 +48,8 @@ assert.match(runtime, /async function selectThinkMode\(mode\)/);
 assert.match(runtime, /async function uploadTeamAttachment\(file, conversationId\)/);
 assert.match(runtime, /X-IAlocal-Chunk-SHA256/);
 assert.match(runtime, /function teamSessionThroughput\(session\)/);
+assert.match(runtime, /"Think", session\.think_enabled/);
+assert.match(runtime, /generation_summary/);
 assert.match(runtime, /observed_output_tokens_per_second/);
 assert.match(runtime, /new_conversation: state\.currentConversationIsNew/);
 assert.match(runtime, /think: state\.thinkEnabled/);
