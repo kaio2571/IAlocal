@@ -2530,6 +2530,8 @@ class HttpSecurityTests(unittest.TestCase):
             status, _, body = self.request("POST", "/v1/agents/team/run", headers, {
                 "message": "Analise o estado do projeto.",
                 "model": "qwen3:4b",
+                "think": True,
+                "new_conversation": True,
             })
         self.assertTrue(agent._post_route_allowed("/v1/agents/team/run"))
         self.assertEqual(status, 200)
@@ -2539,6 +2541,8 @@ class HttpSecurityTests(unittest.TestCase):
         args = run_team.call_args.kwargs
         self.assertEqual(run_team.call_args.args[0], "Analise o estado do projeto.")
         self.assertEqual(args["requested_model"], "qwen3:4b")
+        self.assertTrue(args["think_enabled"])
+        self.assertTrue(args["create_conversation"])
         self.assertEqual(args["max_parallel"], "auto")
         self.assertEqual(args["resource_snapshot"], hardware["hardware"])
         self.assertTrue(callable(args["resource_snapshot_provider"]))
@@ -2553,7 +2557,13 @@ class HttpSecurityTests(unittest.TestCase):
             agent.CLIENT_HEADER: agent.CLIENT_VALUE,
         }
         with mock.patch.object(agent, "ollama_chat_models") as models:
-            for extra in ({"max_parallel": 2}, {"shell": "forbidden"}):
+            for extra in (
+                {"max_parallel": 2},
+                {"shell": "forbidden"},
+                {"think": "enabled"},
+                {"new_conversation": "yes"},
+                {"attachments": ["not-an-attachment-id"]},
+            ):
                 status, _, body = self.request(
                     "POST", "/v1/agents/team/run", headers,
                     {"message": "Teste", **extra},
