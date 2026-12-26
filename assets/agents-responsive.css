@@ -668,3 +668,5 @@ body[data-page="agents"] #agentTeamMonitor{min-height:350px;min-width:0;max-heig
 @media (max-width:850px){
  body[data-page="agents"] .agents-chat-content .agents-chat-workbench:has(> .agents-team-monitor-dock:not([hidden])){grid-template-areas:"conversation" "monitor"}
 }
+
+body[data-page="agents"] .agents-team-monitor-dock{grid-area:monitor;}
