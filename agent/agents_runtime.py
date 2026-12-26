@@ -5073,10 +5073,10 @@ class _TeamOrchestrator:
 
                 persist_progress(mark_running)
                 software_artifact = (
-                    self._is_software_artifact_request(user_message)
+                    prioritize_software
                     and profile.get("preset_id") == "engenheiro-software"
                 )
-                html_artifact = software_artifact and self._is_html_artifact_request(user_message)
+                html_artifact = html_artifact_requested and software_artifact
                 task_input = (
                     "PEDIDO ORIGINAL DO USUÁRIO (contexto comum da equipe):\n"
                     + user_message
@@ -5689,6 +5689,12 @@ class _TeamOrchestrator:
                         if audit_has_artifacts else
                         "Não há artefatos nesta execução; revise apenas o pedido, o plano e os relatórios fornecidos, "
                         "sem solicitar ferramentas de leitura de arquivos."
+                    )
+                    + (
+                        " O pedido exige um HTML utilizável, mas nenhum index.html completo e validado foi persistido. "
+                        "Não aprove com base em relatório textual: retorne verdict=blocked e identifique a ausência "
+                        "do entregável como bloqueio."
+                        if html_artifact_requested and not audit_has_artifacts else ""
                     )
                 )
                 audit_result = None
