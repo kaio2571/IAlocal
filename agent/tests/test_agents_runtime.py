@@ -1216,6 +1216,13 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["plan_source"], "coordinator_model")
             self.assertEqual(len(session["participants"]), 3)
             self.assertTrue(all(item["status"] == "completed" for item in session["participants"]))
+            first_participant_metrics = session["participants"][0]["metrics"]
+            self.assertEqual(first_participant_metrics["generation_summary"]["eval_count"], 24)
+            self.assertEqual(first_participant_metrics["generation_summary"]["eval_duration_ns"], 2_000_000_000)
+            self.assertEqual(
+                first_participant_metrics["generation_summary"]["observed_output_tokens_per_second"],
+                12.0,
+            )
             self.assertEqual(session["reviews"][0]["status"], "completed")
             self.assertIn("Síntese consolidada", session["final_output"])
             self.assertEqual(session["parallelism"]["effective"], 1)
@@ -1663,7 +1670,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                             raise TimeoutError("checkpoint test release was not signaled")
                     return {
                         "content": json.dumps(payload, ensure_ascii=False),
-                        "metrics": {"eval_count": 24},
+                        "metrics": {"eval_count": 24, "eval_duration_ns": 2_000_000_000},
                     }
                 if "REVISÃO CRUZADA DA EQUIPE" in latest:
                     answer = json.dumps({
