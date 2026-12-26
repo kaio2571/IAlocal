@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import errno
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 import os
@@ -1271,27 +1272,102 @@ class AgentWorkspace:
         resource_snapshot: Any,
         requested: Any,
         task_count: int,
+        *,
+        server_parallelism: int = 1,
+        model_admission: dict[str, Any] | None = None,
     ) -> tuple[int, dict[str, Any]]:
-        if requested != "auto" and requested is not None and (type(requested) is not int or not 1 <= requested <= MAX_TEAM_PARALLELISM):
+        if requested != "auto" and requested is not None and (
+            type(requested) is not int or not 1 <= requested <= MAX_TEAM_PARALLELISM
+        ):
             raise AgentWorkspaceError("invalid_agent_team_parallelism", 400)
+        if type(server_parallelism) is not int or not 1 <= server_parallelism <= MAX_TEAM_PARALLELISM:
+            raise AgentWorkspaceError("invalid_agent_team_server_parallelism", 400)
+        if type(task_count) is not int or task_count < 0:
+            raise AgentWorkspaceError("invalid_agent_team_task_count", 400)
+
         hardware = resource_snapshot if isinstance(resource_snapshot, dict) else {}
         cpu = hardware.get("cpu") if isinstance(hardware.get("cpu"), dict) else {}
         memory = hardware.get("memory") if isinstance(hardware.get("memory"), dict) else {}
         gpus = hardware.get("gpus") if isinstance(hardware.get("gpus"), list) else []
         logical_threads = cpu.get("logical_threads")
         available_ram = memory.get("available_bytes")
-        # The five role profiles share one model and execute strictly in sequence.
-        workers = 1
-        reason = "single_shared_model_sequential_execution"
+
+        requested_limit = server_parallelism if requested in (None, "auto") else min(requested, server_parallelism)
+        task_limit = max(1, min(task_count, MAX_TEAM_PARALLELISM)) if task_count else 1
+        safe_memory_limit = 1
+        memory_reason = "parallel_memory_admission_unavailable"
+        admission = model_admission if isinstance(model_admission, dict) else {}
+        kv_bytes = admission.get("estimated_kv_bytes")
+        host_weights = admission.get("estimated_host_weight_bytes")
+        runtime_headroom = admission.get("runtime_headroom_bytes")
+
+        if (
+            requested_limit > 1
+            and type(available_ram) is int and available_ram > 0
+            and type(kv_bytes) is int and kv_bytes > 0
+            and type(host_weights) is int and host_weights >= 0
+            and type(runtime_headroom) is int and runtime_headroom >= 0
+        ):
+            system_reserve = max(2 * 1024**3, int(available_ram * 0.20))
+            host_budget = max(0, available_ram - system_reserve)
+            host_kv_capacity = max(0, host_budget - host_weights - runtime_headroom)
+            host_slots = host_kv_capacity // kv_bytes
+            safe_memory_limit = max(1, min(MAX_TEAM_PARALLELISM, int(host_slots)))
+            memory_reason = "host_kv_budget_allows_parallelism"
+
+            if gpus:
+                # Partial offload can split KV placement across host and GPU.
+                # Without a verified full fit, do not speculate about concurrent KV use.
+                if admission.get("gpu_fit") is not True:
+                    safe_memory_limit = 1
+                    memory_reason = "gpu_partial_offload_requires_serial_inference"
+                else:
+                    gpu_budget = admission.get("gpu_memory_budget_bytes")
+                    gpu_reserve = admission.get("gpu_memory_reserve_bytes")
+                    gpu_weights = admission.get("estimated_gpu_weight_bytes")
+                    if (
+                        type(gpu_budget) is not int or gpu_budget <= 0
+                        or type(gpu_reserve) is not int or gpu_reserve < 0
+                        or type(gpu_weights) is not int or gpu_weights < 0
+                    ):
+                        safe_memory_limit = 1
+                        memory_reason = "gpu_parallel_memory_admission_unavailable"
+                    else:
+                        gpu_usable = max(0, gpu_budget - gpu_reserve)
+                        gpu_kv_capacity = max(0, gpu_usable - gpu_weights - runtime_headroom)
+                        gpu_slots = gpu_kv_capacity // kv_bytes
+                        safe_memory_limit = max(1, min(safe_memory_limit, MAX_TEAM_PARALLELISM, int(gpu_slots)))
+                        memory_reason = (
+                            "host_and_gpu_kv_budgets_allow_parallelism"
+                            if safe_memory_limit > 1 else "gpu_kv_budget_requires_serial_inference"
+                        )
+
+        workers = min(requested_limit, task_limit, safe_memory_limit)
+        if workers > 1:
+            reason = "ollama_parallel_slots_and_memory_budget_confirmed"
+        elif task_count <= 1:
+            reason = "single_ready_task"
+        elif server_parallelism <= 1:
+            reason = "ollama_server_parallelism_is_one"
+        elif requested == 1:
+            reason = "parallelism_explicitly_limited_to_one"
+        else:
+            reason = memory_reason
+
         return workers, {
             "requested": requested if requested is not None else "auto",
             "effective": workers,
-            "automatic_limit": 1,
+            "automatic_limit": min(server_parallelism, safe_memory_limit),
+            "task_limit": task_limit,
+            "server_parallelism": server_parallelism,
+            "server_parallelism_confirmed": server_parallelism > 1,
+            "safe_memory_limit": safe_memory_limit,
             "reason": reason,
             "logical_threads": logical_threads if type(logical_threads) is int else None,
             "available_ram_bytes": available_ram if type(available_ram) is int else None,
             "observed_gpu_count": len(gpus),
-            "backend_parallelism_confirmed": False,
+            "backend_parallelism_confirmed": server_parallelism > 1,
+            "estimated_kv_bytes_per_slot": kv_bytes if type(kv_bytes) is int else None,
         }
 
     @staticmethod
@@ -1783,6 +1859,35 @@ class AgentWorkspace:
         return False
 
     @staticmethod
+    def _is_retryable_team_inference_error(exc: Exception) -> bool:
+        """Retry a bounded set of transient inference failures, not validation or cancellation."""
+        if isinstance(exc, (TimeoutError, ConnectionError, ValueError)):
+            return True
+        status = getattr(exc, "status", None)
+        if type(status) is int and status in {502, 503, 504}:
+            return True
+        code = str(getattr(exc, "code", "") or "")
+        if code in {
+            "agent_model_empty_response", "agent_model_invalid_action_json",
+            "agent_model_invalid_action", "ollama_connection_failed",
+            "ollama_request_timeout", "ollama_server_overloaded", "generation_timeout",
+        }:
+            return True
+        current: BaseException | None = exc
+        for _ in range(3):
+            current = getattr(current, "__cause__", None) or getattr(current, "__context__", None)
+            if current is None:
+                break
+            if isinstance(current, (TimeoutError, ConnectionError)):
+                return True
+            if isinstance(current, OSError) and current.errno in {
+                errno.ECONNRESET, errno.ECONNREFUSED, errno.ETIMEDOUT,
+                errno.EHOSTUNREACH, errno.ENETUNREACH,
+            }:
+                return True
+        return False
+
+    @staticmethod
     def _build_team_fallback_output(
         user_message: str,
         plan: dict[str, Any],
@@ -1792,8 +1897,41 @@ class AgentWorkspace:
         synthesis_error: str,
         *,
         prioritize_software: bool = False,
+        artifacts: list[dict[str, Any]] | None = None,
+        workspace_state: dict[str, Any] | None = None,
     ) -> str:
-        """Return a user-facing fallback; preserve technical evidence in the session details panel."""
+        """Return a concrete, honest fallback while preserving full evidence in session details."""
+        valid_artifacts = [
+            item for item in (artifacts or [])
+            if isinstance(item, dict) and isinstance(item.get("filename"), str)
+        ]
+        if valid_artifacts:
+            artifact = valid_artifacts[0]
+            filename = str(artifact.get("filename") or "arquivo")
+            validation = artifact.get("validation") if isinstance(artifact.get("validation"), dict) else {}
+            validation_status = str(validation.get("status") or "not_checked")
+            validation_label = {
+                "passed": "verificações estruturais/sintáticas aprovadas",
+                "passed_with_warnings": "verificações concluídas com avisos",
+                "failed": "foram encontradas falhas de validação",
+                "not_checked": "validação não concluída",
+            }.get(validation_status, "estado de validação: " + validation_status)
+            preview_status = str(
+                (workspace_state or {}).get("preview_status") or artifact.get("preview_status") or ""
+            )
+            preview_label = (
+                " A prévia estática está disponível." if preview_status == "renderable" else
+                " A prévia depende de estrutura adicional." if preview_status == "awaiting_structure" else
+                " A prévia está bloqueada." if preview_status == "blocked" else ""
+            )
+            return (
+                "O arquivo **" + filename + "** foi produzido, salvo e anexado à conversa. "
+                + "Estado registrado: " + validation_label + "."
+                + " A execução funcional no navegador não foi comprovada por essa validação."
+                + preview_label
+                + " A síntese automática não terminou; os relatórios, a auditoria e a causa da falha "
+                "permanecem em **Detalhes da geração**."
+            )
         if reports:
             opening = (
                 "A equipe concluiu parte do trabalho, mas não conseguiu validar uma síntese final nesta execução."
@@ -1805,9 +1943,8 @@ class AgentWorkspace:
         return (
             opening
             + " O plano, as contribuições individuais, a auditoria, os eventos e as falhas foram preservados "
-            "em **Detalhes da geração**, abaixo do andamento da equipe."
+            "em **Detalhes da geração**."
         )
-
 
     @staticmethod
     def _compact_team_final_output(
@@ -2244,10 +2381,12 @@ class AgentWorkspace:
                 raw_dependencies = task.get("depends_on", [])
                 if not isinstance(raw_dependencies, list):
                     continue
-                dependencies = list(dict.fromkeys(
-                    item for item in raw_dependencies
-                    if isinstance(item, str) and item in candidate_ids and item != agent_id
-                ))
+                if any(
+                    not isinstance(item, str) or item not in candidate_ids or item == agent_id
+                    for item in raw_dependencies
+                ):
+                    continue
+                dependencies = list(dict.fromkeys(raw_dependencies))
                 deliverable = task.get("deliverable", "")
                 if not isinstance(deliverable, str):
                     deliverable = ""
@@ -2281,6 +2420,21 @@ class AgentWorkspace:
             return False
 
         assignments = parse_assignments(plan)
+        assigned_ids_before_fallback = {item["agent_id"] for item in assignments}
+        missing_dependency_targets = sorted({
+            dependency
+            for item in assignments
+            for dependency in item.get("depends_on", [])
+            if dependency not in assigned_ids_before_fallback
+        })
+        if missing_dependency_targets:
+            assignments = []
+            planner_error = planner_error or "planner_dependency_target_missing"
+            metrics = {
+                **(metrics if isinstance(metrics, dict) else {}),
+                "planner_validation_error": "planner_dependency_target_missing",
+                "missing_dependency_targets": missing_dependency_targets[:MAX_TEAM_SPECIALISTS],
+            }
         if len(assignments) >= 2 and has_dependency_cycle(assignments):
             assignments = []
             planner_error = planner_error or "planner_dependency_cycle"
@@ -3029,6 +3183,8 @@ class AgentWorkspace:
         resource_snapshot: dict[str, Any] | None = None,
         resource_snapshot_provider: Callable[[], dict[str, Any]] | None = None,
         max_parallel: Any = "auto",
+        server_parallelism: int = 1,
+        server_parallelism_details: dict[str, Any] | None = None,
         conversation_id: str | None = None,
         context_window_resolver: Callable[[str], int] | None = None,
         requested_model: str = "auto",
@@ -3046,6 +3202,8 @@ class AgentWorkspace:
             resource_snapshot=resource_snapshot,
             resource_snapshot_provider=resource_snapshot_provider,
             max_parallel=max_parallel,
+            server_parallelism=server_parallelism,
+            server_parallelism_details=server_parallelism_details,
             conversation_id=conversation_id,
             context_window_resolver=context_window_resolver,
             requested_model=requested_model,
@@ -3800,6 +3958,8 @@ class _TeamOrchestrator:
         resource_snapshot: dict[str, Any] | None = None,
         resource_snapshot_provider: Callable[[], dict[str, Any]] | None = None,
         max_parallel: Any = "auto",
+        server_parallelism: int = 1,
+        server_parallelism_details: dict[str, Any] | None = None,
         conversation_id: str | None = None,
         context_window_resolver: Callable[[str], int] | None = None,
         requested_model: str = "auto",
@@ -3811,6 +3971,8 @@ class _TeamOrchestrator:
         original_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_team_message")
         if type(think_enabled) is not bool or type(create_conversation) is not bool:
             raise AgentWorkspaceError("agent_team_request_flags_invalid", 400)
+        if type(server_parallelism) is not int or not 1 <= server_parallelism <= MAX_TEAM_PARALLELISM:
+            raise AgentWorkspaceError("invalid_agent_team_server_parallelism", 400)
         if not isinstance(attachment_context, str):
             raise AgentWorkspaceError("agent_team_attachment_context_invalid", 400)
         try:
@@ -3941,7 +4103,14 @@ class _TeamOrchestrator:
             "model_execution": {},
             "execution_mode": "sequential",
             "resource_admission_history": [],
-            "parallelism": {},
+            "parallelism": {
+                "server_parallelism": server_parallelism,
+                "server_configuration": (
+                    dict(server_parallelism_details)
+                    if isinstance(server_parallelism_details, dict) else
+                    {"available": False, "reason": "server_parallelism_details_unavailable"}
+                ),
+            },
             "participants": [],
             "messages": [],
             "reviews": [],
@@ -4464,8 +4633,22 @@ class _TeamOrchestrator:
             })
 
             requested_parallel = max_parallel if max_parallel is not None else "auto"
-            _workers, parallelism = self._team_parallelism(resource_snapshot or {}, requested_parallel, len(plan["assignments"]))
+            live_hardware = current_resource_snapshot()
+            _workers, parallelism = self._team_parallelism(
+                live_hardware,
+                requested_parallel,
+                len(plan["assignments"]),
+                server_parallelism=server_parallelism,
+                model_admission=selected_admission,
+            )
+            parallelism["server_configuration"] = (
+                dict(server_parallelism_details)
+                if isinstance(server_parallelism_details, dict) else
+                {"available": False, "reason": "server_parallelism_details_unavailable"}
+            )
             session["parallelism"] = parallelism
+            if isinstance(session.get("model_execution"), dict):
+                session["model_execution"]["max_parallel_inferences"] = _workers
             session["status"] = "executing"
             profiles_by_id = {item["id"]: item for item in specialists}
             for assignment in plan["assignments"]:
@@ -4761,7 +4944,11 @@ class _TeamOrchestrator:
                         )
                     ],
                 }
-                for value in execution_results.values()
+                for value in (
+                    execution_results[item["agent_id"]]
+                    for item in plan["assignments"]
+                    if item["agent_id"] in execution_results
+                )
             ]
 
             # Persist a verified HTML deliverable separately from coordinator prose.
@@ -5291,7 +5478,20 @@ class _TeamOrchestrator:
                     })
                     persist_progress()
             else:
-                audit_text = ""
+                audit_text = "AUDITORIA NÃO VERIFICADA: perfil do Auditor indisponível."
+                session["reviews"].append({
+                    "agent_id": "",
+                    "agent": "Auditor de Qualidade e Segurança",
+                    "status": "unverified",
+                    "verdict": "unverified",
+                    "summary": "O perfil obrigatório do Auditor não está disponível nesta instalação.",
+                    "error": "agent_team_auditor_missing",
+                })
+                session["errors"].append({
+                    "error": "agent_team_auditor_missing",
+                    "phase": "peer_review",
+                })
+                persist_progress()
             if session["reviews"]:
                 latest_review = session["reviews"][-1]
                 audit_text = (
@@ -5402,7 +5602,7 @@ class _TeamOrchestrator:
                     "error": synthesis_error,
                 }
                 session["errors"].append(synthesis_error_record)
-                if isinstance(exc, ValueError):
+                if self._is_retryable_team_inference_error(exc):
                     try:
                         final_result = self.run_agent(
                             coordinator["id"], final_input,
@@ -5424,6 +5624,7 @@ class _TeamOrchestrator:
                         )
                         ensure_not_cancelled()
                         session["synthesis_retry"] = "reduced_output_budget"
+                        session["synthesis_retry_reason"] = type(exc).__name__
                         session["recovered_errors"].append(synthesis_error_record)
                         session["errors"].remove(synthesis_error_record)
                     except Exception as retry_exc:
@@ -5469,6 +5670,8 @@ class _TeamOrchestrator:
                     audit_text,
                     synthesis_error,
                     prioritize_software=prioritize_software,
+                    artifacts=session.get("artifacts", []),
+                    workspace_state=session.get("artifact_workspace"),
                 )
                 session["finalization_mode"] = "fallback_reports"
                 session["synthesis_error"] = synthesis_error
