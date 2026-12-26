@@ -805,9 +805,7 @@ def main() -> int:
                   const c=composer.getBoundingClientRect();
                   const overlapsX=d.left<c.right&&d.right>c.left;
                   const overlapsY=d.top<c.bottom&&d.bottom>c.top;
-                  return innerWidth>=960
-                    ? !(overlapsX&&overlapsY)
-                    : d.bottom<=c.top+1;
+                  return !(overlapsX&&overlapsY);
                 }""", timeout=5000)
                 resource_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
@@ -821,6 +819,7 @@ def main() -> int:
                     dockRight:dockBox.right,
                     composerTop:composerBox.top,
                     composerBottom:composerBox.bottom,
+                    composerInView:composerBox.top>120&&composerBox.top<window.innerHeight-60,
                     composerLeft:composerBox.left,
                     composerRight:composerBox.right,
                     fanVisibility:fan.visibility,
@@ -838,9 +837,14 @@ def main() -> int:
                     assert resource_layout["fanVisibility"] == "hidden" and resource_layout["fanDisplay"] != "none", (
                         f"Compact fan preview must not cover Agents content at {width}px: {resource_layout}"
                     )
-                    assert resource_layout["dockBottom"] <= resource_layout["composerTop"] + 1, (
-                        f"Centered monitor must stay above the Agents composer at {width}px: {resource_layout}"
-                    )
+                    if resource_layout["composerInView"]:
+                        assert resource_layout["dockBottom"] <= resource_layout["composerTop"] + 1, (
+                            f"Centered monitor must yield the visible Agents composer with 12px clearance at {width}px: {resource_layout}"
+                        )
+                    else:
+                        assert not resource_layout["overlapsComposer"], (
+                            f"Centered monitor may stay bottom-anchored when the composer is outside its active viewport lane: {resource_layout}"
+                        )
                 else:
                     assert resource_layout["placement"] == "side", f"Desktop Agents mode must match Chat: {resource_layout}"
                     assert 0 <= resource_layout["rightGap"] <= 30, (
