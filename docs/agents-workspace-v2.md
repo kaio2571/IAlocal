@@ -34,8 +34,16 @@ These counters overlap. Do not sum RSS, cgroup usage and model host residency in
 
 Unload states: `unloaded_verified` means `/api/ps` no longer lists the model; `unload_not_verified` means it still appears resident; `unload_verification_unavailable` means the post-unload observation could not be obtained; `unload_deferred_or_failed` means unload or verification raised an error.
 
+## Composer, Think and attachment contracts
+
+- The Agents composer exposes the same four Think choices as Chat: Off, Normal, Deep and Extended. The selected profile is persisted through the shared settings endpoint; the boolean is passed through TeamExecutionController and TeamExecutionRuntime to every Ollama inference in planning, specialist work, audit and synthesis. Effective reasoning still depends on the Ollama model/template metadata.
+- File selection reuses the Chat binary upload API and BinaryAttachmentUploadManager: 4 MiB chunks, SHA-256 per chunk, final SHA-256 verification, conversation ownership checks and atomic publication. Existing service limits remain authoritative: 100 MiB per file, 250 MiB reserved per conversation, up to 10 attachments and 24-hour expiry for unfinished upload sessions.
+- The Agents endpoint does not trust attachment IDs supplied by the browser. It asks attachment_processor.prepare_full_context() to verify ownership, inspect/extract the source and enforce the complete context budget. Content is passed into the team as untrusted reference data, never executed; system-level attachment rules are applied to planner, specialists, auditor and synthesis. Context overflow rejects the request rather than silently truncating file content.
+- A new conversation ID is generated before its first attachment upload. The new_conversation flag permits first creation but also resolves an existing ID on retry, avoiding a second conversation record when an upload or response is retried.
+- Tokens/s is calculated from the sum of Ollama eval_count divided by the sum of eval_duration_ns across completed inferences. While the team is active, the display uses completed stage measurements; after the controller closes the run, the lifecycle report provides the weighted session aggregate. This is observed generation throughput, not a real-time estimate of GPU kernel utilization.
+
 ## Validation
 
-The CI suite runs Python 3.10 and 3.12 unit suites, lifecycle tests for partial offload/unload/cgroup separation/failure persistence, browser contracts for responsive dock geometry and history/artifact integration, and the existing shared-agent scenario and runtime benchmark campaigns.
+The CI suite runs Python 3.10 and 3.12 unit suites, lifecycle tests for partial offload/unload/cgroup separation/failure persistence, weighted token-throughput tests, Think propagation tests, attachment ownership/context tests, browser contracts for the composer controls and responsive dock geometry, and the existing shared-agent scenario and runtime benchmark campaigns.
 
 CI does not establish Vulkan offload on a particular AMD device. Physical validation on the target machine must compare `/api/ps size_vram`, GPU telemetry, `MemAvailable`, runner RSS and post-unload `/api/ps` absence.

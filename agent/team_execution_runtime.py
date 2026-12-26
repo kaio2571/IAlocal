@@ -246,6 +246,7 @@ class TeamExecutionRuntime:
         unload_model: Callable[[str], None],
         exclusive_lease: Callable[..., Any] | None = None,
         keep_alive: str = "5m",
+        think_enabled: bool = False,
     ) -> None:
         if not callable(generate):
             raise ValueError("team_runtime_generate_invalid")
@@ -257,6 +258,9 @@ class TeamExecutionRuntime:
             raise ValueError("team_runtime_dependency_invalid")
         if keep_alive != "5m":
             raise ValueError("team_runtime_keep_alive_policy_invalid")
+        if type(think_enabled) is not bool:
+            raise ValueError("team_runtime_think_flag_invalid")
+        self._think_enabled = think_enabled
         self._generate = generate
         self._gpu_snapshot_reader = gpu_snapshot_reader
         self._gpu_options_reader = gpu_options_reader
@@ -303,6 +307,8 @@ class TeamExecutionRuntime:
             if isinstance(requested_layers, int) and not isinstance(requested_layers, bool):
                 options["num_gpu"] = requested_layers
         kwargs["options"] = options
+        # Apply the same Think decision to planning, every specialist, audit and synthesis.
+        kwargs["think"] = self._think_enabled
         # Keep one runner available between sequential roles; close() unloads
         # it once after synthesis and verifies that /api/ps no longer lists it.
         kwargs["keep_alive"] = self._keep_alive
@@ -318,10 +324,21 @@ class TeamExecutionRuntime:
                 placement = {"available": False, "reason": type(exc).__name__}
             gpu_after = _safe_snapshot(self._gpu_snapshot_reader)
             memory_after = _safe_snapshot(self._memory_snapshot_reader)
+            generation_metrics = result.get("metrics")
+            generation_metrics = generation_metrics if isinstance(generation_metrics, dict) else {}
+            measured_generation = {
+                key: generation_metrics[key]
+                for key in ("eval_count", "eval_duration_ns", "observed_output_tokens_per_second")
+                if isinstance(generation_metrics.get(key), (int, float))
+                and not isinstance(generation_metrics.get(key), bool)
+                and generation_metrics.get(key) >= 0
+            }
             record = {
                 "status": "completed",
                 "model": model,
+                "generation_metrics": measured_generation,
                 "keep_alive": self._keep_alive,
+                "think_enabled": self._think_enabled,
                 "request_options": {
                     key: options.get(key)
                     for key in ("num_ctx", "num_predict", "num_gpu", "temperature")
@@ -349,6 +366,7 @@ class TeamExecutionRuntime:
                     "model": model,
                     "error": type(exc).__name__,
                     "keep_alive": self._keep_alive,
+                    "think_enabled": self._think_enabled,
                     "request_options": {
                         key: options.get(key)
                         for key in ("num_ctx", "num_predict", "num_gpu", "temperature")
@@ -367,11 +385,28 @@ class TeamExecutionRuntime:
             self._closed = True
             model = self._model
             records = list(self._records)
+        total_output_tokens = sum(
+            int(item.get("generation_metrics", {}).get("eval_count") or 0)
+            for item in records if isinstance(item.get("generation_metrics"), dict)
+        )
+        total_generation_ns = sum(
+            int(item.get("generation_metrics", {}).get("eval_duration_ns") or 0)
+            for item in records if isinstance(item.get("generation_metrics"), dict)
+        )
+        generation_summary = {
+            "eval_count": total_output_tokens,
+            "eval_duration_ns": total_generation_ns,
+            "observed_output_tokens_per_second": (
+                round(total_output_tokens / (total_generation_ns / 1_000_000_000), 3)
+                if total_output_tokens > 0 and total_generation_ns > 0 else None
+            ),
+        }
         if not model:
             report = {
                 "status": "no_model_loaded",
                 "model": None,
                 "inference_count": len(records),
+                "generation_summary": generation_summary,
                 "inferences": records[-8:],
             }
             with self._lock:
@@ -412,6 +447,7 @@ class TeamExecutionRuntime:
             "status": status,
             "model": model,
             "inference_count": len(records),
+            "generation_summary": generation_summary,
             "resident_before_unload": resident_before,
             "resident_after_unload": resident_after,
             "placement_before_unload": placement_before,
@@ -514,9 +550,23 @@ class TeamExecutionController:
         conversation_id: str | None = None,
         context_window_resolver: Callable[[str], int] | None = None,
         requested_model: str = "auto",
+        think: bool = False,
+        attachment_context: str = "",
+        input_attachments: list[dict[str, Any]] | None = None,
+        create_conversation: bool = False,
     ) -> dict[str, Any]:
+        if type(think) is not bool or type(create_conversation) is not bool:
+            raise ValueError("team_runtime_request_flags_invalid")
+        if not isinstance(attachment_context, str):
+            raise ValueError("team_runtime_attachment_context_invalid")
+        try:
+            attachment_context_size = len(attachment_context.encode("utf-8", errors="strict"))
+        except UnicodeEncodeError:
+            raise ValueError("team_runtime_attachment_context_invalid") from None
+        if attachment_context_size > 131072:
+            raise ValueError("team_runtime_attachment_context_invalid")
         started_at_epoch = time.time()
-        runtime = TeamExecutionRuntime(**self._runtime_dependencies)
+        runtime = TeamExecutionRuntime(**self._runtime_dependencies, think_enabled=think)
         try:
             result = workspace.run_team(
                 message,
@@ -529,6 +579,10 @@ class TeamExecutionController:
                 conversation_id=conversation_id,
                 context_window_resolver=context_window_resolver,
                 requested_model=requested_model,
+                think_enabled=think,
+                attachment_context=attachment_context,
+                input_attachments=input_attachments,
+                create_conversation=create_conversation,
             )
         except Exception:
             report = runtime.close()

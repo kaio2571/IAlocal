@@ -4,7 +4,7 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.89";
+  const MINIMUM_AGENT_VERSION = "0.31.90";
   const $ = id => document.getElementById(id);
   const TEAM_MODEL_STORAGE_KEY = "ialocal.agents.shared-model.v1";
   const state = {
@@ -20,7 +20,13 @@
     historyLoading: false,
     currentConversationId: "",
     currentConversation: null,
+    currentConversationIsNew: true,
     activeConversationId: "",
+    thinkEnabled: false,
+    thinkMode: "off",
+    thinkPanelOpen: false,
+    stagedAttachments: [],
+    uploadedStagedAttachments: [],
     historyViewOpen: false,
     artifactUrls: [],
     monitorPollTimer: null,
@@ -74,7 +80,18 @@
     agent_auto_model_exceeds_safe_size_limit: "Nenhum modelo pronto cabe no limite da seleção automática. Escolha um modelo menor ou configure um modelo explicitamente.",
     agent_generation_timeout: "A geração local excedeu o tempo limite.",
     agent_generation_failed: "O executor local não conseguiu concluir a tarefa.",
-    chat_context_budget_exceeded: "A solicitação excede a capacidade de contexto disponível. Reduza o conteúdo ou prepare um modelo com mais contexto."
+    chat_context_budget_exceeded: "A solicitação excede a capacidade de contexto disponível. Reduza o conteúdo ou prepare um modelo com mais contexto.",
+    agent_team_attachments_invalid: "A lista de anexos da equipe é inválida.",
+    attachment_context_budget_exceeded: "Os anexos excedem o orçamento de contexto seguro. Nenhum conteúdo foi cortado.",
+    attachment_not_found: "Um arquivo não pertence a esta conversa ou já foi removido.",
+    attachment_expired: "A sessão de envio do arquivo expirou. Selecione o arquivo novamente.",
+    invalid_text_encoding: "O arquivo precisa usar codificação UTF-8.",
+    file_type_not_allowed: "Este formato não está habilitado para anexos.",
+    file_too_large: "O arquivo excede o limite de 100 MiB.",
+    conversation_storage_limit_reached: "A conversa atingiu o limite de armazenamento de 250 MiB.",
+    conversation_attachment_limit_reached: "Esta conversa já atingiu o limite de 10 anexos.",
+    upload_chunks_missing: "Alguns fragmentos do arquivo não chegaram ao Agent.",
+    chunk_checksum_mismatch: "A integridade de um fragmento falhou. Tente enviar novamente."
   };
 
   function storedTeamModel() {
@@ -142,6 +159,336 @@
     if (notice) notice.dataset.state = kind;
   }
 
+  const THINK_MODE_LABELS = { off: "Desligado", normal: "Normal", deep: "Deep", extended: "Extended" };
+  const TEAM_ATTACHMENT_EXTENSIONS = new Set([
+    ".txt", ".md", ".csv", ".json", ".docx", ".xlsx", ".pptx", ".pdf",
+    ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".py", ".js", ".mjs",
+    ".cjs", ".ts", ".tsx", ".jsx", ".html", ".htm", ".css", ".scss", ".sh",
+    ".bash", ".rs", ".toml", ".yaml", ".yml", ".xml", ".sql", ".c", ".h",
+    ".cc", ".cpp", ".hpp", ".java", ".go", ".rb", ".php", ".swift", ".kt", ".kts"
+  ]);
+  const TEAM_MAX_FILE_BYTES = 100 * 1024 * 1024;
+  const TEAM_MAX_ATTACHMENTS = 10;
+
+  function renderThinkControl() {
+    const button = $("agentTeamThinkToggle");
+    const panel = $("agentTeamThinkPanel");
+    const label = $("agentTeamThinkModeLabel");
+    const mode = state.thinkEnabled && ["normal", "deep", "extended"].includes(state.thinkMode)
+      ? state.thinkMode : "off";
+    if (button) {
+      button.classList.toggle("is-active", mode !== "off");
+      button.classList.toggle("is-menu-open", state.thinkPanelOpen);
+      button.setAttribute("aria-pressed", String(mode !== "off"));
+      button.setAttribute("aria-expanded", String(state.thinkPanelOpen));
+      button.setAttribute("aria-label", "Modo Think " + THINK_MODE_LABELS[mode] + ". Abrir opções de raciocínio.");
+      button.title = "Modo Think: " + THINK_MODE_LABELS[mode] + ".";
+    }
+    if (label) label.textContent = THINK_MODE_LABELS[mode];
+    if (panel) panel.hidden = !state.thinkPanelOpen;
+    document.querySelectorAll("#agentTeamThinkPanel [data-think-mode]").forEach(option => {
+      option.setAttribute("aria-pressed", String(option.dataset.thinkMode === mode));
+    });
+    if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
+  }
+
+  async function loadThinkPreferences() {
+    try {
+      const data = await request("/v1/settings/preferences");
+      const preferences = data.settings && typeof data.settings === "object" ? data.settings : {};
+      const mode = ["normal", "deep", "extended"].includes(preferences.think_mode)
+        ? preferences.think_mode : "normal";
+      state.thinkEnabled = preferences.chat_think_enabled === true;
+      state.thinkMode = state.thinkEnabled ? mode : "off";
+    } catch {
+      state.thinkEnabled = false;
+      state.thinkMode = "off";
+    }
+    renderThinkControl();
+  }
+
+  async function selectThinkMode(mode) {
+    if (!Object.prototype.hasOwnProperty.call(THINK_MODE_LABELS, mode) || state.busy) return;
+    const patch = mode === "off"
+      ? { chat_think_enabled: false }
+      : { think_mode: mode, chat_think_enabled: true };
+    try {
+      await request("/v1/settings/preferences", { method: "POST", body: JSON.stringify(patch) });
+      state.thinkEnabled = mode !== "off";
+      state.thinkMode = mode;
+      state.thinkPanelOpen = false;
+      renderThinkControl();
+      setNotice(
+        mode === "off" ? "Think desligado para as próximas execuções."
+          : "Think " + THINK_MODE_LABELS[mode] + " selecionado para os cinco papéis da equipe.",
+        "ok"
+      );
+    } catch (error) {
+      setNotice(error.message || "Não foi possível salvar o modo Think.", "error");
+    }
+  }
+
+  function formatTeamFileSize(value) {
+    const bytes = Math.max(0, Number(value) || 0);
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0) + " KB";
+    return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  }
+
+  function createTeamConversationId() {
+    if (!window.crypto || typeof window.crypto.getRandomValues !== "function") {
+      throw new Error("Este navegador não oferece geração segura de identificadores para a conversa local.");
+    }
+    const bytes = new Uint8Array(16);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
+  }
+
+  function getConversationAttachmentIds() {
+    const ids = new Set();
+    const messages = Array.isArray(state.currentConversation?.messages) ? state.currentConversation.messages : [];
+    for (const message of messages) {
+      for (const attachment of Array.isArray(message?.attachments) ? message.attachments : []) {
+        const id = String(attachment?.attachment_id || attachment?.id || "");
+        if (id) ids.add(id);
+      }
+    }
+    return ids;
+  }
+
+  function renderTeamAttachmentList() {
+    const target = $("agentTeamAttachmentList");
+    if (!target) return;
+    target.replaceChildren();
+    target.hidden = state.stagedAttachments.length === 0;
+    for (const file of state.stagedAttachments) {
+      const row = document.createElement("div");
+      row.className = "agents-attachment-chip";
+      const icon = document.createElement("span");
+      icon.className = "agents-attachment-chip-icon";
+      icon.textContent = (file.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase();
+      const meta = document.createElement("span");
+      meta.className = "agents-attachment-chip-meta";
+      const name = document.createElement("strong");
+      name.textContent = file.name;
+      const size = document.createElement("small");
+      size.textContent = formatTeamFileSize(file.size);
+      meta.append(name, size);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "agents-attachment-remove";
+      remove.dataset.removeTeamAttachment = String(state.stagedAttachments.indexOf(file));
+      remove.setAttribute("aria-label", "Remover " + file.name);
+      remove.textContent = "×";
+      row.append(icon, meta, remove);
+      target.append(row);
+    }
+  }
+
+  function renderTeamMessageAttachments(target, attachments) {
+    if (!target) return;
+    target.replaceChildren();
+    const items = Array.isArray(attachments) ? attachments.filter(item => item && typeof item === "object") : [];
+    target.hidden = items.length === 0;
+    if (!items.length) return;
+    target.className = "chat-message-attachments agents-message-attachments";
+    const heading = document.createElement("div");
+    heading.className = "chat-message-attachments-heading";
+    heading.textContent = "Arquivos enviados";
+    target.append(heading);
+    for (const item of items) {
+      const card = document.createElement("div");
+      card.className = "chat-message-attachment-card";
+      const top = document.createElement("div");
+      top.className = "chat-message-attachment-top";
+      const icon = document.createElement("span");
+      icon.className = "chat-message-attachment-icon";
+      icon.textContent = (String(item.filename || item.original_name || "FILE").split(".").pop() || "FILE").slice(0, 4).toUpperCase();
+      const meta = document.createElement("span");
+      meta.className = "chat-message-attachment-meta";
+      const name = document.createElement("strong");
+      name.className = "chat-message-attachment-name";
+      name.textContent = String(item.filename || item.original_name || "Arquivo");
+      const size = document.createElement("small");
+      size.className = "chat-message-attachment-size";
+      size.textContent = item.size_bytes ? formatTeamFileSize(item.size_bytes) : "Referência local · conteúdo privado";
+      meta.append(name, size);
+      const status = document.createElement("span");
+      status.className = "chat-message-attachment-state";
+      status.textContent = "Anexado";
+      top.append(icon, meta, status);
+      card.append(top);
+      if (typeof item.sha256 === "string" && item.sha256) {
+        const integrity = document.createElement("div");
+        integrity.className = "chat-message-attachment-integrity";
+        integrity.textContent = "SHA-256 · " + item.sha256.slice(0, 16) + "…";
+        card.append(integrity);
+      }
+      target.append(card);
+    }
+  }
+
+  async function readTeamUploadJson(response) {
+    let payload = {};
+    try { payload = await response.json(); } catch {}
+    if (!response.ok) {
+      const error = new Error(errorMessage(payload.error, payload.error || ("O Agent respondeu HTTP " + response.status + ".")));
+      error.code = payload.error || "team_attachment_upload_failed";
+      error.status = response.status;
+      throw error;
+    }
+    return payload;
+  }
+
+  async function teamChunkSha256(buffer) {
+    if (!window.crypto?.subtle) throw new Error("WebCrypto SHA-256 não está disponível para validar os anexos.");
+    const digest = await window.crypto.subtle.digest("SHA-256", buffer);
+    return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function uploadTeamAttachment(file, conversationId) {
+    const session = await request("/v1/chat/uploads/init", {
+      method: "POST",
+      body: JSON.stringify({ conversation_id: conversationId, filename: file.name, size_bytes: file.size })
+    });
+    if (!session.upload_id || !Number.isInteger(session.chunk_size) || !Number.isInteger(session.total_chunks)) {
+      throw new Error("O Agent retornou um manifesto de upload inválido.");
+    }
+    try {
+      for (let index = 0; index < session.total_chunks; index++) {
+        const start = index * session.chunk_size;
+        const end = Math.min(file.size, start + session.chunk_size);
+        const buffer = await file.slice(start, end).arrayBuffer();
+        const checksum = await teamChunkSha256(buffer);
+        const url = API + "/v1/chat/uploads/" + session.upload_id + "/chunks/" + index
+          + "?conversation_id=" + encodeURIComponent(conversationId);
+        const response = await fetch(url, {
+          method: "POST",
+          mode: "cors",
+          credentials: "omit",
+          cache: "no-store",
+          targetAddressSpace: "loopback",
+          headers: {
+            [CLIENT_HEADER]: CLIENT_VALUE,
+            "Content-Type": "application/octet-stream",
+            "X-IAlocal-Chunk-SHA256": checksum
+          },
+          body: buffer
+        });
+        await readTeamUploadJson(response);
+        const percent = Math.min(100, end / file.size * 100);
+        setNotice("Enviando " + file.name + " · " + percent.toFixed(1) + "%", "info");
+      }
+      const completed = await request("/v1/chat/uploads/" + session.upload_id + "/complete", {
+        method: "POST",
+        body: JSON.stringify({ conversation_id: conversationId })
+      });
+      if (!completed.attachment || !completed.attachment.attachment_id) {
+        throw new Error("O Agent não confirmou a publicação do anexo.");
+      }
+      return {
+        id: completed.attachment.attachment_id,
+        filename: completed.attachment.original_name,
+        sizeBytes: completed.attachment.size_bytes,
+        sha256: completed.attachment.sha256,
+        expiresAt: completed.attachment.expires_at
+      };
+    } catch (error) {
+      try {
+        await request("/v1/chat/uploads/" + session.upload_id + "/cancel", {
+          method: "POST",
+          body: JSON.stringify({ conversation_id: conversationId })
+        });
+      } catch {}
+      throw error;
+    }
+  }
+
+  async function uploadStagedTeamAttachments(conversationId) {
+    const references = [];
+    const existingIds = getConversationAttachmentIds();
+    for (const file of state.stagedAttachments) {
+      let uploaded = state.uploadedStagedAttachments.find(item => item.file === file)?.attachment;
+      if (!uploaded) {
+        uploaded = await uploadTeamAttachment(file, conversationId);
+        state.uploadedStagedAttachments.push({ file, attachment: uploaded });
+      }
+      if (!existingIds.has(uploaded.id)) {
+        references.push(uploaded);
+        existingIds.add(uploaded.id);
+      }
+    }
+    return references;
+  }
+
+  async function removeStagedTeamAttachment(index) {
+    if (state.busy || !Number.isInteger(index) || index < 0 || index >= state.stagedAttachments.length) return;
+    const file = state.stagedAttachments[index];
+    const uploaded = state.uploadedStagedAttachments.find(item => item.file === file)?.attachment;
+    if (uploaded && state.currentConversationId) {
+      try {
+        await request("/v1/chat/attachments/delete", {
+          method: "POST",
+          body: JSON.stringify({ conversation_id: state.currentConversationId, attachment_ids: [uploaded.id] })
+        });
+      } catch (error) {
+        setNotice(error.message || "Não foi possível excluir o arquivo enviado.", "error");
+        return;
+      }
+    }
+    state.stagedAttachments.splice(index, 1);
+    state.uploadedStagedAttachments = state.uploadedStagedAttachments.filter(item => item.file !== file);
+    renderTeamAttachmentList();
+  }
+
+  function discardStagedTeamAttachments(previousConversationId) {
+    const attachedIds = getConversationAttachmentIds();
+    const unreferencedIds = state.uploadedStagedAttachments
+      .map(item => item.attachment?.id)
+      .filter(id => id && !attachedIds.has(id));
+    state.stagedAttachments = [];
+    state.uploadedStagedAttachments = [];
+    renderTeamAttachmentList();
+    if (previousConversationId && unreferencedIds.length) {
+      void request("/v1/chat/attachments/delete", {
+        method: "POST",
+        body: JSON.stringify({
+          conversation_id: previousConversationId,
+          attachment_ids: unreferencedIds.slice(0, TEAM_MAX_ATTACHMENTS)
+        })
+      }).catch(() => {});
+    }
+  }
+
+  function stageTeamFiles(files) {
+    const currentCount = getConversationAttachmentIds().size + state.stagedAttachments.length;
+    if (currentCount + files.length > TEAM_MAX_ATTACHMENTS) {
+      setNotice("Cada conversa pode conter até 10 anexos.", "warn");
+      return;
+    }
+    const accepted = [];
+    for (const file of files) {
+      const dot = file.name.lastIndexOf(".");
+      const extension = dot >= 0 ? file.name.slice(dot).toLowerCase() : "";
+      if (!TEAM_ATTACHMENT_EXTENSIONS.has(extension)) {
+        setNotice("Formato não permitido: " + file.name, "warn");
+        continue;
+      }
+      if (!file.size || file.size > TEAM_MAX_FILE_BYTES) {
+        setNotice("O arquivo precisa ter conteúdo e não pode exceder 100 MiB: " + file.name, "warn");
+        continue;
+      }
+      if (state.stagedAttachments.some(item => item.name === file.name && item.size === file.size && item.lastModified === file.lastModified)) {
+        continue;
+      }
+      accepted.push(file);
+    }
+    const remaining = Math.max(0, TEAM_MAX_ATTACHMENTS - currentCount);
+    state.stagedAttachments.push(...accepted.slice(0, remaining));
+    renderTeamAttachmentList();
+    if (accepted.length) setNotice(accepted.length + " arquivo(s) pronto(s) para envio local.", "ok");
+  }
+
   function errorMessage(code, fallback) {
     return errors[code] || fallback || code || "Falha na conversa compartilhada.";
   }
@@ -168,6 +515,16 @@
     if (prompt) prompt.disabled = state.busy || !state.ready;
     const modelSelect = $("agentTeamModelSelect");
     if (modelSelect) modelSelect.disabled = state.busy || !state.ready || !state.availableTeamModels.length;
+    const attachmentButton = $("agentTeamAttachmentButton");
+    const attachmentInput = $("agentTeamAttachmentInput");
+    if (attachmentButton) attachmentButton.disabled = state.busy || !state.ready;
+    if (attachmentInput) attachmentInput.disabled = state.busy || !state.ready;
+    const thinkToggle = $("agentTeamThinkToggle");
+    if (thinkToggle) thinkToggle.disabled = state.busy || !state.ready;
+    if (state.busy && state.thinkPanelOpen) {
+      state.thinkPanelOpen = false;
+      renderThinkControl();
+    }
     const historyToggle = $("agentTeamHistoryToggle");
     if (historyToggle) historyToggle.disabled = false;
     const newConversation = $("agentTeamNewConversation");
@@ -420,6 +777,7 @@
 
 
   function renderTeamLiveProgress(session) {
+    renderTeamTokenRate(session);
     const target = $("agentTeamLiveProgress");
     if (!target) return;
     const status = String(session.status || "planning");
@@ -1076,6 +1434,8 @@
     addField(overviewGrid, "Escolha do modelo", session.model_execution?.selection_mode === "manual" ? "Manual" : "Automática");
     addField(overviewGrid, "Papéis configurados", String(session.model_execution?.configured_roles || ""));
     addField(overviewGrid, "Modo de execução", session.execution_mode === "sequential" ? "Sequencial" : "");
+    addField(overviewGrid, "Think", session.think_enabled === true ? "Ativado · perfil compartilhado" : "Desativado");
+    addField(overviewGrid, "Arquivos de entrada", String(Array.isArray(session.input_attachments) ? session.input_attachments.length : 0));
     addField(overviewGrid, "Concorrência efetiva", session.parallelism?.effective ? String(session.parallelism.effective) : "");
     addField(overviewGrid, "Início", formatTime(session.created_at));
     addField(overviewGrid, "Conclusão", formatTime(session.finished_at));
@@ -1377,6 +1737,69 @@
     }
   }
 
+  function teamSessionThroughput(session) {
+    let outputTokens = 0;
+    let generationNanoseconds = 0;
+    const fallbackRates = [];
+    const addMetrics = metrics => {
+      if (!metrics || typeof metrics !== "object") return;
+      const summary = metrics.generation_summary;
+      if (summary && typeof summary === "object") {
+        addMetrics(summary);
+        return;
+      }
+      const count = Number(metrics.eval_count);
+      const duration = Number(metrics.eval_duration_ns);
+      if (Number.isFinite(count) && count > 0 && Number.isFinite(duration) && duration > 0) {
+        outputTokens += count;
+        generationNanoseconds += duration;
+        return;
+      }
+      const fallback = Number(metrics.observed_output_tokens_per_second);
+      if (Number.isFinite(fallback) && fallback > 0) fallbackRates.push(fallback);
+    };
+    const lifecycleSummary = session.resource_lifecycle?.generation_summary;
+    const lifecycleInferences = Array.isArray(session.resource_lifecycle?.inferences)
+      ? session.resource_lifecycle.inferences : [];
+    if (lifecycleSummary && Number(lifecycleSummary.eval_count) > 0
+        && Number(lifecycleSummary.eval_duration_ns) > 0) {
+      addMetrics(lifecycleSummary);
+    } else if (lifecycleInferences.length) {
+      for (const inference of lifecycleInferences) addMetrics(inference?.generation_metrics);
+    } else {
+      addMetrics(session.planner_metrics);
+      addMetrics(session.coordinator_metrics);
+      for (const participant of Array.isArray(session.participants) ? session.participants : []) {
+        addMetrics(participant.metrics);
+      }
+      for (const review of Array.isArray(session.reviews) ? session.reviews : []) {
+        addMetrics(review.metrics);
+        addMetrics(review.revision_metrics);
+      }
+    }
+    const measured = generationNanoseconds > 0
+      ? outputTokens / (generationNanoseconds / 1_000_000_000)
+      : (fallbackRates.length ? fallbackRates.reduce((sum, value) => sum + value, 0) / fallbackRates.length : 0);
+    return {
+      tokens_per_second: Number.isFinite(measured) && measured > 0 ? measured : 0,
+      output_tokens: outputTokens,
+      measured_stages: fallbackRates.length + (generationNanoseconds > 0 ? 1 : 0)
+    };
+  }
+
+  function renderTeamTokenRate(session) {
+    const throughput = teamSessionThroughput(session);
+    const rateNode = $("agentTeamTokenRate");
+    if (!rateNode) return;
+    rateNode.hidden = throughput.tokens_per_second <= 0;
+    rateNode.textContent = throughput.tokens_per_second > 0
+      ? throughput.tokens_per_second.toFixed(1) + " tok/s média · etapas medidas"
+      : "";
+    rateNode.title = throughput.output_tokens > 0
+      ? throughput.output_tokens.toLocaleString("pt-BR") + " tokens de saída medidos"
+      : "Velocidade observada informada pelo runtime local";
+  }
+
   function renderTeamSession(session) {
     if (!session || !session.id) return;
     const result = $("agentTeamResult");
@@ -1393,6 +1816,7 @@
 
     if (userPrompt) userPrompt.textContent = String(session.message || "Tarefa da equipe");
     if (userMessage) userMessage.hidden = false;
+    renderTeamMessageAttachments($("agentTeamUserAttachments"), session.input_attachments);
     if (welcome) welcome.hidden = true;
     const sessionActive = teamSessionIsActive(session.status);
     result.hidden = false;
@@ -1427,6 +1851,7 @@
     }
 
     meta.textContent = "";
+    renderTeamTokenRate(session);
 
     const participants = Array.isArray(session.participants) ? session.participants : [];
     timeline.replaceChildren();
@@ -1576,6 +2001,12 @@
       if (message.role === "assistant") renderTeamMarkdown(bubble, String(message.content || ""));
       else bubble.textContent = String(message.content || "");
       article.append(meta, bubble);
+      if (message.role === "user") {
+        const attachments = document.createElement("div");
+        attachments.className = "chat-message-attachments agents-message-attachments";
+        renderTeamMessageAttachments(attachments, message.attachments);
+        article.append(attachments);
+      }
       target.append(article);
     }
     target.hidden = target.childElementCount === 0;
@@ -1697,8 +2128,10 @@
     try {
       const data = await request("/v1/agents/team/conversations/" + encodeURIComponent(conversationId));
       const conversation = data.conversation || {};
+      discardStagedTeamAttachments(state.currentConversationId);
       state.currentConversationId = conversation.id || conversationId;
       state.currentConversation = conversation;
+      state.currentConversationIsNew = false;
       const executionIds = Array.isArray(conversation.execution_ids) ? conversation.execution_ids : [];
       const latestExecutionId = executionIds.length ? executionIds[executionIds.length - 1] : "";
       renderTeamConversationHistory(conversation, latestExecutionId);
@@ -1744,8 +2177,10 @@
   function startNewTeamConversation() {
     if (state.busy) return;
     stopTeamMonitorPolling();
+    discardStagedTeamAttachments(state.currentConversationId);
     state.currentConversationId = "";
     state.currentConversation = null;
+    state.currentConversationIsNew = true;
     state.activeConversationId = "";
     renderTeamHistory(state.teamConversations);
     renderTeamConversationHistory(null);
@@ -1854,7 +2289,14 @@
     const userMessage = $("agentTeamUserMessage");
     const userPrompt = $("agentTeamUserPrompt");
     const resultTitle = $("agentTeamResultTitle");
-    const conversationId = state.currentConversationId || "";
+    let conversationId = state.currentConversationId || "";
+    // A client-generated ID is required before the first attachment upload.
+    // Text-only first turns let the Agent create its own canonical conversation ID.
+    if (!conversationId && state.stagedAttachments.length) {
+      conversationId = createTeamConversationId();
+      state.currentConversationId = conversationId;
+      state.currentConversationIsNew = true;
+    }
     prompt.value = "";
     prompt.style.height = "auto";
     if (userPrompt) userPrompt.textContent = message;
@@ -1881,8 +2323,20 @@
     const monitor = $("agentTeamMonitor");
     if (monitor) monitor.scrollTop = monitor.scrollHeight;
     try {
-      const requestBody = { message, model: selectedModel };
+      const uploadedReferences = await uploadStagedTeamAttachments(conversationId);
+      if (uploadedReferences.length) {
+        renderTeamMessageAttachments($("agentTeamUserAttachments"), uploadedReferences.map(item => ({
+          attachment_id: item.id, filename: item.filename, size_bytes: item.sizeBytes, sha256: item.sha256
+        })));
+      }
+      const requestBody = {
+        message,
+        model: selectedModel,
+        new_conversation: state.currentConversationIsNew,
+        think: state.thinkEnabled
+      };
       if (conversationId) requestBody.conversation_id = conversationId;
+      if (uploadedReferences.length) requestBody.attachments = uploadedReferences.map(item => item.id);
       const data = await request("/v1/agents/team/run", {
         method: "POST",
         body: JSON.stringify(requestBody)
@@ -1890,7 +2344,11 @@
       stopTeamMonitorPolling();
       const session = data.session || {};
       state.currentConversationId = String(data.conversation_id || session.conversation_id || conversationId || "");
+      state.currentConversationIsNew = false;
       state.activeConversationId = state.currentConversationId;
+      state.stagedAttachments = [];
+      state.uploadedStagedAttachments = [];
+      renderTeamAttachmentList();
       renderTeamSession(session);
       if (state.currentConversationId) {
         const conversationData = await request("/v1/agents/team/conversations/" + encodeURIComponent(state.currentConversationId));
@@ -1942,6 +2400,10 @@
         if (cancelledSession) {
           renderTeamSession(cancelledSession);
           state.currentConversationId = String(cancelledSession.conversation_id || state.currentConversationId || "");
+          state.currentConversationIsNew = false;
+          state.stagedAttachments = [];
+          state.uploadedStagedAttachments = [];
+          renderTeamAttachmentList();
           if (state.currentConversationId) {
             try {
               const conversationData = await request("/v1/agents/team/conversations/" + encodeURIComponent(state.currentConversationId));
@@ -1978,6 +2440,50 @@
     const form = $("agentTeamRunForm");
     if (!form) return;
     form.addEventListener("submit", runTeam);
+    const attachmentButton = $("agentTeamAttachmentButton");
+    const attachmentInput = $("agentTeamAttachmentInput");
+    const attachmentList = $("agentTeamAttachmentList");
+    if (attachmentButton && attachmentInput) {
+      attachmentButton.addEventListener("click", () => attachmentInput.click());
+      attachmentInput.addEventListener("change", () => {
+        const files = Array.from(attachmentInput.files || []);
+        attachmentInput.value = "";
+        if (files.length) stageTeamFiles(files);
+      });
+    }
+    if (attachmentList) {
+      attachmentList.addEventListener("click", event => {
+        const remove = event.target.closest("[data-remove-team-attachment]");
+        if (remove) void removeStagedTeamAttachment(Number(remove.dataset.removeTeamAttachment));
+      });
+    }
+    const thinkToggle = $("agentTeamThinkToggle");
+    const thinkPanel = $("agentTeamThinkPanel");
+    if (thinkToggle && thinkPanel) {
+      thinkToggle.addEventListener("click", () => {
+        if (state.busy || !state.ready) return;
+        state.thinkPanelOpen = !state.thinkPanelOpen;
+        renderThinkControl();
+      });
+      thinkPanel.addEventListener("click", event => {
+        const option = event.target.closest("[data-think-mode]");
+        if (option) void selectThinkMode(option.dataset.thinkMode);
+      });
+      document.addEventListener("click", event => {
+        if (state.thinkPanelOpen && !event.target.closest("#agentTeamThinkControl")) {
+          state.thinkPanelOpen = false;
+          renderThinkControl();
+        }
+      });
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && state.thinkPanelOpen) {
+          state.thinkPanelOpen = false;
+          renderThinkControl();
+          thinkToggle.focus();
+        }
+      });
+      renderThinkControl();
+    }
     const modelSelect = $("agentTeamModelSelect");
     if (modelSelect) {
       modelSelect.addEventListener("change", () => {
@@ -2058,6 +2564,7 @@
           " ou superior e recarregue esta página."
         );
       }
+      await loadThinkPreferences();
       setNotice("Conexão confirmada · preparando a equipe interna…");
       const bootstrap = await request("/v1/agents/team/bootstrap", {
         method: "POST",

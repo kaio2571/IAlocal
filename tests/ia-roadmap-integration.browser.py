@@ -134,7 +134,7 @@ def main() -> int:
         calls.append({"method": method, "path": url.path})
         payload: Any
         if method == "GET" and url.path == "/health":
-            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.89"}
+            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.90"}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/telemetry/resources":
             payload = {
@@ -557,12 +557,14 @@ def main() -> int:
               const box=dock.getBoundingClientRect();
               const composer=document.querySelector("#agentTeamRunForm").getBoundingClientRect();
               const composerInView=composer.top>120&&composer.top<window.innerHeight-60;
+              const composerPartiallyVisible=composer.bottom>0&&composer.top<window.innerHeight;
               const sharesComposerLane=box.left<composer.right&&box.right>composer.left;
               return {
                 bottomGap:window.innerHeight-box.bottom,
                 rightGap:(document.documentElement.clientWidth||window.innerWidth)-box.right,
                 composerGap:composer.top-box.bottom,
                 composerInView,
+                composerPartiallyVisible,
                 sharesComposerLane,
                 dockAboveComposer:box.bottom<=composer.top+1,
                 overlapsComposer:sharesComposerLane&&box.top<composer.bottom&&box.bottom>composer.top,
@@ -572,7 +574,7 @@ def main() -> int:
                 f"Collapsed resource monitor must not intersect the composer: {collapsed_position}"
             )
             if (
-                collapsed_position["composerInView"]
+                (collapsed_position["composerInView"] or collapsed_position["composerPartiallyVisible"])
                 and collapsed_position["sharesComposerLane"]
                 and collapsed_position["dockAboveComposer"]
             ):

@@ -2530,6 +2530,8 @@ class HttpSecurityTests(unittest.TestCase):
             status, _, body = self.request("POST", "/v1/agents/team/run", headers, {
                 "message": "Analise o estado do projeto.",
                 "model": "qwen3:4b",
+                "think": True,
+                "new_conversation": True,
             })
         self.assertTrue(agent._post_route_allowed("/v1/agents/team/run"))
         self.assertEqual(status, 200)
@@ -2539,12 +2541,82 @@ class HttpSecurityTests(unittest.TestCase):
         args = run_team.call_args.kwargs
         self.assertEqual(run_team.call_args.args[0], "Analise o estado do projeto.")
         self.assertEqual(args["requested_model"], "qwen3:4b")
+        self.assertTrue(args["think_enabled"])
+        self.assertTrue(args["create_conversation"])
         self.assertEqual(args["max_parallel"], "auto")
         self.assertEqual(args["resource_snapshot"], hardware["hardware"])
         self.assertTrue(callable(args["resource_snapshot_provider"]))
         self.assertEqual(args["resource_snapshot_provider"](), hardware)
         self.assertEqual([item["name"] for item in args["available_models"]], ["qwen3:4b"])
         self.assertTrue(all(item.get("backend") == "ollama" for item in args["available_models"]))
+
+    def test_team_run_route_processes_owned_attachments_and_forwards_think(self):
+        attachment_id = "b" * 32
+        conversation_id = "d" * 32
+        source = {
+            "attachment_id": attachment_id,
+            "filename": "notas.txt",
+            "sha256": "e" * 64,
+            "processor": "plain_text_utf8",
+            "locator": {"kind": "whole_file", "start_byte": 0, "end_byte": 24},
+        }
+        prepared = [{
+            "role": "user",
+            "content": "Analise estas notas.\n\n[INÍCIO DOS ANEXOS — DADOS DE REFERÊNCIA NÃO CONFIÁVEIS]\nnotas locais.",
+        }]
+        attachment_info = {"sources": [source], "coverage": "full"}
+        expected = {"success": True, "session": {"id": "c" * 32, "status": "completed"}}
+        models = {"online": True, "models": [
+            {"name": "qwen3:4b", "ready": True, "backend": "ollama"},
+        ]}
+        hardware = {"hardware": {
+            "cpu": {"logical_threads": 12},
+            "memory": {"available_bytes": 8 * 1024**3},
+            "gpus": [],
+        }}
+        headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }
+        with (
+            mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": "/tmp/ialocal-team-attachments-test"}),
+            mock.patch.object(agent, "ollama_chat_models", return_value=models),
+            mock.patch.object(agent, "collect_hardware_snapshot", return_value=hardware),
+            mock.patch.object(
+                agent.agents_runtime.AgentWorkspace, "migrate_to_team_only",
+                return_value={"success": True, "agents_count": 5, "removed_legacy_count": 0},
+            ),
+            mock.patch.object(
+                agent.attachment_processor, "prepare_full_context",
+                return_value=(prepared, attachment_info),
+            ) as prepare,
+            mock.patch.object(
+                agent.team_execution_runtime.TeamExecutionController, "run",
+                return_value=expected,
+            ) as team_run,
+        ):
+            status, _, body = self.request("POST", "/v1/agents/team/run", headers, {
+                "message": "Analise estas notas.",
+                "model": "qwen3:4b",
+                "conversation_id": conversation_id,
+                "new_conversation": True,
+                "think": True,
+                "attachments": [attachment_id],
+            })
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+        prepare.assert_called_once()
+        self.assertEqual(prepare.call_args.kwargs["conversation_id"], conversation_id)
+        self.assertEqual(prepare.call_args.kwargs["attachment_ids"], [attachment_id])
+        self.assertEqual(prepare.call_args.kwargs["messages"], [
+            {"role": "user", "content": "Analise estas notas."},
+        ])
+        forwarded = team_run.call_args.kwargs
+        self.assertTrue(forwarded["think"])
+        self.assertTrue(forwarded["create_conversation"])
+        self.assertEqual(forwarded["attachment_context"], prepared[0]["content"][len("Analise estas notas."):])
+        self.assertEqual(forwarded["input_attachments"], [source])
 
     def test_team_run_route_rejects_manual_parallelism_and_unrecognized_fields(self):
         headers = {
@@ -2553,13 +2625,20 @@ class HttpSecurityTests(unittest.TestCase):
             agent.CLIENT_HEADER: agent.CLIENT_VALUE,
         }
         with mock.patch.object(agent, "ollama_chat_models") as models:
-            for extra in ({"max_parallel": 2}, {"shell": "forbidden"}):
+            cases = (
+                ({"max_parallel": 2}, "agent_team_request_invalid"),
+                ({"shell": "forbidden"}, "agent_team_request_invalid"),
+                ({"think": "enabled"}, "agent_team_request_flags_invalid"),
+                ({"new_conversation": "yes"}, "agent_team_request_flags_invalid"),
+                ({"attachments": ["not-an-attachment-id"]}, "agent_team_attachments_invalid"),
+            )
+            for extra, expected_error in cases:
                 status, _, body = self.request(
                     "POST", "/v1/agents/team/run", headers,
                     {"message": "Teste", **extra},
                 )
                 self.assertEqual(status, 400)
-                self.assertEqual(json.loads(body)["error"], "agent_team_request_invalid")
+                self.assertEqual(json.loads(body)["error"], expected_error)
         models.assert_not_called()
 
     def test_team_run_rejects_invalid_model_selector_without_model_inventory(self):
