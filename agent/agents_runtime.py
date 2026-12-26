@@ -3029,6 +3029,10 @@ class AgentWorkspace:
         conversation_id: str | None = None,
         context_window_resolver: Callable[[str], int] | None = None,
         requested_model: str = "auto",
+        think_enabled: bool = False,
+        attachment_context: str = "",
+        input_attachments: list[dict[str, Any]] | None = None,
+        create_conversation: bool = False,
     ) -> dict[str, Any]:
         """Delegate team workflow to the dedicated orchestration service."""
         return _TeamOrchestrator(self).run(
@@ -3042,6 +3046,10 @@ class AgentWorkspace:
             conversation_id=conversation_id,
             context_window_resolver=context_window_resolver,
             requested_model=requested_model,
+            think_enabled=think_enabled,
+            attachment_context=attachment_context,
+            input_attachments=input_attachments,
+            create_conversation=create_conversation,
         )
 
     def update_agent(self, agent_id: str, payload: Any) -> dict[str, Any]:
@@ -3769,8 +3777,42 @@ class _TeamOrchestrator:
         conversation_id: str | None = None,
         context_window_resolver: Callable[[str], int] | None = None,
         requested_model: str = "auto",
+        think_enabled: bool = False,
+        attachment_context: str = "",
+        input_attachments: list[dict[str, Any]] | None = None,
+        create_conversation: bool = False,
     ) -> dict[str, Any]:
         original_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_team_message")
+        if type(think_enabled) is not bool or type(create_conversation) is not bool:
+            raise AgentWorkspaceError("agent_team_request_flags_invalid", 400)
+        if not isinstance(attachment_context, str) or len(attachment_context.encode("utf-8")) > 131072:
+            raise AgentWorkspaceError("agent_team_attachment_context_invalid", 400)
+        normalized_attachments: list[dict[str, Any]] = []
+        if input_attachments is not None:
+            if not isinstance(input_attachments, list) or len(input_attachments) > 10:
+                raise AgentWorkspaceError("agent_team_attachments_invalid", 400)
+            seen_attachment_ids: set[str] = set()
+            for item in input_attachments:
+                if not isinstance(item, dict):
+                    raise AgentWorkspaceError("agent_team_attachments_invalid", 400)
+                attachment_id = item.get("attachment_id")
+                filename = item.get("filename")
+                sha256 = item.get("sha256")
+                if (
+                    not isinstance(attachment_id, str) or not re.fullmatch(r"[a-f0-9]{32}", attachment_id)
+                    or attachment_id in seen_attachment_ids
+                    or not isinstance(filename, str) or not filename or len(filename) > 255
+                    or not isinstance(sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", sha256)
+                ):
+                    raise AgentWorkspaceError("agent_team_attachments_invalid", 400)
+                seen_attachment_ids.add(attachment_id)
+                normalized_attachments.append({
+                    "attachment_id": attachment_id,
+                    "filename": filename,
+                    "sha256": sha256,
+                    "processor": str(item.get("processor") or "")[:80],
+                    "locator": item.get("locator") if isinstance(item.get("locator"), dict) else {},
+                })
         if not isinstance(requested_model, str) or (
             requested_model != "auto" and not MODEL_RE.fullmatch(requested_model)
         ):
@@ -3793,6 +3835,7 @@ class _TeamOrchestrator:
         if conversation_id is None:
             conversation_id = uuid.uuid4().hex
             conversation = None
+            is_existing_conversation = False
         elif not isinstance(conversation_id, str) or not AGENT_ID_RE.fullmatch(conversation_id):
             _TEAM_EXECUTION_LOCK.release()
             raise AgentWorkspaceError("invalid_agent_team_conversation_id", 400)
@@ -3805,6 +3848,14 @@ class _TeamOrchestrator:
         if is_existing_conversation:
             try:
                 conversation = self.get_team_conversation(conversation_id)["conversation"]
+            except AgentWorkspaceError as exc:
+                if create_conversation and exc.status == 404:
+                    conversation = None
+                    is_existing_conversation = False
+                else:
+                    conversation_lock.release()
+                    _TEAM_EXECUTION_LOCK.release()
+                    raise
             except Exception:
                 conversation_lock.release()
                 _TEAM_EXECUTION_LOCK.release()
@@ -3836,6 +3887,8 @@ class _TeamOrchestrator:
             "conversation_id": conversation_id,
             "status": "planning",
             "message": original_message,
+            "think_enabled": think_enabled,
+            "input_attachments": normalized_attachments,
             "created_at": started,
             "updated_at": started,
             "progress_revision": 0,
@@ -4248,12 +4301,17 @@ class _TeamOrchestrator:
                 raise AgentWorkspaceError("agent_team_conversation_not_found", 404)
             self._ensure_team_conversation_capacity(conversation, original_message)
             user_message = self._team_conversation_context(conversation, original_message)
+            if attachment_context:
+                user_message += "\n\n" + attachment_context
             prioritize_software = self._is_software_artifact_request(user_message)
             html_artifact_requested = prioritize_software and self._is_html_artifact_request(user_message)
             conversation.setdefault("execution_ids", []).append(session_id)
             self._append_team_conversation_message(
                 conversation, role="user", content=original_message, execution_id=session_id,
             )
+            if normalized_attachments:
+                conversation["messages"][-1]["attachments"] = normalized_attachments
+                self._write_team_conversation(conversation)
             self._write_team_session(session)
             if html_artifact_requested:
                 self._prepare_storage(create=True)
