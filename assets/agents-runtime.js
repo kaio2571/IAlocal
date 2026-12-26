@@ -777,6 +777,7 @@
 
 
   function renderTeamLiveProgress(session) {
+    renderTeamTokenRate(session);
     const target = $("agentTeamLiveProgress");
     if (!target) return;
     const status = String(session.status || "planning");
@@ -1786,6 +1787,19 @@
     };
   }
 
+  function renderTeamTokenRate(session) {
+    const throughput = teamSessionThroughput(session);
+    const rateNode = $("agentTeamTokenRate");
+    if (!rateNode) return;
+    rateNode.hidden = throughput.tokens_per_second <= 0;
+    rateNode.textContent = throughput.tokens_per_second > 0
+      ? throughput.tokens_per_second.toFixed(1) + " tok/s média · etapas medidas"
+      : "";
+    rateNode.title = throughput.output_tokens > 0
+      ? throughput.output_tokens.toLocaleString("pt-BR") + " tokens de saída medidos"
+      : "Velocidade observada informada pelo runtime local";
+  }
+
   function renderTeamSession(session) {
     if (!session || !session.id) return;
     const result = $("agentTeamResult");
@@ -1837,17 +1851,7 @@
     }
 
     meta.textContent = "";
-    const throughput = teamSessionThroughput(session);
-    const rateNode = $("agentTeamTokenRate");
-    if (rateNode) {
-      rateNode.hidden = throughput.tokens_per_second <= 0;
-      rateNode.textContent = throughput.tokens_per_second > 0
-        ? throughput.tokens_per_second.toFixed(1) + " tok/s média · etapas medidas"
-        : "";
-      rateNode.title = throughput.output_tokens > 0
-        ? throughput.output_tokens.toLocaleString("pt-BR") + " tokens de saída medidos"
-        : "Velocidade observada informada pelo runtime local";
-    }
+    renderTeamTokenRate(session);
 
     const participants = Array.isArray(session.participants) ? session.participants : [];
     timeline.replaceChildren();
