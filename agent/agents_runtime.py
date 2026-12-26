@@ -1861,7 +1861,7 @@ class AgentWorkspace:
     @staticmethod
     def _is_retryable_team_inference_error(exc: Exception) -> bool:
         """Retry a bounded set of transient inference failures, not validation or cancellation."""
-        if isinstance(exc, (TimeoutError, ConnectionError, ValueError)):
+        if isinstance(exc, (TimeoutError, ConnectionError)):
             return True
         status = getattr(exc, "status", None)
         if type(status) is int and status in {502, 503, 504}:
@@ -4813,7 +4813,7 @@ class _TeamOrchestrator:
                             "phase": "specialist_execution",
                             "error_code": str(getattr(exc, "code", "") or type(exc).__name__)[:120],
                             "exception_type": type(exc).__name__,
-                            "retry_policy": "bounded_retry_exhausted" if attempt else "not_retryable",
+                            "retry_policy": "bounded_retry_exhausted" if attempt else "not_retried",
                             "recovery_attempts": attempt,
                         }
                         if isinstance(diagnostics, dict) and diagnostics:
