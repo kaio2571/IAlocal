@@ -113,9 +113,12 @@ assert.match(styles, /\.agents-composer-tools/);
 assert.match(runtime, /function renderTeamIcon\(name\)/);
 assert.match(runtime, /window\.IAlocalLucideSvg/);
 assert.doesNotMatch(runtime, /window\.lucide\.createIcons/);
-assert.match(appStyles, /window\.IAlocalLucideSvg = lucideSvg/);
+assert.match(resourceRuntime, /window\.IAlocalLucideSvg = lucideSvg/);
 for (const iconName of ["paperclip", "brain", "chevron-down", "shield-check", "arrow-left", "arrow-right", "list-checks", "arrow-up-right", "loader-circle", "send"]) {
-  assert.ok(appStyles.includes(iconName + ":"), "Bundled Lucide renderer must contain " + iconName);
+  assert.ok(
+    resourceRuntime.includes("  " + iconName + ":") || resourceRuntime.includes('  "' + iconName + '":'),
+    "Bundled Lucide renderer must contain " + iconName
+  );
 }
 assert.match(styles, /\.agents-tool-button > \[data-lucide\]/);
 assert.match(styles, /\.agents-tool-button > \[data-lucide\] > svg/);
