@@ -52,7 +52,7 @@ A admissão inicial usa telemetria renovada no início da sessão:
 - 512 MiB de margem adicional para o runtime;
 - VRAM livre e utilização reportadas para os adaptadores detectados.
 
-A capacidade de VRAM não é somada entre placas. Como o Ollama continua sendo a autoridade final de colocação e a API não fornece a reserva exata por dispositivo para esta execução, a pré-admissão usa o menor valor de VRAM livre entre os adaptadores detectados. Um modelo é marcado como **gpu_candidate** somente quando a estimativa cabe na margem conservadora; sem capacidade GPU comprovada, o pedido é enviado com **num_gpu=0** como fallback de CPU. Essa estimativa é um guardrail, não uma garantia de colocação GPU.
+A capacidade de VRAM não é somada entre placas. Como o Ollama continua sendo a autoridade final de colocação e a API não fornece a reserva exata por dispositivo para esta execução, a pré-admissão usa o menor valor de VRAM livre entre os adaptadores detectados. Um modelo é marcado como **gpu_candidate** quando há capacidade para offload parcial conservador; a colocação observada é lida depois via `/api/ps`. O runtime remove opções antigas de `num_gpu` por papel e só aplica a política atual do gerenciador de GPU; ele não força CPU-only (`num_gpu=0`) apenas porque o modelo inteiro não cabe em VRAM. Sem uma política GPU explícita, o Ollama conserva a decisão automática. Essa estimativa é um guardrail, não uma garantia de colocação GPU.
 
 Modelos com tamanho desconhecido ou sem margem de RAM suficiente são rejeitados na seleção automática. A decisão e os valores usados ficam em **session.model_admission**, nos diagnósticos da geração e em **resource_admission_history**.
 
