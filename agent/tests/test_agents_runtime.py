@@ -482,6 +482,157 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(len(session["artifacts"]), 1)
             self.assertIn("addEventListener", session["artifacts"][0]["content"])
 
+    def test_calculator_request_routes_to_engineer_and_auditor_reads_the_saved_artifact(self):
+        message = "me gere uma calculadora"
+        self.assertTrue(artifact_validator.prefers_single_html_output([
+            {"role": "user", "content": message},
+        ]))
+        self.assertTrue(agents_runtime.AgentWorkspace._is_software_artifact_request(message))
+        self.assertTrue(agents_runtime.AgentWorkspace._is_simple_software_request(message))
+        self.assertTrue(agents_runtime.AgentWorkspace._is_html_artifact_request(message))
+        self.assertFalse(artifact_validator.prefers_single_html_output([
+            {"role": "user", "content": "Explique como funciona uma calculadora."},
+        ]))
+        self.assertFalse(artifact_validator.prefers_single_html_output([
+            {"role": "user", "content": "Gere uma calculadora em Python."},
+        ]))
+        self.assertFalse(artifact_validator.prefers_single_html_output([
+            {"role": "user", "content": "Gere uma calculadora em três arquivos separados."},
+        ]))
+
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            html_document = (
+                "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'>"
+                "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                "<title>Calculadora</title></head><body><main><h1>Calculadora</h1>"
+                "<label for='display'>Resultado</label><output id='display'>0</output>"
+                "<div id='keys'><button type='button' data-value='7'>7</button>"
+                "<button type='button' data-value='+'>+</button>"
+                "<button type='button' data-value='='>=</button></div>"
+                "<script>let current='';const display=document.getElementById('display');"
+                "document.getElementById('keys').addEventListener('click',(event)=>{"
+                "const key=event.target.closest('button');if(!key)return;"
+                "if(key.dataset.value==='='){try{current=String(Function('return ('+current+')')());}"
+                "catch{current='Erro';}}else{current+=key.dataset.value;}"
+                "display.textContent=current||'0';});</script>"
+                "</main></body></html>"
+            )
+            artifact_reads = []
+            selected_roles = []
+
+            def identity_from(system):
+                return next(
+                    (line.split(":", 1)[1].strip() for line in system.splitlines()
+                     if line.startswith("IDENTIDADE:")),
+                    "",
+                )
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                identity = identity_from(system)
+                selected_roles.append(identity)
+                if identity == "Engenheiro de Software":
+                    self.assertIn("IMPLEMENTAÇÃO OBRIGATÓRIA", latest)
+                    return {"content": html_document, "metrics": {"eval_count": 180}}
+                if identity == "Auditor de Qualidade e Segurança":
+                    inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                    read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
+                    if latest.startswith(inspect_prefix):
+                        inspected = json.loads(latest[len(inspect_prefix):])
+                        self.assertEqual(inspected["artifact_count"], 1)
+                        artifact_id = inspected["artifacts"][0]["artifact_id"]
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_read",
+                                "arguments": {
+                                    "artifact_id": artifact_id,
+                                    "offset": 0,
+                                    "length": 3000,
+                                },
+                            }),
+                            "metrics": {},
+                        }
+                    if latest.startswith(read_prefix):
+                        read_result = json.loads(latest[len(read_prefix):])
+                        self.assertTrue(read_result["complete"])
+                        self.assertIn("Calculadora", read_result["content"])
+                        artifact_reads.append(read_result)
+                        audit = {
+                            "verdict": "approve",
+                            "summary": "O HTML integral foi lido; a estrutura e a interação solicitada estão presentes.",
+                            "findings": [],
+                            "must_fix": [],
+                        }
+                        return {
+                            "content": json.dumps({
+                                "action": "final",
+                                "content": json.dumps(audit, ensure_ascii=False),
+                            }),
+                            "metrics": {},
+                        }
+                    return {
+                        "content": json.dumps({
+                            "action": "tool",
+                            "tool": "artifact_inspect",
+                            "arguments": {},
+                        }),
+                        "metrics": {},
+                    }
+                if identity == "Coordenador" and "SÍNTESE FINAL DA EQUIPE" in latest:
+                    return {
+                        "content": json.dumps({
+                            "action": "final",
+                            "content": "Calculadora gerada, persistida e revisada.",
+                        }),
+                        "metrics": {},
+                    }
+                raise AssertionError("Unexpected team role/call: " + identity + " / " + latest[:100])
+
+            result = workspace.run_team(
+                message,
+                available_models=[{
+                    "name": "qwen3.5:4b",
+                    "ready": True,
+                    "size_bytes": 3_100_000_000,
+                    "backend": "ollama",
+                }],
+                generate=fake_generate,
+                resource_snapshot={
+                    "cpu": {"logical_threads": 12},
+                    "memory": {"available_bytes": 15 * 1024**3},
+                    "gpus": [],
+                },
+            )
+            session = result["session"]
+            self.assertTrue(result["success"])
+            self.assertEqual(session["plan_source"], "policy_direct_engineer")
+            self.assertEqual(len(session["participants"]), 1)
+            self.assertEqual(session["participants"][0]["name"], "Engenheiro de Software")
+            self.assertEqual(session["status"], "completed")
+            self.assertEqual(len(session["artifacts"]), 1)
+            artifact = session["artifacts"][0]
+            self.assertEqual(artifact["filename"], "index.html")
+            self.assertEqual(artifact["content"], html_document)
+            self.assertIn(artifact["validation"]["status"], {"passed", "passed_with_warnings"})
+            self.assertEqual(session["reviews"][-1]["status"], "completed")
+            self.assertEqual(session["reviews"][-1]["verdict"], "approve")
+            self.assertTrue(session["reviews"][-1]["artifact_coverage"]["full_semantic_read_coverage"])
+            self.assertEqual(len(artifact_reads), 1)
+            self.assertIn("Engenheiro de Software", selected_roles)
+            self.assertIn("Auditor de Qualidade e Segurança", selected_roles)
+            self.assertIn("Coordenador", selected_roles)
+            saved = workspace.get_team_session(session["id"])["session"]
+            self.assertEqual(saved["artifacts"][0]["sha256"], artifact["sha256"])
+            store = agents_runtime.artifact_workspace.ArtifactWorkspace(
+                workspace._team_artifact_workspace_path(session["id"]),
+                session["id"],
+            )
+            self.assertEqual(store.verify()["status"], "passed")
+
     def test_auditor_failure_keeps_generation_guard_cause_and_sample(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
