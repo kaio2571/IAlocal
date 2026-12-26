@@ -17,7 +17,7 @@ for (const id of [
   "agentTeamHistoryNotice", "agentTeamDetailsDialog", "agentTeamDetailsContent"
 ]) assert.ok(page.includes('id="' + id + '"'), "Missing Agents conversation target #" + id);
 
-assert.match(page, /agents-workspace-v2\.4\.0/);
+assert.match(page, /agents-workspace-v2\.5\.0/);
 assert.match(runtime, /historyCursor/);
 assert.match(runtime, /loadMoreTeamHistory/);
 assert.match(runtime, /\/v1\/agents\/team\/conversations\?limit=50/);
@@ -56,11 +56,14 @@ assert.match(workspace, /resource_admission_history/);
 assert.match(workspace, /def _create_team_migration_backup/);
 assert.match(workspace, /def restore_team_migration_backup/);
 assert.match(workspace, /minimum_free_memory_across_unpinned_devices/);
-assert.match(workspace, /single_shared_model_sequential_execution/);
+assert.match(workspace, /single_shared_model_dependency_dag_v2/);
 assert.match(workspace, /single_shared_model_sequential_roles_v1/);
 assert.match(workspace, /admission_context_tokens/);
 assert.match(workspace, /weights_admitted_at_session_start/);
-assert.doesNotMatch(workspace, /ThreadPoolExecutor\(max_workers=workers/);
+assert.match(workspace, /ThreadPoolExecutor/);
+assert.match(workspace, /max_workers=len\(batch\)/);
+assert.match(workspace, /batch = ready_assignments\[:_workers\]/);
+assert.match(workspace, /server_parallelism=server_parallelism/);
 assert.match(workspace, /def _activate_local_fallback/);
 assert.match(workspace, /def _probe_workspace_writable/);
 assert.match(workspace, /fallback_active/);
@@ -72,7 +75,7 @@ assert.match(styles, /grid-template-areas:\s*"conversation monitor"/);
 assert.match(styles, /@media\s*\(max-width:\s*1099px\)[\s\S]*?grid-template-areas:[\s\S]*?"conversation"[\s\S]*?"monitor"/);
 assert.match(styles, /\.agents-team-history-load-more\s*\{[^}]*display:\s*block/);
 assert.match(styles, /\.agents-team-history-load-more\[hidden\]\s*\{[^}]*display:\s*none\s*!important/);
-assert.match(page, /agents-workspace-v2\.4\.0/);
+assert.match(page, /agents-workspace-v2\.5\.0/);
 assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.91"/);
 
 console.log("Shared-agent conversation continuity, deletion and workspace v2 contract tests passed.");

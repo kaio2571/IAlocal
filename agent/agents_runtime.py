@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import errno
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 import os
@@ -1271,27 +1272,102 @@ class AgentWorkspace:
         resource_snapshot: Any,
         requested: Any,
         task_count: int,
+        *,
+        server_parallelism: int = 1,
+        model_admission: dict[str, Any] | None = None,
     ) -> tuple[int, dict[str, Any]]:
-        if requested != "auto" and requested is not None and (type(requested) is not int or not 1 <= requested <= MAX_TEAM_PARALLELISM):
+        if requested != "auto" and requested is not None and (
+            type(requested) is not int or not 1 <= requested <= MAX_TEAM_PARALLELISM
+        ):
             raise AgentWorkspaceError("invalid_agent_team_parallelism", 400)
+        if type(server_parallelism) is not int or not 1 <= server_parallelism <= MAX_TEAM_PARALLELISM:
+            raise AgentWorkspaceError("invalid_agent_team_server_parallelism", 400)
+        if type(task_count) is not int or task_count < 0:
+            raise AgentWorkspaceError("invalid_agent_team_task_count", 400)
+
         hardware = resource_snapshot if isinstance(resource_snapshot, dict) else {}
         cpu = hardware.get("cpu") if isinstance(hardware.get("cpu"), dict) else {}
         memory = hardware.get("memory") if isinstance(hardware.get("memory"), dict) else {}
         gpus = hardware.get("gpus") if isinstance(hardware.get("gpus"), list) else []
         logical_threads = cpu.get("logical_threads")
         available_ram = memory.get("available_bytes")
-        # The five role profiles share one model and execute strictly in sequence.
-        workers = 1
-        reason = "single_shared_model_sequential_execution"
+
+        requested_limit = server_parallelism if requested in (None, "auto") else min(requested, server_parallelism)
+        task_limit = max(1, min(task_count, MAX_TEAM_PARALLELISM)) if task_count else 1
+        safe_memory_limit = 1
+        memory_reason = "parallel_memory_admission_unavailable"
+        admission = model_admission if isinstance(model_admission, dict) else {}
+        kv_bytes = admission.get("estimated_kv_bytes")
+        host_weights = admission.get("estimated_host_weight_bytes")
+        runtime_headroom = admission.get("runtime_headroom_bytes")
+
+        if (
+            requested_limit > 1
+            and type(available_ram) is int and available_ram > 0
+            and type(kv_bytes) is int and kv_bytes > 0
+            and type(host_weights) is int and host_weights >= 0
+            and type(runtime_headroom) is int and runtime_headroom >= 0
+        ):
+            system_reserve = max(2 * 1024**3, int(available_ram * 0.20))
+            host_budget = max(0, available_ram - system_reserve)
+            host_kv_capacity = max(0, host_budget - host_weights - runtime_headroom)
+            host_slots = host_kv_capacity // kv_bytes
+            safe_memory_limit = max(1, min(MAX_TEAM_PARALLELISM, int(host_slots)))
+            memory_reason = "host_kv_budget_allows_parallelism"
+
+            if gpus:
+                # Partial offload can split KV placement across host and GPU.
+                # Without a verified full fit, do not speculate about concurrent KV use.
+                if admission.get("gpu_fit") is not True:
+                    safe_memory_limit = 1
+                    memory_reason = "gpu_partial_offload_requires_serial_inference"
+                else:
+                    gpu_budget = admission.get("gpu_memory_budget_bytes")
+                    gpu_reserve = admission.get("gpu_memory_reserve_bytes")
+                    gpu_weights = admission.get("estimated_gpu_weight_bytes")
+                    if (
+                        type(gpu_budget) is not int or gpu_budget <= 0
+                        or type(gpu_reserve) is not int or gpu_reserve < 0
+                        or type(gpu_weights) is not int or gpu_weights < 0
+                    ):
+                        safe_memory_limit = 1
+                        memory_reason = "gpu_parallel_memory_admission_unavailable"
+                    else:
+                        gpu_usable = max(0, gpu_budget - gpu_reserve)
+                        gpu_kv_capacity = max(0, gpu_usable - gpu_weights - runtime_headroom)
+                        gpu_slots = gpu_kv_capacity // kv_bytes
+                        safe_memory_limit = max(1, min(safe_memory_limit, MAX_TEAM_PARALLELISM, int(gpu_slots)))
+                        memory_reason = (
+                            "host_and_gpu_kv_budgets_allow_parallelism"
+                            if safe_memory_limit > 1 else "gpu_kv_budget_requires_serial_inference"
+                        )
+
+        workers = min(requested_limit, task_limit, safe_memory_limit)
+        if workers > 1:
+            reason = "ollama_parallel_slots_and_memory_budget_confirmed"
+        elif task_count <= 1:
+            reason = "single_ready_task"
+        elif server_parallelism <= 1:
+            reason = "ollama_server_parallelism_is_one"
+        elif requested == 1:
+            reason = "parallelism_explicitly_limited_to_one"
+        else:
+            reason = memory_reason
+
         return workers, {
             "requested": requested if requested is not None else "auto",
             "effective": workers,
-            "automatic_limit": 1,
+            "automatic_limit": min(server_parallelism, safe_memory_limit),
+            "task_limit": task_limit,
+            "server_parallelism": server_parallelism,
+            "server_parallelism_confirmed": server_parallelism > 1,
+            "safe_memory_limit": safe_memory_limit,
             "reason": reason,
             "logical_threads": logical_threads if type(logical_threads) is int else None,
             "available_ram_bytes": available_ram if type(available_ram) is int else None,
             "observed_gpu_count": len(gpus),
-            "backend_parallelism_confirmed": False,
+            "backend_parallelism_confirmed": server_parallelism > 1,
+            "estimated_kv_bytes_per_slot": kv_bytes if type(kv_bytes) is int else None,
         }
 
     @staticmethod
@@ -1783,6 +1859,38 @@ class AgentWorkspace:
         return False
 
     @staticmethod
+    def _is_retryable_team_inference_error(exc: Exception) -> bool:
+        """Retry a bounded set of transient inference failures, not validation or cancellation."""
+        if isinstance(exc, (TimeoutError, ConnectionError)):
+            return True
+        code = str(getattr(exc, "code", "") or "")
+        if code in {
+            "agent_model_empty_response", "agent_model_invalid_action_json",
+            "agent_model_invalid_action", "ollama_connection_failed",
+            "ollama_request_timeout", "ollama_server_overloaded", "generation_timeout",
+        }:
+            return True
+        # Domain-coded errors (e.g. generation_loop_detected or context-budget
+        # validation) must not become retryable merely because their API status
+        # happens to be 502/503/504.
+        status = getattr(exc, "status", None)
+        if not code and type(status) is int and status in {502, 503, 504}:
+            return True
+        current: BaseException | None = exc
+        for _ in range(3):
+            current = getattr(current, "__cause__", None) or getattr(current, "__context__", None)
+            if current is None:
+                break
+            if isinstance(current, (TimeoutError, ConnectionError)):
+                return True
+            if isinstance(current, OSError) and current.errno in {
+                errno.ECONNRESET, errno.ECONNREFUSED, errno.ETIMEDOUT,
+                errno.EHOSTUNREACH, errno.ENETUNREACH,
+            }:
+                return True
+        return False
+
+    @staticmethod
     def _build_team_fallback_output(
         user_message: str,
         plan: dict[str, Any],
@@ -1792,8 +1900,41 @@ class AgentWorkspace:
         synthesis_error: str,
         *,
         prioritize_software: bool = False,
+        artifacts: list[dict[str, Any]] | None = None,
+        workspace_state: dict[str, Any] | None = None,
     ) -> str:
-        """Return a user-facing fallback; preserve technical evidence in the session details panel."""
+        """Return a concrete, honest fallback while preserving full evidence in session details."""
+        valid_artifacts = [
+            item for item in (artifacts or [])
+            if isinstance(item, dict) and isinstance(item.get("filename"), str)
+        ]
+        if valid_artifacts:
+            artifact = valid_artifacts[0]
+            filename = str(artifact.get("filename") or "arquivo")
+            validation = artifact.get("validation") if isinstance(artifact.get("validation"), dict) else {}
+            validation_status = str(validation.get("status") or "not_checked")
+            validation_label = {
+                "passed": "verificações estruturais/sintáticas aprovadas",
+                "passed_with_warnings": "verificações concluídas com avisos",
+                "failed": "foram encontradas falhas de validação",
+                "not_checked": "validação não concluída",
+            }.get(validation_status, "estado de validação: " + validation_status)
+            preview_status = str(
+                (workspace_state or {}).get("preview_status") or artifact.get("preview_status") or ""
+            )
+            preview_label = (
+                " A prévia estática está disponível." if preview_status == "renderable" else
+                " A prévia depende de estrutura adicional." if preview_status == "awaiting_structure" else
+                " A prévia está bloqueada." if preview_status == "blocked" else ""
+            )
+            return (
+                "O arquivo **" + filename + "** foi produzido, salvo e anexado à conversa. "
+                + "Estado registrado: " + validation_label + "."
+                + " A execução funcional no navegador não foi comprovada por essa validação."
+                + preview_label
+                + " A síntese automática não terminou; os relatórios, a auditoria e a causa da falha "
+                "permanecem em **Detalhes da geração**."
+            )
         if reports:
             opening = (
                 "A equipe concluiu parte do trabalho, mas não conseguiu validar uma síntese final nesta execução."
@@ -1805,9 +1946,8 @@ class AgentWorkspace:
         return (
             opening
             + " O plano, as contribuições individuais, a auditoria, os eventos e as falhas foram preservados "
-            "em **Detalhes da geração**, abaixo do andamento da equipe."
+            "em **Detalhes da geração**."
         )
-
 
     @staticmethod
     def _compact_team_final_output(
@@ -2244,10 +2384,12 @@ class AgentWorkspace:
                 raw_dependencies = task.get("depends_on", [])
                 if not isinstance(raw_dependencies, list):
                     continue
-                dependencies = list(dict.fromkeys(
-                    item for item in raw_dependencies
-                    if isinstance(item, str) and item in candidate_ids and item != agent_id
-                ))
+                if any(
+                    not isinstance(item, str) or item not in candidate_ids or item == agent_id
+                    for item in raw_dependencies
+                ):
+                    continue
+                dependencies = list(dict.fromkeys(raw_dependencies))
                 deliverable = task.get("deliverable", "")
                 if not isinstance(deliverable, str):
                     deliverable = ""
@@ -2281,6 +2423,21 @@ class AgentWorkspace:
             return False
 
         assignments = parse_assignments(plan)
+        assigned_ids_before_fallback = {item["agent_id"] for item in assignments}
+        missing_dependency_targets = sorted({
+            dependency
+            for item in assignments
+            for dependency in item.get("depends_on", [])
+            if dependency not in assigned_ids_before_fallback
+        })
+        if missing_dependency_targets:
+            assignments = []
+            planner_error = planner_error or "planner_dependency_target_missing"
+            metrics = {
+                **(metrics if isinstance(metrics, dict) else {}),
+                "planner_validation_error": "planner_dependency_target_missing",
+                "missing_dependency_targets": missing_dependency_targets[:MAX_TEAM_SPECIALISTS],
+            }
         if len(assignments) >= 2 and has_dependency_cycle(assignments):
             assignments = []
             planner_error = planner_error or "planner_dependency_cycle"
@@ -3029,6 +3186,8 @@ class AgentWorkspace:
         resource_snapshot: dict[str, Any] | None = None,
         resource_snapshot_provider: Callable[[], dict[str, Any]] | None = None,
         max_parallel: Any = "auto",
+        server_parallelism: int = 1,
+        server_parallelism_details: dict[str, Any] | None = None,
         conversation_id: str | None = None,
         context_window_resolver: Callable[[str], int] | None = None,
         requested_model: str = "auto",
@@ -3046,6 +3205,8 @@ class AgentWorkspace:
             resource_snapshot=resource_snapshot,
             resource_snapshot_provider=resource_snapshot_provider,
             max_parallel=max_parallel,
+            server_parallelism=server_parallelism,
+            server_parallelism_details=server_parallelism_details,
             conversation_id=conversation_id,
             context_window_resolver=context_window_resolver,
             requested_model=requested_model,
@@ -3800,6 +3961,8 @@ class _TeamOrchestrator:
         resource_snapshot: dict[str, Any] | None = None,
         resource_snapshot_provider: Callable[[], dict[str, Any]] | None = None,
         max_parallel: Any = "auto",
+        server_parallelism: int = 1,
+        server_parallelism_details: dict[str, Any] | None = None,
         conversation_id: str | None = None,
         context_window_resolver: Callable[[str], int] | None = None,
         requested_model: str = "auto",
@@ -3811,6 +3974,8 @@ class _TeamOrchestrator:
         original_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_team_message")
         if type(think_enabled) is not bool or type(create_conversation) is not bool:
             raise AgentWorkspaceError("agent_team_request_flags_invalid", 400)
+        if type(server_parallelism) is not int or not 1 <= server_parallelism <= MAX_TEAM_PARALLELISM:
+            raise AgentWorkspaceError("invalid_agent_team_server_parallelism", 400)
         if not isinstance(attachment_context, str):
             raise AgentWorkspaceError("agent_team_attachment_context_invalid", 400)
         try:
@@ -3941,7 +4106,14 @@ class _TeamOrchestrator:
             "model_execution": {},
             "execution_mode": "sequential",
             "resource_admission_history": [],
-            "parallelism": {},
+            "parallelism": {
+                "server_parallelism": server_parallelism,
+                "server_configuration": (
+                    dict(server_parallelism_details)
+                    if isinstance(server_parallelism_details, dict) else
+                    {"available": False, "reason": "server_parallelism_details_unavailable"}
+                ),
+            },
             "participants": [],
             "messages": [],
             "reviews": [],
@@ -4464,8 +4636,33 @@ class _TeamOrchestrator:
             })
 
             requested_parallel = max_parallel if max_parallel is not None else "auto"
-            _workers, parallelism = self._team_parallelism(resource_snapshot or {}, requested_parallel, len(plan["assignments"]))
+            live_hardware = current_resource_snapshot()
+            _workers, parallelism = self._team_parallelism(
+                live_hardware,
+                requested_parallel,
+                len(plan["assignments"]),
+                server_parallelism=server_parallelism,
+                model_admission=selected_admission,
+            )
+            parallelism["server_configuration"] = (
+                dict(server_parallelism_details)
+                if isinstance(server_parallelism_details, dict) else
+                {"available": False, "reason": "server_parallelism_details_unavailable"}
+            )
             session["parallelism"] = parallelism
+            execution_strategy = "hybrid_dag" if _workers > 1 else "sequential"
+            execution_policy = (
+                "single_shared_model_dependency_dag_v2"
+                if _workers > 1 else "single_shared_model_sequential_roles_v1"
+            )
+            session["execution_mode"] = execution_strategy
+            session["model_selection_policy"] = execution_policy
+            if isinstance(session.get("model_execution"), dict):
+                session["model_execution"]["max_parallel_inferences"] = _workers
+                session["model_execution"]["policy"] = execution_policy
+                session["model_execution"]["execution_strategy"] = (
+                    "parallel_ready_waves" if _workers > 1 else "sequential_ready_nodes"
+                )
             session["status"] = "executing"
             profiles_by_id = {item["id"]: item for item in specialists}
             for assignment in plan["assignments"]:
@@ -4548,42 +4745,90 @@ class _TeamOrchestrator:
                         "comerciais desconhecidas. Se sua primeira resposta não tiver o documento completo, "
                         "corrija-a e gere o HTML integral."
                     )
-                try:
-                    result = self.run_agent(
-                        profile["id"], task_input,
-                        available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
-                        model_override=selected_shared_model,
-                        model_override_execution_mode=selected_shared_execution_mode,
-                        context_tokens_override=8192 if software_artifact else None,
-                        output_tokens_override=2048 if html_artifact else 4096 if software_artifact else None,
-                        include_memory_context=not software_artifact,
-                        system_context=attachment_security_context + software_context,
-                        artifact_mode=html_artifact,
-                        context_window_resolver=context_window_resolver,
-                        model_admission_snapshot=current_resource_snapshot(),
-                        cancel_event=cancel_event,
-                        artifact_workspace_store=artifact_workspace_store if html_artifact else None,
-                        on_artifact_checkpoint=(
-                            lambda checkpoint: record_artifact_checkpoint(
-                                checkpoint, profile["id"], profile["name"],
-                            )
-                        ) if html_artifact else None,
-                    )
-                    record_agent_run(profile["id"], result.get("run"))
-                    if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
-                        return profile["id"], None, "agent_html_artifact_incomplete"
-                    return profile["id"], result, "", {}
-                except Exception as exc:
-                    error_details = {
-                        "phase": "specialist_execution",
-                        "error_code": str(getattr(exc, "code", "") or type(exc).__name__)[:120],
-                        "exception_type": type(exc).__name__,
-                        "retry_policy": "not_retried",
-                    }
-                    diagnostics = getattr(exc, "diagnostics", None)
-                    if isinstance(diagnostics, dict) and diagnostics:
-                        error_details["generation_guard"] = diagnostics
-                    return profile["id"], None, self._format_exception_diagnostic(exc), error_details
+                attempts = 1 if html_artifact else 2
+                for attempt in range(attempts):
+                    try:
+                        result = self.run_agent(
+                            profile["id"], task_input,
+                            available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
+                            model_override=selected_shared_model,
+                            model_override_execution_mode=selected_shared_execution_mode,
+                            context_tokens_override=8192 if software_artifact else None,
+                            output_tokens_override=2048 if html_artifact else 4096 if software_artifact else None,
+                            include_memory_context=not software_artifact,
+                            system_context=(
+                                attachment_security_context + software_context
+                                + (
+                                    " A execução anterior sofreu uma falha transitória. Retome a mesma atribuição, "
+                                    "sem repetir efeitos externos, e entregue somente o resultado verificável."
+                                    if attempt else ""
+                                )
+                            ),
+                            artifact_mode=html_artifact,
+                            context_window_resolver=context_window_resolver,
+                            model_admission_snapshot=current_resource_snapshot(),
+                            cancel_event=cancel_event,
+                            artifact_workspace_store=artifact_workspace_store if html_artifact else None,
+                            on_artifact_checkpoint=(
+                                lambda checkpoint: record_artifact_checkpoint(
+                                    checkpoint, profile["id"], profile["name"],
+                                )
+                            ) if html_artifact else None,
+                        )
+                        record_agent_run(profile["id"], result.get("run"))
+                        if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
+                            return profile["id"], None, "agent_html_artifact_incomplete", {
+                                "phase": "specialist_execution",
+                                "retry_policy": "artifact_continuation_exhausted",
+                            }
+                        if attempt:
+                            result["run"].setdefault("metrics", {})["team_recovery_attempts"] = attempt
+                        return profile["id"], result, "", {}
+                    except Exception as exc:
+                        if attempt == 0 and attempts > 1 and self._is_retryable_team_inference_error(exc):
+                            retry_error = self._format_exception_diagnostic(exc)
+
+                            def record_specialist_retry() -> None:
+                                session.setdefault("recovered_errors", []).append({
+                                    "agent_id": profile["id"],
+                                    "phase": "specialist_execution",
+                                    "error": retry_error,
+                                    "recovery_attempts": 1,
+                                })
+                                session["messages"].append({
+                                    "stage": "specialist_retry",
+                                    "from_agent_id": profile["id"],
+                                    "from_agent": profile["name"],
+                                    "to_agent_ids": [coordinator["id"]],
+                                    "content": (
+                                        "Falha transitória detectada. Este papel terá uma única tentativa adicional "
+                                        "com a mesma atribuição e os mesmos critérios."
+                                    ),
+                                    "retry_attempt": 1,
+                                    "error_type": type(exc).__name__,
+                                    "created_at": _now(),
+                                })
+
+                            persist_progress(record_specialist_retry)
+                            continue
+                        diagnostics = getattr(exc, "diagnostics", None)
+                        error_details = {
+                            "phase": "specialist_execution",
+                            "error_code": str(getattr(exc, "code", "") or type(exc).__name__)[:120],
+                            "exception_type": type(exc).__name__,
+                            "retry_policy": "bounded_retry_exhausted" if attempt else "not_retried",
+                            "recovery_attempts": attempt,
+                        }
+                        if isinstance(diagnostics, dict) and diagnostics:
+                            error_details["generation_guard"] = diagnostics
+                        return (
+                            profile["id"], None,
+                            self._format_exception_diagnostic(exc), error_details,
+                        )
+                return (
+                    profile["id"], None, "agent_team_worker_failed",
+                    {"phase": "specialist_execution", "retry_policy": "bounded_retry_exhausted"},
+                )
 
             execution_results: dict[str, dict[str, Any]] = {}
             pending = {item["agent_id"]: item for item in plan["assignments"]}
@@ -4592,8 +4837,8 @@ class _TeamOrchestrator:
             execution_wave = 0
             while pending:
                 ensure_not_cancelled()
-                # Propagate failed dependencies through the entire DAG before
-                # deciding whether any remaining nodes are genuinely cyclic.
+                # Propagate failures only along dependency edges. Independent nodes
+                # remain runnable and can share a bounded execution wave.
                 while True:
                     blocked = [
                         item for item in pending.values()
@@ -4604,6 +4849,7 @@ class _TeamOrchestrator:
                     for assignment in blocked:
                         agent_id = assignment["agent_id"]
                         dependencies = sorted(set(assignment.get("depends_on", [])) & failed_ids)
+
                         def mark_dependency_blocked() -> None:
                             participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
                             participant["status"] = "failed"
@@ -4611,7 +4857,7 @@ class _TeamOrchestrator:
                             participant["error_details"] = {
                                 "phase": "dependency_resolution",
                                 "blocked_by": dependencies,
-                                "retry_policy": "not_retried",
+                                "retry_policy": "not_retried_dependency_failed",
                             }
                             participant["finished_at"] = _now()
                             session["errors"].append({
@@ -4619,6 +4865,7 @@ class _TeamOrchestrator:
                                 "error": "agent_team_dependency_failed",
                                 **participant["error_details"],
                             })
+
                         persist_progress(mark_dependency_blocked)
                         failed_ids.add(agent_id)
                         pending.pop(agent_id, None)
@@ -4630,6 +4877,7 @@ class _TeamOrchestrator:
                 if not ready_assignments:
                     for assignment in list(pending.values()):
                         agent_id = assignment["agent_id"]
+
                         def mark_invalid_graph() -> None:
                             participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
                             participant["status"] = "failed"
@@ -4640,84 +4888,138 @@ class _TeamOrchestrator:
                                 "error": "agent_team_dependency_cycle",
                                 "phase": "dependency_resolution",
                             })
+
                         persist_progress(mark_invalid_graph)
                         failed_ids.add(agent_id)
                         pending.pop(agent_id, None)
                     break
 
-                # Keep the planner's stable order. Persist one role before
-                # starting the next, then re-evaluate the dependency graph.
-                assignment = ready_assignments[0]
-                agent_id = assignment["agent_id"]
+                # Every member of a wave is dependency-ready. Planner order is
+                # stable; only the dispatch within the wave is concurrent.
+                batch = ready_assignments[:_workers]
+                batch_ids = [item["agent_id"] for item in batch]
                 execution_wave += 1
-                dependency_reports = []
-                for dependency_id in assignment.get("depends_on", []):
-                    dependency = execution_results.get(dependency_id)
-                    if dependency is not None:
-                        dependency_reports.append({
-                            "agent": dependency["profile"]["name"],
-                            "role": dependency["profile"]["role"],
-                            "agent_id": dependency_id,
-                            "run_id": dependency["run"].get("id", ""),
-                            "report": str(dependency["run"].get("output", ""))[:12000],
-                        })
+                dependency_reports_by_id: dict[str, list[dict[str, str]]] = {}
+                for assignment in batch:
+                    dependency_reports: list[dict[str, str]] = []
+                    for dependency_id in assignment.get("depends_on", []):
+                        dependency = execution_results.get(dependency_id)
+                        if dependency is not None:
+                            dependency_reports.append({
+                                "agent": dependency["profile"]["name"],
+                                "role": dependency["profile"]["role"],
+                                "agent_id": dependency_id,
+                                "run_id": dependency["run"].get("id", ""),
+                                "report": str(dependency["run"].get("output", ""))[:12000],
+                            })
+                    dependency_reports_by_id[assignment["agent_id"]] = dependency_reports
 
-                def mark_step_started() -> None:
+                def mark_wave_started() -> None:
                     session["messages"].append({
                         "stage": "execution_wave_started",
                         "from_agent_id": coordinator["id"],
                         "from_agent": coordinator["name"],
-                        "to_agent_ids": [agent_id],
+                        "to_agent_ids": batch_ids,
                         "content": (
-                            "Iniciando etapa sequencial " + str(execution_wave)
-                            + " de " + str(len(plan["assignments"]))
-                            + "; somente este papel está ativo e os relatórios das dependências concluídas foram disponibilizados."
+                            "Iniciando onda " + str(execution_wave) + " do DAG: "
+                            + str(len(batch)) + " tarefa(s) prontas de "
+                            + str(len(plan["assignments"])) + " atribuições. "
+                            + ("Execução paralela autorizada." if len(batch) > 1 else "Execução serial.")
+                            + " As dependências concluídas foram disponibilizadas."
                         ),
+                        "execution_wave": execution_wave,
+                        "concurrency": len(batch),
                         "created_at": _now(),
                     })
-                persist_progress(mark_step_started)
 
-                result_id, result, error, error_details = execute_assignment(assignment, dependency_reports)
-                ensure_not_cancelled()
+                persist_progress(mark_wave_started)
+                batch_results: dict[str, tuple[str, dict[str, Any] | None, str, dict[str, Any]]] = {}
+                if len(batch) > 1:
+                    with ThreadPoolExecutor(
+                        max_workers=len(batch),
+                        thread_name_prefix="ialocal-agent-team",
+                    ) as executor:
+                        futures = {
+                            assignment["agent_id"]: executor.submit(
+                                execute_assignment,
+                                assignment,
+                                dependency_reports_by_id[assignment["agent_id"]],
+                            )
+                            for assignment in batch
+                        }
+                        # Collect in planner order for deterministic persistence and synthesis.
+                        for assignment in batch:
+                            agent_id = assignment["agent_id"]
+                            try:
+                                batch_results[agent_id] = futures[agent_id].result()
+                            except Exception as exc:
+                                batch_results[agent_id] = (
+                                    agent_id, None, self._format_exception_diagnostic(exc),
+                                    {
+                                        "phase": "specialist_execution",
+                                        "exception_type": type(exc).__name__,
+                                        "retry_policy": "worker_exception",
+                                    },
+                                )
+                else:
+                    assignment = batch[0]
+                    agent_id = assignment["agent_id"]
+                    batch_results[agent_id] = execute_assignment(
+                        assignment, dependency_reports_by_id[agent_id]
+                    )
 
-                def record_specialist_result() -> None:
-                    participant = next(item for item in session["participants"] if item["agent_id"] == result_id)
-                    if result is None:
-                        participant["status"] = "failed"
-                        participant["error"] = error
-                        participant["error_details"] = error_details
-                        participant["finished_at"] = _now()
-                        session["errors"].append({
-                            "agent_id": result_id,
-                            "error": error,
-                            **error_details,
+                for assignment in batch:
+                    expected_agent_id = assignment["agent_id"]
+                    result_id, result, error, error_details = batch_results[expected_agent_id]
+                    if result_id != expected_agent_id:
+                        result_id, result = expected_agent_id, None
+                        error = "agent_team_worker_identity_mismatch"
+                        error_details = {
+                            "phase": "specialist_execution",
+                            "retry_policy": "not_retried_identity_mismatch",
+                        }
+
+                    def record_specialist_result() -> None:
+                        participant = next(
+                            item for item in session["participants"]
+                            if item["agent_id"] == result_id
+                        )
+                        if result is None:
+                            participant["status"] = "failed"
+                            participant["error"] = error
+                            participant["error_details"] = error_details
+                            participant["finished_at"] = _now()
+                            session["errors"].append({
+                                "agent_id": result_id,
+                                "error": error,
+                                **error_details,
+                            })
+                            return
+                        run = result["run"]
+                        participant.update({
+                            "status": "completed",
+                            "run_id": run.get("id", ""),
+                            "model": run.get("model", ""),
+                            "metrics": run.get("metrics", {}) if isinstance(run.get("metrics"), dict) else {},
+                            "output": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                            "finished_at": _now(),
                         })
-                        return
-                    run = result["run"]
-                    participant.update({
-                        "status": "completed",
-                        "run_id": run.get("id", ""),
-                        "model": run.get("model", ""),
-                        "metrics": run.get("metrics", {}) if isinstance(run.get("metrics"), dict) else {},
-                        "output": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
-                        "finished_at": _now(),
-                    })
-                    execution_results[result_id] = {
-                        "profile": profiles_by_id[result_id],
-                        "run": run,
-                    }
-                    session["messages"].append({
-                        "stage": "specialist_report",
-                        "from_agent_id": result_id,
-                        "from_agent": profiles_by_id[result_id]["name"],
-                        "to_agent_ids": [coordinator["id"]],
-                        "content": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
-                        "created_at": _now(),
-                    })
+                        execution_results[result_id] = {
+                            "profile": profiles_by_id[result_id],
+                            "run": run,
+                        }
+                        session["messages"].append({
+                            "stage": "specialist_report",
+                            "from_agent_id": result_id,
+                            "from_agent": profiles_by_id[result_id]["name"],
+                            "to_agent_ids": [coordinator["id"]],
+                            "content": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                            "created_at": _now(),
+                        })
 
-                persist_progress(record_specialist_result)
-                (completed_ids if result is not None else failed_ids).add(result_id)
-                pending.pop(result_id, None)
+                    persist_progress(record_specialist_result)
+                    (completed_ids if result is not None else failed_ids).add(result_id)
+                    pending.pop(result_id, None)
 
             ensure_not_cancelled()
             if not execution_results:
@@ -4761,7 +5063,11 @@ class _TeamOrchestrator:
                         )
                     ],
                 }
-                for value in execution_results.values()
+                for value in (
+                    execution_results[item["agent_id"]]
+                    for item in plan["assignments"]
+                    if item["agent_id"] in execution_results
+                )
             ]
 
             # Persist a verified HTML deliverable separately from coordinator prose.
@@ -4955,20 +5261,52 @@ class _TeamOrchestrator:
                             audit_text if audit_attempt else "",
                             current_contract,
                         )
-                        audit_result = self.run_agent(
-                            audit_profile["id"], audit_input,
-                            available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
-                            model_override=selected_shared_model,
-                            model_override_execution_mode=selected_shared_execution_mode,
-                            context_tokens_override=8192,
-                            output_tokens_override=1024,
-                            include_memory_context=False,
-                            system_context=current_contract,
-                            context_window_resolver=context_window_resolver,
-                            max_tool_calls_override=MAX_TEAM_AUDIT_TOOL_CALLS,
-                            model_admission_snapshot=current_resource_snapshot(),
-                            cancel_event=cancel_event,
-                        )
+                        try:
+                            audit_result = self.run_agent(
+                                audit_profile["id"], audit_input,
+                                available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
+                                model_override=selected_shared_model,
+                                model_override_execution_mode=selected_shared_execution_mode,
+                                context_tokens_override=8192,
+                                output_tokens_override=1024,
+                                include_memory_context=False,
+                                system_context=current_contract,
+                                context_window_resolver=context_window_resolver,
+                                max_tool_calls_override=MAX_TEAM_AUDIT_TOOL_CALLS,
+                                model_admission_snapshot=current_resource_snapshot(),
+                                cancel_event=cancel_event,
+                            )
+                        except Exception as audit_attempt_error:
+                            if (
+                                audit_attempt == 0
+                                and self._is_retryable_team_inference_error(audit_attempt_error)
+                            ):
+                                audit_retry_error = self._format_exception_diagnostic(audit_attempt_error)
+
+                                def record_audit_retry() -> None:
+                                    session.setdefault("recovered_errors", []).append({
+                                        "agent_id": audit_profile["id"],
+                                        "phase": "peer_review",
+                                        "error": audit_retry_error,
+                                        "recovery_attempts": 1,
+                                    })
+                                    session["messages"].append({
+                                        "stage": "peer_review_retry",
+                                        "from_agent_id": audit_profile["id"],
+                                        "from_agent": audit_profile["name"],
+                                        "to_agent_ids": [coordinator["id"]],
+                                        "content": (
+                                            "A revisão sofreu uma falha transitória. O Auditor terá uma única "
+                                            "tentativa adicional com o mesmo pacote de evidências."
+                                        ),
+                                        "retry_attempt": 1,
+                                        "error_type": type(audit_attempt_error).__name__,
+                                        "created_at": _now(),
+                                    })
+
+                                persist_progress(record_audit_retry)
+                                continue
+                            raise
                         ensure_not_cancelled()
                         audit_run = audit_result["run"]
                         record_agent_run(audit_profile["id"], audit_run)
@@ -5291,7 +5629,20 @@ class _TeamOrchestrator:
                     })
                     persist_progress()
             else:
-                audit_text = ""
+                audit_text = "AUDITORIA NÃO VERIFICADA: perfil do Auditor indisponível."
+                session["reviews"].append({
+                    "agent_id": "",
+                    "agent": "Auditor de Qualidade e Segurança",
+                    "status": "unverified",
+                    "verdict": "unverified",
+                    "summary": "O perfil obrigatório do Auditor não está disponível nesta instalação.",
+                    "error": "agent_team_auditor_missing",
+                })
+                session["errors"].append({
+                    "error": "agent_team_auditor_missing",
+                    "phase": "peer_review",
+                })
+                persist_progress()
             if session["reviews"]:
                 latest_review = session["reviews"][-1]
                 audit_text = (
@@ -5402,7 +5753,11 @@ class _TeamOrchestrator:
                     "error": synthesis_error,
                 }
                 session["errors"].append(synthesis_error_record)
-                if isinstance(exc, ValueError):
+                synthesis_budget_error = (
+                    isinstance(exc, ValueError)
+                    and str(exc).strip() in {"invalid_context_budget", "synthetic_context_budget_retry"}
+                )
+                if self._is_retryable_team_inference_error(exc) or synthesis_budget_error:
                     try:
                         final_result = self.run_agent(
                             coordinator["id"], final_input,
@@ -5424,6 +5779,7 @@ class _TeamOrchestrator:
                         )
                         ensure_not_cancelled()
                         session["synthesis_retry"] = "reduced_output_budget"
+                        session["synthesis_retry_reason"] = type(exc).__name__
                         session["recovered_errors"].append(synthesis_error_record)
                         session["errors"].remove(synthesis_error_record)
                     except Exception as retry_exc:
@@ -5469,6 +5825,8 @@ class _TeamOrchestrator:
                     audit_text,
                     synthesis_error,
                     prioritize_software=prioritize_software,
+                    artifacts=session.get("artifacts", []),
+                    workspace_state=session.get("artifact_workspace"),
                 )
                 session["finalization_mode"] = "fallback_reports"
                 session["synthesis_error"] = synthesis_error

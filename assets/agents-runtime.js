@@ -1441,7 +1441,7 @@
     addField(overviewGrid, "Modelo compartilhado", String(session.shared_model || session.model_execution?.shared_model || session.coordinator_model || ""));
     addField(overviewGrid, "Escolha do modelo", session.model_execution?.selection_mode === "manual" ? "Manual" : "Automática");
     addField(overviewGrid, "Papéis configurados", String(session.model_execution?.configured_roles || ""));
-    addField(overviewGrid, "Modo de execução", session.execution_mode === "sequential" ? "Sequencial" : "");
+    addField(overviewGrid, "Modo de execução", session.execution_mode === "hybrid_dag" ? "Híbrido (DAG)" : session.execution_mode === "sequential" ? "Sequencial" : "");
     addField(overviewGrid, "Think", session.think_enabled === true ? "Ativado · perfil compartilhado" : "Desativado");
     addField(overviewGrid, "Arquivos de entrada", String(Array.isArray(session.input_attachments) ? session.input_attachments.length : 0));
     addField(overviewGrid, "Concorrência efetiva", session.parallelism?.effective ? String(session.parallelism.effective) : "");

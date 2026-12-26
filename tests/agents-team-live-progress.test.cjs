@@ -30,8 +30,8 @@ for (const id of [
   assert.ok(page.includes('id="' + id + '"'), "Agents v2 must preserve controller target #" + id);
 }
 
-assert.match(page, /agents-workspace-v2\.4\.0/);
-assert.match(page, /agents-runtime\.js\?v=agents-workspace-v2\.4\.0/);
+assert.match(page, /agents-workspace-v2\.4\.1/);
+assert.match(page, /agents-runtime\.js\?v=agents-workspace-v2\.4\.1/);
 for (const mode of ["off", "normal", "deep", "extended"]) {
   assert.ok(page.includes('data-think-mode="' + mode + '"'), "Agents must expose Think mode " + mode);
 }
@@ -75,13 +75,13 @@ assert.match(runtime, /Descarregado · ausência confirmada em \/api\/ps/);
 assert.match(runtime, /state\.availableTeamModels\.includes\(selectedModel\)/);
 assert.match(runtime, /agent_team_cancelled/);
 
-assert.match(agent, /^VERSION = "0\.31\.91"$/m);
+assert.match(agent, /^VERSION = "0\.31\.92"$/m);
 assert.match(agent, /attachment_processor\.prepare_full_context\(/);
 assert.match(agent, /think=think_enabled/);
 assert.match(agent, /create_conversation=new_conversation/);
 assert.match(agent, /TeamExecutionController/);
 assert.match(agent, /team_controller\.run\(/);
-assert.match(manifest.agent_version, /^0\.31\.91$/);
+assert.match(manifest.agent_version, /^0\.31\.92$/);
 assert.match(manifest.manifest_version, /^1\.1\.1$/);
 assert.ok(manifest.agent_python_modules.includes("team_execution_runtime.py"));
 
@@ -94,7 +94,17 @@ assert.match(workspace, /class _TeamOrchestrator/);
 assert.match(workspace, /return _TeamOrchestrator\(self\)\.run\(/);
 assert.match(execution, /class TeamExecutionRuntime/);
 assert.match(execution, /class TeamExecutionController/);
-assert.match(execution, /self\._generation_lock = threading\.Lock\(\)/);
+assert.match(execution, /max_concurrent_generations/);
+assert.match(execution, /_configured_server_parallelism/);
+assert.match(workspace, /ThreadPoolExecutor/);
+assert.match(workspace, /batch = ready_assignments\[:_workers\]/);
+assert.match(workspace, /planner_dependency_target_missing/);
+assert.match(workspace, /specialist_retry/);
+assert.match(workspace, /peer_review_retry/);
+assert.match(workspace, /synthesis_retry_reason/);
+assert.match(execution, /self\._generation_condition = threading\.Condition\(\)/);
+assert.match(execution, /self\._active_generations = 0/);
+assert.match(execution, /while self\._active_generations:/);
 assert.match(execution, /self\._close_lock = threading\.Lock\(\)/);
 assert.match(execution, /think_enabled/);
 assert.match(execution, /attachment_context/);
