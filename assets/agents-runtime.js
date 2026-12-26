@@ -1750,9 +1750,13 @@
       const fallback = Number(metrics.observed_output_tokens_per_second);
       if (Number.isFinite(fallback) && fallback > 0) fallbackRates.push(fallback);
     };
+    const lifecycleSummary = session.resource_lifecycle?.generation_summary;
     const lifecycleInferences = Array.isArray(session.resource_lifecycle?.inferences)
       ? session.resource_lifecycle.inferences : [];
-    if (lifecycleInferences.length) {
+    if (lifecycleSummary && Number(lifecycleSummary.eval_count) > 0
+        && Number(lifecycleSummary.eval_duration_ns) > 0) {
+      addMetrics(lifecycleSummary);
+    } else if (lifecycleInferences.length) {
       for (const inference of lifecycleInferences) addMetrics(inference?.generation_metrics);
     } else {
       addMetrics(session.planner_metrics);
