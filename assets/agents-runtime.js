@@ -169,7 +169,6 @@
   ]);
   const TEAM_MAX_FILE_BYTES = 100 * 1024 * 1024;
   const TEAM_MAX_ATTACHMENTS = 10;
-  const TEAM_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
 
   function renderThinkControl() {
     const button = $("agentTeamThinkToggle");
@@ -424,9 +423,8 @@
 
   async function removeStagedTeamAttachment(index) {
     if (state.busy || !Number.isInteger(index) || index < 0 || index >= state.stagedAttachments.length) return;
-    const [file] = state.stagedAttachments.splice(index, 1);
+    const file = state.stagedAttachments[index];
     const uploaded = state.uploadedStagedAttachments.find(item => item.file === file)?.attachment;
-    state.uploadedStagedAttachments = state.uploadedStagedAttachments.filter(item => item.file !== file);
     if (uploaded && state.currentConversationId) {
       try {
         await request("/v1/chat/attachments/delete", {
@@ -438,7 +436,28 @@
         return;
       }
     }
+    state.stagedAttachments.splice(index, 1);
+    state.uploadedStagedAttachments = state.uploadedStagedAttachments.filter(item => item.file !== file);
     renderTeamAttachmentList();
+  }
+
+  function discardStagedTeamAttachments(previousConversationId) {
+    const attachedIds = getConversationAttachmentIds();
+    const unreferencedIds = state.uploadedStagedAttachments
+      .map(item => item.attachment?.id)
+      .filter(id => id && !attachedIds.has(id));
+    state.stagedAttachments = [];
+    state.uploadedStagedAttachments = [];
+    renderTeamAttachmentList();
+    if (previousConversationId && unreferencedIds.length) {
+      void request("/v1/chat/attachments/delete", {
+        method: "POST",
+        body: JSON.stringify({
+          conversation_id: previousConversationId,
+          attachment_ids: unreferencedIds.slice(0, TEAM_MAX_ATTACHMENTS)
+        })
+      }).catch(() => {});
+    }
   }
 
   function stageTeamFiles(files) {
