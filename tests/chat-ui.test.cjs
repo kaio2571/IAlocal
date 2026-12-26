@@ -126,10 +126,11 @@ assert.ok(app.includes("childList:true,")
   && app.includes("const composerChanged=currentComposer!==previousComposer;"),
   "the Agents workspace observer must detect composer replacement and reposition the resource monitor");
 
-assert.ok(app.includes("let pollTimer=null,requestController=null,resizeObserver=null;") &&
+assert.ok(app.includes("let pollTimer=null,requestController=null,resizeObserver=null,observedComposer=null;") &&
   app.includes("resizeObserver.observe(root);") && app.includes("resizeObserver.observe(progressRail);") &&
+  app.includes("resolveComposer();") &&
   app.includes("if(resizeObserver)resizeObserver.disconnect();"),
-  "the shared ResizeObserver must track the monitor and progress rail and disconnect on unload");
+  "the shared ResizeObserver must track the monitor, live composer and progress rail and disconnect on unload");
 assert.ok(app.includes("if(root.classList.contains(\"is-expanded\"))measureExpandedHeight();\n      syncDockPosition();"), "ResizeObserver must measure the expanded panel before recalculating rail geometry");
 assert.ok(app.includes('root.dataset.placement=sidePlacement?"side":"center";'), "side placement must track the page layout");
 assert.ok(app.includes("const sideProgressRail=sidePlacement?progressRail:null;"),"the lower progress lane must only constrain a desktop side dock");
