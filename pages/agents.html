@@ -52,7 +52,7 @@
 
     <main class="content chat-content agents-runtime-page agents-chat-content">
       <div id="agentTeamConsole" class="chat-workbench agents-chat-workbench" aria-label="Espaço de trabalho da equipe de agentes">
-        <section class="agents-main-column agents-workspace-main">
+        <section class="chat-main-column agents-main-column agents-workspace-main">
           <header class="agents-page-header">
             <div class="agents-title-block">
               <div class="agents-eyebrow"><span class="agents-eyebrow-mark"></span>WORKSPACE DE ORQUESTRAÇÃO LOCAL</div>
@@ -77,9 +77,9 @@
                 <span class="agents-state-glyph" data-lucide="workflow" aria-hidden="true"></span>
                 <div><span class="agents-toolbar-kicker">ESTADO DA EQUIPE</span><strong id="agentTeamAvailability" class="status">Preparando equipe…</strong></div>
               </div>
-              <div class="agents-model-control">
+              <div class="agents-model-control agents-team-model-picker">
                 <label for="agentTeamModelSelect"><span data-lucide="brain-circuit" aria-hidden="true"></span>Cérebro compartilhado</label>
-                <select id="agentTeamModelSelect" aria-describedby="agentTeamModelHint" disabled><option value="auto">Automático · melhor opção compatível</option></select>
+                <select id="agentTeamModelSelect" class="agents-team-model-select" aria-describedby="agentTeamModelHint" disabled><option value="auto">Automático · melhor opção compatível</option></select>
                 <small id="agentTeamModelHint">O mesmo modelo assume os cinco papéis em sequência.</small>
               </div>
               <div class="agents-sequence-chip"><span class="agents-sequence-indicator"></span>5 PAPÉIS <i></i> 1 INFERÊNCIA POR VEZ</div>
@@ -128,7 +128,7 @@
             </form>
           </section>
 
-          <section id="agentTeamHistoryView" class="agents-history-view panel chat-history-view" aria-label="Histórico de conversas da equipe" hidden>
+          <section id="agentTeamHistoryView" class="agents-history-view agents-team-history-view panel chat-history-view" aria-label="Histórico de conversas da equipe" hidden>
             <div class="agents-history-header">
               <div><span class="agents-toolbar-kicker">ARQUIVO LOCAL</span><h2>Histórico de conversas <span id="agentTeamHistoryViewCount" class="chat-history-count">0</span></h2><p>Retome uma produção anterior ou remova somente os registros que não precisa mais.</p></div>
               <div class="agents-history-search"><label for="agentTeamHistorySearch">Buscar conversa</label><input id="agentTeamHistorySearch" type="search" placeholder="Buscar no histórico…" autocomplete="off"></div>
@@ -136,11 +136,11 @@
             <div class="agents-history-actions"><button id="agentTeamHistoryBack" class="agents-quiet-button" type="button"><span data-lucide="arrow-left" aria-hidden="true"></span>Voltar à conversa</button></div>
             <p id="agentTeamHistoryNotice" class="agents-team-history-notice" role="status" aria-live="polite" hidden></p>
             <div id="agentTeamHistory" class="chat-history-list" aria-live="polite"></div>
-            <button id="agentTeamHistoryLoadMore" class="agents-load-more" type="button" hidden>Carregar mais conversas</button>
+            <button id="agentTeamHistoryLoadMore" class="agents-load-more agents-team-history-load-more" type="button" hidden>Carregar mais conversas</button>
           </section>
         </section>
 
-        <aside id="agentTeamProgress" class="agents-monitor-panel chat-runtime-dock agents-team-monitor-dock agents-team-progress" aria-label="Monitor da equipe" hidden>
+        <aside id="agentTeamProgress" class="agents-monitor-panel chat-runtime-dock agents-team-monitor-dock agents-team-progress agents-team-progress-rail" aria-label="Monitor da equipe" hidden>
           <header class="agents-monitor-heading">
             <div><span class="agents-toolbar-kicker">LIVE / TELEMETRIA</span><h2>Monitor da equipe</h2></div>
             <span id="agentTeamProgressSummary" class="agents-monitor-status">Aguardando tarefa</span>
@@ -156,7 +156,7 @@
             <button id="agentTeamDetailsToggle" class="agents-details-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="agentTeamDetailsDialog" hidden><span data-lucide="list-checks" aria-hidden="true"></span><span>Detalhes da geração</span><span data-lucide="arrow-up-right" aria-hidden="true"></span></button>
           </div>
           <footer class="agents-monitor-footer"><span><i></i>Processamento sequencial</span><span>Dados locais</span></footer>
-          <dialog id="agentTeamDetailsDialog" class="agents-details-dialog" aria-labelledby="agentTeamDetailsTitle">
+          <dialog id="agentTeamDetailsDialog" class="agents-details-dialog agents-team-details-dialog" aria-labelledby="agentTeamDetailsTitle">
             <header class="agents-details-header"><div><span class="agents-toolbar-kicker">SESSÃO / RASTREABILIDADE</span><h2 id="agentTeamDetailsTitle">Detalhes da geração</h2><p id="agentTeamDetailsSubtitle">Plano, agentes, relatórios, auditoria e telemetria.</p></div><button id="agentTeamDetailsClose" class="agents-quiet-button" type="button" aria-label="Fechar detalhes da geração">Fechar</button></header>
             <div class="agents-details-scroll">
               <div id="agentTeamDetailsContent" class="agents-team-details-content"></div>
