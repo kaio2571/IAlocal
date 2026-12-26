@@ -407,6 +407,6 @@ assert.ok(artifactValidatorSource.includes("def _html5_external_check("));
 assert.ok(environmentManifest.agent_version === "0.31.92");
 assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.92"'));
 assert.equal(agentVersion, "0.31.92");
-assert.equal(environmentManifest.manifest_version, "1.1.1");
+assert.equal(environmentManifest.manifest_version, "1.1.2");
 
 console.log("Structured file generation frontend contract tests passed.");

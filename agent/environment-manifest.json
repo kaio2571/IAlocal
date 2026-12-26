@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.1.1",
+  "manifest_version": "1.1.2",
   "agent_version": "0.31.92",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
@@ -72,6 +72,9 @@
     "gpu_fan.py",
     "codehub_orchestrator.py",
     "project_rag.py",
+    "rag_chunking.py",
+    "rag_reranker.py",
+    "rag_benchmark.py",
     "project_semantic.py",
     "vector_ann.py",
     "development_agent_pack.py",

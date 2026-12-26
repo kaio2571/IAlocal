@@ -7540,8 +7540,31 @@ class AgentHandler(BaseHTTPRequestHandler):
 
                 if conversation_manager is not None:
                     try:
+                        latest_memory_query = next(
+                            (
+                                str(item.get("content") or "")
+                                for item in reversed(messages)
+                                if isinstance(item, dict) and item.get("role") == "user"
+                            ),
+                            "",
+                        )
+                        include_cross_conversation = (
+                            conversation_manager.should_search_cross_conversation(latest_memory_query)
+                        )
+                        memory_context_window = None
+                        if not is_agent_pack and not is_llama_cpp and not is_rustingstrata:
+                            try:
+                                memory_context_window = ollama_attachment_context_window(str(model or ""))
+                            except Exception as context_error:
+                                logging.getLogger("ialocal.conversation_memory").debug(
+                                    "Adaptive RAG context window unavailable: %s",
+                                    type(context_error).__name__,
+                                )
                         memory_plan = conversation_manager.prepare_context(
-                            conversation_id, messages
+                            conversation_id,
+                            messages,
+                            context_window_tokens=memory_context_window,
+                            include_cross_conversation=include_cross_conversation,
                         )
                         messages = memory_plan["messages"]
                         conversation_memory_snapshot = {
@@ -7553,6 +7576,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                                 "retrieval_performed",
                                 "retrieval_results",
                                 "retrieval_ms",
+                                "context_window_tokens",
+                                "rag_budget",
+                                "cross_conversation_search",
                             )
                         }
                         retrieval_info = memory_plan.get("retrieval") or {}

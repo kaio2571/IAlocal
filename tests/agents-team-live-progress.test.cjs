@@ -82,7 +82,7 @@ assert.match(agent, /create_conversation=new_conversation/);
 assert.match(agent, /TeamExecutionController/);
 assert.match(agent, /team_controller\.run\(/);
 assert.match(manifest.agent_version, /^0\.31\.92$/);
-assert.match(manifest.manifest_version, /^1\.1\.1$/);
+assert.match(manifest.manifest_version, /^1\.1\.2$/);
 assert.ok(manifest.agent_python_modules.includes("team_execution_runtime.py"));
 
 assert.match(workspace, /gpu_partial_offload_available/);
