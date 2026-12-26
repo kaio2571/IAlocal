@@ -1433,6 +1433,8 @@
     addField(overviewGrid, "Escolha do modelo", session.model_execution?.selection_mode === "manual" ? "Manual" : "Automática");
     addField(overviewGrid, "Papéis configurados", String(session.model_execution?.configured_roles || ""));
     addField(overviewGrid, "Modo de execução", session.execution_mode === "sequential" ? "Sequencial" : "");
+    addField(overviewGrid, "Think", session.think_enabled === true ? "Ativado · perfil compartilhado" : "Desativado");
+    addField(overviewGrid, "Arquivos de entrada", String(Array.isArray(session.input_attachments) ? session.input_attachments.length : 0));
     addField(overviewGrid, "Concorrência efetiva", session.parallelism?.effective ? String(session.parallelism.effective) : "");
     addField(overviewGrid, "Início", formatTime(session.created_at));
     addField(overviewGrid, "Conclusão", formatTime(session.finished_at));
