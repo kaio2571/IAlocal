@@ -1839,10 +1839,10 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(result["success"])
             self.assertEqual(session["status"], "partial")
             self.assertEqual(session["finalization_mode"], "fallback_reports")
-            self.assertEqual(session["synthesis_error"], "TimeoutError: coordinator_synthesis_failed")
+            self.assertTrue(session["synthesis_error"].startswith("TimeoutError: coordinator_synthesis_failed"))
             self.assertIn("Engenheiro de Software", participant_names)
             self.assertNotIn("Auditor de Qualidade e Segurança", participant_names)
-            self.assertEqual(len(synthesis_attempts), 1)
+            self.assertEqual(len(synthesis_attempts), 2)
             self.assertEqual(len(engineer_options), 3)
             self.assertEqual(engineer_options[0]["num_predict"], 2048)
             self.assertIn("REINICIE a entrega", engineer_inputs[1])
@@ -1858,7 +1858,9 @@ class AgentWorkspaceTests(unittest.TestCase):
                 1,
             )
             self.assertEqual(coordinator_options[0]["num_predict"], 768)
-            self.assertNotIn("index.html", session["final_output"])
+            self.assertEqual(coordinator_options[1]["num_predict"], 512)
+            self.assertIn("index.html", session["final_output"])
+            self.assertIn("execução funcional no navegador não foi comprovada", session["final_output"])
             self.assertIn("Detalhes da geração", session["final_output"])
             self.assertEqual(len(session["artifacts"]), 1)
             self.assertIn("<!doctype html>", session["artifacts"][0]["content"])
@@ -1866,7 +1868,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["artifacts"][0]["validation"]["status"], "passed")
             self.assertEqual(session["messages"][-1]["stage"], "final_fallback")
             saved = workspace.get_team_session(session["id"])["session"]
-            self.assertNotIn("index.html", saved["final_output"])
+            self.assertIn("index.html", saved["final_output"])
             self.assertIn("Detalhes da geração", saved["final_output"])
             self.assertEqual(saved["artifacts"], session["artifacts"])
             self.assertEqual(saved["finalization_mode"], "fallback_reports")
@@ -2126,6 +2128,73 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["recovered_errors"][0]["error"], "ValueError: invalid_context_budget")
             self.assertIn("Síntese recuperada", session["final_output"])
 
+    def test_coordinator_retries_transient_synthesis_timeout_once(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            profiles = workspace.list_agents()["agents"]
+            by_preset = {item["preset_id"]: item for item in profiles}
+            synthesis_calls = []
+
+            def fake_generate(_model, messages, **kwargs):
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    return {
+                        "content": json.dumps({
+                            "objective": "Revisar configuração.",
+                            "tasks": [
+                                {"agent_id": by_preset["pesquisador-tecnico"]["id"], "task": "Identifique os requisitos."},
+                                {"agent_id": by_preset["analista-hardware"]["id"], "task": "Avalie os recursos."},
+                            ],
+                        }),
+                        "metrics": {},
+                    }
+                if "SÍNTESE FINAL DA EQUIPE" in latest:
+                    synthesis_calls.append(kwargs["options"]["num_predict"])
+                    if len(synthesis_calls) == 1:
+                        raise TimeoutError("temporary_coordinator_timeout")
+                    content = "Síntese recuperada após a falha transitória."
+                elif "REVISÃO CRUZADA DA EQUIPE" in latest:
+                    content = json.dumps({
+                        "verdict": "approve",
+                        "summary": "Revisão concluída.",
+                        "findings": [],
+                        "must_fix": [],
+                    })
+                else:
+                    content = "Relatório especializado concluído."
+                return {
+                    "content": json.dumps({"action": "final", "content": content}, ensure_ascii=False),
+                    "metrics": {},
+                }
+
+            result = workspace.run_team(
+                "Analise a configuração do sistema local.",
+                available_models=[{
+                    "name": "qwen3:4b", "ready": True,
+                    "size_bytes": 2 * 1024**3, "backend": "ollama",
+                }],
+                generate=fake_generate,
+                resource_snapshot={
+                    "cpu": {"logical_threads": 12},
+                    "memory": {"available_bytes": 16 * 1024**3},
+                    "gpus": [],
+                },
+            )
+            session = result["session"]
+            self.assertEqual(synthesis_calls, [768, 512])
+            self.assertEqual(session["status"], "completed")
+            self.assertEqual(session["finalization_mode"], "coordinator_model")
+            self.assertEqual(session["synthesis_retry"], "reduced_output_budget")
+            self.assertEqual(session["synthesis_retry_reason"], "TimeoutError")
+            self.assertEqual(session["errors"], [])
+            self.assertEqual(
+                session["recovered_errors"][0]["error"],
+                "TimeoutError: temporary_coordinator_timeout",
+            )
+            self.assertIn("Síntese recuperada", session["final_output"])
+
     def test_sequential_scheduler_propagates_failed_dependencies_through_the_dag(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
@@ -2206,6 +2275,97 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(by_id[analyst_id]["error_details"]["blocked_by"], [engineer_id])
             self.assertNotIn("agent_team_dependency_cycle", [item.get("error") for item in session["errors"]])
 
+    def test_team_dispatches_independent_dag_nodes_in_parallel_when_server_and_memory_allow(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            by_preset = {
+                item["preset_id"]: item
+                for item in workspace.list_agents()["agents"]
+            }
+            guard = threading.Lock()
+            state = {"active": 0, "max_active": 0}
+
+            def fake_generate(_model, messages, **_kwargs):
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    return {
+                        "content": json.dumps({
+                            "objective": "Executar dois diagnósticos independentes.",
+                            "tasks": [
+                                {
+                                    "agent_id": by_preset["pesquisador-tecnico"]["id"],
+                                    "task": "Analise os requisitos técnicos independentemente.",
+                                    "depends_on": [],
+                                },
+                                {
+                                    "agent_id": by_preset["analista-hardware"]["id"],
+                                    "task": "Analise os limites de recursos independentemente.",
+                                    "depends_on": [],
+                                },
+                            ],
+                        }),
+                        "metrics": {},
+                    }
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in system.splitlines() if line.startswith("IDENTIDADE:")),
+                    "Agente",
+                )
+                if "REVISÃO CRUZADA DA EQUIPE" in latest:
+                    content = json.dumps({
+                        "verdict": "approve",
+                        "summary": "As duas contribuições atendem aos critérios.",
+                        "findings": [],
+                        "must_fix": [],
+                    })
+                elif "SÍNTESE FINAL DA EQUIPE" in latest:
+                    content = "Duas análises independentes foram concluídas."
+                else:
+                    with guard:
+                        state["active"] += 1
+                        state["max_active"] = max(state["max_active"], state["active"])
+                    try:
+                        time.sleep(0.12)
+                        content = "Relatório independente de " + identity + "."
+                    finally:
+                        with guard:
+                            state["active"] -= 1
+                return {
+                    "content": json.dumps({"action": "final", "content": content}, ensure_ascii=False),
+                    "metrics": {},
+                }
+
+            result = workspace.run_team(
+                "Analise o pedido por duas especialidades independentes.",
+                available_models=[{
+                    "name": "qwen3:4b", "ready": True,
+                    "size_bytes": 2 * 1024**3, "backend": "ollama",
+                }],
+                generate=fake_generate,
+                resource_snapshot={
+                    "cpu": {"logical_threads": 16},
+                    "memory": {"available_bytes": 48 * 1024**3},
+                    "gpus": [],
+                },
+                server_parallelism=2,
+            )
+            session = result["session"]
+            self.assertEqual(session["status"], "completed")
+            self.assertEqual(session["parallelism"]["effective"], 2)
+            self.assertEqual(session["model_execution"]["max_parallel_inferences"], 2)
+            self.assertEqual(state["max_active"], 2)
+            first_wave = next(
+                item for item in session["messages"]
+                if item.get("stage") == "execution_wave_started"
+            )
+            self.assertEqual(first_wave["concurrency"], 2)
+            self.assertEqual(len(first_wave["to_agent_ids"]), 2)
+            self.assertEqual(
+                [item["name"] for item in session["participants"]],
+                ["Pesquisador Técnico", "Analista de Hardware e Recursos"],
+            )
+
     def test_team_uses_one_shared_model_and_never_runs_roles_in_parallel(self):
         high_resources = {
             "cpu": {"logical_threads": 16},
@@ -2217,11 +2377,56 @@ class AgentWorkspaceTests(unittest.TestCase):
         self.assertEqual(details["effective"], 1)
         self.assertEqual(details["automatic_limit"], 1)
         self.assertFalse(details["backend_parallelism_confirmed"])
-        self.assertEqual(details["reason"], "single_shared_model_sequential_execution")
+        self.assertEqual(details["reason"], "ollama_server_parallelism_is_one")
 
         workers, details = agents_runtime.AgentWorkspace._team_parallelism(high_resources, 4, 4)
         self.assertEqual(workers, 1)
         self.assertEqual(details["requested"], 4)
+
+        cpu_only = {
+            "cpu": {"logical_threads": 16},
+            "memory": {"available_bytes": 48 * 1024**3},
+            "gpus": [],
+        }
+        admission = {
+            "estimated_host_weight_bytes": 2 * 1024**3,
+            "estimated_kv_bytes": 1 * 1024**3,
+            "runtime_headroom_bytes": 512 * 1024**2,
+            "gpu_fit": False,
+        }
+        workers, details = agents_runtime.AgentWorkspace._team_parallelism(
+            cpu_only, "auto", 3,
+            server_parallelism=2,
+            model_admission=admission,
+        )
+        self.assertEqual(workers, 2)
+        self.assertEqual(details["reason"], "ollama_parallel_slots_and_memory_budget_confirmed")
+        self.assertTrue(details["server_parallelism_confirmed"])
+
+        low_memory = {
+            "cpu": {"logical_threads": 16},
+            "memory": {"available_bytes": 6 * 1024**3},
+            "gpus": [],
+        }
+        workers, details = agents_runtime.AgentWorkspace._team_parallelism(
+            low_memory, "auto", 3,
+            server_parallelism=2,
+            model_admission=admission,
+        )
+        self.assertEqual(workers, 1)
+        self.assertEqual(details["safe_memory_limit"], 1)
+
+        partial_gpu = {
+            **cpu_only,
+            "gpus": [{"name": "GPU", "vram_free_bytes": 4 * 1024**3}],
+        }
+        workers, details = agents_runtime.AgentWorkspace._team_parallelism(
+            partial_gpu, "auto", 3,
+            server_parallelism=2,
+            model_admission={**admission, "gpu_fit": False},
+        )
+        self.assertEqual(workers, 1)
+        self.assertEqual(details["reason"], "gpu_partial_offload_requires_serial_inference")
 
     def test_team_parallelism_rejects_invalid_input(self):
         with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
