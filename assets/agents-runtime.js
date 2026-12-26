@@ -1750,14 +1750,20 @@
       const fallback = Number(metrics.observed_output_tokens_per_second);
       if (Number.isFinite(fallback) && fallback > 0) fallbackRates.push(fallback);
     };
-    addMetrics(session.planner_metrics);
-    addMetrics(session.coordinator_metrics);
-    for (const participant of Array.isArray(session.participants) ? session.participants : []) {
-      addMetrics(participant.metrics);
-    }
-    for (const review of Array.isArray(session.reviews) ? session.reviews : []) {
-      addMetrics(review.metrics);
-      addMetrics(review.revision_metrics);
+    const lifecycleInferences = Array.isArray(session.resource_lifecycle?.inferences)
+      ? session.resource_lifecycle.inferences : [];
+    if (lifecycleInferences.length) {
+      for (const inference of lifecycleInferences) addMetrics(inference?.generation_metrics);
+    } else {
+      addMetrics(session.planner_metrics);
+      addMetrics(session.coordinator_metrics);
+      for (const participant of Array.isArray(session.participants) ? session.participants : []) {
+        addMetrics(participant.metrics);
+      }
+      for (const review of Array.isArray(session.reviews) ? session.reviews : []) {
+        addMetrics(review.metrics);
+        addMetrics(review.revision_metrics);
+      }
     }
     const measured = generationNanoseconds > 0
       ? outputTokens / (generationNanoseconds / 1_000_000_000)
