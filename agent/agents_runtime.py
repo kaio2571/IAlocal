@@ -5235,20 +5235,41 @@ class _TeamOrchestrator:
                             audit_text if audit_attempt else "",
                             current_contract,
                         )
-                        audit_result = self.run_agent(
-                            audit_profile["id"], audit_input,
-                            available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
-                            model_override=selected_shared_model,
-                            model_override_execution_mode=selected_shared_execution_mode,
-                            context_tokens_override=8192,
-                            output_tokens_override=1024,
-                            include_memory_context=False,
-                            system_context=current_contract,
-                            context_window_resolver=context_window_resolver,
-                            max_tool_calls_override=MAX_TEAM_AUDIT_TOOL_CALLS,
-                            model_admission_snapshot=current_resource_snapshot(),
-                            cancel_event=cancel_event,
-                        )
+                        try:
+                            audit_result = self.run_agent(
+                                audit_profile["id"], audit_input,
+                                available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
+                                model_override=selected_shared_model,
+                                model_override_execution_mode=selected_shared_execution_mode,
+                                context_tokens_override=8192,
+                                output_tokens_override=1024,
+                                include_memory_context=False,
+                                system_context=current_contract,
+                                context_window_resolver=context_window_resolver,
+                                max_tool_calls_override=MAX_TEAM_AUDIT_TOOL_CALLS,
+                                model_admission_snapshot=current_resource_snapshot(),
+                                cancel_event=cancel_event,
+                            )
+                        except Exception as audit_attempt_error:
+                            if (
+                                audit_attempt == 0
+                                and self._is_retryable_team_inference_error(audit_attempt_error)
+                            ):
+                                session["messages"].append({
+                                    "stage": "peer_review_retry",
+                                    "from_agent_id": audit_profile["id"],
+                                    "from_agent": audit_profile["name"],
+                                    "to_agent_ids": [coordinator["id"]],
+                                    "content": (
+                                        "A revisão sofreu uma falha transitória. O Auditor terá uma única "
+                                        "tentativa adicional com o mesmo pacote de evidências."
+                                    ),
+                                    "retry_attempt": 1,
+                                    "created_at": _now(),
+                                })
+                                persist_progress()
+                                continue
+                            raise
                         ensure_not_cancelled()
                         audit_run = audit_result["run"]
                         record_agent_run(audit_profile["id"], audit_run)
