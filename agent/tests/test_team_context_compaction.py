@@ -100,6 +100,48 @@ class TeamRoutingAndContextTests(unittest.TestCase):
         self.assertIn("excerpt_only", packet)
         self.assertNotIn("RESULTADO_VERIFICAVEL " + ("detalhe técnico " * 500), packet)
 
+    def test_audit_retry_packet_compaction_reduces_actual_evidence_payload(self):
+        arguments = {
+            "user_message": "Requisito de validação. " * 90,
+            "plan": {
+                "objective": "Auditar execução e evidências. " * 20,
+                "assignments": [{
+                    "agent_id": "a" * 32,
+                    "task": "Verifique requisitos e riscos. " * 20,
+                    "deliverable": "Relatório fundamentado. " * 20,
+                    "depends_on": [],
+                    "acceptance_criteria": ["Validar entrada. " * 10, "Validar saída. " * 10],
+                }],
+            },
+            "reports": [{
+                "agent_id": "b" * 32,
+                "run_id": "c" * 32,
+                "agent": "Pesquisador Técnico",
+                "role": "Pesquisa",
+                "status": "completed",
+                "report": "Evidência e resultado. " * 80,
+            }],
+            "failed_reports": [],
+            "artifacts": [{
+                "artifact_id": "d" * 32,
+                "source_agent_id": "b" * 32,
+                "filename": "index.html",
+                "size_bytes": 8192,
+                "sha256": "e" * 64,
+                "validation": {"status": "passed"},
+                "content": "<html>" + ("conteudo " * 100) + "</html>",
+            }],
+            "review_round": 1,
+            "artifact_scan": None,
+            "maximum_chars": 18_000,
+        }
+        standard = agents_runtime.AgentWorkspace._build_team_audit_input(**arguments)
+        compact = agents_runtime.AgentWorkspace._build_team_audit_input(**arguments, compact=True)
+        self.assertLess(len(compact), len(standard))
+        self.assertIn("b" * 32, compact)
+        self.assertIn("index.html", compact)
+        self.assertIn("REVISÃO CRUZADA DA EQUIPE", compact)
+
     def test_synthesis_builder_rejects_impossible_budget_instead_of_silently_dropping_provenance(self):
         with self.assertRaises(ValueError) as caught:
             agents_runtime.AgentWorkspace._build_team_synthesis_input(
