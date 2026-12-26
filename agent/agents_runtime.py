@@ -5655,8 +5655,8 @@ class _TeamOrchestrator:
                         int(audit_profile.get("context_tokens", 8192)),
                     )
                     audit_output = min(
-                        1024 if audit_has_artifacts else 512,
-                        max(512, int(audit_profile.get("output_tokens", 1024))),
+                        768 if audit_has_artifacts else 384,
+                        max(384, int(audit_profile.get("output_tokens", 1024))),
                         maximum_context // 2,
                     )
                     audit_tools = list(audit_profile.get("tools", [])) if audit_has_artifacts else []
