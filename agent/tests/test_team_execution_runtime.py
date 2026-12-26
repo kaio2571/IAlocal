@@ -115,6 +115,9 @@ class TeamExecutionRuntimeTests(unittest.TestCase):
         self.assertFalse(report["resident_after_unload"])
         self.assertEqual(state["unload_calls"], [model])
         self.assertEqual(report["inference_count"], 1)
+        self.assertEqual(report["generation_summary"]["eval_count"], 4)
+        self.assertEqual(report["generation_summary"]["eval_duration_ns"], 2_000_000_000)
+        self.assertEqual(report["generation_summary"]["observed_output_tokens_per_second"], 2.0)
         self.assertIn("memory_before_unload", report)
         self.assertIn("memory_after_unload", report)
 
