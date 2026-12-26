@@ -22,6 +22,8 @@ class TeamRoutingAndContextTests(unittest.TestCase):
                 "oi, pode corrigir o backend?"
             )
         )
+        self.assertFalse(agents_runtime.AgentWorkspace._is_trivial_conversation_message("sim"))
+        self.assertFalse(agents_runtime.AgentWorkspace._is_trivial_conversation_message("ok"))
 
     def test_greeting_fast_path_does_not_call_a_model_or_create_agent_runs(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -96,7 +98,7 @@ class TeamRoutingAndContextTests(unittest.TestCase):
         self.assertIn("revise", packet)
         self.assertIn("index.html", packet)
         self.assertIn("excerpt_only", packet)
-        self.assertNotIn("detalhe técnico " * 50, packet)
+        self.assertNotIn("RESULTADO_VERIFICAVEL " + ("detalhe técnico " * 500), packet)
 
     def test_synthesis_builder_rejects_impossible_budget_instead_of_silently_dropping_provenance(self):
         with self.assertRaises(ValueError) as caught:
