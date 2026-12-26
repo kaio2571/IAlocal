@@ -1863,15 +1863,18 @@ class AgentWorkspace:
         """Retry a bounded set of transient inference failures, not validation or cancellation."""
         if isinstance(exc, (TimeoutError, ConnectionError)):
             return True
-        status = getattr(exc, "status", None)
-        if type(status) is int and status in {502, 503, 504}:
-            return True
         code = str(getattr(exc, "code", "") or "")
         if code in {
             "agent_model_empty_response", "agent_model_invalid_action_json",
             "agent_model_invalid_action", "ollama_connection_failed",
             "ollama_request_timeout", "ollama_server_overloaded", "generation_timeout",
         }:
+            return True
+        # Domain-coded errors (e.g. generation_loop_detected or context-budget
+        # validation) must not become retryable merely because their API status
+        # happens to be 502/503/504.
+        status = getattr(exc, "status", None)
+        if not code and type(status) is int and status in {502, 503, 504}:
             return True
         current: BaseException | None = exc
         for _ in range(3):
@@ -5750,7 +5753,11 @@ class _TeamOrchestrator:
                     "error": synthesis_error,
                 }
                 session["errors"].append(synthesis_error_record)
-                if self._is_retryable_team_inference_error(exc):
+                synthesis_budget_error = (
+                    isinstance(exc, ValueError)
+                    and str(exc).strip() in {"invalid_context_budget", "synthetic_context_budget_retry"}
+                )
+                if self._is_retryable_team_inference_error(exc) or synthesis_budget_error:
                     try:
                         final_result = self.run_agent(
                             coordinator["id"], final_input,
