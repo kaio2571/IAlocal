@@ -404,9 +404,9 @@ assert.ok(environmentManifest.agent_python_modules.includes("artifact_runtime_ve
 assert.ok(environmentManifest.agent_support_files.includes("install-artifact-browser-runtime.sh"));
 assert.ok(browserInstallerSource.includes("playwright==1.66.1"));
 assert.ok(artifactValidatorSource.includes("def _html5_external_check("));
-assert.ok(environmentManifest.agent_version === "0.31.88");
-assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.88"'));
-assert.equal(agentVersion, "0.31.88");
-assert.equal(environmentManifest.manifest_version, "1.0.99");
+assert.ok(environmentManifest.agent_version === "0.31.89");
+assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.89"'));
+assert.equal(agentVersion, "0.31.89");
+assert.equal(environmentManifest.manifest_version, "1.1.0");
 
 console.log("Structured file generation frontend contract tests passed.");

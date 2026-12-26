@@ -104,6 +104,73 @@ class TeamExecutionRuntimeTests(unittest.TestCase):
         ):
             runtime.generate("llama3.2:3b", [], options={})
 
+    def test_controller_persists_resource_report_after_cancelled_or_failed_run(self):
+        model = "qwen3:4b"
+        state = {"models": [{"name": model, "size": 9, "size_vram": 5}], "reports": []}
+
+        class Workspace:
+            def run_team(self, message, **kwargs):
+                raise RuntimeError("simulated_team_cancelled")
+
+            def list_team_sessions(self, limit=50):
+                return {"sessions": [{
+                    "id": "a" * 32,
+                    "conversation_id": "b" * 32,
+                    "message": "cancel this run",
+                    "created_at": "2099-01-01T00:00:00+00:00",
+                }]}
+
+            def record_team_resource_lifecycle(self, session_id, report):
+                state["reports"].append((session_id, report))
+                return {"session": {"id": session_id}}
+
+        controller = team_execution_runtime.TeamExecutionController(
+            generate=lambda *_args, **_kwargs: {"content": "unused", "metrics": {}},
+            gpu_snapshot_reader=lambda: {"detected": True},
+            gpu_options_reader=lambda _snapshot: {"num_gpu": -1},
+            ps_reader=lambda: {"models": list(state["models"])},
+            placement_reader=lambda payload, selected: {"available": False, "reason": "model_not_resident"},
+            memory_snapshot_reader=lambda: {"system_ram": {"available_bytes": 6 * 1024**3}},
+            unload_model=lambda selected: state["models"].clear(),
+        )
+        with self.assertRaisesRegex(RuntimeError, "simulated_team_cancelled"):
+            controller.run(
+                workspace=Workspace(),
+                message="cancel this run",
+                available_models=[{"name": model, "ready": True, "size_bytes": 2}],
+            )
+        self.assertEqual(len(state["reports"]), 1)
+        self.assertEqual(state["reports"][0][0], "a" * 32)
+        self.assertEqual(state["reports"][0][1]["status"], "unloaded_verified")
+
+    def test_memory_reader_reports_cgroup_memory_without_mixing_metrics(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            proc = root / "proc"
+            (proc / "123").mkdir(parents=True)
+            (proc / "123" / "status").write_text("VmRSS:\t1024 kB\n", encoding="ascii")
+            (proc / "123" / "cgroup").write_text("0::/system.slice/ollama.service\n", encoding="ascii")
+            cgroup = root / "cgroup" / "system.slice" / "ollama.service"
+            cgroup.mkdir(parents=True)
+            (cgroup / "memory.current").write_text(str(900 * 1024**2), encoding="ascii")
+            (cgroup / "memory.peak").write_text(str(1100 * 1024**2), encoding="ascii")
+            (cgroup / "memory.stat").write_text("anon 600\nfile 200\nkernel 100\n", encoding="ascii")
+            meminfo = root / "meminfo"
+            meminfo.write_text("MemTotal: 16000000 kB\nMemAvailable: 8000000 kB\n", encoding="ascii")
+            result = team_execution_runtime.read_system_memory_snapshot(
+                server_environment_reader=lambda: {"pid": 123},
+                ps_reader=lambda: {"models": [{
+                    "name": "qwen3:4b", "size": 9 * 1024**3, "size_vram": 5 * 1024**3,
+                }]},
+                proc_root=proc,
+                meminfo_path=meminfo,
+                cgroup_root=root / "cgroup",
+            )
+        self.assertEqual(result["ollama_server_cgroup"]["current_bytes"], 900 * 1024**2)
+        self.assertEqual(result["ollama_server_process"]["rss_bytes"], 1024 * 1024)
+        self.assertEqual(result["ollama_models"]["host_resident_model_bytes"], 4 * 1024**3)
+        self.assertTrue(result["memory_semantics"]["measurements_are_not_additive"])
+
     def test_close_is_idempotent(self):
         runtime, _state = self._runtime(
             initial_models=[{"name": "qwen3:4b", "size": 9, "size_vram": 5}],

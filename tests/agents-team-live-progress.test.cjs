@@ -38,7 +38,7 @@ assert.ok(workspace.includes("recovered_after_restart"));
 assert.ok(workspace.includes('"conversation_id": item.get("conversation_id")'));
 assert.ok(runtime.includes("state.activeConversationId = String(session.conversation_id)"));
 assert.ok(runtime.includes('item.disabled = state.busy && item.dataset.deleteTeamConversationId === state.activeConversationId'));
-assert.ok(page.includes("team-chat-workspace-0.18.0"));
+assert.ok(page.includes("agents-workspace-v2.0.0"));
 assert.ok(page.includes("agents-responsive-1.18.4"));
 assert.ok(page.includes('id="agentTeamModelSelect"'));
 assert.ok(page.includes('id="agentTeamModelHint"'));
@@ -100,12 +100,12 @@ assert.ok(workspace.includes("agent_team_cancelled"));
 
 
 assert.ok(page.includes('class="chat-workbench agents-chat-workbench"'), "Agents must use the shared Chat workbench without reserving an idle monitor column");
-assert.ok(page.includes('class="chat-main-column agents-main-column"'), "the Agent conversation must live in the Chat main column");
-assert.ok(page.includes('class="chat-runtime-dock agents-team-monitor-dock agents-team-progress agents-team-progress-rail" aria-label="Monitor da equipe" hidden'), "the team monitor must start hidden until a real session exists");
+assert.ok(page.includes('class="chat-main-column agents-main-column agents-workspace-main"'), "the rebuilt Agent conversation must live in the Chat main column");
+assert.ok(page.includes('class="agents-monitor-panel chat-runtime-dock agents-team-monitor-dock agents-team-progress agents-team-progress-rail" aria-label="Monitor da equipe" hidden'), "the rebuilt team monitor must start hidden and remain discoverable by resource placement");
 assert.ok(page.includes('id="agentTeamProgressEmpty"'), "the dock must retain its accessible fallback placeholder");
 assert.match(styles, /grid-template-areas\s*:\s*"conversation monitor"/, "desktop Agents must mirror the two-track Chat workbench when monitoring a session");
 assert.match(styles, /grid-template-areas\s*:\s*"conversation"\s*"monitor";/, "compact layouts must stack the team monitor below the chat");
-assert.match(styles, /grid-template-columns\s*:\s*minmax\(0,1fr\)\s+minmax\(300px,min\(540px,42%\)\)/, "desktop Agents must use the canonical two-column contract");
+assert.match(styles, /grid-template-columns:\s*minmax\(0,1fr\)\s+minmax\(300px,min\(360px,32%\)\)/, "desktop Agents must keep a readable conversation and bounded monitor column");
 assert.ok(styles.includes(".agents-team-monitor-dock"), "the team monitor must be styled as a Chat right dock");
 assert.match(styles, /height\s*:\s*min\(50dvh,\s*540px\)/, "the desktop progress monitor must reserve the upper half for the floating resource dock");
 assert.match(styles, /min-height\s*:\s*min\(420px,\s*calc\(100dvh\s*-\s*180px\)\)/, "the desktop progress monitor must remain usable in short viewports");
@@ -127,7 +127,7 @@ assert.ok(resourceRuntime.includes('workbench.querySelector(".agents-team-progre
 assert.match(styles, /body\[data-page="agents"\]\s+\.agents-chat-content\s*\{[^}]*max-width\s*:\s*1080px/, "idle desktop chat must stay centered and bounded at the shared Chat width");
 assert.match(styles, /body\[data-page="agents"\]\s+\.agents-chat-content:has\(\.agents-team-monitor-dock:not\(\[hidden\]\)\)\s*\{[^}]*max-width\s*:\s*1320px/, "active Agents workspace must expand to the shared Chat runtime width");
 assert.ok(runtime.includes("state.currentMessage.startsWith(messagePreview)"), "the monitor must match the truncated session preview for long prompts");
-assert.match(styles, /width\s*:\s*calc\(100%\s*-\s*48px\)/, "Agents must share the Chat content width contract");
+assert.match(styles, /width:\s*min\(1560px,\s*calc\(100%\s*-\s*52px\)\)/, "Agents must share the Chat content width contract");
 assert.ok(runtime.includes("function setTeamMonitorVisible(visible)"), "team monitor visibility must be controlled by session state");
 assert.ok(runtime.includes("setTeamMonitorVisible(hasSessionDetails);"), "a real team session must activate the monitor");
 assert.ok(runtime.includes("teamSessionIsActive(latest.last_status)"), "finished history must not open its monitor until the user selects that conversation");
