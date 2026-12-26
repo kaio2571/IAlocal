@@ -89,7 +89,7 @@ import openai_compat
 import mcp_server
 import artifact_integrity
 
-VERSION = "0.31.87"
+VERSION = "0.31.88"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -1975,6 +1975,7 @@ def ollama_chat_models() -> dict[str, Any]:
                 "name": name,
                 "size_bytes": int(item.get("size_bytes") or 0),
                 "family": str(item.get("family") or ""),
+                "backend": "ollama",
                 "ready": online and name in runtime_names,
             }
     for item in api_models:
@@ -1984,6 +1985,7 @@ def ollama_chat_models() -> dict[str, Any]:
                 "name": name,
                 "size_bytes": int(item.get("size_bytes") or 0),
                 "family": str(item.get("family") or ""),
+                "backend": "ollama",
                 "ready": online,
             }
     models = _annotate_model_provenance(list(by_name.values()))
@@ -6252,8 +6254,13 @@ class AgentHandler(BaseHTTPRequestHandler):
 
         if route == "/v1/agents/team/run":
             try:
-                if set(payload) not in ({"message"}, {"message", "conversation_id"}):
+                if "message" not in payload or set(payload) - {"message", "conversation_id", "model"}:
                     raise agents_runtime.AgentWorkspaceError("agent_team_request_invalid", 400)
+                requested_model = payload.get("model", "auto")
+                if not isinstance(requested_model, str) or (
+                    requested_model != "auto" and not agents_runtime.MODEL_RE.fullmatch(requested_model)
+                ):
+                    raise agents_runtime.AgentWorkspaceError("invalid_agent_team_model", 400)
                 conversation_id = payload.get("conversation_id")
                 if conversation_id is not None and (
                     not isinstance(conversation_id, str) or not agents_runtime.AGENT_ID_RE.fullmatch(conversation_id)
@@ -6263,6 +6270,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                 workspace = agents_runtime.AgentWorkspace(ai_root)
                 workspace.migrate_to_team_only()
                 model_data = ollama_chat_models()
+                team_models = [
+                    item for item in model_data.get("models", [])
+                    if isinstance(item, dict)
+                    and item.get("backend") == "ollama"
+                    and item.get("ready") is True
+                ]
                 def agent_system_status(args: dict[str, Any]) -> dict[str, Any]:
                     snapshot = collect_hardware_snapshot()
                     hardware = snapshot.get("hardware", {}) if isinstance(snapshot, dict) else {}
@@ -6387,8 +6400,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                         "models": [
                             {"name": item.get("name"), "family": item.get("family", ""),
                              "size_bytes": item.get("size_bytes", 0), "ready": item.get("ready", False)}
-                            for item in model_data.get("models", [])
-                            if isinstance(item, dict) and item.get("backend") != "llama.cpp"
+                            for item in team_models
                         ],
                     },
                     "project_list": agent_project_list,
@@ -6399,13 +6411,14 @@ class AgentHandler(BaseHTTPRequestHandler):
                 hardware = snapshot.get("hardware", {}) if isinstance(snapshot, dict) else {}
                 result = workspace.run_team(
                     payload.get("message"),
-                    available_models=model_data.get("models", []),
+                    available_models=team_models,
                     generate=ollama_chat,
                     tool_handlers=tool_handlers,
                     resource_snapshot=hardware if isinstance(hardware, dict) else {},
                     max_parallel="auto",
                     conversation_id=conversation_id,
                     context_window_resolver=ollama_attachment_context_window,
+                    requested_model=requested_model,
                     resource_snapshot_provider=collect_hardware_snapshot,
                 )
                 self._json(200, result)

@@ -4,12 +4,15 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.87";
+  const MINIMUM_AGENT_VERSION = "0.31.88";
   const $ = id => document.getElementById(id);
+  const TEAM_MODEL_STORAGE_KEY = "ialocal.agents.shared-model.v1";
   const state = {
     busy: false,
     ready: false,
     agentVersion: "",
+    selectedTeamModel: "auto",
+    availableTeamModels: [],
     teamConversations: [],
     historyCursor: null,
     historyHasMore: false,
@@ -65,12 +68,72 @@
     agent_team_migration_backup_too_large: "Os dados legados excedem o limite seguro do backup; nenhuma limpeza foi iniciada.",
     ollama_unavailable: "O Ollama não está respondendo. Inicie o runtime local e tente novamente.",
     agent_ollama_model_unavailable: "Nenhum modelo Ollama pronto foi encontrado. Instale ou inicie um modelo local.",
-    agent_model_not_available: "O modelo local escolhido internamente não está disponível.",
+    agent_model_not_available: "O modelo escolhido não está disponível no Ollama. Atualize a lista de modelos e escolha outro.",
+    agent_selected_model_exceeds_safe_memory_budget: "O modelo escolhido não cabe no orçamento seguro de RAM/VRAM para o contexto da equipe. Escolha um modelo menor ou libere recursos.",
+    invalid_agent_team_model: "A seleção de modelo é inválida. Escolha um modelo instalado ou use a seleção automática.",
     agent_auto_model_exceeds_safe_size_limit: "Nenhum modelo pronto cabe no limite da seleção automática. Escolha um modelo menor ou configure um modelo explicitamente.",
     agent_generation_timeout: "A geração local excedeu o tempo limite.",
     agent_generation_failed: "O executor local não conseguiu concluir a tarefa.",
     chat_context_budget_exceeded: "A solicitação excede a capacidade de contexto disponível. Reduza o conteúdo ou prepare um modelo com mais contexto."
   };
+
+  function storedTeamModel() {
+    try {
+      return window.localStorage.getItem(TEAM_MODEL_STORAGE_KEY) || "auto";
+    } catch {
+      return "auto";
+    }
+  }
+
+  function persistTeamModel(model) {
+    try {
+      window.localStorage.setItem(TEAM_MODEL_STORAGE_KEY, model);
+    } catch {
+      // The selector remains functional when browser storage is unavailable.
+    }
+  }
+
+  function updateTeamModelHint() {
+    const hint = $("agentTeamModelHint");
+    if (!hint) return;
+    hint.textContent = state.selectedTeamModel === "auto"
+      ? "Seleção automática por capacidade · um modelo para os cinco papéis."
+      : "Modelo fixado para os cinco papéis nesta execução.";
+  }
+
+  function populateTeamModelSelector(models) {
+    const select = $("agentTeamModelSelect");
+    if (!select) return;
+    const available = (Array.isArray(models) ? models : [])
+      .filter(item => item && item.ready === true && item.backend === "ollama"
+        && typeof item.name === "string"
+        && /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/.test(item.name))
+      .sort((left, right) => left.name.localeCompare(right.name));
+    state.availableTeamModels = available.map(item => item.name);
+
+    const automatic = document.createElement("option");
+    automatic.value = "auto";
+    automatic.textContent = "Automático · melhor opção compatível";
+    select.replaceChildren(automatic);
+    for (const item of available) {
+      const option = document.createElement("option");
+      option.value = item.name;
+      const size = Number(item.size_bytes);
+      const sizeLabel = Number.isFinite(size) && size > 0
+        ? " · " + (size / (1024 ** 3)).toFixed(1) + " GiB"
+        : "";
+      option.textContent = item.name + sizeLabel;
+      select.append(option);
+    }
+
+    const stored = storedTeamModel();
+    const validStored = stored === "auto" || state.availableTeamModels.includes(stored);
+    state.selectedTeamModel = validStored ? stored : "auto";
+    select.value = state.selectedTeamModel;
+    if (!validStored) persistTeamModel("auto");
+    updateTeamModelHint();
+    select.disabled = !state.ready || !available.length;
+  }
 
   function setNotice(message, kind = "") {
     const notice = $("agentsNotice");
@@ -103,6 +166,8 @@
     }
     const prompt = $("agentTeamTask");
     if (prompt) prompt.disabled = state.busy || !state.ready;
+    const modelSelect = $("agentTeamModelSelect");
+    if (modelSelect) modelSelect.disabled = state.busy || !state.ready || !state.availableTeamModels.length;
     const historyToggle = $("agentTeamHistoryToggle");
     if (historyToggle) historyToggle.disabled = false;
     const newConversation = $("agentTeamNewConversation");
@@ -1008,6 +1073,7 @@
     addField(overviewGrid, "Estado", statusLabel(session.status));
     addField(overviewGrid, "Origem do planejamento", String(session.plan_source || "Não informada"));
     addField(overviewGrid, "Modelo compartilhado", String(session.shared_model || session.model_execution?.shared_model || session.coordinator_model || ""));
+    addField(overviewGrid, "Escolha do modelo", session.model_execution?.selection_mode === "manual" ? "Manual" : "Automática");
     addField(overviewGrid, "Papéis configurados", String(session.model_execution?.configured_roles || ""));
     addField(overviewGrid, "Modo de execução", session.execution_mode === "sequential" ? "Sequencial" : "");
     addField(overviewGrid, "Concorrência efetiva", session.parallelism?.effective ? String(session.parallelism.effective) : "");
@@ -1682,6 +1748,13 @@
     const prompt = $("agentTeamTask");
     const message = prompt.value.trim();
     if (!message) return;
+    const modelSelect = $("agentTeamModelSelect");
+    const selectedModel = String(modelSelect?.value || state.selectedTeamModel || "auto");
+    if (selectedModel !== "auto" && !state.availableTeamModels.includes(selectedModel)) {
+      setNotice("O modelo selecionado deixou de estar disponível. Atualize a página e escolha outro.", "warn");
+      return;
+    }
+    state.selectedTeamModel = selectedModel;
     const status = $("agentTeamStatus");
     const output = $("agentTeamOutput");
     const result = $("agentTeamResult");
@@ -1716,7 +1789,8 @@
     const monitor = $("agentTeamMonitor");
     if (monitor) monitor.scrollTop = monitor.scrollHeight;
     try {
-      const requestBody = conversationId ? { message, conversation_id: conversationId } : { message };
+      const requestBody = { message, model: selectedModel };
+      if (conversationId) requestBody.conversation_id = conversationId;
       const data = await request("/v1/agents/team/run", {
         method: "POST",
         body: JSON.stringify(requestBody)
@@ -1812,6 +1886,19 @@
     const form = $("agentTeamRunForm");
     if (!form) return;
     form.addEventListener("submit", runTeam);
+    const modelSelect = $("agentTeamModelSelect");
+    if (modelSelect) {
+      modelSelect.addEventListener("change", () => {
+        const selected = String(modelSelect.value || "auto");
+        if (selected !== "auto" && !state.availableTeamModels.includes(selected)) {
+          modelSelect.value = state.selectedTeamModel;
+          return;
+        }
+        state.selectedTeamModel = selected;
+        persistTeamModel(selected);
+        updateTeamModelHint();
+      });
+    }
     const prompt = $("agentTeamTask");
     if (prompt) {
       const resizePrompt = () => {
@@ -1886,15 +1973,20 @@
       });
       const models = await request("/v1/chat/models");
       const readyModels = Array.isArray(models.models)
-        ? models.models.filter(item => item && item.ready === true && item.backend !== "llama.cpp")
+        ? models.models.filter(item => item && item.ready === true && item.backend === "ollama")
         : [];
+      populateTeamModelSelector(readyModels);
       if (!models.online || !readyModels.length) {
         $("agentTeamAvailability").textContent = "Equipe preparada. Inicie ou instale um modelo no Ollama para conversar.";
         $("agentTeamStatus").textContent = "Aguardando um modelo local pronto.";
         setNotice("Papéis internos prontos. Nenhum modelo Ollama está pronto para inferência.", "warn");
       } else {
         state.ready = true;
-        $("agentTeamAvailability").textContent = "Equipe pronta · concorrência adaptativa conforme CPU, RAM e VRAM.";
+        const modelSelect = $("agentTeamModelSelect");
+        if (modelSelect) {
+          modelSelect.disabled = state.busy || !state.availableTeamModels.length;
+        }
+        $("agentTeamAvailability").textContent = "Equipe pronta · um modelo compartilhado, cinco papéis em sequência.";
         $("agentTeamStatus").textContent = "A equipe está pronta para receber sua solicitação.";
         const removed = Number(bootstrap.removed_legacy_count) || 0;
         const cleanup = removed ? " " + removed + " perfil(is) legado(s) removido(s)." : "";

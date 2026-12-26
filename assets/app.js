@@ -10592,12 +10592,19 @@ function setupFloatingResourceMonitor(){
     );
     // A collapsed pill moves only when its natural bottom position intersects
     // the composer. An expanded dock reserves the lane before growing.
-    const sideDockOverlapsComposer=Boolean(
-      sideDockSharesComposerLane&&composerInView&&(
-        expandedDock||dockRect.top<rect.bottom&&dockRect.bottom>rect.top
-      )
+    const dockOverlapsComposer=Boolean(
+      rect&&dockRect.left<rect.right&&dockRect.right>rect.left
+      &&dockRect.top<rect.bottom&&dockRect.bottom>rect.top
     );
-    const shouldAvoid=composerInView&&(!sidePlacement||sideDockOverlapsComposer);
+    const expandedSideDockNeedsLane=Boolean(
+      sideDockSharesComposerLane&&composerInView&&expandedDock
+    );
+    // Collision detection is based on the actual rectangles. The previous
+    // composerInView upper/lower cutoff missed a composer partially visible
+    // in the final 60px of the viewport, allowing the dock to overlap it.
+    const shouldAvoid=page==="agents"
+      ?dockOverlapsComposer||expandedSideDockNeedsLane
+      :composerInView&&!sidePlacement;
     if(shouldAvoid)bottom=Math.max(18,window.innerHeight-rect.top+composerClearance);
     applyDockBottom();
 

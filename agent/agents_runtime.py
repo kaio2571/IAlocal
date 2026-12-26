@@ -1997,15 +1997,22 @@ class AgentWorkspace:
         resource_snapshot: Any = None,
         cancel_event: threading.Event | None = None,
         admission_context_tokens: int | None = None,
+        requested_model: str = "auto",
     ) -> tuple[dict[str, Any], str, dict[str, Any]]:
+        if not isinstance(requested_model, str) or (
+            requested_model != "auto" and not MODEL_RE.fullmatch(requested_model)
+        ):
+            raise AgentWorkspaceError("invalid_agent_team_model", 400)
         ready = [
             item for item in available_models
-            if isinstance(item, dict) and item.get("ready") is True and item.get("backend") != "llama.cpp"
+            if isinstance(item, dict) and item.get("ready") is True and item.get("backend") in (None, "ollama")
             and isinstance(item.get("name"), str) and MODEL_RE.fullmatch(item["name"])
         ]
         if not ready:
             raise AgentWorkspaceError("agent_ollama_model_unavailable", 503)
-        configured_model = coordinator.get("model", "auto")
+        # The UI selection is authoritative: "auto" must never inherit a stale
+        # coordinator-profile preference that is invisible to the user.
+        configured_model = requested_model
         admission_tokens = admission_context_tokens or int(coordinator.get("context_tokens", 4096))
         if type(admission_tokens) is not int or not 2048 <= admission_tokens <= 16384:
             raise AgentWorkspaceError("invalid_agent_context_tokens", 400)
@@ -2021,13 +2028,22 @@ class AgentWorkspace:
             configured = next((item for item in ready if item["name"] == configured_model), None)
             if configured is None:
                 raise AgentWorkspaceError("agent_model_not_available", 409)
-            model_admission = self._select_auto_model(
-                [configured],
-                resource_snapshot=resource_snapshot,
-                context_window_resolver=context_window_resolver,
-                context_tokens=admission_tokens,
-                return_details=True,
-            )
+            try:
+                model_admission = self._select_auto_model(
+                    [configured],
+                    resource_snapshot=resource_snapshot,
+                    context_window_resolver=context_window_resolver,
+                    context_tokens=admission_tokens,
+                    return_details=True,
+                )
+            except AgentWorkspaceError as exc:
+                if exc.code != "agent_auto_model_exceeds_safe_memory_budget":
+                    raise
+                raise AgentWorkspaceError(
+                    "agent_selected_model_exceeds_safe_memory_budget",
+                    409,
+                    diagnostics={**exc.diagnostics, "requested_model": configured_model},
+                ) from exc
         model = str(model_admission.get("name") or "")
         if not MODEL_RE.fullmatch(model):
             raise AgentWorkspaceError("agent_model_not_available", 409)
@@ -3001,8 +3017,13 @@ class AgentWorkspace:
         max_parallel: Any = "auto",
         conversation_id: str | None = None,
         context_window_resolver: Callable[[str], int] | None = None,
+        requested_model: str = "auto",
     ) -> dict[str, Any]:
         original_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_team_message")
+        if not isinstance(requested_model, str) or (
+            requested_model != "auto" and not MODEL_RE.fullmatch(requested_model)
+        ):
+            raise AgentWorkspaceError("invalid_agent_team_model", 400)
 
         def current_resource_snapshot() -> dict[str, Any]:
             if callable(resource_snapshot_provider):
@@ -3547,6 +3568,7 @@ class AgentWorkspace:
                 resource_snapshot=current_resource_snapshot(),
                 cancel_event=cancel_event,
                 admission_context_tokens=team_model_context_tokens,
+                requested_model=requested_model,
             )
             ensure_not_cancelled()
             selected_shared_model = (
@@ -3568,6 +3590,8 @@ class AgentWorkspace:
             session["model_execution"] = {
                 "policy": "single_shared_model_sequential_roles_v1",
                 "shared_model": selected_shared_model,
+                "selection_mode": "automatic" if requested_model == "auto" else "manual",
+                "requested_model": requested_model,
                 "model_placement_mode": selected_shared_execution_mode,
                 "configured_roles": len(agents),
                 "role_ids": [str(item.get("preset_id") or "") for item in agents if isinstance(item, dict)],

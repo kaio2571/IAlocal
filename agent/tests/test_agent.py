@@ -2501,7 +2501,10 @@ class HttpSecurityTests(unittest.TestCase):
             "success": True,
             "session": {"id": "c" * 32, "status": "completed", "final_output": "Síntese concluída."},
         }
-        models = {"online": True, "models": [{"name": "qwen3:4b", "ready": True, "backend": "ollama"}]}
+        models = {"online": True, "models": [
+            {"name": "qwen3:4b", "ready": True, "backend": "ollama"},
+            {"name": "strata:30b", "ready": True, "backend": "rustingstrata"},
+        ]}
         hardware = {
             "hardware": {
                 "cpu": {"logical_threads": 12},
@@ -2526,6 +2529,7 @@ class HttpSecurityTests(unittest.TestCase):
         ):
             status, _, body = self.request("POST", "/v1/agents/team/run", headers, {
                 "message": "Analise o estado do projeto.",
+                "model": "qwen3:4b",
             })
         self.assertTrue(agent._post_route_allowed("/v1/agents/team/run"))
         self.assertEqual(status, 200)
@@ -2534,11 +2538,13 @@ class HttpSecurityTests(unittest.TestCase):
         run_team.assert_called_once()
         args = run_team.call_args.kwargs
         self.assertEqual(run_team.call_args.args[0], "Analise o estado do projeto.")
+        self.assertEqual(args["requested_model"], "qwen3:4b")
         self.assertEqual(args["max_parallel"], "auto")
         self.assertEqual(args["resource_snapshot"], hardware["hardware"])
         self.assertTrue(callable(args["resource_snapshot_provider"]))
         self.assertEqual(args["resource_snapshot_provider"](), hardware)
-        self.assertIn("qwen3:4b", [item["name"] for item in args["available_models"]])
+        self.assertEqual([item["name"] for item in args["available_models"]], ["qwen3:4b"])
+        self.assertTrue(all(item.get("backend") == "ollama" for item in args["available_models"]))
 
     def test_team_run_route_rejects_manual_parallelism_and_unrecognized_fields(self):
         headers = {
@@ -2554,6 +2560,21 @@ class HttpSecurityTests(unittest.TestCase):
                 )
                 self.assertEqual(status, 400)
                 self.assertEqual(json.loads(body)["error"], "agent_team_request_invalid")
+        models.assert_not_called()
+
+    def test_team_run_rejects_invalid_model_selector_without_model_inventory(self):
+        headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }
+        with mock.patch.object(agent, "ollama_chat_models") as models:
+            status, _, body = self.request(
+                "POST", "/v1/agents/team/run", headers,
+                {"message": "Teste", "model": "../outside"},
+            )
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["error"], "invalid_agent_team_model")
         models.assert_not_called()
 
     def test_team_bootstrap_is_only_profile_lifecycle_route_and_migrates_workspace(self):
@@ -3274,6 +3295,8 @@ class HttpSecurityTests(unittest.TestCase):
         result = json.loads(response_body)
         self.assertTrue(result["online"])
         self.assertTrue(any(item["ready"] and item["name"] == "qwen3.5:9b" for item in result["models"]))
+        ollama_model = next(item for item in result["models"] if item["name"] == "qwen3.5:9b")
+        self.assertEqual(ollama_model["backend"], "ollama")
         self.assertTrue(any(item["ready"] and item.get("backend") == "rustingstrata" for item in result["models"]))
         self.assertTrue(result["rustingstrata_online"])
         self.assertTrue(result["capabilities"]["chat_stream"])

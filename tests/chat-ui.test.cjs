@@ -96,9 +96,13 @@ assert.ok(app.includes('root.dataset.agentsProgress=String(hasTeamProgress);'), 
 assert.ok(app.includes("const sideDockSharesComposerLane=Boolean(") &&
   app.includes("let bottom=18;") &&
   app.includes("applyDockBottom();\n    const dockRect=root.getBoundingClientRect();") &&
-  app.includes("expandedDock||dockRect.top<rect.bottom&&dockRect.bottom>rect.top") &&
+  app.includes("const dockOverlapsComposer=Boolean(") &&
+  app.includes("const expandedSideDockNeedsLane=Boolean(") &&
+  app.includes('const shouldAvoid=page==="agents"') &&
+  app.includes("?dockOverlapsComposer||expandedSideDockNeedsLane") &&
+  app.includes(":composerInView&&!sidePlacement;") &&
   app.includes("if(shouldAvoid)bottom=Math.max(18,window.innerHeight-rect.top+composerClearance);"),
-  "Agents dock must measure overlap from its natural bottom anchor and reserve the composer lane before expanding");
+  "Agents dock must detect actual natural-anchor collisions and reserve the composer lane before expansion");
 assert.ok(app.includes('hoverSuppressed=root.matches(":hover");'),
   "closing the resource monitor must suppress hover only while the pointer is still inside it");
 assert.ok(resourceMonitorSource.includes("function pointInsideRect(rect,x,y)"),
@@ -121,12 +125,17 @@ assert.ok(app.includes("const resourceWidth=Math.max(180,Math.floor(railRect.wid
 assert.ok(app.includes('document.body.style.setProperty("--agents-resource-monitor-end-inset",endInset+"px");'),"the active Agent dock must align to the progress column's right edge");
 assert.ok(app.includes('document.body.style.removeProperty("--agents-resource-monitor-end-inset");'),"leaving the active side lane must clear its dynamic right inset");
 assert.ok(app.includes("const composerClearance=12;"),"Agents and Chat must share the same composer clearance");
+assert.ok(app.includes("const dockOverlapsComposer=Boolean("), "resource monitor placement must measure actual dock/composer rectangle intersection");
+assert.ok(app.includes('const shouldAvoid=page==="agents"'), "the additional geometry collision policy must be scoped to Agents");
+assert.ok(app.includes('?dockOverlapsComposer||expandedSideDockNeedsLane'), "Agents must detect actual dock/composer intersection");
+assert.ok(app.includes(':composerInView&&!sidePlacement;'), "Chat must retain its original centered-dock avoidance and bottom-side anchoring");
+assert.doesNotMatch(app, /const shouldAvoid=composerInView&&/);
 assert.ok(app.includes("if(resizeObserver)resizeObserver.disconnect();"),"the shared resize observer must be disconnected when the page unloads");
 assert.ok(css.includes('.resource-monitor-dock.is-expanded .resource-monitor-close-mark{inset:0;width:100%;height:100%;'), "the expanded close glyph must stay inside its own toggle");
 assert.ok(app.includes("const RESOURCE_MONITOR_REFRESH_INTERVAL_MS = 1250;"), "resource telemetry must use a 1.25-second refresh interval");
 assert.ok(app.includes("window.setInterval(()=>void refresh(),RESOURCE_MONITOR_REFRESH_INTERVAL_MS)"), "resource telemetry polling must use the configured refresh interval");
 for(const pageHtml of [html,agentsHtml]){
-  assert.equal((pageHtml.match(/resourceMonitor=1\.0.7/g)||[]).length,2,"each page must cache-bust both the shared resource CSS and runtime with the same version");
+  assert.equal((pageHtml.match(/resourceMonitor=1\.0.8/g)||[]).length,2,"each page must cache-bust both the shared resource CSS and runtime with the same version");
 }
 assert.match(html, /data-lucide="mic"/, "the automatic speech control must show a microphone icon");
 assert.match(html, /data-auto-speak-label>Voz desligada/);

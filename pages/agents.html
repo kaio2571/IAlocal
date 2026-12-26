@@ -5,8 +5,8 @@
 <meta name="theme-color" content="#080808"><meta name="description" content="Agentes locais especializados, conversa colaborativa e coordenação de tarefas no IAlocal.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:* http://localhost:*; frame-src 'self' blob: data:; media-src 'self' blob: data:; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests">
 <title>IAlocal — Agentes</title>
-<link rel="stylesheet" href="../assets/app.css?v=agents-chat-workspace-0.6.8&resourceMonitor=1.0.7&sidebarBrand=geometric-logo-centered-0.3.0&chatRuntimePreview=0.1.1&chatCodeCards=0.1.1">
-<link rel="stylesheet" href="../assets/agents-responsive.css?v=agents-responsive-1.18.3">
+<link rel="stylesheet" href="../assets/app.css?v=agents-chat-workspace-0.6.8&resourceMonitor=1.0.8&sidebarBrand=geometric-logo-centered-0.3.0&chatRuntimePreview=0.1.1&chatCodeCards=0.1.1">
+<link rel="stylesheet" href="../assets/agents-responsive.css?v=agents-responsive-1.18.4">
 </head>
 <body data-page="agents">
 <div class="app-shell">
@@ -49,7 +49,17 @@
             <span class="agents-chat-health-icon" data-lucide="network" aria-hidden="true"></span>
             <span id="agentTeamAvailability" class="status">Preparando equipe…</span>
           </div>
-          <span class="agents-chat-toolbar-label">1 MODELO · 5 PAPÉIS · EXECUÇÃO SEQUENCIAL</span>
+          <div class="agents-team-model-picker">
+            <div class="agents-team-model-picker-heading">
+              <span data-lucide="brain-circuit" aria-hidden="true"></span>
+              <label for="agentTeamModelSelect">Cérebro compartilhado</label>
+            </div>
+            <select id="agentTeamModelSelect" class="agents-team-model-select" aria-describedby="agentTeamModelHint" disabled>
+              <option value="auto">Automático · melhor opção compatível</option>
+            </select>
+            <small id="agentTeamModelHint">Um modelo será compartilhado pelos cinco papéis.</small>
+          </div>
+          <span class="agents-chat-toolbar-label">5 PAPÉIS · EXECUÇÃO SEQUENCIAL</span>
         </div>
 
         <div id="agentTeamMonitor" class="chat-messages agents-chat-monitor" aria-live="polite" aria-relevant="additions text">
@@ -174,7 +184,7 @@
 </main>
 </div>
 </div>
-<script src="../assets/agents-runtime.js?v=team-chat-workspace-0.17.0" defer></script>
-<script src="../assets/app.js?v=nanbeige43-catalog-0.1.0&resourceMonitor=1.0.7&modelCatalog=ollama-code-text-0.1.0&rustingStrataChat=0.1.6&chatMarkdownPreview=0.1.2&chatGeneratedLibrary=0.1.0&chatLucideFileActions=0.1.0&chatModelLifecycle=0.1.0&developmentAgentPack=0.3.0&artifactGateDiagnostics=0.2.0" defer></script>
+<script src="../assets/agents-runtime.js?v=team-chat-workspace-0.18.0" defer></script>
+<script src="../assets/app.js?v=nanbeige43-catalog-0.1.0&resourceMonitor=1.0.8&modelCatalog=ollama-code-text-0.1.0&rustingStrataChat=0.1.6&chatMarkdownPreview=0.1.2&chatGeneratedLibrary=0.1.0&chatLucideFileActions=0.1.0&chatModelLifecycle=0.1.0&developmentAgentPack=0.3.0&artifactGateDiagnostics=0.2.0" defer></script>
 </body>
 </html>

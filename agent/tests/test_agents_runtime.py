@@ -1085,8 +1085,8 @@ class AgentWorkspaceTests(unittest.TestCase):
             workspace.install_predefined_agents()
             profiles = workspace.list_agents()["agents"]
             by_preset = {item["preset_id"]: item for item in profiles}
-            # Team execution must pin the Coordinator's model even when each role
-            # profile carries a different, unavailable model preference.
+            # An explicit UI choice must override every role-level model preference
+            # and remain pinned across planning, specialists, audit and synthesis.
             for preset_id in (
                 "pesquisador-tecnico",
                 "engenheiro-software",
@@ -1177,7 +1177,12 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             result = workspace.run_team(
                 "Analise como evoluir a execução dos modelos locais.",
-                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
+                available_models=[
+                    {"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"},
+                    {"name": "llama3.2:3b", "ready": True, "size_bytes": 1536 * 1024**2, "backend": "ollama"},
+                    {"name": "strata:30b", "ready": True, "size_bytes": 8 * 1024**3, "backend": "rustingstrata"},
+                ],
+                requested_model="llama3.2:3b",
                 generate=fake_generate,
                 resource_snapshot={
                     "cpu": {"logical_threads": 12},
@@ -1196,17 +1201,19 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertIn("Síntese consolidada", session["final_output"])
             self.assertEqual(session["parallelism"]["effective"], 1)
             self.assertEqual(session["parallelism"]["reason"], "single_shared_model_sequential_execution")
-            self.assertEqual(session["shared_model"], "qwen3:4b")
+            self.assertEqual(session["shared_model"], "llama3.2:3b")
             self.assertEqual(session["execution_mode"], "sequential")
             self.assertEqual(session["model_execution"]["policy"], "single_shared_model_sequential_roles_v1")
+            self.assertEqual(session["model_execution"]["selection_mode"], "manual")
+            self.assertEqual(session["model_execution"]["requested_model"], "llama3.2:3b")
             self.assertEqual(session["model_execution"]["configured_roles"], 5)
             self.assertEqual(session["model_execution"]["max_parallel_inferences"], 1)
             self.assertEqual(session["model_execution"]["model_placement_mode"], "cpu_fallback")
             self.assertEqual(session["model_execution"]["admission_context_tokens"], 8192)
-            self.assertEqual({item["model"] for item in session["participants"]}, {"qwen3:4b"})
-            self.assertEqual(session["reviews"][0]["model"], "qwen3:4b")
-            self.assertEqual(session["coordinator_model"], "qwen3:4b")
-            self.assertEqual(set(generated_models), {"qwen3:4b"})
+            self.assertEqual({item["model"] for item in session["participants"]}, {"llama3.2:3b"})
+            self.assertEqual(session["reviews"][0]["model"], "llama3.2:3b")
+            self.assertEqual(session["coordinator_model"], "llama3.2:3b")
+            self.assertEqual(set(generated_models), {"llama3.2:3b"})
             self.assertGreater(len(generated_models), 1)
             self.assertEqual(set(gpu_layer_options), {0})
             self.assertLessEqual(maximum_running_roles, 1)
@@ -1273,6 +1280,143 @@ class AgentWorkspaceTests(unittest.TestCase):
             ):
                 profile = by_preset[preset_id]
                 self.assertGreaterEqual(len(workspace.list_runs(profile["id"])), 1)
+
+    def test_team_auto_selection_does_not_inherit_stale_coordinator_model(self):
+        workspace = agents_runtime.AgentWorkspace("unused")
+        coordinator = {
+            "id": "a" * 32,
+            "model": "removed-model:latest",
+            "context_tokens": 4096,
+        }
+        engineer = {
+            "id": "b" * 32,
+            "preset_id": "engenheiro-software",
+            "name": "Engenheiro de Software",
+            "role": "Engenharia de software",
+            "description": "Implementação e correção.",
+        }
+        plan, source, metrics = workspace._plan_team(
+            coordinator,
+            [engineer],
+            "Crie um jogo simples em HTML com botão de contagem.",
+            available_models=[{
+                "name": "qwen3:4b",
+                "ready": True,
+                "size_bytes": 2 * 1024**3,
+                "backend": "ollama",
+            }],
+            generate=lambda *args, **kwargs: self.fail(
+                "Simple software requests should use the direct policy planner"
+            ),
+            resource_snapshot={
+                "cpu": {"logical_threads": 12},
+                "memory": {"available_bytes": 16 * 1024**3},
+                "gpus": [],
+            },
+            requested_model="auto",
+        )
+        self.assertEqual(source, "policy_direct_engineer")
+        self.assertEqual(metrics["selected_model"], "qwen3:4b")
+        self.assertEqual(plan["assignments"][0]["agent_id"], engineer["id"])
+
+    def test_team_manual_model_memory_failure_is_specific_and_never_falls_back(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                workspace.run_team(
+                    "Use exatamente o modelo selecionado.",
+                    available_models=[
+                        {
+                            "name": "qwen3:4b",
+                            "ready": True,
+                            "size_bytes": 2 * 1024**3,
+                            "backend": "ollama",
+                        },
+                        {
+                            "name": "qwen3:14b",
+                            "ready": True,
+                            "size_bytes": 8 * 1024**3,
+                            "backend": "ollama",
+                        },
+                    ],
+                    requested_model="qwen3:14b",
+                    generate=lambda *args, **kwargs: self.fail(
+                        "An unsafe explicit selection must fail before inference, not fall back to qwen3:4b"
+                    ),
+                    resource_snapshot={
+                        "cpu": {"logical_threads": 12},
+                        "memory": {"available_bytes": 8 * 1024**3},
+                        "gpus": [],
+                    },
+                )
+            self.assertEqual(
+                caught.exception.code,
+                "agent_selected_model_exceeds_safe_memory_budget",
+            )
+            self.assertEqual(
+                caught.exception.diagnostics["requested_model"],
+                "qwen3:14b",
+            )
+
+    def test_team_rejects_unavailable_manual_model_without_fallback(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as unavailable:
+                workspace.run_team(
+                    "Teste de modelo manual.",
+                    available_models=[{
+                        "name": "qwen3:4b",
+                        "ready": True,
+                        "size_bytes": 2 * 1024**3,
+                        "backend": "ollama",
+                    }],
+                    requested_model="not-installed:latest",
+                    generate=lambda *args, **kwargs: self.fail("no inference should run for an unavailable model"),
+                    resource_snapshot={
+                        "cpu": {"logical_threads": 12},
+                        "memory": {"available_bytes": 16 * 1024**3},
+                        "gpus": [],
+                    },
+                )
+            self.assertEqual(unavailable.exception.code, "agent_model_not_available")
+
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as invalid:
+                workspace.run_team(
+                    "Teste de identificador inválido.",
+                    available_models=[],
+                    requested_model="../outside",
+                    generate=lambda *args, **kwargs: self.fail("no inference should run for an invalid model ID"),
+                )
+            self.assertEqual(invalid.exception.code, "invalid_agent_team_model")
+
+
+
+    def test_team_rejects_ready_models_from_other_backends(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                workspace.run_team(
+                    "Analise a capacidade local.",
+                    available_models=[{
+                        "name": "strata:30b",
+                        "ready": True,
+                        "size_bytes": 8 * 1024**3,
+                        "backend": "rustingstrata",
+                    }],
+                    requested_model="auto",
+                    generate=lambda *args, **kwargs: self.fail(
+                        "The Ollama team runtime must not send a RustingStrata model to ollama_chat"
+                    ),
+                    resource_snapshot={
+                        "cpu": {"logical_threads": 12},
+                        "memory": {"available_bytes": 16 * 1024**3},
+                        "gpus": [],
+                    },
+                )
+            self.assertEqual(caught.exception.code, "agent_ollama_model_unavailable")
 
     def test_team_cancellation_stops_future_phases_and_preserves_session(self):
         with tempfile.TemporaryDirectory() as temporary:
