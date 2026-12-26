@@ -90,7 +90,7 @@ import openai_compat
 import mcp_server
 import artifact_integrity
 
-VERSION = "0.31.89"
+VERSION = "0.31.90"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -6255,7 +6255,9 @@ class AgentHandler(BaseHTTPRequestHandler):
 
         if route == "/v1/agents/team/run":
             try:
-                if "message" not in payload or set(payload) - {"message", "conversation_id", "model"}:
+                if "message" not in payload or set(payload) - {
+                    "message", "conversation_id", "model", "think", "attachments", "new_conversation",
+                }:
                     raise agents_runtime.AgentWorkspaceError("agent_team_request_invalid", 400)
                 requested_model = payload.get("model", "auto")
                 if not isinstance(requested_model, str) or (
@@ -6267,6 +6269,44 @@ class AgentHandler(BaseHTTPRequestHandler):
                     not isinstance(conversation_id, str) or not agents_runtime.AGENT_ID_RE.fullmatch(conversation_id)
                 ):
                     raise agents_runtime.AgentWorkspaceError("invalid_agent_team_conversation_id", 400)
+                think_enabled = payload.get("think", False)
+                new_conversation = payload.get("new_conversation", False)
+                if type(think_enabled) is not bool or type(new_conversation) is not bool:
+                    raise agents_runtime.AgentWorkspaceError("agent_team_request_flags_invalid", 400)
+                attachment_ids = payload.get("attachments", [])
+                if (
+                    not isinstance(attachment_ids, list) or len(attachment_ids) > attachment_store.MAX_ATTACHMENTS_PER_CONVERSATION
+                    or any(not isinstance(item, str) or not attachment_store.ATTACHMENT_ID_RE.fullmatch(item) for item in attachment_ids)
+                    or len(set(attachment_ids)) != len(attachment_ids)
+                    or (attachment_ids and not conversation_id)
+                ):
+                    raise agents_runtime.AgentWorkspaceError("agent_team_attachments_invalid", 400)
+                attachment_context = ""
+                input_attachments: list[dict[str, Any]] = []
+                if attachment_ids:
+                    attachment_root = Path(os.environ.get(
+                        "IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI")
+                    )).expanduser() / "Agents" / "ialocal-agent" / "state" / "attachments"
+                    attachment_store_instance = attachment_store.AttachmentStore(attachment_root)
+                    attachment_messages, attachment_info = attachment_processor.prepare_full_context(
+                        attachment_store_instance,
+                        conversation_id=conversation_id,
+                        attachment_ids=attachment_ids,
+                        messages=[{"role": "user", "content": payload.get("message", "")}],
+                        context_window_tokens=16384,
+                    )
+                    prepared_user = next(
+                        (item for item in reversed(attachment_messages) if item.get("role") == "user"),
+                        None,
+                    )
+                    if not isinstance(prepared_user, dict):
+                        raise attachment_processor.AttachmentProcessingError("invalid_chat_messages")
+                    prepared_content = prepared_user.get("content", "")
+                    original_text = payload.get("message", "")
+                    if not isinstance(prepared_content, str) or not prepared_content.startswith(original_text):
+                        raise attachment_processor.AttachmentProcessingError("attachment_context_invalid")
+                    attachment_context = prepared_content[len(original_text):]
+                    input_attachments = attachment_info.get("sources", [])
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                 workspace = agents_runtime.AgentWorkspace(ai_root)
                 workspace.migrate_to_team_only()
@@ -6434,6 +6474,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                     context_window_resolver=ollama_attachment_context_window,
                     requested_model=requested_model,
                     resource_snapshot_provider=collect_hardware_snapshot,
+                    think=think_enabled,
+                    attachment_context=attachment_context,
+                    input_attachments=input_attachments,
+                    create_conversation=new_conversation,
                 )
                 self._json(200, result)
             except agents_runtime.AgentWorkspaceError as exc:
@@ -6441,6 +6485,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                 if exc.diagnostics:
                     error_payload["details"] = exc.diagnostics
                 self._json(exc.status, error_payload)
+            except attachment_processor.AttachmentProcessingError as exc:
+                status = 422 if exc.code == "attachment_context_budget_exceeded" else 400
+                self._json(status, {"error": exc.code, "details": exc.details})
             except chat_context_budget.ChatContextBudgetError as exc:
                 self._json(422, {"error": exc.code, "details": exc.details})
             except OSError as exc:
