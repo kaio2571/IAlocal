@@ -384,6 +384,9 @@ class AgentWorkspace:
     def __init__(self, ai_root: str | Path) -> None:
         self.ai_root = Path(ai_root).expanduser().resolve(strict=False)
         self._primary_agents_root = self.ai_root / "Agents"
+        # systemd StateDirectory=ialocal-agent may be exposed as STATE_DIRECTORY,
+        # but some manager versions only expose the root in their unit metadata.
+        # The installed service contract also guarantees %S/ialocal-agent is writable.
         self._fallback_roots = self._fallback_roots_for(self.ai_root)
         routed_root = next(
             (root for root in self._fallback_roots if self._fallback_marker_matches(root)),
@@ -402,7 +405,10 @@ class AgentWorkspace:
         state_directory_value = (
             os.environ.get("IALOCAL_AGENT_STATE_ROOT")
             or os.environ.get("STATE_DIRECTORY")
-            or ""
+            or (
+                str(Path(os.environ["XDG_STATE_HOME"]) / "ialocal-agent")
+                if os.environ.get("XDG_STATE_HOME", "").startswith("/") else ""
+            )
         )
         state_home_value = os.environ.get("XDG_STATE_HOME", "")
         candidates: list[Path] = []
