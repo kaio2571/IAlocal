@@ -4731,42 +4731,78 @@ class _TeamOrchestrator:
                         "comerciais desconhecidas. Se sua primeira resposta não tiver o documento completo, "
                         "corrija-a e gere o HTML integral."
                     )
-                try:
-                    result = self.run_agent(
-                        profile["id"], task_input,
-                        available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
-                        model_override=selected_shared_model,
-                        model_override_execution_mode=selected_shared_execution_mode,
-                        context_tokens_override=8192 if software_artifact else None,
-                        output_tokens_override=2048 if html_artifact else 4096 if software_artifact else None,
-                        include_memory_context=not software_artifact,
-                        system_context=attachment_security_context + software_context,
-                        artifact_mode=html_artifact,
-                        context_window_resolver=context_window_resolver,
-                        model_admission_snapshot=current_resource_snapshot(),
-                        cancel_event=cancel_event,
-                        artifact_workspace_store=artifact_workspace_store if html_artifact else None,
-                        on_artifact_checkpoint=(
-                            lambda checkpoint: record_artifact_checkpoint(
-                                checkpoint, profile["id"], profile["name"],
-                            )
-                        ) if html_artifact else None,
-                    )
-                    record_agent_run(profile["id"], result.get("run"))
-                    if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
-                        return profile["id"], None, "agent_html_artifact_incomplete"
-                    return profile["id"], result, "", {}
-                except Exception as exc:
-                    error_details = {
-                        "phase": "specialist_execution",
-                        "error_code": str(getattr(exc, "code", "") or type(exc).__name__)[:120],
-                        "exception_type": type(exc).__name__,
-                        "retry_policy": "not_retried",
-                    }
-                    diagnostics = getattr(exc, "diagnostics", None)
-                    if isinstance(diagnostics, dict) and diagnostics:
-                        error_details["generation_guard"] = diagnostics
-                    return profile["id"], None, self._format_exception_diagnostic(exc), error_details
+                attempts = 1 if html_artifact else 2
+                for attempt in range(attempts):
+                    try:
+                        result = self.run_agent(
+                            profile["id"], task_input,
+                            available_models=available_models, generate=generate, tool_handlers=team_tool_handlers,
+                            model_override=selected_shared_model,
+                            model_override_execution_mode=selected_shared_execution_mode,
+                            context_tokens_override=8192 if software_artifact else None,
+                            output_tokens_override=2048 if html_artifact else 4096 if software_artifact else None,
+                            include_memory_context=not software_artifact,
+                            system_context=(
+                                attachment_security_context + software_context
+                                + (
+                                    " A execução anterior sofreu uma falha transitória. Retome a mesma atribuição, "
+                                    "sem repetir efeitos externos, e entregue somente o resultado verificável."
+                                    if attempt else ""
+                                )
+                            ),
+                            artifact_mode=html_artifact,
+                            context_window_resolver=context_window_resolver,
+                            model_admission_snapshot=current_resource_snapshot(),
+                            cancel_event=cancel_event,
+                            artifact_workspace_store=artifact_workspace_store if html_artifact else None,
+                            on_artifact_checkpoint=(
+                                lambda checkpoint: record_artifact_checkpoint(
+                                    checkpoint, profile["id"], profile["name"],
+                                )
+                            ) if html_artifact else None,
+                        )
+                        record_agent_run(profile["id"], result.get("run"))
+                        if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
+                            return profile["id"], None, "agent_html_artifact_incomplete", {
+                                "phase": "specialist_execution",
+                                "retry_policy": "artifact_continuation_exhausted",
+                            }
+                        if attempt:
+                            result["run"].setdefault("metrics", {})["team_recovery_attempts"] = attempt
+                        return profile["id"], result, "", {}
+                    except Exception as exc:
+                        if attempt == 0 and attempts > 1 and self._is_retryable_team_inference_error(exc):
+                            persist_progress(lambda: session["messages"].append({
+                                "stage": "specialist_retry",
+                                "from_agent_id": profile["id"],
+                                "from_agent": profile["name"],
+                                "to_agent_ids": [coordinator["id"]],
+                                "content": (
+                                    "Falha transitória detectada. Este papel terá uma única tentativa adicional "
+                                    "com a mesma atribuição e os mesmos critérios."
+                                ),
+                                "retry_attempt": 1,
+                                "created_at": _now(),
+                            }))
+                            continue
+                        diagnostics = getattr(exc, "diagnostics", None)
+                        error_details = {
+                            "phase": "specialist_execution",
+                            "error_code": str(getattr(exc, "code", "") or type(exc).__name__)[:120],
+                            "exception_type": type(exc).__name__,
+                            "retry_policy": "bounded_retry_exhausted" if attempt else "not_retryable",
+                            "recovery_attempts": attempt,
+                        }
+                        if isinstance(diagnostics, dict) and diagnostics:
+                            error_details["generation_guard"] = diagnostics
+                        return (
+                            profile["id"], None,
+                            self._format_exception_diagnostic(exc), error_details,
+                        )
+                return (
+                    profile["id"], None, "agent_team_worker_failed",
+                    {"phase": "specialist_execution", "retry_policy": "bounded_retry_exhausted"},
+                )
 
             execution_results: dict[str, dict[str, Any]] = {}
             pending = {item["agent_id"]: item for item in plan["assignments"]}
@@ -4775,8 +4811,8 @@ class _TeamOrchestrator:
             execution_wave = 0
             while pending:
                 ensure_not_cancelled()
-                # Propagate failed dependencies through the entire DAG before
-                # deciding whether any remaining nodes are genuinely cyclic.
+                # Propagate failures only along dependency edges. Independent nodes
+                # remain runnable and can share a bounded execution wave.
                 while True:
                     blocked = [
                         item for item in pending.values()
@@ -4787,6 +4823,7 @@ class _TeamOrchestrator:
                     for assignment in blocked:
                         agent_id = assignment["agent_id"]
                         dependencies = sorted(set(assignment.get("depends_on", [])) & failed_ids)
+
                         def mark_dependency_blocked() -> None:
                             participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
                             participant["status"] = "failed"
@@ -4794,7 +4831,7 @@ class _TeamOrchestrator:
                             participant["error_details"] = {
                                 "phase": "dependency_resolution",
                                 "blocked_by": dependencies,
-                                "retry_policy": "not_retried",
+                                "retry_policy": "not_retried_dependency_failed",
                             }
                             participant["finished_at"] = _now()
                             session["errors"].append({
@@ -4802,6 +4839,7 @@ class _TeamOrchestrator:
                                 "error": "agent_team_dependency_failed",
                                 **participant["error_details"],
                             })
+
                         persist_progress(mark_dependency_blocked)
                         failed_ids.add(agent_id)
                         pending.pop(agent_id, None)
@@ -4813,6 +4851,7 @@ class _TeamOrchestrator:
                 if not ready_assignments:
                     for assignment in list(pending.values()):
                         agent_id = assignment["agent_id"]
+
                         def mark_invalid_graph() -> None:
                             participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
                             participant["status"] = "failed"
@@ -4823,84 +4862,138 @@ class _TeamOrchestrator:
                                 "error": "agent_team_dependency_cycle",
                                 "phase": "dependency_resolution",
                             })
+
                         persist_progress(mark_invalid_graph)
                         failed_ids.add(agent_id)
                         pending.pop(agent_id, None)
                     break
 
-                # Keep the planner's stable order. Persist one role before
-                # starting the next, then re-evaluate the dependency graph.
-                assignment = ready_assignments[0]
-                agent_id = assignment["agent_id"]
+                # Every member of a wave is dependency-ready. Planner order is
+                # stable; only the dispatch within the wave is concurrent.
+                batch = ready_assignments[:_workers]
+                batch_ids = [item["agent_id"] for item in batch]
                 execution_wave += 1
-                dependency_reports = []
-                for dependency_id in assignment.get("depends_on", []):
-                    dependency = execution_results.get(dependency_id)
-                    if dependency is not None:
-                        dependency_reports.append({
-                            "agent": dependency["profile"]["name"],
-                            "role": dependency["profile"]["role"],
-                            "agent_id": dependency_id,
-                            "run_id": dependency["run"].get("id", ""),
-                            "report": str(dependency["run"].get("output", ""))[:12000],
-                        })
+                dependency_reports_by_id: dict[str, list[dict[str, str]]] = {}
+                for assignment in batch:
+                    dependency_reports: list[dict[str, str]] = []
+                    for dependency_id in assignment.get("depends_on", []):
+                        dependency = execution_results.get(dependency_id)
+                        if dependency is not None:
+                            dependency_reports.append({
+                                "agent": dependency["profile"]["name"],
+                                "role": dependency["profile"]["role"],
+                                "agent_id": dependency_id,
+                                "run_id": dependency["run"].get("id", ""),
+                                "report": str(dependency["run"].get("output", ""))[:12000],
+                            })
+                    dependency_reports_by_id[assignment["agent_id"]] = dependency_reports
 
-                def mark_step_started() -> None:
+                def mark_wave_started() -> None:
                     session["messages"].append({
                         "stage": "execution_wave_started",
                         "from_agent_id": coordinator["id"],
                         "from_agent": coordinator["name"],
-                        "to_agent_ids": [agent_id],
+                        "to_agent_ids": batch_ids,
                         "content": (
-                            "Iniciando etapa sequencial " + str(execution_wave)
+                            "Iniciando etapa " + str(execution_wave)
                             + " de " + str(len(plan["assignments"]))
-                            + "; somente este papel está ativo e os relatórios das dependências concluídas foram disponibilizados."
+                            + ": " + str(len(batch)) + " papel(is) independente(s) "
+                            + ("em paralelo." if len(batch) > 1 else "em execução sequencial.")
+                            + " As dependências concluídas foram disponibilizadas."
                         ),
+                        "execution_wave": execution_wave,
+                        "concurrency": len(batch),
                         "created_at": _now(),
                     })
-                persist_progress(mark_step_started)
 
-                result_id, result, error, error_details = execute_assignment(assignment, dependency_reports)
-                ensure_not_cancelled()
+                persist_progress(mark_wave_started)
+                batch_results: dict[str, tuple[str, dict[str, Any] | None, str, dict[str, Any]]] = {}
+                if len(batch) > 1:
+                    with ThreadPoolExecutor(
+                        max_workers=len(batch),
+                        thread_name_prefix="ialocal-agent-team",
+                    ) as executor:
+                        futures = {
+                            assignment["agent_id"]: executor.submit(
+                                execute_assignment,
+                                assignment,
+                                dependency_reports_by_id[assignment["agent_id"]],
+                            )
+                            for assignment in batch
+                        }
+                        # Collect in planner order for deterministic persistence and synthesis.
+                        for assignment in batch:
+                            agent_id = assignment["agent_id"]
+                            try:
+                                batch_results[agent_id] = futures[agent_id].result()
+                            except Exception as exc:
+                                batch_results[agent_id] = (
+                                    agent_id, None, self._format_exception_diagnostic(exc),
+                                    {
+                                        "phase": "specialist_execution",
+                                        "exception_type": type(exc).__name__,
+                                        "retry_policy": "worker_exception",
+                                    },
+                                )
+                else:
+                    assignment = batch[0]
+                    agent_id = assignment["agent_id"]
+                    batch_results[agent_id] = execute_assignment(
+                        assignment, dependency_reports_by_id[agent_id]
+                    )
 
-                def record_specialist_result() -> None:
-                    participant = next(item for item in session["participants"] if item["agent_id"] == result_id)
-                    if result is None:
-                        participant["status"] = "failed"
-                        participant["error"] = error
-                        participant["error_details"] = error_details
-                        participant["finished_at"] = _now()
-                        session["errors"].append({
-                            "agent_id": result_id,
-                            "error": error,
-                            **error_details,
+                for assignment in batch:
+                    expected_agent_id = assignment["agent_id"]
+                    result_id, result, error, error_details = batch_results[expected_agent_id]
+                    if result_id != expected_agent_id:
+                        result_id, result = expected_agent_id, None
+                        error = "agent_team_worker_identity_mismatch"
+                        error_details = {
+                            "phase": "specialist_execution",
+                            "retry_policy": "not_retried_identity_mismatch",
+                        }
+
+                    def record_specialist_result() -> None:
+                        participant = next(
+                            item for item in session["participants"]
+                            if item["agent_id"] == result_id
+                        )
+                        if result is None:
+                            participant["status"] = "failed"
+                            participant["error"] = error
+                            participant["error_details"] = error_details
+                            participant["finished_at"] = _now()
+                            session["errors"].append({
+                                "agent_id": result_id,
+                                "error": error,
+                                **error_details,
+                            })
+                            return
+                        run = result["run"]
+                        participant.update({
+                            "status": "completed",
+                            "run_id": run.get("id", ""),
+                            "model": run.get("model", ""),
+                            "metrics": run.get("metrics", {}) if isinstance(run.get("metrics"), dict) else {},
+                            "output": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                            "finished_at": _now(),
                         })
-                        return
-                    run = result["run"]
-                    participant.update({
-                        "status": "completed",
-                        "run_id": run.get("id", ""),
-                        "model": run.get("model", ""),
-                        "metrics": run.get("metrics", {}) if isinstance(run.get("metrics"), dict) else {},
-                        "output": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
-                        "finished_at": _now(),
-                    })
-                    execution_results[result_id] = {
-                        "profile": profiles_by_id[result_id],
-                        "run": run,
-                    }
-                    session["messages"].append({
-                        "stage": "specialist_report",
-                        "from_agent_id": result_id,
-                        "from_agent": profiles_by_id[result_id]["name"],
-                        "to_agent_ids": [coordinator["id"]],
-                        "content": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
-                        "created_at": _now(),
-                    })
+                        execution_results[result_id] = {
+                            "profile": profiles_by_id[result_id],
+                            "run": run,
+                        }
+                        session["messages"].append({
+                            "stage": "specialist_report",
+                            "from_agent_id": result_id,
+                            "from_agent": profiles_by_id[result_id]["name"],
+                            "to_agent_ids": [coordinator["id"]],
+                            "content": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                            "created_at": _now(),
+                        })
 
-                persist_progress(record_specialist_result)
-                (completed_ids if result is not None else failed_ids).add(result_id)
-                pending.pop(result_id, None)
+                    persist_progress(record_specialist_result)
+                    (completed_ids if result is not None else failed_ids).add(result_id)
+                    pending.pop(result_id, None)
 
             ensure_not_cancelled()
             if not execution_results:
