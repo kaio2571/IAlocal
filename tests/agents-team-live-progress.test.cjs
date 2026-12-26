@@ -35,6 +35,7 @@ for (const mode of ["off", "normal", "deep", "extended"]) {
   assert.ok(page.includes('data-think-mode="' + mode + '"'), "Agents must expose Think mode " + mode);
 }
 assert.ok(page.includes('accept=".txt,.md,.csv,.json,.docx,.xlsx,.pptx,.pdf'));
+assert.ok(page.includes("Até 4.096 tokens"));
 assert.match(page, /class="chat-workbench agents-chat-workbench"/);
 assert.match(page, /class="chat-main-column agents-main-column agents-workspace-main"/);
 assert.match(page, /class="agents-monitor-panel chat-runtime-dock agents-team-monitor-dock agents-team-progress agents-team-progress-rail" aria-label="Monitor da equipe" hidden/);
@@ -48,6 +49,8 @@ assert.match(runtime, /async function selectThinkMode\(mode\)/);
 assert.match(runtime, /async function uploadTeamAttachment\(file, conversationId\)/);
 assert.match(runtime, /X-IAlocal-Chunk-SHA256/);
 assert.match(runtime, /function teamSessionThroughput\(session\)/);
+assert.match(runtime, /renderTeamTokenRate\(session\)/);
+assert.match(runtime, /function renderTeamLiveProgress\(session\)\s*\{\s*renderTeamTokenRate\(session\)/);
 assert.match(runtime, /"Think", session\.think_enabled/);
 assert.match(runtime, /generation_summary/);
 assert.match(runtime, /observed_output_tokens_per_second/);
