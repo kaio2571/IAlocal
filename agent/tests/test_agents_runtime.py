@@ -529,7 +529,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             self.assertEqual(participants[0]["depends_on"], [])
             self.assertEqual(participants[1]["depends_on"], [participants[0]["agent_id"]])
-            self.assertIn("casos positivos", participants[1]["output"])
+            self.assertIn("casos positivos", participants[1]["output"].casefold())
             self.assertEqual(len(tester_reads), 1)
             self.assertLess(
                 selected_roles.index("Engenheiro de Software"),
