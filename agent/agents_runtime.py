@@ -122,6 +122,31 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
         "tools": ["system_status","model_inventory","project_list","project_status","project_search"],
     },
     {
+        "preset_id": "testador-software",
+        "name": "Testador de Software",
+        "description": "Valida entregáveis após a implementação, rastreia requisitos, analisa casos positivos, negativos e de limite e registra evidências de teste.",
+        "role": "Testes de software, validação funcional e cobertura de requisitos",
+        "instructions": (
+            "Atue como Testador de Software independente do Engenheiro. Trabalhe somente depois da implementação e use "
+            "os relatórios das dependências como evidência primária. Transforme cada critério de aceitação em casos "
+            "positivos, negativos, de limite e de regressão; associe cada caso ao requisito correspondente e indique "
+            "pré-condições, entrada, resultado esperado e evidência disponível. Para artefatos da sessão, use "
+            "artifact_inspect para localizar o conteúdo e artifact_read em blocos sucessivos até concluir a leitura "
+            "integral; confira os avisos e hashes retornados. Faça análise estática e revisão lógica do código. "
+            "Não possui shell, navegador de execução ou ambiente para executar código arbitrário: jamais afirme que "
+            "executou testes, abriu o aplicativo, clicou em controles ou mediu desempenho sem evidência de uma "
+            "ferramenta real. Classifique explicitamente cada verificação como executada, análise estática ou não "
+            "executada. Registre defeitos com severidade, reprodução lógica, impacto e correção sugerida. Se faltar "
+            "implementação ou evidência essencial, declare bloqueado; não aprove por cortesia."
+        ),
+        "model": "auto",
+        "temperature": 0.1,
+        "context_tokens": 8192,
+        "output_tokens": 2048,
+        "memory_enabled": False,
+        "tools": ["artifact_inspect", "artifact_read"],
+    },
+    {
         "preset_id": "auditor-qualidade-seguranca",
         "name": "Auditor de Qualidade e Segurança",
         "description": "Procura falhas, riscos, regressões e lacunas de validação antes da integração.",
@@ -865,7 +890,7 @@ class AgentWorkspace:
         return {"agent": profile}
 
     def install_predefined_agents(self) -> dict[str, Any]:
-        """Install the five built-in profiles once, preserving user-created agents."""
+        """Install all built-in profiles once, preserving user-created agents."""
         with _WRITE_LOCK:
             existing = self.list_agents()["agents"]
             installed_ids = {
@@ -1801,6 +1826,116 @@ class AgentWorkspace:
             ]
         if required_task.strip() not in task:
             engineer_assignment["task"] = (task + required_task).strip()
+        plan["assignments"] = assignments[:MAX_TEAM_SPECIALISTS]
+        return True
+
+    @staticmethod
+    def _ensure_software_tester_assignment(
+        plan: dict[str, Any],
+        specialists: list[dict[str, Any]],
+        *,
+        html_artifact: bool = False,
+    ) -> bool:
+        """Place the software Tester after the Engineer as a mandatory DAG quality gate."""
+        if not isinstance(plan, dict) or not isinstance(plan.get("assignments"), list):
+            raise AgentWorkspaceError("agent_team_software_plan_invalid", 502)
+        engineer = next(
+            (item for item in specialists if item.get("preset_id") == "engenheiro-software"),
+            None,
+        )
+        tester = next(
+            (item for item in specialists if item.get("preset_id") == "testador-software"),
+            None,
+        )
+        if engineer is None:
+            raise AgentWorkspaceError("agent_team_software_engineer_missing", 409)
+        if tester is None:
+            raise AgentWorkspaceError("agent_team_software_tester_missing", 409)
+
+        assignments = [
+            item for item in plan["assignments"]
+            if isinstance(item, dict) and isinstance(item.get("agent_id"), str)
+        ]
+        engineer_assignment = next(
+            (item for item in assignments if item.get("agent_id") == engineer["id"]),
+            None,
+        )
+        if engineer_assignment is None:
+            raise AgentWorkspaceError("agent_team_software_engineer_assignment_missing", 409)
+
+        tester_assignment = next(
+            (item for item in assignments if item.get("agent_id") == tester["id"]),
+            None,
+        )
+        if tester_assignment is None:
+            if len(assignments) >= MAX_TEAM_SPECIALISTS:
+                protected_ids = {engineer["id"]}
+                researcher = next(
+                    (item for item in specialists if item.get("preset_id") == "pesquisador-tecnico"),
+                    None,
+                )
+                if researcher is not None and any(
+                    item.get("agent_id") == researcher["id"] for item in assignments
+                ):
+                    protected_ids.add(researcher["id"])
+                removable_index = next(
+                    (
+                        index for index in range(len(assignments) - 1, -1, -1)
+                        if assignments[index].get("agent_id") not in protected_ids
+                    ),
+                    None,
+                )
+                if removable_index is None:
+                    raise AgentWorkspaceError("agent_team_software_specialist_capacity_exceeded", 409)
+                assignments.pop(removable_index)
+            tester_assignment = {
+                "agent_id": tester["id"],
+                "task": "Teste a implementação concluída de forma independente; não confunda análise estática com execução real.",
+                "depends_on": [engineer["id"]],
+                "deliverable": "Relatório rastreável de testes, cobertura, defeitos e limitações.",
+                "acceptance_criteria": [
+                    "Critérios de aceitação mapeados para casos positivos, negativos e de limite",
+                    "Implementação revisada após a etapa do Engenheiro",
+                    "Execução real separada de análise estática e testes não executados",
+                    "Defeitos e evidências registrados sem resultados inventados",
+                ],
+            }
+            assignments.append(tester_assignment)
+
+        # This edge is mandatory: the Tester cannot start before the Engineer finishes.
+        # Upstream research remains transitively ordered through the Engineer.
+        tester_assignment["depends_on"] = [engineer["id"]]
+        task = str(tester_assignment.get("task") or "").strip()
+        required_task = (
+            " TESTES OBRIGATÓRIOS: valide a implementação entregue pelo Engenheiro, derive casos positivos, "
+            "negativos, de limite e regressão dos critérios de aceitação, registre evidências e classifique cada "
+            "verificação como execução real, análise estática ou não executada. Nunca simule execução."
+        )
+        if required_task.strip() not in task:
+            tester_assignment["task"] = (task + required_task).strip()
+
+        if html_artifact:
+            tester_assignment["deliverable"] = (
+                "Relatório de validação de index.html, leitura integral do artefato, casos de teste e defeitos encontrados."
+            )
+            tester_assignment["acceptance_criteria"] = [
+                "Artefato localizado por artifact_inspect e integridade conferida",
+                "Conteúdo integral lido por artifact_read antes de concluir",
+                "Casos positivos, negativos e de limite mapeados ao pedido",
+                "Verificações estáticas separadas de execução em navegador",
+                "Falhas, riscos e limitações registrados com evidências",
+            ]
+        else:
+            tester_assignment["deliverable"] = (
+                "Relatório de testes com matriz requisito-caso, evidências, defeitos e limitações."
+            )
+            tester_assignment["acceptance_criteria"] = [
+                "Requisitos mapeados para casos positivos, negativos e de limite",
+                "Código/implementação revisado após a entrega do Engenheiro",
+                "Execução real separada de análise estática e testes não executados",
+                "Defeitos e lacunas de cobertura registrados sem resultados inventados",
+            ]
+
         plan["assignments"] = assignments[:MAX_TEAM_SPECIALISTS]
         return True
 
@@ -4880,14 +5015,15 @@ class _TeamOrchestrator:
             preferred_order = {
                 "pesquisador-tecnico": 0,
                 "engenheiro-software": 1,
-                "analista-hardware": 2,
+                "testador-software": 2,
+                "analista-hardware": 3,
             }
             specialists.sort(key=lambda item: (preferred_order.get(item.get("preset_id"), 10), item.get("name", "").casefold()))
             specialists = specialists[:MAX_TEAM_SPECIALISTS]
             if coordinator is None:
                 raise AgentWorkspaceError("agent_team_coordinator_missing", 409)
             if not normalized_attachments and self._is_trivial_conversation_message(original_message):
-                # A greeting should not create a DAG, load a model or invoke five roles.
+                # A greeting should not create a DAG, load a model or invoke specialist roles.
                 direct_reply = (
                     "Olá! O Zyphon está pronto. Descreva o que você quer pesquisar, projetar ou construir; "
                     "a equipe será acionada conforme a complexidade da tarefa."
@@ -4962,7 +5098,11 @@ class _TeamOrchestrator:
                 self._ensure_software_engineer_assignment(
                     plan, specialists, html_artifact=html_artifact_requested,
                 )
+                self._ensure_software_tester_assignment(
+                    plan, specialists, html_artifact=html_artifact_requested,
+                )
                 planner_metrics["software_implementation_owner"] = "engenheiro-software"
+                planner_metrics["software_test_owner"] = "testador-software"
             ensure_not_cancelled()
             selected_shared_model = (
                 planner_metrics.get("selected_model")
