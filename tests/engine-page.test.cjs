@@ -270,7 +270,7 @@ assert.match(runtime, /openEngineWorkspace\(\{kind:"model",name:selected\.name\}
 
 const inspectionFlow = runtime.slice(runtime.indexOf("async function inspectSelectedModelArchitecture"), runtime.indexOf("function renderEngineStructureTree"));
 const inspectionStatus = runtime.slice(runtime.indexOf("function renderWorkspaceInspectionStatus"), runtime.indexOf("function renderAll"));
-const startInventory = runtime.slice(runtime.indexOf("function renderEngineStartScreen"), runtime.indexOf("function renderEngineStartResourceSummary"));
+const startInventory = runtime.slice(runtime.indexOf("function renderEngineStartScreen"), runtime.indexOf("function setEngineWorkspaceVisible"));
 assert.match(startInventory, /if\(!state\.models\)/, "empty or unavailable model inventory has an explicit empty state");
 assert.match(runtime, /select\.disabled=models\.length===0/, "the topbar model selector is disabled when the inventory is empty");
 assert.match(inspectionStatus, /if\(!state\.health\).*status="disconnected"/s, "offline Agent is explicitly represented as disconnected");
