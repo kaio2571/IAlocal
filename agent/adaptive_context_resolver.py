@@ -58,6 +58,60 @@ def _normalize(value: str) -> str:
     return "".join(char for char in normalized if not unicodedata.combining(char)).lower()
 
 
+def _project_mention_matches(
+    projects: list[dict[str, Any]], text: str
+) -> list[dict[str, Any]]:
+    """Resolve explicit @project mentions, preferring the longest registered label.
+
+    Project and root-directory labels both work. Spaces, dots, underscores and
+    hyphens are interchangeable inside a mention, while word boundaries prevent
+    matching a project name as a substring of a larger identifier.
+    """
+    matches: list[tuple[int, int, dict[str, Any]]] = []
+    for project in projects:
+        if not isinstance(project, dict):
+            continue
+        labels = {
+            str(project.get("name") or "").strip(),
+            str(project.get("root_path") or "").rstrip("/").split("/")[-1].strip(),
+        }
+        for label in labels:
+            normalized = _normalize(label)
+            tokens = re.findall(r"[a-z0-9]+", normalized)
+            if not tokens or len("".join(tokens)) < 3:
+                continue
+            separators = r"[\\s._-]+"
+            pattern = (
+                r"(?<![\\w@])@"
+                + separators.join(re.escape(token) for token in tokens)
+                + r"(?![\\w-])"
+            )
+            for match in re.finditer(pattern, text):
+                matches.append((match.start(), match.end(), project))
+
+    if not matches:
+        return []
+
+    # When "@Alpha IAlocal" could also match "@Alpha", retain only the
+    # longest registered label beginning at that same mention position.
+    longest_by_start: dict[int, int] = {}
+    for start, end, _project in matches:
+        longest_by_start[start] = max(end, longest_by_start.get(start, 0))
+
+    selected: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for start, end, project in matches:
+        if end != longest_by_start[start]:
+            continue
+        identity = str(project.get("project_id") or "")
+        if not identity:
+            identity = str(id(project))
+        if identity not in seen:
+            seen.add(identity)
+            selected.append(project)
+    return selected
+
+
 def _user_texts(messages: list[dict[str, Any]], limit: int = 8) -> list[str]:
     selected = [
         item.get("content", "")
@@ -247,11 +301,23 @@ class AdaptiveContextResolver:
             if isinstance(item, dict)
             and project_matches(item, normalized_text, combined_compact)
         ]
+        mentioned_projects = _project_mention_matches(projects, latest_normalized)
+        if len(mentioned_projects) > 1:
+            return {
+                "status": "ambiguous",
+                "reason": "multiple_explicit_project_mentions",
+                "candidate_count": len(mentioned_projects),
+            }
+        # A direct mention takes precedence over fuzzy substring matches such
+        # as "Alpha" also matching "Alpha IAlocal".
+        explicit_project_matches = mentioned_projects or latest_project_matches
         project_knowledge_intent = bool(
-            _PROJECT_OVERVIEW_SIGNALS.search(latest_normalized) and latest_project_matches
+            _PROJECT_OVERVIEW_SIGNALS.search(latest_normalized)
+            and explicit_project_matches
         )
         explicit_intent = bool(
-            (
+            mentioned_projects
+            or (
                 _DEVELOPMENT_SIGNALS.search(latest)
                 and _LOCAL_REFERENCE_SIGNALS.search(latest)
             )
@@ -281,7 +347,7 @@ class AdaptiveContextResolver:
             ), None)
             names_different_project = any(
                 item.get("project_id") != binding["project_id"]
-                for item in latest_project_matches
+                for item in explicit_project_matches
             )
             if bound_project is not None and not names_different_project:
                 try:
@@ -322,7 +388,7 @@ class AdaptiveContextResolver:
         # names a project/repository, only inspect matching projects.
         # A project explicitly named in the current turn overrides historical
         # mentions; otherwise prior turns can disambiguate a generic follow-up.
-        named_projects = latest_project_matches or historical_project_matches
+        named_projects = explicit_project_matches or historical_project_matches
         if named_projects:
             projects_to_scan = named_projects
             inventory_truncated = False
