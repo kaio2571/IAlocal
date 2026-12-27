@@ -254,6 +254,8 @@ class CoreRecordTests(unittest.TestCase):
     def test_provider_preflight_acceptance_requires_validated_provider(self):
         with self.assertRaisesRegex(contracts.ContractError, "preflight_acceptance"):
             contracts.ProviderPreflight(accepted=True, readiness="candidate")
+        with self.assertRaisesRegex(contracts.ContractError, "preflight_acceptance"):
+            contracts.ProviderPreflight(accepted=True, readiness="validated")
         accepted = contracts.ProviderPreflight(
             accepted=True,
             readiness="validated",
@@ -349,6 +351,20 @@ class CoreRecordTests(unittest.TestCase):
 
 
 class CanonicalDataTests(unittest.TestCase):
+    def test_conversation_sample_requires_user_and_assistant_turns(self):
+        with self.assertRaisesRegex(contracts.ContractError, "requires_user_and_assistant"):
+            contracts.CanonicalSample(
+                sample_id="sample-user-only",
+                schema_version=1,
+                kind="conversation",
+                segments=(
+                    contracts.CanonicalSegment(
+                        "segment-user", 0, "text", content="pergunta", speaker="user"
+                    ),
+                ),
+                provenance=provenance(),
+            )
+
     def test_conversation_sample_preserves_speakers_and_provenance(self):
         sample = contracts.CanonicalSample(
             sample_id="sample-001",
@@ -497,6 +513,14 @@ class CompatibilityTests(unittest.TestCase):
         result = contracts.compare_base_models(model_identity(), different)
         self.assertEqual(result.status, contracts.CompatibilityStatus.INCOMPATIBLE)
         self.assertIn("weights_sha256", result.blockers)
+
+    def test_compatible_report_requires_at_least_one_passing_check(self):
+        with self.assertRaisesRegex(contracts.ContractError, "requires_passed_checks"):
+            contracts.CompatibilityReport(
+                report_id="compat-empty",
+                status="compatible",
+                checks=(),
+            )
 
     def test_compatible_report_rejects_unpassed_checks(self):
         with self.assertRaisesRegex(contracts.ContractError, "unpassed_checks"):
