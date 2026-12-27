@@ -1214,3 +1214,7 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
  .engine-graph-provenance-stack{justify-items:start}
  .engine-workspace .engine-graph-legend{display:grid}
 }
+
+.engine-svg-node-provenance{fill:#aebbc7;font-size:9px;font-weight:750;letter-spacing:.045em}
+.engine-svg-node[data-provenance="profile"] .engine-svg-node-provenance{fill:#d6bd83}
+.engine-svg-node[data-provenance="profile"] rect{stroke:#746244}
