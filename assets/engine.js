@@ -2,10 +2,11 @@
 (() => {
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = {"X-IAlocal-Client":"web-v1"};
-  const state = {health:null,resources:null,models:null,llama:null,experimental:null,catalog:null,capabilities:null,lastUpdated:null};
+  const state = {health:null,resources:null,hardware:null,models:null,llama:null,experimental:null,catalog:null,capabilities:null,lastUpdated:null};
   const $ = id => document.getElementById(id);
   const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
   const formatBytes = value => {
+    if(value===null||value===undefined||value==="")return "—";
     const amount=Number(value);
     if(!Number.isFinite(amount)||amount<0)return "—";
     if(amount===0)return "0 B";
@@ -14,6 +15,7 @@
     return n.toFixed(index>=3?2:1)+" "+units[index];
   };
   const percent = value => {
+    if(value===null||value===undefined||value==="")return null;
     const number=Number(value);
     return Number.isFinite(number)&&number>=0&&number<=100?Math.round(number):null;
   };
@@ -66,13 +68,15 @@
       setText("engineMemoryAvailable","—");setText("engineMemoryFoot","RAM não consultada");
       return;
     }
-    const cpu=item.cpu||{},memory=item.memory||{},gpus=normalizeGpus(item.gpu);
+    const cpu=item.cpu||{},memory=item.memory||{},telemetryGpus=normalizeGpus(item.gpu);
+    const hardwareGpus=state.hardware&&state.hardware.hardware&&Array.isArray(state.hardware.hardware.gpus)?state.hardware.hardware.gpus:[];
+    const gpus=hardwareGpus.length?hardwareGpus.map((gpu,index)=>({...gpu,...(telemetryGpus[index]||{})})):telemetryGpus;
     const memTotal=Number(memory.total_bytes||0),memUsed=Number(memory.used_bytes||0),memAvailable=Number(memory.available_bytes||0);
     const memPercent=percent(memory.usage_percent);
     const cpuPercent=percent(cpu.usage_percent);
     const gpu=gpus[0]||{},gpuMem=getGpuMemory(gpu);
-    setText("engineMemoryAvailable",memAvailable?formatBytes(memAvailable):"—");
-    setText("engineMemoryFoot",memTotal?"Disponível de "+formatBytes(memTotal):"RAM não reportada");
+    setText("engineMemoryAvailable",memory.available_bytes!==null&&memory.available_bytes!==undefined?formatBytes(memAvailable):"—");
+    setText("engineMemoryFoot",memory.total_bytes!==null&&memory.total_bytes!==undefined?"Disponível de "+formatBytes(memTotal):"RAM não reportada");
     setHtml("engineResourceSummary",
       resourceLine("CPU",cpuPercent,cpu.name||"Utilização não reportada")+
       resourceLine("RAM",memPercent,memAvailable?formatBytes(memAvailable)+" disponíveis":"Disponibilidade não reportada")+
@@ -122,7 +126,7 @@
     if(!payload){
       setText("engineModelCount","—");setText("engineModelFoot","Inventário indisponível");
       setText("engineModelsStatus","Falha na consulta");
-      setHtml("engineModelsList",'<div class="engine-empty">Não foi possível consultar /v1/chat/models. '+escapeHtml(state.modelError||"")+'</div>');
+      setHtml("engineModelsList",'<div class="engine-empty">Não foi possível consultar /v1/chat/models. '+escapeHtml(state.modelsError||"")+'</div>');
       return;
     }
     const models=Array.isArray(payload.models)?payload.models:[];
@@ -177,7 +181,9 @@
     setHtml("engineSubsystems",subsystems.map(item=>'<article class="engine-subsystem"><strong>'+escapeHtml(item[0])+'</strong><small>'+escapeHtml(item[2])+'</small><div class="engine-model-meta">'+statePill(item[1]?(item[0]==="Model Studio"?"Planejado":"Dados disponíveis"):"Sem confirmação nesta consulta",item[1]?"ok":"pending")+'</div></article>').join(""));
   }
   function renderMetrics() {
-    const item=state.resources||{},cpu=item.cpu||{},memory=item.memory||{},gpus=normalizeGpus(item.gpu);
+    const item=state.resources||{},cpu=item.cpu||{},memory=item.memory||{},telemetryGpus=normalizeGpus(item.gpu);
+    const hardwareGpus=state.hardware&&state.hardware.hardware&&Array.isArray(state.hardware.hardware.gpus)?state.hardware.hardware.gpus:[];
+    const gpus=hardwareGpus.length?hardwareGpus.map((gpu,index)=>({...gpu,...(telemetryGpus[index]||{})})):telemetryGpus;
     const gpu=gpus[0]||{},gpuMem=getGpuMemory(gpu);
     const cards=[
       ["Uso de CPU",percent(cpu.usage_percent)===null?"—":percent(cpu.usage_percent)+"%",cpu.name||"Nome não reportado"],
@@ -210,7 +216,7 @@
     if(button){button.disabled=true;button.textContent="Consultando…";}
     if(notice){notice.dataset.state="loading";notice.textContent="Consultando saúde, inventário, runtimes e recursos…";}
     const paths=[
-      ["health","/health"],["resources","/v1/telemetry/resources"],["models","/v1/chat/models"],
+      ["health","/health"],["resources","/v1/telemetry/resources"],["hardware","/v1/hardware"],["models","/v1/chat/models"],
       ["llama","/v1/models/gguf/runtime"],["experimental","/v1/experimental/models/status"],["catalog","/v1/catalog/status"]
     ];
     const results=await Promise.all(paths.map(async ([key,path])=>[key,await read(path)]));
