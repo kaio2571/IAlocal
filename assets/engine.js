@@ -176,7 +176,7 @@
       ["Resource Manager",!!state.resources,"Telemetria de recursos do sistema."],
       ["Context Engine",!!state.models,"Memória, RAG e anexos."],
       ["Execution Orchestrator",caps.multi_model_agent_packs===true,"Pacotes de agentes e execução coordenada."],
-      ["Model Studio",false,"Personalização persistente ainda não integrada."]
+      ["Training & Adaptation",false,"Treinamento LoRA/QLoRA e adaptação de pesos ainda não implementados."]
     ];
     setHtml("engineSubsystems",subsystems.map(item=>'<article class="engine-subsystem"><strong>'+escapeHtml(item[0])+'</strong><small>'+escapeHtml(item[2])+'</small><div class="engine-model-meta">'+statePill(item[1]?(item[0]==="Model Studio"?"Planejado":"Ativo"):"Inativo",item[1]?"ok":"neutral")+'</div></article>').join(""));
   }
@@ -207,9 +207,14 @@
     const datasetMarkup=state.datasetsError?'<div class="engine-asset-muted">Registro de datasets indisponível.</div>':datasets.length?datasets.map(dataset=>
       '<div class="engine-asset-row engine-asset-static"><i class="engine-status-dot neutral"></i><span><strong>'+escapeHtml(dataset.name||dataset.dataset_id)+'</strong><small>Dataset · SHA-256 '+escapeHtml(String(dataset.sha256||"").slice(0,12))+'</small></span><em>Registrado</em></div>'
     ).join(""):'<div class="engine-asset-muted">Nenhum dataset registrado.</div>';
+    const quantizedModels=models.filter(model=>typeof model.quantization==="string"&&model.quantization.length>0);
+    const quantizationMarkup=quantizedModels.length?quantizedModels.map(model=>
+      '<div class="engine-asset-row engine-asset-static"><i class="engine-status-dot neutral"></i><span><strong>'+escapeHtml(model.name||"Modelo sem nome")+'</strong><small>'+escapeHtml(model.quantization)+'</small></span><em>Metadata</em></div>'
+    ).join(""):'<div class="engine-asset-muted">Sem metadados de quantização reportados.</div>';
     const unavailable='<div class="engine-asset-muted">Fonte de inventário não conectada</div>';
     setHtml("engineAssetTree",
       '<div class="engine-asset-group"><strong>MODELS / WEIGHTS</strong>'+modelMarkup+'</div>'+
+      '<div class="engine-asset-group"><strong>QUANTIZATIONS</strong>'+quantizationMarkup+'</div>'+
       '<div class="engine-asset-group"><strong>DATASETS</strong>'+datasetMarkup+'</div>'+
       '<div class="engine-asset-group"><strong>ADAPTERS</strong>'+unavailable+'</div>'+
       '<div class="engine-asset-group"><strong>COMPILED KERNELS</strong>'+unavailable+'</div>'+
@@ -277,7 +282,7 @@
     if(button){button.disabled=true;button.textContent="Consultando…";}
     if(notice){notice.dataset.state="loading";notice.textContent="Consultando saúde, inventário, runtimes e recursos…";}
     const paths=[
-      ["health","/health"],["resources","/v1/telemetry/resources"],["hardware","/v1/hardware"],["models","/v1/chat/models"],["datasets","/v1/engine/model-studio/datasets"],["datasets","/v1/engine/model-studio/datasets"],
+      ["health","/health"],["resources","/v1/telemetry/resources"],["hardware","/v1/hardware"],["models","/v1/chat/models"],["datasets","/v1/engine/model-studio/datasets"],
       ["llama","/v1/models/gguf/runtime"],["experimental","/v1/experimental/models/status"],["catalog","/v1/catalog/status"]
     ];
     const results=await Promise.all(paths.map(async ([key,path])=>[key,await read(path)]));

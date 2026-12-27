@@ -54,6 +54,7 @@ assert.match(page, /engineAssetTree/);
 assert.match(page, /data-engine-node="transformer"/);
 assert.match(page, /data-engine-panel="observability"/);
 assert.match(page, /engineInspectorVRAM/);
+assert.ok(runtime.includes("QUANTIZATIONS"), "Asset Browser must separate reported quantization metadata");
 assert.match(page, /sem trace ativo de kernels/i);
 assert.match(runtime, /renderAssetBrowser/);
 assert.match(runtime, /renderInspector/);
