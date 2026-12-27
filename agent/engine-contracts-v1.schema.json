@@ -1296,7 +1296,9 @@
               "prompt_template_sha256",
               "generation_config_sha256",
               "environment_sha256",
-              "evaluator_version"
+              "evaluator_version",
+              "repetitions",
+              "run_seeds"
             ],
             "properties": {
               "suite_sha256": {
