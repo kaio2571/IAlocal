@@ -26,7 +26,7 @@ assert.match(ornithCard, /Q6_K · 7,56 GB/);
 assert.match(ornithCard, /ornith-ai\/Ornith-1\.5-9B-GGUF/);
 assert.match(ornithCard, /ornith-ai\/Ornith-1\.5-9B/);
 assert.match(ornithCard, /quantização publicada pela equipe Ornith/i);
-assert.match(ornithCard, /licença declarada: MIT/);
+assert.match(ornithCard, /licença MIT/);
 assert.match(ornithCard, /mmproj-Ornith-1\.5-9B-BF16\.gguf/);
 assert.match(ornithCard, /execução local ainda não integrados/);
 assert.doesNotMatch(ornithCard, /<button\b/, "catalog-only entry must not expose unimplemented download or runtime actions");
