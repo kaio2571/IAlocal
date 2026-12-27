@@ -13,7 +13,17 @@ const agent = fs.readFileSync(path.join(root, "agent/ialocal_agent.py"), "utf8")
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "agent/environment-manifest.json"), "utf8"));
 
 assert.match(page, /data-page="engine"/);
+
 assert.match(page, /data-engine-tab="overview"/);
+for (const [tab, icon] of Object.entries({overview:"layout-dashboard",models:"brain",runtimes:"cpu",context:"brain-circuit",orchestration:"workflow",observability:"activity"})) {
+  assert.ok(page.includes('data-engine-tab="' + tab + '"'), "missing Engine navigation item: " + tab);
+  assert.ok(page.includes('data-lucide="' + icon + '"'), "missing compact navigation icon: " + icon);
+}
+assert.match(page, /id="enginePropertiesBackdrop"/, "property inspector must have a dismissible modal backdrop");
+assert.match(page, /role="dialog" aria-modal="true"/, "property inspector must expose dialog semantics");
+assert.match(runtime, /enginePropertiesBackdrop/, "property inspector backdrop must be wired to close");
+assert.match(runtime, /engine-properties-open/, "opening the inspector must lock background scrolling");
+assert.match(runtime, /propertiesPanel\.addEventListener\("keydown"/, "property inspector must trap keyboard focus");
 for (const tab of ["models", "runtimes", "context", "orchestration", "observability"]) {
   assert.ok(page.includes('data-engine-tab="' + tab + '"'), "missing Engine tab: " + tab);
   assert.ok(page.includes('data-engine-panel="' + tab + '"'), "missing Engine panel: " + tab);
@@ -89,5 +99,14 @@ assert.match(styles, /\.engine-property-group/);
 assert.match(styles, /\.engine-properties-search/);
 assert.match(styles, /\.engine-properties-model-context/);
 assert.match(styles, /\.engine-properties-edit-note/);
+
+assert.match(styles, /body\.sidebar-collapsed \.engine-sidebar-tabs \.engine-tab-icon\{display:grid\}/, "collapsed Engine navigation must show centered icons");
+assert.match(styles, /\.engine-properties-panel\{position:fixed/, "property inspector must be anchored to the viewport, not the workbench height");
+assert.match(styles, /\.engine-properties-backdrop\{position:fixed/, "property inspector must use a viewport backdrop");
+assert.match(styles, /height:min\(88dvh,760px\)/, "mobile property inspector must use a bounded bottom-sheet height");
+assert.match(styles, /grid-template-rows:auto auto auto auto minmax\(0,1fr\) auto auto auto/, "property list must shrink and scroll inside short viewports");
+assert.match(page, /enginePropertiesBackdrop[^>]*tabindex="-1"/, "backdrop must not enter the dialog tab sequence");
+assert.match(styles, /\.engine-page-head \.page-description\{[^}]*font-size:14px/, "Engine page descriptions must remain readable");
+assert.match(styles, /\.engine-property-value>strong\{font-size:11px/, "property values must not use micro typography");
 
 console.log("IA Engine page contracts: PASS");
