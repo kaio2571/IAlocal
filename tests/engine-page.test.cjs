@@ -263,4 +263,8 @@ assert.match(runtime, /const source=profileBacked\?"profile":"conceptual"/, "gra
 assert.match(runtime, /data-measured="false"/, "no graph node is represented as an observed runtime measurement");
 assert.match(runtime, /PERFIL · NÃO MEDIDO/, "profile-backed graph nodes are explicitly marked as not measured");
 assert.match(runtime, /FLUXO · CONCEITUAL/, "conceptual graph nodes are explicitly marked as conceptual");
+assert.match(page, /id="engineWorkspaceModelPicker"[^>]*for="enginePropertiesModelSelect"/, "the inspected model selector lives in the workspace topbar");
+assert.match(runtime, /if\\(picker\\)picker\\.hidden=\\!\\(state\\.workspace&&state\\.workspace\\.kind==="model"\\)/, "the topbar model selector is only shown for model workspaces");
+assert.match(runtime, /openEngineWorkspace\\(\\{kind:"model",name:selected\\.name\\}\\)/, "changing the selector uses the full workspace transition");
+
 console.log("IA Engine page contracts: PASS");
