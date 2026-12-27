@@ -1601,8 +1601,37 @@
         addField(row, "Arquivo", String(artifact.filename || "Arquivo"));
         addField(row, "Origem", String(artifact.source_agent || "Equipe"));
         addField(row, "Tamanho", formatArtifactSize(artifact.size_bytes));
-        addField(row, "Validação", String(artifact.validation?.status || "Não informada"));
-        addField(row, "SHA-256", artifact.sha256);
+        addField(row, "Validação estática", String(artifact.validation?.status || "Não informada"));
+        const runtime = artifact.validation?.runtime && typeof artifact.validation.runtime === "object"
+          ? artifact.validation.runtime
+          : (session.artifact_runtime_validation && typeof session.artifact_runtime_validation === "object"
+            ? session.artifact_runtime_validation : null);
+        const runtimeStatusLabels = {
+          passed: "Aprovado · Chromium",
+          failed: "Reprovado · Chromium",
+          unavailable: "Indisponível · não executado",
+          not_required: "Não exigido para este artefato"
+        };
+        addField(
+          row,
+          "Teste funcional Chromium",
+          runtime ? (runtimeStatusLabels[runtime.status] || String(runtime.status || "Não informado")) : "Não executado / sem evidência"
+        );
+        if (runtime && runtime.files_sha256) {
+          addField(row, "Hash testado", runtime.files_sha256);
+          addField(row, "Hash corresponde ao arquivo entregue", runtime.files_sha256 === artifact.sha256 ? "Sim" : "Não");
+          addField(row, "Duração dos testes", Number.isFinite(Number(runtime.duration_ms)) ? Number(runtime.duration_ms) + " ms" : "Não informada");
+          if (runtime.checks && typeof runtime.checks === "object") {
+            const checks = Object.entries(runtime.checks).map(([name, result]) => name + ": " + String(result));
+            addArray(row, "Checks executados", checks);
+          }
+          if (Array.isArray(runtime.findings) && runtime.findings.length) {
+            addArray(row, "Falhas e achados do Chromium", runtime.findings.map(item =>
+              [item.severity, item.code, item.detail].filter(Boolean).join(" · ")
+            ));
+          }
+        }
+        addField(row, "SHA-256 do arquivo", artifact.sha256);
         artifactSection.append(row);
       }
     } else {
