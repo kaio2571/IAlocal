@@ -213,6 +213,7 @@ _POST_ROUTES = frozenset({
     "/v1/chat/completions",
     "/v1/mcp",
     "/v1/engine/model-studio/datasets",
+    "/v1/engine/model-studio/datasets/delete",
     "/v1/chat/attachments/ingest",
     "/v1/chat/attachments/delete",
     "/v1/chat/uploads/init",
@@ -5218,10 +5219,11 @@ def _compat_route_registry() -> http_router.RouteRegistry:
 
 
 _COMPAT_DIRECT_GET_ROUTES = frozenset({"/v1/models", "/v1/openapi.json", "/v1/engine/model-studio/status", "/v1/engine/model-studio/datasets"})
-_COMPAT_DIRECT_POST_ROUTES = frozenset({"/v1/chat/completions", "/v1/mcp", "/v1/engine/model-studio/datasets"})
+_COMPAT_DIRECT_POST_ROUTES = frozenset({"/v1/chat/completions", "/v1/mcp", "/v1/engine/model-studio/datasets", "/v1/engine/model-studio/datasets/delete"})
 _COMPAT_CORS_ROUTES = frozenset({
     "/v1/models", "/v1/openapi.json", "/v1/chat/completions", "/v1/mcp",
     "/v1/engine/model-studio/status", "/v1/engine/model-studio/datasets",
+    "/v1/engine/model-studio/datasets/delete",
 })
 
 
