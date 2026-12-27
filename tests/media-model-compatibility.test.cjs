@@ -21,8 +21,13 @@ assert.match(app, /MODEL_STORE_CATALOG/);
 assert.match(app, /MEDIA_MODEL_CATALOG/);
 assert.match(app, /setupMediaModelCatalog/);
 assert.ok(app.includes('name:"Piper TTS · Cadu pt-BR"'), "Piper must expose a selectable Brazilian voice package");
-assert.ok(app.includes('name:"Qwen3-TTS 0.6B Base"') && app.includes("downloadDisabledReason:"),
-  "Qwen3-TTS must be visible in the catalog with installation disabled until an adapter exists");
+const qwenEntryStart = app.indexOf('name:"Qwen3-TTS 0.6B Base"');
+assert.ok(qwenEntryStart >= 0, "Qwen3-TTS must be visible in the catalog");
+const qwenEntryEnd = app.indexOf("\n},", qwenEntryStart);
+assert.ok(qwenEntryEnd > qwenEntryStart, "Qwen3-TTS catalog entry must be complete");
+const qwenEntry = app.slice(qwenEntryStart, qwenEntryEnd);
+assert.ok(qwenEntry.includes('downloadId:"qwen3-tts-0-6b"'), "Qwen3-TTS must expose a managed download");
+assert.ok(!qwenEntry.includes("downloadDisabledReason:"), "Qwen3-TTS download must be enabled");
 assert.equal((app.match(/\{name:"(?:Piper TTS · Cadu pt-BR|Piper TTS · Edresson pt-BR|Piper TTS · Faber pt-BR|Kokoro TTS · pf_dora|Kokoro TTS · pm_alex|Kokoro TTS · pm_santa|Qwen3-TTS 0.6B Base)"/g) || []).length, 7);
 assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|DreamShaper 8 LCM|Realistic Vision V6\.0|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\.0|PixArt-Sigma|Playground v2\.5|FLUX\.1 Schnell|FLUX\.1 Dev|Stable Diffusion 3\.5 Medium|Chroma1-HD · FP8 Mixed|Chroma1-HD · GGUF Q4_K_S)"/g) || []).length, 13);
 for (const model of ["qwen2.5-coder:3b", "starcoder2:3b", "deepseek-coder:1.3b"]) {
