@@ -1008,7 +1008,7 @@
   }
   async function refreshResources() {
     const result=await read("/v1/telemetry/resources");
-    if(result.ok){state.resources=result.data;renderResources();renderMetrics();renderInspector();}
+    if(result.ok){state.resources=result.data;renderResources();renderMetrics();renderInspector();renderEngineStartScreen();}
   }
   function activateTab(name) {
     document.querySelectorAll("[data-engine-tab]").forEach(button=>{
