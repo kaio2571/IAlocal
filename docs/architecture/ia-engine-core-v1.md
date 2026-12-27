@@ -238,6 +238,8 @@ O SQLite armazena metadados e referências, não o payload dos modelos e dataset
 Todo adapter deve registrar:
 - adapter id e revisão;
 - método (LoRA, QLoRA, DoRA, IA3 etc.);
+- quantização e precision efetivamente usadas;
+- task type do adapter;
 - formato do artefato;
 - identidade completa do modelo-base;
 - hash de config, tokenizer e pesos-base quando disponível;
@@ -350,7 +352,9 @@ Um base model com nomes iguais mas hashes ausentes é \`unknown\`, não \`compat
 
 **Materialized merge:** produz um novo adapter ou modelo derivado. Requer identidade da base, método e hiperparâmetros do merge, hash do resultado e nova avaliação. Nunca altera os inputs.
 
-O grafo visual é uma projeção da proveniência e do composition plan, não uma operação em si.
+O grafo visual é uma projeção da proveniência e do composition plan, não uma operação em si. Cada aresta de proveniência referencia revisões exatas de origem/destino e o hash do manifesto correspondente; não aponta apenas para IDs lógicos de assets.
+
+O Registry emitirá eventos append-only por aggregate, com sequência, payload, timestamp com timezone, SHA-256 do evento e hash do evento anterior. A cadeia permite detectar alteração de payload ou remoção intermediária; o serviço de Registry deverá validar também a continuidade das sequências durante leitura e recuperação.
 
 ## 8. Training Engine
 
@@ -380,7 +384,7 @@ Transições laterais:
 - \`running/checkpointing → cancelling → cancelled | failed\`
 - estados terminais não podem voltar a executar; retry cria nova tentativa vinculada ao experimento pai.
 
-O contrato em Python impede transições ilegais.
+O contrato em Python impede transições ilegais. O manifesto de adapter registra quantização/precision, e o gate de promoção recusa métricas sem hashes de evidência.
 
 ### Isolamento de execução
 
@@ -467,7 +471,7 @@ Três camadas:
 LLM-as-a-judge é evidência auxiliar, nunca autoridade única de promoção. Loss menor não garante qualidade superior. Teste de regressão obrigatório para capacidades que o usuário quer preservar.
 
 Decisões:
-- \`promote\`: métricas e gates obrigatórios passaram, sem regressões bloqueantes;
+- \`promote\`: métricas e gates obrigatórios passaram, cada métrica possui hash de evidência, sem regressões bloqueantes;
 - \`reject\`: regressão ou integridade violada;
 - \`human_review\`: evidência insuficiente para decisão automática;
 - \`inconclusive\`: amostra/variância não permitem decisão.
