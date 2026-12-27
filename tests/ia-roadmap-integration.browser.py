@@ -242,10 +242,13 @@ def main() -> int:
                     {"agent_id": "1" * 32, "name": "Pesquisador Técnico", "role": "Pesquisa", "status": "completed"},
                     {"agent_id": "2" * 32, "name": "Engenheiro de Software", "role": "Engenharia", "status": "completed"},
                     {"agent_id": "3" * 32, "name": "Analista de Hardware e Recursos", "role": "Hardware", "status": "completed"},
+                    {"agent_id": "4" * 32, "name": "Testador de Software", "role": "Testes de software", "status": "completed"},
                 ],
                 "messages": [
                     {"stage": "planning", "from_agent": "Coordenador", "content": "Plano distribuído.", "created_at": "2026-12-13T02:00:01Z"},
                     {"stage": "specialist_report", "from_agent": "Pesquisador Técnico", "content": "Evidências e hipóteses.", "created_at": "2026-12-13T02:00:02Z"},
+                    {"stage": "specialist_report", "from_agent": "Engenheiro de Software", "content": "Implementação concluída.", "created_at": "2026-12-13T02:00:03Z"},
+                    {"stage": "specialist_report", "from_agent": "Testador de Software", "content": "Casos positivos, negativos e de limite revisados.", "created_at": "2026-12-13T02:00:03Z"},
                     {"stage": "peer_review", "from_agent": "Auditor de Qualidade e Segurança", "content": "Revisão sem contradições.", "created_at": "2026-12-13T02:00:04Z"},
                     {"stage": "final_fallback", "from_agent": "IAlocal · consolidação de contingência", "content": "A equipe concluiu a tarefa colaborativa.", "created_at": "2026-12-13T02:00:05Z"},
                 ],
