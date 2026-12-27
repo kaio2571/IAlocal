@@ -4863,10 +4863,23 @@ class _TeamOrchestrator:
             session["artifact_runtime_test_cases"] = normalized_cases
 
             for artifact in records:
-                static_report = (
-                    artifact.get("validation")
-                    if isinstance(artifact.get("validation"), dict) else {}
-                )
+                artifact_hash = str(artifact.get("sha256") or "")
+                static_report = artifact.get("static_validation")
+                static_report_hash = artifact.get("static_validation_sha256")
+                if not isinstance(static_report, dict) or static_report_hash != artifact_hash:
+                    current_validation = (
+                        artifact.get("validation")
+                        if isinstance(artifact.get("validation"), dict) else {}
+                    )
+                    # Keep static analysis immutable for this exact file revision.
+                    # A previous Chromium failure belongs to the previous runtime run,
+                    # not to the static validator or to a subsequently repaired hash.
+                    static_report = {
+                        key: value for key, value in current_validation.items()
+                        if key != "runtime"
+                    }
+                    artifact["static_validation"] = static_report
+                    artifact["static_validation_sha256"] = artifact_hash
                 artifact["validation"] = artifact_runtime_verifier.merge_runtime_report(
                     static_report, runtime_report,
                 )
@@ -6504,6 +6517,8 @@ class _TeamOrchestrator:
                                         "size_bytes": len(artifact_bytes),
                                         "sha256": artifact_digest,
                                         "validation": validation,
+                                        "static_validation": validation,
+                                        "static_validation_sha256": artifact_digest,
                                         "source_agent_id": engineer["id"],
                                         "source_agent": engineer["name"],
                                         "revision": snapshot["revision"] if snapshot is not None else existing_artifact.get("revision", 0),
