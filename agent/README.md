@@ -9,7 +9,7 @@ O núcleo mantém os contratos v1 para assets imutáveis, canonical samples, pro
 
 A especificação está em `docs/architecture/ia-engine-core-v1.md`; os contratos de runtime estão em `engine_contracts.py` e `engine-contracts-v1.schema.json`. A revisão é aditiva e mantém `ENGINE_CONTRACT_API = "1"`. Contratos e schemas não significam que os serviços estejam operacionais: Asset Registry/Object Store, Worker Runtime, scheduler, ResourceCoordinator/scheduler e integração do ledger com consumidores físicos, Training Engine, Composition Runtime e Evaluation workers continuam etapas de implementação separadas.
 
-### IA Engine — Model Studio e preparação de datasets (0.31.95)
+### IA Engine — Model Studio e preparação de datasets (0.31.96)
 
 O Model Studio adiciona uma etapa local e auditável de preparação de datasets: importa JSONL nos formatos ChatML, Alpaca e ShareGPT, normaliza para mensagens ChatML, remove duplicatas exatas, calcula SHA-256 e registra o conjunto em SQLite privado sob o estado do Agent. O importador aplica limites de bytes, linhas, exemplos, mensagens e quota total; rejeita papéis desconhecidos, conteúdo multimodal e JSON inválido. A listagem expõe somente metadados, nunca o conteúdo do dataset ou caminhos locais.
 
@@ -593,7 +593,7 @@ The Hugging Face download path now checks source LFS SHA-256 for model weights a
 See [OpenAI/MCP gateway and integrity contract](../docs/architecture/openai-mcp-gateway.md).
 
 
-### IA Engine Workbench e contratos operacionais (0.31.95)
+### IA Engine Workbench e contratos operacionais (0.31.96)
 
 A IA Engine agora possui um Workbench em três colunas: Asset Browser read-only, Execution Graph estrutural e Runtime Inspector com as métricas físicas disponíveis. O console de inferência e o profiler identificam explicitamente a ausência de endpoints de sessão/trace; não simulam streaming, tempo por kernel ou potência por execução. O Asset Browser reutiliza inventário de modelos e o registro já existente do Model Studio; adapters, kernels e checkpoints permanecem sem registry operacional.
 
