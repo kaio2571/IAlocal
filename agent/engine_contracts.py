@@ -145,6 +145,7 @@ class EvaluationDecision(_ContractEnum):
     HUMAN_REVIEW = "human_review"
     INCONCLUSIVE = "inconclusive"
 
+
 class EntityCategory(_ContractEnum):
     """Domain category; unlike AssetKind, this does not imply one lifecycle."""
     EXECUTABLE_COMPONENT = "executable_component"
