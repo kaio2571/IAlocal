@@ -1320,7 +1320,7 @@ def _inspect_repo(
 ) -> dict[str, Any]:
     """Inspect immutable HF metadata, retaining source digests per snapshot file."""
     try:
-        from huggingface_hub import HfApi
+        from huggingface_hub import HfApi, get_hf_file_metadata, hf_hub_url
         info = HfApi(token=token).model_info(repo_id, files_metadata=True)
         siblings = list(info.siblings or [])
         if allow_patterns:
@@ -1367,6 +1367,35 @@ def _inspect_repo(
                 and suffix not in artifact_integrity.WEIGHT_SUFFIXES
             )
             has_source_digest = bool(source_sha256 or git_sha1_allowed)
+            # Xet-backed files may omit the lfs field from RepoSibling even though
+            # the Hub still exposes the authoritative Git-LFS SHA-256 through the
+            # version-pinned file HEAD metadata. Resolve only files that do not
+            # already have a supported digest; never accept size-only validation.
+            if safe_name and not has_source_digest:
+                file_url = hf_hub_url(
+                    repo_id=repo_id, filename=filename, repo_type="model",
+                    revision=str(info.sha),
+                )
+                remote = get_hf_file_metadata(file_url, token=token)
+                remote_size = getattr(remote, "size", None)
+                remote_etag = getattr(remote, "etag", None)
+                remote_commit = getattr(remote, "commit_hash", None)
+                if remote_commit and str(remote_commit) != str(info.sha):
+                    raise RuntimeError("huggingface_metadata_revision_mismatch")
+                if isinstance(remote_size, int) and not isinstance(remote_size, bool) and remote_size > 0:
+                    size = remote_size
+                if isinstance(remote_etag, str):
+                    normalized_etag = remote_etag.strip().strip('"')
+                    if re.fullmatch(r"[0-9a-fA-F]{64}", normalized_etag):
+                        source_sha256 = normalized_etag.lower()
+                    elif (
+                        re.fullmatch(r"[0-9a-fA-F]{40}", normalized_etag)
+                        and isinstance(size, int) and not isinstance(size, bool)
+                        and size < artifact_integrity.LARGE_ARTIFACT_THRESHOLD
+                        and suffix not in artifact_integrity.WEIGHT_SUFFIXES
+                    ):
+                        source_git_blob_sha1 = normalized_etag.lower()
+                has_source_digest = bool(source_sha256 or git_sha1_allowed or source_git_blob_sha1)
             if (isinstance(size, int) and not isinstance(size, bool) and size > 0
                     and safe_name and has_source_digest):
                 total += size
