@@ -9315,6 +9315,8 @@ function errorMessage(code){
  media_download_storage_unsafe:"O destino ou um diretório do download contém um link simbólico ou caminho não seguro. Nenhum arquivo novo foi gravado.",
  media_download_concurrency_limit:"Já existem dois downloads em andamento. Aguarde um terminar antes de iniciar outro.",
  media_download_start_failed:"Não foi possível iniciar o processo de download.",
+ process_ended_unexpectedly:"O processo do downloader terminou antes de registrar o resultado final.",
+ voice_prepare_process_ended:"A preparação do runtime foi encerrada antes da ativação.",
  insufficient_disk_space:"Espaço livre insuficiente no volume de armazenamento de modelos.",
  invalid_huggingface_token:"O token informado não tem o formato esperado.",
  media_model_not_supported:"Este item ainda não tem download automático validado.",
