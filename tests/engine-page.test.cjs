@@ -267,4 +267,18 @@ assert.match(page, /id="engineWorkspaceModelPicker"[^>]*for="enginePropertiesMod
 assert.match(runtime, /if\(picker\)picker\.hidden=!\(state\.workspace&&state\.workspace\.kind==="model"\)/, "the topbar model selector is only shown for model workspaces");
 assert.match(runtime, /openEngineWorkspace\(\{kind:"model",name:selected\.name\}\)/, "changing the selector uses the full workspace transition");
 
+
+const inspectionFlow = runtime.slice(runtime.indexOf("async function inspectSelectedModelArchitecture"), runtime.indexOf("function renderEngineStructureTree"));
+const inspectionStatus = runtime.slice(runtime.indexOf("function renderWorkspaceInspectionStatus"), runtime.indexOf("function renderAll"));
+const startInventory = runtime.slice(runtime.indexOf("function renderEngineStartScreen"), runtime.indexOf("function renderEngineStartResourceSummary"));
+assert.match(startInventory, /if\\(!state\\.models\\)/, "empty or unavailable model inventory has an explicit empty state");
+assert.match(runtime, /select\\.disabled=models\\.length===0/, "the topbar model selector is disabled when the inventory is empty");
+assert.match(inspectionStatus, /if\\(!state\\.health\\).*status="disconnected"/s, "offline Agent is explicitly represented as disconnected");
+assert.match(inspectionStatus, /else if\\(!model\\).*status="unavailable"/s, "a workspace without a selected model is explicitly unavailable");
+assert.match(inspectionStatus, /architecture_profile indisponível/, "models without an architecture profile stay unavailable instead of receiving inferred layers");
+assert.match(runtime, /if\\(!profile\\|\\|typeof profile!=="object"\\|\\|Array\\.isArray\\(profile\\)\\)return null/, "missing and malformed architecture profiles are rejected");
+assert.match(inspectionFlow, /requestId!==state\\.architectureRequestId/, "late inspection responses are rejected after a model switch");
+assert.match(inspectionFlow, /state\\.workspace\\.name!==name/, "inspection results are bound to the workspace model that requested them");
+assert.match(runtime, /architectureInspectionCache\\.clear\\(\\);state\\.architectureRequestId\\+=1/, "model changes invalidate cached profiles and pending requests");
+
 console.log("IA Engine page contracts: PASS");
