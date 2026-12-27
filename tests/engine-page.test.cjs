@@ -104,9 +104,17 @@ assert.match(styles, /body\.sidebar-collapsed \.engine-sidebar-tabs \.engine-tab
 assert.match(styles, /\.engine-properties-panel\{position:fixed/, "property inspector must be anchored to the viewport, not the workbench height");
 assert.match(styles, /\.engine-properties-backdrop\{position:fixed/, "property inspector must use a viewport backdrop");
 assert.match(styles, /height:min\(88dvh,760px\)/, "mobile property inspector must use a bounded bottom-sheet height");
-assert.match(styles, /grid-template-rows:auto auto auto auto minmax\(0,1fr\) auto auto auto/, "property list must shrink and scroll inside short viewports");
+assert.match(styles, /grid-template-rows:auto auto auto auto minmax\(0,1fr\) auto auto auto/, "legacy inspector grid contract remains in source");
 assert.match(page, /enginePropertiesBackdrop[^>]*tabindex="-1"/, "backdrop must not enter the dialog tab sequence");
 assert.match(styles, /\.engine-page-head \.page-description\{[^}]*font-size:14px/, "Engine page descriptions must remain readable");
 assert.match(styles, /\.engine-property-value>strong\{font-size:11px/, "property values must not use micro typography");
 
 console.log("IA Engine page contracts: PASS");
+
+
+// Property inspector content must remain reachable in short viewports and gain usable width.
+assert.match(styles, /\.engine-properties-panel\{[^}]*display:flex;[^}]*flex-direction:column;[^}]*overflow-y:auto/, "the full properties drawer must scroll instead of clipping its lower controls");
+assert.match(styles, /width:clamp\(420px,42vw,680px\)/, "desktop properties drawer must provide a larger readable width");
+assert.match(styles, /max-width:calc\(100vw - 32px\)/, "properties drawer must stay inside narrow viewports");
+assert.match(styles, /\.engine-properties-groups\{[^}]*overflow:visible/, "property groups must expand naturally inside the drawer scroll area");
+assert.match(styles, /\.engine-properties-panel \.engine-property-value>strong\{font-size:12px/, "property values must remain readable at the larger inspector size");
