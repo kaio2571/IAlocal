@@ -35,10 +35,11 @@ assert.match(studio, /method: "POST"/);
 assert.ok(studio.includes("/v1/engine/model-studio/datasets"), "studio import must target the dataset endpoint");
 assert.match(studio, /targetAddressSpace: "loopback"/);
 assert.ok(studio.includes("MAX_FILE_BYTES = 16 * 1024 * 1024"));
+assert.ok(studio.includes("/v1/engine/model-studio/datasets/delete"), "Model Studio must expose explicit local dataset removal");
 assert.ok(!studio.includes("/start") && !studio.includes("/stop") && !studio.includes("/train"), "Model Studio must not expose training/runtime actions");
 assert.match(agent, /import model_studio/);
 assert.ok(agent.includes("model_studio.register_routes"), "Agent must register Model Studio routes");
-for (const endpoint of ["/v1/engine/model-studio/status", "/v1/engine/model-studio/datasets"]) {
+for (const endpoint of ["/v1/engine/model-studio/status", "/v1/engine/model-studio/datasets", "/v1/engine/model-studio/datasets/delete"]) {
   assert.ok(agent.includes(endpoint), "missing Model Studio endpoint allowlist: " + endpoint);
 }
 assert.ok(manifest.agent_python_modules.includes("model_studio.py"));
