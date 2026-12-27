@@ -27,6 +27,7 @@ from typing import Any
 
 import http_router
 import openai_compat
+import model_studio_engine_bridge as engine_bridge
 
 MAX_DATASET_BYTES = 16 * 1024 * 1024
 MAX_REQUEST_BYTES = MAX_DATASET_BYTES * 2 + 128 * 1024
@@ -503,6 +504,26 @@ class DatasetStore:
         return [dict(row) for row in rows]
 
 
+    def engine_dataset(self, dataset_id: str):
+        """Return the immutable Engine revision and validate the stored samples."""
+        record = next((item for item in self.list() if item["dataset_id"] == dataset_id), None)
+        if record is None:
+            raise ModelStudioError("dataset_not_found", 404)
+        content = self.read_content(dataset_id)
+        try:
+            return engine_bridge.validate_dataset_record(record, content)
+        except engine_bridge.DatasetBridgeError as exc:
+            raise ModelStudioError(exc.code, 503) from exc
+
+    def iter_engine_samples(self, dataset_id: str):
+        """Yield canonical contract objects from the existing normalized JSONL."""
+        record = next((item for item in self.list() if item["dataset_id"] == dataset_id), None)
+        if record is None:
+            raise ModelStudioError("dataset_not_found", 404)
+        content = self.read_content(dataset_id)
+        return engine_bridge.iter_canonical_samples(record, content)
+
+
 def _state_root() -> Path:
     ai_root = Path(
         os.environ.get(
@@ -747,13 +768,17 @@ def _handle_create_dataset(handler: Any, _params: dict[str, str], _agent_module:
             raise ModelStudioError("dataset_payload_has_unknown_fields")
         if "content" not in payload:
             raise ModelStudioError("dataset_content_required")
-        result = DatasetStore(_state_root()).create(
+        store = DatasetStore(_state_root())
+        result = store.create(
             name=payload.get("name", ""),
             data_format=payload.get("format", "auto"),
             content=payload.get("content", ""),
             source=payload.get("source", ""),
             license_name=payload.get("license", ""),
         )
+        revision, sample_count = store.engine_dataset(result["dataset_id"])
+        result["engine_dataset_revision"] = revision.to_dict()
+        result["engine_canonical_sample_count"] = sample_count
         handler._json(201, {"dataset": result})
     except ModelStudioError as exc:
         handler._json(exc.status, {"error": exc.code})

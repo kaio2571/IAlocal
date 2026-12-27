@@ -14,7 +14,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(root, "agent/environment-m
 
 assert.match(page, /data-page="engine"/);
 assert.match(page, /data-engine-tab="overview"/);
-for (const tab of ["models", "runtimes", "resources", "context", "orchestration", "studio", "metrics"]) {
+for (const tab of ["models", "runtimes", "context", "orchestration", "observability"]) {
   assert.ok(page.includes('data-engine-tab="' + tab + '"'), "missing Engine tab: " + tab);
   assert.ok(page.includes('data-engine-panel="' + tab + '"'), "missing Engine panel: " + tab);
 }
@@ -45,8 +45,22 @@ for (const endpoint of ["/v1/engine/model-studio/status", "/v1/engine/model-stud
 assert.ok(manifest.agent_python_modules.includes("model_studio.py"));
 assert.ok(manifest.agent_python_modules.includes("engine_contracts.py"));
 assert.ok(manifest.agent_support_files.includes("engine-contracts-v1.schema.json"));
-assert.equal(manifest.agent_version, "0.31.94");
+assert.equal(manifest.agent_version, "0.31.95");
 assert.match(page, /não inicia, interrompe ou troca runtimes/i);
+assert.ok(page.includes('data-engine-open-tab="studio"'), "Dataset preparation must remain reachable without a primary Studio tab");
 assert.match(styles, /@media\(max-width:760px\)/);
 assert.match(styles, /\.engine-tabs/);
+assert.match(page, /engineAssetTree/);
+assert.match(page, /data-engine-node="transformer"/);
+assert.match(page, /data-engine-panel="observability"/);
+assert.match(page, /engineInspectorVRAM/);
+assert.match(page, /sem trace ativo de kernels/i);
+assert.match(runtime, /renderAssetBrowser/);
+assert.match(runtime, /renderInspector/);
+assert.ok(runtime.includes("/v1/engine/model-studio/datasets"), "Asset Browser must read the existing Model Studio dataset registry");
+assert.match(styles, /backdrop-filter:blur/);
+assert.match(styles, /engine-workbench-grid/);
+assert.ok(!page.includes('data-engine-tab="studio"'), "Studio must stay outside primary navigation");
+assert.ok(!page.includes('data-engine-tab="resources"'), "Resource metrics belong to Observability / Inspector");
+
 console.log("IA Engine page contracts: PASS");

@@ -591,3 +591,14 @@ If `IALOCAL_API_KEY` is configured, non-browser clients must provide a Bearer to
 The Hugging Face download path now checks source LFS SHA-256 for model weights and source Git blob SHA-1 only for small non-weight files. A local directory SHA-256 manifest is written only after upstream verification. Local and source integrity are reported as separate facts.
 
 See [OpenAI/MCP gateway and integrity contract](../docs/architecture/openai-mcp-gateway.md).
+
+
+### IA Engine Workbench e contratos operacionais (0.31.95)
+
+A IA Engine agora possui um Workbench em três colunas: Asset Browser read-only, Execution Graph estrutural e Runtime Inspector com as métricas físicas disponíveis. O console de inferência e o profiler identificam explicitamente a ausência de endpoints de sessão/trace; não simulam streaming, tempo por kernel ou potência por execução. O Asset Browser reutiliza inventário de modelos e o registro já existente do Model Studio; adapters, kernels e checkpoints permanecem sem registry operacional.
+
+O Model Studio emite uma `DatasetRevisionRef` baseada no SHA-256 do conteúdo armazenado e disponibiliza amostras como `CanonicalSample`, reaproveitando o JSONL já normalizado. A revisão descreve apenas o split `train`, sem inventar particionamento de validação/teste.
+
+Os contratos tipados possuem codec JSON canônico `to_dict()/from_dict()/to_json()`. A cadeia de `EngineEvent` normaliza timestamps com timezone para UTC e expõe verificação de continuidade SHA-256. Timestamps sem timezone são rejeitados. A verificação do head esperado é necessária para detectar truncamento do final da cadeia.
+
+O bearer token de lease foi removido. `SQLiteResourceLeaseLedger` mantém epoch monotônico por escopo em banco privado, compartilha o estado entre processos e valida grant, consumidor, proprietário, expiração e epoch em `run_guarded()`. A operação protegida deve ser síncrona e passar por essa fronteira. O ledger não é scheduler e não reserva VRAM fisicamente; nenhum consumidor atual de GPU foi conectado a ele nesta etapa. A telemetria AMDGPU segue read-only.

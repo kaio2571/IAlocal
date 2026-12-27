@@ -795,6 +795,20 @@ class SchemaTests(unittest.TestCase):
         for name in ("ArtifactRef", "ModelIdentity", "DatasetRevisionRef", "CanonicalSample", "ExperimentSpec"):
             self.assertFalse(payload["$defs"][name]["additionalProperties"])
 
+    def test_jsonschema_validates_real_contract_instances_and_rejects_invalid_data(self):
+        import jsonschema
+        schema_path = Path(__file__).resolve().parents[1] / "engine-contracts-v1.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        jsonschema.Draft202012Validator.check_schema(schema)
+        record_schema = {"$schema": schema["$schema"], "$ref": "#/$defs/ModelIdentity", "$defs": schema["$defs"]}
+        validator = jsonschema.Draft202012Validator(record_schema, format_checker=jsonschema.FormatChecker())
+        instance = contracts.ModelIdentity("model-1", "revision-1", "llama", SHA_A, SHA_B, SHA_C).to_dict()
+        validator.validate(instance)
+        invalid = dict(instance)
+        invalid["unknown"] = True
+        with self.assertRaises(jsonschema.ValidationError):
+            validator.validate(invalid)
+
 
 
 class RevisedArchitectureContractTests(unittest.TestCase):
@@ -919,59 +933,43 @@ class RevisedArchitectureContractTests(unittest.TestCase):
         with self.assertRaisesRegex(contracts.ContractError, "pinned_ram_exceeds_ram"):
             self.resource_profile(ram_bytes=100, pinned_ram_bytes=101)
 
-    def test_hard_resource_reservation_requires_expiring_shared_lease_token(self):
-        with self.assertRaisesRegex(contracts.ContractError, "hard_reservation_requires"):
-            contracts.ResourceReservation(
-                reservation_id="reservation-1", owner_id="job-1",
-                profile=self.resource_profile(), state="held", issued_at=self.NOW, hard=True,
-            )
-        reservation = contracts.ResourceReservation(
-            reservation_id="reservation-1", owner_id="job-1",
-            profile=self.resource_profile(), state="active", issued_at=self.NOW,
-            expires_at=self.LATER, hard=True, lease_token_sha256=SHA_A, ledger_generation=3,
-        )
+    def test_hard_resource_reservation_requires_expiry_and_monotonic_epoch(self):
+        values = {
+            "reservation_id": "reservation-1", "owner_id": "job-1",
+            "resource_scope": "gpu-0", "consumer_id": "runtime-worker",
+            "profile": self.resource_profile(), "state": "active",
+            "issued_at": self.NOW, "expires_at": self.LATER, "hard": True,
+        }
+        with self.assertRaisesRegex(contracts.ContractError, "positive_epoch"):
+            contracts.ResourceReservation(**values, lease_epoch=0)
+        reservation = contracts.ResourceReservation(**values, lease_epoch=3)
         self.assertTrue(reservation.hard)
+        self.assertEqual(reservation.lease_epoch, 3)
 
     def test_resource_reservation_transition_is_terminal_after_release(self):
-        self.assertEqual(
-            contracts.validate_reservation_transition("held", "active"),
-            (contracts.ReservationState.HELD, contracts.ReservationState.ACTIVE),
-        )
+        self.assertEqual(contracts.validate_reservation_transition("held", "active"),
+                         (contracts.ReservationState.HELD, contracts.ReservationState.ACTIVE))
         with self.assertRaisesRegex(contracts.ContractError, "reservation_transition"):
             contracts.validate_reservation_transition("released", "active")
 
-    def test_shared_resource_lease_protocol_exposes_renewal_and_fencing_record(self):
-        class InMemoryLeaseCoordinator:
-            def reserve(self, profile, *, owner_id, ttl_seconds):
-                return None
-            def renew(self, grant, *, ttl_seconds):
-                return None
-            def get_reservation(self, reservation_id):
-                return None
-            def release(self, grant):
-                return None
+    def test_shared_resource_lease_protocol_has_a_protected_write_boundary(self):
+        self.assertTrue(hasattr(contracts.ResourceLeaseCoordinator, "run_guarded"))
+        self.assertTrue(hasattr(contracts.ResourceReservation, "lease_epoch"))
+        self.assertFalse(hasattr(contracts.ResourceReservation, "lease_token_sha256"))
 
-        coordinator = InMemoryLeaseCoordinator()
-        self.assertIsInstance(coordinator, contracts.ResourceLeaseCoordinator)
-        self.assertTrue(hasattr(contracts.ResourceReservation, "ledger_generation"))
-
-    def test_resource_lease_grant_keeps_fencing_token_ephemeral_and_verified(self):
-        token = "fencing-token-" + ("x" * 48)
+    def test_resource_lease_grant_is_an_immutable_reference_not_a_bearer_token(self):
         reservation = contracts.ResourceReservation(
             reservation_id="reservation-token", owner_id="job-token",
+            resource_scope="gpu-0", consumer_id="runtime-worker",
             profile=self.resource_profile(), state="active", issued_at=self.NOW,
-            expires_at=self.LATER, hard=True,
-            lease_token_sha256=hashlib.sha256(token.encode("utf-8")).hexdigest(),
-            ledger_generation=4,
+            expires_at=self.LATER, hard=True, lease_epoch=4,
         )
-        grant = contracts.ResourceLeaseGrant(reservation=reservation, fencing_token=token)
-        self.assertEqual(grant.fencing_token, token)
-        self.assertNotIn(token, repr(grant))
+        grant = contracts.ResourceLeaseGrant(reservation=reservation)
+        self.assertEqual(grant.reservation.lease_epoch, 4)
         self.assertFalse(hasattr(grant, "__dict__"))
+        self.assertNotIn("fencing_token", repr(grant))
         with self.assertRaises(AttributeError):
-            grant.fencing_token = "mutated"
-        with self.assertRaisesRegex(contracts.ContractError, "token_hash_mismatch"):
-            contracts.ResourceLeaseGrant(reservation=reservation, fencing_token="wrong-token-" + ("y" * 48))
+            grant.reservation = reservation
 
     def test_worker_manifest_requires_host_fingerprint_and_security_policy(self):
         worker = contracts.WorkerManifest(
@@ -1124,6 +1122,76 @@ class RevisedArchitectureContractTests(unittest.TestCase):
                 metric="temperature", value=float("nan"), unit="celsius", observed_at=self.NOW,
             )
 
+
+    def test_contract_codec_round_trips_nested_and_enum_records(self):
+        model = model_identity()
+        self.assertEqual(contracts.ModelIdentity.from_dict(model.to_dict()), model)
+        profile = self.resource_profile()
+        restored = contracts.ResourceProfile.from_dict(profile.to_dict())
+        self.assertEqual(restored.device_memory_bytes, profile.device_memory_bytes)
+        self.assertEqual(restored.confidence, profile.confidence)
+
+    def test_contract_codec_rejects_unknown_fields_and_invalid_types(self):
+        invalid = model_identity().to_dict()
+        invalid["unexpected"] = True
+        with self.assertRaisesRegex(contracts.ContractError, "unknown_fields"):
+            contracts.ModelIdentity.from_dict(invalid)
+        with self.assertRaisesRegex(contracts.ContractError, "expected_string"):
+            contracts.ModelIdentity.from_dict({"model_id": 7, "revision": "r1", "architecture": "llama"})
+
+    def test_event_timestamps_are_normalized_to_utc_and_naive_values_rejected(self):
+        fields = {"event_id":"event-utc","aggregate_type":"experiment","aggregate_id":"exp-utc",
+                  "sequence":1,"event_type":"created","occurred_at":"2026-12-27T09:00:00-03:00","payload":{}}
+        digest = contracts.EngineEvent.calculate_sha256(**fields)
+        event = contracts.EngineEvent(**fields,event_sha256=digest)
+        self.assertEqual(event.occurred_at,"2026-12-27T12:00:00.000000Z")
+        with self.assertRaisesRegex(contracts.ContractError,"timezone_required"):
+            contracts.EngineEvent.calculate_sha256(**{**fields,"occurred_at":"2026-12-27T12:00:00"})
+
+    def test_event_chain_verifier_detects_order_gaps_and_untrusted_heads(self):
+        first_fields = {"event_id":"chain-event-1","aggregate_type":"experiment","aggregate_id":"chain-1",
+                        "sequence":1,"event_type":"created","occurred_at":"2026-12-27T12:00:00Z","payload":{}}
+        first_hash=contracts.EngineEvent.calculate_sha256(**first_fields)
+        first=contracts.EngineEvent(**first_fields,event_sha256=first_hash)
+        second_fields = {"event_id":"chain-event-2","aggregate_type":"experiment","aggregate_id":"chain-1",
+                         "sequence":2,"event_type":"queued","occurred_at":"2026-12-27T12:00:01Z",
+                         "payload":{"job":"1"},"previous_event_sha256":first_hash}
+        second_hash=contracts.EngineEvent.calculate_sha256(**second_fields)
+        second=contracts.EngineEvent(**second_fields,event_sha256=second_hash)
+        self.assertTrue(contracts.verify_engine_event_chain([first,second],expected_head_sha256=second_hash,expected_sequence=2)["valid"])
+        with self.assertRaisesRegex(contracts.ContractError,"sequence_gap_or_reorder"):
+            contracts.verify_engine_event_chain([second,first])
+        with self.assertRaisesRegex(contracts.ContractError,"wrong_head"):
+            contracts.verify_engine_event_chain([first,second],expected_head_sha256=SHA_C)
+
+
+    def test_jsonschema_validates_fenced_reservation_and_hash_identified_events(self):
+        import jsonschema
+        schema_path = Path(__file__).resolve().parents[1] / "engine-contracts-v1.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        for definition in ("ResourceReservation", "EngineEvent"):
+            validator = jsonschema.Draft202012Validator(
+                {"$schema": schema["$schema"], "$ref": "#/$defs/" + definition, "$defs": schema["$defs"]},
+                format_checker=jsonschema.FormatChecker(),
+            )
+            if definition == "ResourceReservation":
+                instance = contracts.ResourceReservation(
+                    reservation_id="reservation-schema", owner_id="worker-schema",
+                    resource_scope="gpu-0", consumer_id="runtime-worker",
+                    profile=self.resource_profile(), state="active", issued_at=self.NOW,
+                    expires_at=self.LATER, hard=True, lease_epoch=1,
+                ).to_dict()
+            else:
+                values = {"event_id":"event-schema","aggregate_type":"experiment","aggregate_id":"exp-schema",
+                          "sequence":1,"event_type":"created","occurred_at":self.NOW,"payload":{}}
+                digest = contracts.EngineEvent.calculate_sha256(**values)
+                instance = contracts.EngineEvent(**values,event_sha256=digest).to_dict()
+            validator.validate(instance)
+            invalid = dict(instance)
+            invalid["unexpected"] = True
+            with self.assertRaises(jsonschema.ValidationError):
+                validator.validate(invalid)
+
     def test_schema_exposes_new_revision_contracts(self):
         schema_path = Path(__file__).resolve().parents[1] / "engine-contracts-v1.schema.json"
         payload = json.loads(schema_path.read_text(encoding="utf-8"))
@@ -1134,7 +1202,7 @@ class RevisedArchitectureContractTests(unittest.TestCase):
             "ArchitectureManifest", "ModelManifest", "WorkflowManifest", "ToolContract", "TelemetrySample",
         }
         self.assertTrue(expected.issubset(set(payload["$defs"])))
-        self.assertEqual(payload["x-engine-contract-revision"], "1.1")
+        self.assertEqual(payload["x-engine-contract-revision"], "1.2")
 
 
 if __name__ == "__main__":

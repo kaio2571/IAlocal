@@ -941,3 +941,32 @@ O segundo percurso será Data Engine → DatasetRevision → TrainingPlan → Tr
 
 
 **Estado após revisão 1.1:** contratos v1 existentes e novos tipos aditivos estão definidos e cobertos por testes em andamento. A presença de um tipo/schema não significa que Registry, Scheduler, Worker Runtime, Trainer, Composition ou Evaluation services já existam. Cada serviço só será declarado concluído quando consumir esses contratos em fluxo real, com persistência, isolamento, evidência e recovery.
+
+
+## Revisão 1.2 — codecs, integridade e ponte do Model Studio
+
+A revisão 1.2 adiciona codec JSON determinístico para records tipados, validação real do schema Draft 2020-12 no CI, normalização UTC e verificação da cadeia SHA-256 de `EngineEvent`. A verificação valida sequência, aggregate, unicidade, timestamps monotônicos e referências de hash; para identificar truncamento terminal, o consumidor precisa fornecer o head ou a sequência esperada como âncora confiável.
+
+O Model Studio adapta o conteúdo JSONL já normalizado para `CanonicalSample` e `DatasetRevisionRef`. A revisão de dataset usa o SHA-256 do conteúdo persistido e declara exclusivamente o split `train`, porque o importador atual não executa particionamento.
+
+O bearer string anterior de `ResourceLeaseGrant` foi substituído por uma referência de lease associada a `resource_scope`, `consumer_id` e `lease_epoch`. A implementação `SQLiteResourceLeaseLedger` persiste epochs monotônicos por escopo, adquire o lock transacional compartilhado e verifica a lease na fronteira `run_guarded`. Esta proteção só vale para mutações encaminhadas por essa fronteira; o monitor de GPU não faz reservas físicas e os runtimes ainda não delegam operações de hardware ao ledger.
+
+O Execution Workbench consome inventário, datasets e telemetria existentes. O Execution Graph é uma topologia estrutural; sem instrumentação de trace por requisição, os eventos de kernel não são animados nem apresentados como medições. Console e Profiler permanecem conectores preparados, não executores de inferência implementados.
+
+
+### Interfaces de provider: implementação versus extensão deliberada
+
+A existência de um `Protocol` define uma fronteira tipada; não autoriza um no-op que aparente operação. Na revisão 1.2, as fronteiras são classificadas explicitamente:
+
+| Protocol | Estado nesta revisão |
+|---|---|
+| `ResourceLeaseCoordinator` | Implementação de referência: `SQLiteResourceLeaseLedger`, com epochs duráveis e validação em `run_guarded`. |
+| `InferenceProvider` | Extensão para adapters de inferência. Os fluxos atuais Ollama/llama.cpp ainda não foram migrados para esse contrato. |
+| `TrainingProvider` | Extensão para trainers homologados; não implementado porque treinamento está fora do escopo. |
+| `CompositionProvider` | Extensão para Composition Runtime, ainda fora do escopo. |
+| `EvaluationProvider` | Extensão para workers de avaliação, ainda fora do escopo. |
+| `DatasetTransformer` | Extensão para transformações de dataset versionadas; a normalização existente do Model Studio não é duplicada nem apresentada como esse worker. |
+| `ArtifactStore` | Extensão para armazenamento de assets imutáveis; Asset Store/Registry não fazem parte desta entrega. |
+| `ResourceCoordinator` | Fronteira consultiva/admission futura. O monitor físico atual é read-only; não há implementação de scheduler ou reserva de VRAM nesta entrega. |
+
+Os Protocols de extensão são mantidos sem implementação no-op, e suas assinaturas permanecem verificadas pelos testes dos contratos. A implementação concreta do ledger é testada contra `ResourceLeaseCoordinator` em runtime e por concorrência entre processos.

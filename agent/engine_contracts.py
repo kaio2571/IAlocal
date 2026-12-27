@@ -7,16 +7,19 @@ execute provider code.
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 import math
 import re
-from dataclasses import dataclass, field
+import types
+from collections.abc import Mapping as ABCMapping, Sequence as ABCSequence
+from dataclasses import MISSING, dataclass, field
 from enum import Enum
 from pathlib import PurePosixPath
 from types import MappingProxyType
-from typing import Any, Mapping, Protocol, Sequence, runtime_checkable
+from typing import Any, Mapping, Protocol, Sequence, Union, get_args, get_origin, get_type_hints, runtime_checkable
 
 ENGINE_CONTRACT_API = "1"
 _SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
@@ -27,6 +30,41 @@ _MEDIA_TYPE_RE = re.compile(r"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.
 
 class ContractError(ValueError):
     """Stable error raised when an Engine contract is malformed."""
+
+
+class ContractRecord:
+    """Canonical JSON codec shared by serializable Engine contracts."""
+    def to_dict(self) -> dict[str, Any]:
+        if not dataclasses.is_dataclass(self):
+            raise ContractError("engine_codec_requires_dataclass")
+        return {item.name: _encode_contract_value(getattr(self, item.name)) for item in dataclasses.fields(self)}
+
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict(), ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]):
+        if not isinstance(payload, Mapping) or not dataclasses.is_dataclass(cls):
+            raise ContractError("engine_codec_expected_dataclass_object")
+        known = {item.name: item for item in dataclasses.fields(cls)}
+        unknown = set(payload) - set(known)
+        if unknown:
+            raise ContractError("engine_codec_unknown_fields:" + ",".join(sorted(str(x) for x in unknown)))
+        hints = get_type_hints(cls)
+        values: dict[str, Any] = {}
+        for name, item in known.items():
+            if name not in payload:
+                if item.default is MISSING and item.default_factory is MISSING:
+                    raise ContractError("engine_codec_missing_field:" + name)
+                continue
+            values[name] = _decode_contract_value(hints.get(name, Any), payload[name], name)
+        try:
+            return cls(**values)
+        except ContractError:
+            raise
+        except (TypeError, ValueError) as exc:
+            raise ContractError("engine_codec_invalid_record:" + cls.__name__) from exc
+
 
 
 class _ContractEnum(str, Enum):
@@ -266,7 +304,7 @@ def _string_tuple(values: Sequence[Any], field_name: str, *, minimum: int = 0) -
 
 
 @dataclass(frozen=True)
-class ArtifactRef:
+class ArtifactRef(ContractRecord):
     """Immutable reference to bytes in the Engine content-addressed object store."""
 
     asset_id: str
@@ -289,7 +327,7 @@ class ArtifactRef:
 
 
 @dataclass(frozen=True)
-class ModelIdentity:
+class ModelIdentity(ContractRecord):
     """Fingerprint of a base model, not merely its display name or mutable tag."""
 
     model_id: str
@@ -353,8 +391,77 @@ def _freeze_json(value: Any, *, depth: int = 0, counter: list[int] | None = None
     raise ContractError("engine_json_metadata_invalid_value")
 
 
+def _encode_contract_value(value: Any) -> Any:
+    if isinstance(value, Enum):
+        return value.value
+    if dataclasses.is_dataclass(value):
+        return {item.name: _encode_contract_value(getattr(value, item.name)) for item in dataclasses.fields(value)}
+    if isinstance(value, Mapping):
+        return {str(key): _encode_contract_value(item) for key, item in sorted(value.items(), key=lambda pair: str(pair[0]))}
+    if isinstance(value, (tuple, list)):
+        return [_encode_contract_value(item) for item in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ContractError("engine_codec_non_finite_number")
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    raise ContractError("engine_codec_unsupported_value:" + type(value).__name__)
+
+
+def _decode_contract_value(annotation: Any, value: Any, field_name: str) -> Any:
+    if annotation is Any:
+        return value
+    origin, args = get_origin(annotation), get_args(annotation)
+    if origin in (Union, types.UnionType):
+        if value is None and type(None) in args:
+            return None
+        errors = []
+        for option in args:
+            if option is type(None):
+                continue
+            try:
+                return _decode_contract_value(option, value, field_name)
+            except (ContractError, TypeError, ValueError) as exc:
+                errors.append(exc)
+        raise ContractError("engine_codec_invalid_field:" + field_name) from (errors[-1] if errors else None)
+    if isinstance(annotation, type) and issubclass(annotation, Enum):
+        try:
+            return annotation(value)
+        except (TypeError, ValueError) as exc:
+            raise ContractError("engine_codec_invalid_enum:" + field_name) from exc
+    if isinstance(annotation, type) and dataclasses.is_dataclass(annotation):
+        return annotation.from_dict(value)
+    if origin in (tuple, list, ABCSequence):
+        if not isinstance(value, (list, tuple)):
+            raise ContractError("engine_codec_expected_array:" + field_name)
+        if origin is tuple and len(args) == 2 and args[1] is Ellipsis:
+            return tuple(_decode_contract_value(args[0], item, field_name) for item in value)
+        if origin is tuple and args and len(args) != len(value):
+            raise ContractError("engine_codec_array_length:" + field_name)
+        if origin is tuple and args:
+            return tuple(_decode_contract_value(kind, item, field_name) for kind, item in zip(args, value))
+        decoded = [_decode_contract_value(args[0] if args else Any, item, field_name) for item in value]
+        return tuple(decoded) if origin is tuple else decoded
+    if origin in (dict, ABCMapping):
+        if not isinstance(value, Mapping):
+            raise ContractError("engine_codec_expected_object:" + field_name)
+        key_type, value_type = args if len(args) == 2 else (Any, Any)
+        return {
+            _decode_contract_value(key_type, key, field_name): _decode_contract_value(value_type, item, field_name)
+            for key, item in value.items()
+        }
+    if annotation is str and not isinstance(value, str):
+        raise ContractError("engine_codec_expected_string:" + field_name)
+    if annotation is bool and not isinstance(value, bool):
+        raise ContractError("engine_codec_expected_boolean:" + field_name)
+    if annotation is int and (not isinstance(value, int) or isinstance(value, bool)):
+        raise ContractError("engine_codec_expected_integer:" + field_name)
+    if annotation is float and (not isinstance(value, (int, float)) or isinstance(value, bool)):
+        raise ContractError("engine_codec_expected_number:" + field_name)
+    return value
+
+
 @dataclass(frozen=True)
-class CanonicalProvenance:
+class CanonicalProvenance(ContractRecord):
     """Source and transformation lineage for one canonical sample."""
 
     source_asset_id: str
@@ -382,7 +489,7 @@ class CanonicalProvenance:
 
 
 @dataclass(frozen=True)
-class CanonicalSegment:
+class CanonicalSegment(ContractRecord):
     """One ordered text, code, structured or media segment in a sample."""
 
     segment_id: str
@@ -423,7 +530,7 @@ class CanonicalSegment:
 
 
 @dataclass(frozen=True)
-class CanonicalSample:
+class CanonicalSample(ContractRecord):
     """Universal sample envelope; source formats are projections, not storage formats."""
 
     sample_id: str
@@ -465,7 +572,7 @@ class CanonicalSample:
 
 
 @dataclass(frozen=True)
-class AssetDescriptor:
+class AssetDescriptor(ContractRecord):
     """Stable logical identity for an asset in the local registry."""
 
     asset_id: str
@@ -486,7 +593,7 @@ class AssetDescriptor:
 
 
 @dataclass(frozen=True)
-class AssetRevisionRef:
+class AssetRevisionRef(ContractRecord):
     """Immutable reference to an exact asset revision."""
 
     asset_id: str
@@ -500,7 +607,7 @@ class AssetRevisionRef:
 
 
 @dataclass(frozen=True)
-class AssetRevisionRecord:
+class AssetRevisionRecord(ContractRecord):
     """Immutable registry revision and its direct parent revisions."""
 
     ref: AssetRevisionRef
@@ -531,7 +638,7 @@ class AssetRevisionRecord:
 
 
 @dataclass(frozen=True)
-class DatasetRevisionRef:
+class DatasetRevisionRef(ContractRecord):
     """Immutable dataset revision with independent hashes for each split."""
 
     dataset_id: str
@@ -560,7 +667,7 @@ class DatasetRevisionRef:
 
 
 @dataclass(frozen=True)
-class TrainingRecipe:
+class TrainingRecipe(ContractRecord):
     """Backend-neutral training intent; providers translate it into native config."""
 
     method: AdapterMethod | str
@@ -609,7 +716,7 @@ class TrainingRecipe:
 
 
 @dataclass(frozen=True)
-class HardwareBudget:
+class HardwareBudget(ContractRecord):
     """Admission ceilings. A budget is not proof that a backend can reserve VRAM."""
 
     max_ram_bytes: int
@@ -634,7 +741,7 @@ class HardwareBudget:
 
 
 @dataclass(frozen=True)
-class LifecycleSnapshot:
+class LifecycleSnapshot(ContractRecord):
     """Independent lifecycle dimensions; no single status string conflates them."""
 
     validation: ValidationState | str = ValidationState.DRAFT
@@ -727,7 +834,7 @@ def validate_reservation_transition(current: ReservationState | str, target: Res
 
 
 @dataclass(frozen=True)
-class SecurityPolicy:
+class SecurityPolicy(ContractRecord):
     """Deny-by-default capabilities and limits; paths are logical scopes, not host paths."""
 
     policy_id: str
@@ -772,7 +879,7 @@ class SecurityPolicy:
 
 
 @dataclass(frozen=True)
-class CapabilityDescriptor:
+class CapabilityDescriptor(ContractRecord):
     """A versioned capability with schemas, constraints and validation evidence."""
 
     capability_id: str
@@ -802,7 +909,7 @@ class CapabilityDescriptor:
 
 
 @dataclass(frozen=True)
-class ComponentManifest:
+class ComponentManifest(ContractRecord):
     """Manifest for executable components only; assets and systems use other manifests."""
 
     component_id: str
@@ -839,7 +946,7 @@ class ComponentManifest:
 
 
 @dataclass(frozen=True)
-class ResourceProfile:
+class ResourceProfile(ContractRecord):
     """Estimated or measured resource demand/capacity, not a physical reservation."""
 
     profile_id: str
@@ -876,22 +983,24 @@ class ResourceProfile:
 
 
 @dataclass(frozen=True)
-class ResourceReservation:
-    """Lease record. hard=True is valid only when a shared coordinator issues a token."""
-
+class ResourceReservation(ContractRecord):
+    """Durable lease identity; the monotonic epoch is the fencing authority."""
     reservation_id: str
     owner_id: str
+    resource_scope: str
+    consumer_id: str
     profile: ResourceProfile
     state: ReservationState | str
     issued_at: str
     expires_at: str | None = None
     hard: bool = False
-    lease_token_sha256: str | None = None
-    ledger_generation: int = 0
+    lease_epoch: int = 0
 
     def __post_init__(self) -> None:
         _identifier(self.reservation_id, "resource_reservation_id")
         _identifier(self.owner_id, "resource_reservation_owner_id")
+        _identifier(self.resource_scope, "resource_scope")
+        _identifier(self.consumer_id, "resource_consumer_id")
         if not isinstance(self.profile, ResourceProfile):
             raise ContractError("engine_resource_reservation_profile_required")
         object.__setattr__(self, "state", ReservationState.parse(self.state, "reservation_state"))
@@ -904,27 +1013,19 @@ class ResourceReservation:
                 raise ContractError("engine_reservation_expiry_must_follow_issue")
         if not isinstance(self.hard, bool):
             raise ContractError("engine_invalid_reservation_hard_flag")
-        _sha256(self.lease_token_sha256, "reservation_lease_token_sha256", optional=True)
-        if self.hard and (self.expires_at is None or self.lease_token_sha256 is None):
-            raise ContractError("engine_hard_reservation_requires_expiring_lease_token")
-        _non_negative_integer(self.ledger_generation, "reservation_ledger_generation")
+        _non_negative_integer(self.lease_epoch, "reservation_lease_epoch")
+        if self.hard and (self.expires_at is None or self.lease_epoch < 1):
+            raise ContractError("engine_hard_reservation_requires_positive_epoch_and_expiry")
 
 
 class ResourceLeaseGrant:
-    """Ephemeral capability; slots prevent accidental dataclass/asdict serialization."""
+    """Ephemeral reference only; the shared ledger verifies epoch and ownership at each write."""
+    __slots__ = ("reservation", "__sealed")
 
-    __slots__ = ("reservation", "__fencing_token", "__sealed")
-
-    def __init__(self, reservation: ResourceReservation, fencing_token: str) -> None:
+    def __init__(self, reservation: ResourceReservation) -> None:
         if not isinstance(reservation, ResourceReservation) or not reservation.hard:
             raise ContractError("engine_lease_grant_requires_hard_reservation")
-        if not isinstance(fencing_token, str) or len(fencing_token) < 32:
-            raise ContractError("engine_lease_grant_token_invalid")
-        actual = hashlib.sha256(fencing_token.encode("utf-8")).hexdigest()
-        if actual != reservation.lease_token_sha256:
-            raise ContractError("engine_lease_grant_token_hash_mismatch")
         object.__setattr__(self, "reservation", reservation)
-        object.__setattr__(self, "_ResourceLeaseGrant__fencing_token", fencing_token)
         object.__setattr__(self, "_ResourceLeaseGrant__sealed", True)
 
     def __setattr__(self, name: str, value: Any) -> None:
@@ -932,17 +1033,12 @@ class ResourceLeaseGrant:
             raise AttributeError("ResourceLeaseGrant is immutable")
         object.__setattr__(self, name, value)
 
-    @property
-    def fencing_token(self) -> str:
-        """Return the ephemeral bearer token only to the admitted worker."""
-        return self.__fencing_token
-
     def __repr__(self) -> str:
-        return f"ResourceLeaseGrant(reservation={self.reservation!r}, fencing_token=<redacted>)"
+        return f"ResourceLeaseGrant(reservation={self.reservation!r})"
 
 
 @dataclass(frozen=True)
-class WorkerManifest:
+class WorkerManifest(ContractRecord):
     """Observed worker identity, capacity and proven capabilities for one host/process pool."""
 
     worker_id: str
@@ -986,7 +1082,7 @@ class WorkerManifest:
 
 
 @dataclass(frozen=True)
-class ExecutionRequest:
+class ExecutionRequest(ContractRecord):
     """Immutable request to schedule one operation against exact inputs and policies."""
 
     request_id: str
@@ -1022,7 +1118,7 @@ class ExecutionRequest:
 
 
 @dataclass(frozen=True)
-class TrainingPlan:
+class TrainingPlan(ContractRecord):
     """Orthogonal training taxonomy; TrainingRecipe.method remains adapter-method metadata."""
 
     objective: str
@@ -1049,7 +1145,7 @@ class TrainingPlan:
 
 
 @dataclass(frozen=True)
-class TrainingCheckpointManifest:
+class TrainingCheckpointManifest(ContractRecord):
     """Separates inference weights from the state needed to resume an optimizer run."""
 
     checkpoint_id: str
@@ -1118,7 +1214,7 @@ class TrainingCheckpointManifest:
 
 
 @dataclass(frozen=True)
-class ExecutionEnvironmentSnapshot:
+class ExecutionEnvironmentSnapshot(ContractRecord):
     """Versioned evidence about the environment used by a run; not a determinism guarantee."""
 
     snapshot_id: str
@@ -1198,7 +1294,7 @@ class ExecutionEnvironmentSnapshot:
 
 
 @dataclass(frozen=True)
-class ArchitectureManifest:
+class ArchitectureManifest(ContractRecord):
     """Computational graph definition; distinct from workflow and agent control-flow graphs."""
 
     architecture_id: str
@@ -1226,7 +1322,7 @@ class ArchitectureManifest:
 
 
 @dataclass(frozen=True)
-class ModelManifest:
+class ModelManifest(ContractRecord):
     """Model asset projection connecting identity to its independently stored artifacts."""
 
     identity: ModelIdentity
@@ -1258,7 +1354,7 @@ class ModelManifest:
 
 
 @dataclass(frozen=True)
-class WorkflowManifest:
+class WorkflowManifest(ContractRecord):
     """Versioned workflow graph artifact; it is not an AgentGraph or tensor ArchitectureGraph."""
 
     workflow_id: str
@@ -1285,7 +1381,7 @@ class WorkflowManifest:
 
 
 @dataclass(frozen=True)
-class ToolContract:
+class ToolContract(ContractRecord):
     """Tool I/O and effect contract, bound to an explicit security policy."""
 
     tool_id: str
@@ -1314,7 +1410,7 @@ class ToolContract:
 
 
 @dataclass(frozen=True)
-class TelemetrySample:
+class TelemetrySample(ContractRecord):
     """High-volume observation sample; unlike EngineEvent it is not the domain event ledger."""
 
     sample_id: str
@@ -1341,9 +1437,8 @@ class TelemetrySample:
 
 
 @dataclass(frozen=True)
-class EngineEvent:
-    """Append-only, hash-chained event for an experiment or registry aggregate."""
-
+class EngineEvent(ContractRecord):
+    """Append-only SHA-256 event with UTC-normalized timestamps."""
     event_id: str
     aggregate_type: str
     aggregate_id: str
@@ -1353,6 +1448,7 @@ class EngineEvent:
     payload: Mapping[str, Any]
     event_sha256: str
     previous_event_sha256: str | None = None
+    hash_algorithm: str = "sha256"
 
     def __post_init__(self) -> None:
         _identifier(self.event_id, "event_id")
@@ -1360,45 +1456,37 @@ class EngineEvent:
         _identifier(self.aggregate_id, "event_aggregate_id")
         _positive_integer(self.sequence, "event_sequence")
         _slug(self.event_type, "event_type")
-        _iso_timestamp(self.occurred_at, "event_occurred_at")
+        object.__setattr__(self, "occurred_at", _canonical_utc_timestamp(self.occurred_at, "event_occurred_at"))
         if not isinstance(self.payload, Mapping):
             raise ContractError("engine_event_payload_must_be_object")
         payload = _freeze_json(self.payload)
         object.__setattr__(self, "payload", payload)
         _sha256(self.event_sha256, "event_sha256")
         _sha256(self.previous_event_sha256, "previous_event_sha256", optional=True)
+        if self.hash_algorithm != "sha256":
+            raise ContractError("engine_event_hash_algorithm_unsupported")
         expected = self.calculate_sha256(
-            event_id=self.event_id,
-            aggregate_type=self.aggregate_type,
-            aggregate_id=self.aggregate_id,
-            sequence=self.sequence,
-            event_type=self.event_type,
-            occurred_at=self.occurred_at,
-            payload=payload,
-            previous_event_sha256=self.previous_event_sha256,
+            event_id=self.event_id, aggregate_type=self.aggregate_type, aggregate_id=self.aggregate_id,
+            sequence=self.sequence, event_type=self.event_type, occurred_at=self.occurred_at,
+            payload=payload, previous_event_sha256=self.previous_event_sha256,
+            hash_algorithm=self.hash_algorithm,
         )
         if expected != self.event_sha256:
             raise ContractError("engine_event_hash_mismatch")
 
     @staticmethod
     def calculate_sha256(
-        *,
-        event_id: str,
-        aggregate_type: str,
-        aggregate_id: str,
-        sequence: int,
-        event_type: str,
-        occurred_at: str,
-        payload: Mapping[str, Any],
-        previous_event_sha256: str | None = None,
+        *, event_id: str, aggregate_type: str, aggregate_id: str, sequence: int,
+        event_type: str, occurred_at: str, payload: Mapping[str, Any],
+        previous_event_sha256: str | None = None, hash_algorithm: str = "sha256",
     ) -> str:
+        if hash_algorithm != "sha256":
+            raise ContractError("engine_event_hash_algorithm_unsupported")
         canonical = {
-            "event_id": event_id,
-            "aggregate_type": aggregate_type,
-            "aggregate_id": aggregate_id,
-            "sequence": sequence,
-            "event_type": event_type,
-            "occurred_at": occurred_at,
+            "hash_algorithm": hash_algorithm,
+            "event_id": event_id, "aggregate_type": aggregate_type, "aggregate_id": aggregate_id,
+            "sequence": sequence, "event_type": event_type,
+            "occurred_at": _canonical_utc_timestamp(occurred_at, "event_occurred_at"),
             "payload": _plain_json(_freeze_json(payload)),
             "previous_event_sha256": previous_event_sha256,
         }
@@ -1407,8 +1495,71 @@ class EngineEvent:
         ).hexdigest()
 
 
+def _canonical_utc_timestamp(value: Any, field_name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ContractError("engine_invalid_" + field_name)
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ContractError("engine_invalid_" + field_name) from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ContractError("engine_timezone_required_" + field_name)
+    return parsed.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def verify_engine_event_chain(
+    events: Sequence[EngineEvent], *, expected_head_sha256: str | None = None,
+    expected_sequence: int | None = None,
+) -> Mapping[str, Any]:
+    """Verify sequence, aggregate, timestamps and SHA-256 links for a complete chain."""
+    items = tuple(events)
+    if not items:
+        raise ContractError("engine_event_chain_empty")
+    if any(not isinstance(item, EngineEvent) for item in items):
+        raise ContractError("engine_event_chain_invalid_item")
+    first = items[0]
+    aggregate = (first.aggregate_type, first.aggregate_id)
+    seen: set[str] = set()
+    previous_hash: str | None = None
+    previous_time: datetime | None = None
+    for index, event in enumerate(items, start=1):
+        if (event.aggregate_type, event.aggregate_id) != aggregate:
+            raise ContractError("engine_event_chain_aggregate_mismatch")
+        if event.event_id in seen:
+            raise ContractError("engine_event_chain_duplicate_event")
+        seen.add(event.event_id)
+        if event.sequence != index:
+            raise ContractError("engine_event_chain_sequence_gap_or_reorder")
+        if event.previous_event_sha256 != previous_hash:
+            raise ContractError("engine_event_chain_previous_hash_mismatch")
+        timestamp = _canonical_utc_timestamp(event.occurred_at, "event_occurred_at")
+        parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        if previous_time is not None and parsed < previous_time:
+            raise ContractError("engine_event_chain_timestamp_regression")
+        digest = EngineEvent.calculate_sha256(
+            event_id=event.event_id, aggregate_type=event.aggregate_type, aggregate_id=event.aggregate_id,
+            sequence=event.sequence, event_type=event.event_type, occurred_at=timestamp,
+            payload=event.payload, previous_event_sha256=event.previous_event_sha256,
+            hash_algorithm=event.hash_algorithm,
+        )
+        if digest != event.event_sha256:
+            raise ContractError("engine_event_chain_hash_mismatch")
+        previous_hash, previous_time = event.event_sha256, parsed
+    if expected_sequence is not None and items[-1].sequence != expected_sequence:
+        raise ContractError("engine_event_chain_truncated_sequence")
+    if expected_head_sha256 is not None:
+        _sha256(expected_head_sha256, "expected_event_chain_head")
+        if previous_hash != expected_head_sha256:
+            raise ContractError("engine_event_chain_truncated_or_wrong_head")
+    return {
+        "valid": True, "aggregate_type": aggregate[0], "aggregate_id": aggregate[1],
+        "event_count": len(items), "head_sha256": previous_hash,
+        "hash_algorithm": "sha256", "last_occurred_at": items[-1].occurred_at,
+    }
+
+
 @dataclass(frozen=True)
-class ExperimentSpec:
+class ExperimentSpec(ContractRecord):
     """Immutable inputs for one experiment attempt."""
 
     experiment_id: str
@@ -1438,7 +1589,7 @@ class ExperimentSpec:
 
 
 @dataclass(frozen=True)
-class ProviderDescriptor:
+class ProviderDescriptor(ContractRecord):
     """Declarative provider manifest. Discovery does not import provider code."""
 
     provider_id: str
@@ -1479,7 +1630,7 @@ class ProviderDescriptor:
 
 
 @dataclass(frozen=True)
-class AdapterManifest:
+class AdapterManifest(ContractRecord):
     """Portable technical identity for an adapter asset."""
 
     adapter_id: str
@@ -1539,7 +1690,7 @@ class AdapterManifest:
 
 
 @dataclass(frozen=True)
-class CompatibilityCheck:
+class CompatibilityCheck(ContractRecord):
     check_id: str
     passed: bool | None
     summary: str
@@ -1556,7 +1707,7 @@ class CompatibilityCheck:
 
 
 @dataclass(frozen=True)
-class CompatibilityReport:
+class CompatibilityReport(ContractRecord):
     report_id: str
     status: CompatibilityStatus | str
     checks: tuple[CompatibilityCheck, ...]
@@ -1589,7 +1740,7 @@ class CompatibilityReport:
 
 
 @dataclass(frozen=True)
-class ProviderPreflight:
+class ProviderPreflight(ContractRecord):
     accepted: bool
     readiness: ProviderReadiness | str
     blockers: tuple[str, ...] = ()
@@ -1617,7 +1768,7 @@ class ProviderPreflight:
 
 
 @dataclass(frozen=True)
-class JobHandle:
+class JobHandle(ContractRecord):
     job_id: str
     provider_id: str
     state: JobState | str = JobState.QUEUED
@@ -1629,7 +1780,7 @@ class JobHandle:
 
 
 @dataclass(frozen=True)
-class JobSnapshot:
+class JobSnapshot(ContractRecord):
     job_id: str
     state: JobState | str
     progress: float | None = None
@@ -1661,7 +1812,7 @@ class JobSnapshot:
 
 
 @dataclass(frozen=True)
-class ProvenanceEdge:
+class ProvenanceEdge(ContractRecord):
     source: AssetRevisionRef
     target: AssetRevisionRef
     relation: str
@@ -1678,7 +1829,7 @@ class ProvenanceEdge:
 
 
 @dataclass(frozen=True)
-class EvaluationMetric:
+class EvaluationMetric(ContractRecord):
     """Candidate metric plus paired baseline delta and uncertainty when available."""
 
     name: str
@@ -1744,7 +1895,7 @@ class EvaluationMetric:
 
 
 @dataclass(frozen=True)
-class EvaluationReport:
+class EvaluationReport(ContractRecord):
     report_id: str
     experiment_id: str
     baseline_model: ModelIdentity
@@ -1854,7 +2005,7 @@ class CancellationToken(Protocol):
 
 
 @dataclass(frozen=True)
-class ProviderJobContext:
+class ProviderJobContext(ContractRecord):
     job_id: str
     input_artifacts: tuple[ArtifactRef, ...]
     output_directory: str
@@ -2016,25 +2167,17 @@ class ResourceCoordinator(Protocol):
 
 @runtime_checkable
 class ResourceLeaseCoordinator(Protocol):
-    """Enforced, expiring resource leases issued by the shared admission ledger."""
-
-    def reserve(
-        self,
-        profile: ResourceProfile,
-        *,
-        owner_id: str,
-        ttl_seconds: int,
-    ) -> ResourceLeaseGrant: ...
-
-    def renew(self, grant: ResourceLeaseGrant, *, ttl_seconds: int) -> ResourceLeaseGrant: ...
-
+    """Fenced leases. Protected consumers validate grants at each mutation boundary."""
+    def reserve(self, profile: ResourceProfile, *, resource_scope: str, owner_id: str,
+                consumer_id: str, ttl_seconds: int) -> ResourceLeaseGrant: ...
+    def renew(self, grant: ResourceLeaseGrant, *, consumer_id: str, ttl_seconds: int) -> ResourceLeaseGrant: ...
     def get_reservation(self, reservation_id: str) -> ResourceReservation | None: ...
-
-    def release(self, grant: ResourceLeaseGrant) -> ResourceReservation: ...
+    def release(self, grant: ResourceLeaseGrant, *, consumer_id: str) -> ResourceReservation: ...
+    def run_guarded(self, grant: ResourceLeaseGrant, *, consumer_id: str, operation: Any) -> Any: ...
 
 
 __all__ = [
-    "ENGINE_CONTRACT_API", "AdapterManifest", "AdapterMethod", "ArchitectureManifest", "ArtifactRef", "ArtifactStore",
+    "ENGINE_CONTRACT_API", "ContractRecord", "AdapterManifest", "AdapterMethod", "ArchitectureManifest", "ArtifactRef", "ArtifactStore",
     "AssetDescriptor", "AssetKind", "AssetRevisionRecord", "AssetRevisionRef", "AvailabilityState", "CancellationToken",
     "CanonicalProvenance", "CanonicalSample", "CanonicalSegment", "CapabilityDescriptor", "CheckpointKind",
     "CompatibilityAxis", "CompatibilityCheck", "CompatibilityReport", "ComponentManifest", "ContentModality",
@@ -2048,5 +2191,5 @@ __all__ = [
     "ResourceLeaseCoordinator", "ResourceLeaseGrant", "ResourceReservation", "SampleKind", "SecurityPolicy", "TelemetrySample", "ToolContract",
     "TrainingCheckpointManifest", "TrainingPlan", "TrainingProvider", "TrainingRecipe", "ValidationState",
     "WorkerManifest", "WorkflowManifest", "compare_base_models", "validate_job_transition",
-    "validate_lifecycle_transition", "validate_reservation_transition",
+    "validate_lifecycle_transition", "validate_reservation_transition", "verify_engine_event_chain",
 ]

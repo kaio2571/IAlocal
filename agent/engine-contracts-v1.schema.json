@@ -1864,7 +1864,8 @@
         "occurred_at",
         "payload",
         "event_sha256",
-        "previous_event_sha256"
+        "previous_event_sha256",
+        "hash_algorithm"
       ],
       "properties": {
         "event_id": {
@@ -1902,6 +1903,10 @@
               "type": "null"
             }
           ]
+        },
+        "hash_algorithm": {
+          "type": "string",
+          "const": "sha256"
         }
       }
     },
@@ -2352,19 +2357,26 @@
       "required": [
         "reservation_id",
         "owner_id",
+        "resource_scope",
+        "consumer_id",
         "profile",
         "state",
         "issued_at",
         "expires_at",
         "hard",
-        "lease_token_sha256",
-        "ledger_generation"
+        "lease_epoch"
       ],
       "properties": {
         "reservation_id": {
           "$ref": "#/$defs/identifier"
         },
         "owner_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "resource_scope": {
+          "$ref": "#/$defs/identifier"
+        },
+        "consumer_id": {
           "$ref": "#/$defs/identifier"
         },
         "profile": {
@@ -2397,21 +2409,36 @@
         "hard": {
           "type": "boolean"
         },
-        "lease_token_sha256": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/sha256"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "ledger_generation": {
+        "lease_epoch": {
           "type": "integer",
           "minimum": 0
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "hard": {
+                "const": true
+              }
+            },
+            "required": [
+              "hard"
+            ]
+          },
+          "then": {
+            "properties": {
+              "lease_epoch": {
+                "minimum": 1
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      ]
     },
     "WorkerManifest": {
       "type": "object",
@@ -3228,5 +3255,5 @@
       }
     }
   },
-  "x-engine-contract-revision": "1.1"
+  "x-engine-contract-revision": "1.2"
 }
