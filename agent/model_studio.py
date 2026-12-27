@@ -85,6 +85,16 @@ def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _validate_message_text(content: str, field: str) -> str:
+    try:
+        content.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ModelStudioError(field + "_invalid_unicode") from exc
+    if any(ord(char) < 32 and char not in "\t\n\r" for char in content):
+        raise ModelStudioError(field + "_contains_control_characters")
+    return content
+
+
 def _detect_format(record: dict[str, Any]) -> str:
     if "messages" in record:
         return "chatml"
@@ -114,6 +124,7 @@ def _normalize_chatml(record: dict[str, Any]) -> dict[str, Any]:
         content = content.strip()
         if not content:
             raise ModelStudioError("chatml_content_empty")
+        content = _validate_message_text(content, "chatml_content")
         if len(content) > MAX_MESSAGE_CHARS:
             raise ModelStudioError("chatml_message_too_long")
         normalized.append({"role": role, "content": content})
@@ -135,19 +146,22 @@ def _normalize_alpaca(record: dict[str, Any]) -> dict[str, Any]:
         raise ModelStudioError("alpaca_output_required")
     if not isinstance(system, str):
         raise ModelStudioError("alpaca_system_must_be_text")
-    user_content = instruction.strip()
+    user_content = _validate_message_text(instruction.strip(), "alpaca_instruction")
     if extra_input.strip():
         user_content += "\n\nInput:\n" + extra_input.strip()
-    if len(user_content) > MAX_MESSAGE_CHARS or len(output.strip()) > MAX_MESSAGE_CHARS:
+    user_content = _validate_message_text(user_content, "alpaca_input")
+    output_text = _validate_message_text(output.strip(), "alpaca_output")
+    system_text = _validate_message_text(system.strip(), "alpaca_system")
+    if len(user_content) > MAX_MESSAGE_CHARS or len(output_text) > MAX_MESSAGE_CHARS:
         raise ModelStudioError("alpaca_message_too_long")
     messages: list[dict[str, str]] = []
-    if system.strip():
-        if len(system.strip()) > MAX_MESSAGE_CHARS:
+    if system_text:
+        if len(system_text) > MAX_MESSAGE_CHARS:
             raise ModelStudioError("alpaca_message_too_long")
-        messages.append({"role": "system", "content": system.strip()})
+        messages.append({"role": "system", "content": system_text})
     messages.extend([
         {"role": "user", "content": user_content},
-        {"role": "assistant", "content": output.strip()},
+        {"role": "assistant", "content": output_text},
     ])
     return _validate_messages(messages)
 
@@ -177,6 +191,7 @@ def _normalize_sharegpt(record: dict[str, Any]) -> dict[str, Any]:
         content = raw_content.strip()
         if not content:
             raise ModelStudioError("sharegpt_content_empty")
+        content = _validate_message_text(content, "sharegpt_content")
         if len(content) > MAX_MESSAGE_CHARS:
             raise ModelStudioError("sharegpt_message_too_long")
         normalized.append({"role": role, "content": content})
