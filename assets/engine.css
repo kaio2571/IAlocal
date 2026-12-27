@@ -1,4 +1,4 @@
-:root{--engine-surface:#111315;--engine-surface-raised:#171a1d;--engine-line:#2b3035;--engine-muted:#9da4ad;--engine-text:#f2f4f6;--engine-green:#55c78a;--engine-yellow:#e6b95c;--engine-red:#e27777}
+:root{--engine-surface:#111315;--engine-surface-raised:#171a1d;--engine-line:#2b3035;--engine-muted:#b3bcc6;--engine-text:#f2f4f6;--engine-green:#55c78a;--engine-yellow:#e6b95c;--engine-red:#e27777}
 .engine-content{width:calc(100% - 48px);max-width:none;min-width:0;margin-inline:auto}
 .engine-page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin:4px 0 22px}
 .engine-page-head h1{margin:3px 0 7px;font-size:clamp(28px,3vw,38px);letter-spacing:-.04em}
@@ -261,3 +261,138 @@
 /* Use the full workspace width while keeping balanced gutters at small sizes. */
 @media(max-width:760px){.engine-content{width:calc(100% - 30px)}}
 @media(max-width:460px){.engine-content{width:calc(100% - 24px)}}
+
+
+/* IA Engine readability and responsive inspector refinement. */
+.engine-page-head>div:first-child{min-width:0}
+.engine-page-head .eyebrow{font-size:11px;color:#b0bac4}
+.engine-page-head .page-description{max-width:760px;color:#b8c1ca;font-size:14px;line-height:1.65}
+.engine-head-actions{row-gap:9px}
+.engine-connection,.engine-state-pill{font-size:12px}
+.engine-notice{padding:11px 14px;font-size:13px;line-height:1.55}
+.engine-stat-label,.engine-kicker{font-size:11px;color:#aeb8c2;letter-spacing:.1em}
+.engine-stat-foot{font-size:12px;line-height:1.45;color:#b3bcc6}
+.engine-card-heading h2,.engine-section-intro h2{font-size:17px}
+.engine-section-intro p{font-size:13px;line-height:1.65;color:#b3bcc6}
+.engine-card-meta,.engine-muted{font-size:13px;line-height:1.65;color:#b3bcc6}
+.engine-model-card p,.engine-runtime-card p{font-size:12px;line-height:1.6;color:#b3bcc6}
+.engine-model-card h3,.engine-runtime-card h3{font-size:14px}
+.engine-resource-sub,.engine-resource-card h3{font-size:12px;color:#b3bcc6}
+.engine-operational-item>span{font-size:10px;color:#b3bcc6}
+.engine-operational-item>strong{font-size:12px;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+.engine-asset-group>strong{font-size:10px;color:#b7c0c9}
+.engine-asset-row{gap:9px;padding:9px 8px}
+.engine-asset-row strong{font-size:12px}
+.engine-asset-row small,.engine-asset-row em{font-size:10px;color:#b3bcc6}
+.engine-asset-muted{font-size:11px;color:#b3bcc6}
+.engine-graph-caption{font-size:12px;line-height:1.55;color:#b3bcc6}
+.engine-graph-node{gap:5px;padding:11px 13px}
+.engine-graph-node strong{font-size:13px}
+.engine-graph-node small,.engine-graph-node em{font-size:11px;line-height:1.45;color:#b3bcc6}
+.engine-node-index{font-size:10px}
+.engine-graph-legend{font-size:11px;color:#b3bcc6}
+.engine-inspector-selection small{font-size:10px;color:#b3bcc6}
+.engine-inspector-selection strong{font-size:14px}
+.engine-inspector-selection p{font-size:11px;line-height:1.55;color:#b3bcc6}
+.engine-inspector-metrics span{font-size:10px;color:#b3bcc6}
+.engine-inspector-metrics strong{font-size:14px}
+.engine-inspector-metrics small{font-size:10px;line-height:1.4;color:#b3bcc6}
+.engine-runtime-name{font-size:13px}
+.engine-runtime-detail{font-size:11px;color:#b3bcc6}
+.engine-workbench-bottom p{font-size:12px;line-height:1.65;color:#b3bcc6}
+.engine-profiler-panel>small{font-size:11px;line-height:1.5;color:#b3bcc6}
+.engine-workbench-footer{font-size:11px;line-height:1.5;color:#b3bcc6}
+
+/* Compact desktop navigation: consistent centered icons, no clipped labels. */
+.engine-sidebar-tabs .engine-tab{display:flex;align-items:center;gap:9px;min-height:36px}
+.engine-sidebar-tabs .engine-tab-icon{display:none;place-items:center;width:20px;height:20px;flex:0 0 20px}
+.engine-sidebar-tabs .engine-tab-icon svg{display:block;width:18px;height:18px;stroke-width:1.8}
+.engine-sidebar-tabs .engine-tab-label{display:block;min-width:0}
+@media(min-width:781px){
+  body.sidebar-collapsed .engine-sidebar-group{margin-top:16px}
+  body.sidebar-collapsed .engine-sidebar-tabs{width:100%;gap:10px;align-items:stretch;padding-top:5px}
+  body.sidebar-collapsed .engine-sidebar-tabs .engine-nav-group{width:100%;justify-items:center;gap:5px}
+  body.sidebar-collapsed .engine-sidebar-tabs .engine-nav-group>span{display:none}
+  body.sidebar-collapsed .engine-sidebar-tabs .engine-nav-group+.engine-nav-group{margin-top:3px;padding-top:9px;border-top:1px solid var(--engine-line)}
+  body.sidebar-collapsed .engine-sidebar-tabs .engine-tab{display:grid;place-items:center;width:42px;min-width:42px;min-height:40px;padding:0;border-radius:7px}
+  body.sidebar-collapsed .engine-sidebar-tabs .engine-tab-icon{display:grid}
+  body.sidebar-collapsed .engine-sidebar-tabs .engine-tab-label{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+  body.sidebar-collapsed .engine-sidebar-tabs .engine-tab.active{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.28);color:#fff}
+}
+
+/* Property inspector is a real viewport-level drawer, not a child-sized overlay. */
+.engine-properties-backdrop{position:fixed;inset:0;z-index:39;display:block;margin:0;padding:0;border:0;background:rgba(0,0,0,.48);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);cursor:default}
+.engine-properties-backdrop[hidden]{display:none}
+.engine-properties-panel{position:fixed;z-index:40;top:76px;right:18px;bottom:16px;display:grid;grid-template-rows:auto auto auto auto minmax(120px,1fr) auto auto auto;gap:12px;width:clamp(340px,36vw,500px);height:calc(100dvh - 92px);max-height:min(820px,calc(100dvh - 92px));min-height:0;box-sizing:border-box;overflow:hidden;padding:18px;background:rgba(19,22,25,.985);border:1px solid rgba(255,255,255,.24);border-radius:10px;box-shadow:0 22px 70px rgba(0,0,0,.48);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);transform:translateX(14px);opacity:0;transition:transform .18s ease,opacity .18s ease}
+.engine-properties-panel[hidden]{display:none}
+.engine-properties-panel.is-open{transform:translateX(0);opacity:1}
+.engine-properties-heading h3{font-size:18px}
+.engine-properties-kind{font-size:11px;color:#b3bcc6}
+.engine-properties-close{width:34px;height:34px;flex-basis:34px;font-size:21px}
+.engine-properties-description{font-size:12px;line-height:1.6;color:#b9c2cb}
+.engine-properties-search{min-height:40px;padding:0 11px}
+.engine-properties-search input{font-size:12px}
+.engine-properties-model-context{gap:7px;padding:11px}
+.engine-properties-model-context label{font-size:11px}
+.engine-properties-model-context select{min-height:36px;font-size:12px}
+.engine-properties-model-context small{font-size:10px;line-height:1.5;color:#b3bcc6}
+.engine-properties-groups{gap:8px;min-height:0;overscroll-behavior:contain}
+.engine-property-group>summary,.engine-properties-advanced>summary{min-height:40px;padding:0 11px;font-size:12px}
+.engine-property-group>summary small{font-size:10px}
+.engine-property-row{grid-template-columns:minmax(110px,.85fr) minmax(0,1.15fr);gap:12px;padding:10px 11px}
+.engine-property-label>span{font-size:11px;line-height:1.4;color:#d3d9df}
+.engine-property-label>small{font-size:10px;line-height:1.45;color:#aeb8c2}
+.engine-property-value>strong{font-size:11px;line-height:1.5;color:#f1f4f6}
+.engine-property-source{font-size:9px;padding:3px 5px}
+.engine-properties-no-results{font-size:12px}
+.engine-properties-edit-note{padding:11px;font-size:11px;line-height:1.6;color:#b8c1ca}
+.engine-properties-advanced-content{max-height:170px;overflow:auto;overscroll-behavior:contain}
+body.engine-properties-open{overflow:hidden}
+
+@media(max-width:1160px){
+  .engine-workbench-grid{grid-template-columns:minmax(170px,.8fr) minmax(0,1.7fr)}
+  .engine-workbench-inspector{grid-column:1/-1}
+  .engine-inspector-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:900px){
+  .engine-content{width:calc(100% - 36px)}
+  .engine-dashboard-grid,.engine-model-list,.engine-runtime-grid,.engine-resource-grid{gap:10px}
+  .engine-studio-card{gap:12px}
+}
+@media(max-width:760px){
+  .engine-content{width:calc(100% - 30px)}
+  .engine-page-head{gap:16px}
+  .engine-page-head h1{font-size:clamp(26px,7vw,34px)}
+  .engine-page-head .page-description{font-size:13px}
+  .engine-head-actions{justify-content:flex-start;gap:8px}
+  .engine-workbench-grid{grid-template-columns:minmax(0,1fr)}
+  .engine-workbench-inspector{grid-column:auto}
+  .engine-inspector-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .engine-workbench-bottom{grid-template-columns:1fr}
+  .engine-operational-bar{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .engine-sidebar-tabs{padding-bottom:8px}
+  .engine-properties-backdrop{background:rgba(0,0,0,.62);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+  .engine-properties-panel{top:auto;left:8px;right:8px;bottom:0;width:auto;max-width:none;height:min(88dvh,760px);max-height:calc(100dvh - 8px);padding:16px;border-radius:14px 14px 0 0;transform:translateY(18px)}
+  .engine-properties-panel.is-open{transform:translateY(0)}
+}
+@media(max-width:520px){
+  .engine-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .engine-workbench-grid>.engine-card,.engine-workbench-bottom>.engine-card{padding:13px}
+  .engine-graph-children{grid-template-columns:minmax(0,1fr);padding-left:12px}
+  .engine-graph-legend{align-items:flex-start;flex-direction:column}
+  .engine-inspector-metrics{gap:7px}
+  .engine-inspector-metrics>div{padding:9px}
+  .engine-properties-panel{left:0;right:0;height:min(90dvh,760px);max-height:calc(100dvh - 4px);padding:14px;gap:10px}
+  .engine-property-row{grid-template-columns:minmax(0,1fr);gap:5px}
+}
+@media(max-width:380px){
+  .engine-content{width:calc(100% - 24px)}
+  .engine-operational-item{padding:8px}
+  .engine-stat-card{padding:11px}
+  .engine-stat-value{font-size:19px}
+  .engine-property-row{padding:9px}
+  .engine-properties-edit-note{font-size:10px}
+}
+@media(prefers-reduced-motion:reduce){
+  .engine-properties-panel,.engine-sidebar-tabs .engine-tab{transition:none}
+}
