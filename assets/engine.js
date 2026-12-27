@@ -807,13 +807,13 @@
           const size=Number(model.size_bytes)>0?formatBytes(model.size_bytes):"Tamanho não informado";
           const estimate=estimateModelCapacity(model);
           const reason=ready?"":modelAvailabilityDetail(model);
-          return '<a href="#engineWorkspaceContent" role="button" class="engine-start-model" data-engine-start-model="'+escapeHtml(name)+'" aria-label="Inspecionar arquitetura de '+escapeHtml(name)+'">'+
-            '<div class="engine-start-model-main"><strong>'+escapeHtml(name)+'</strong><span class="engine-start-model-main-right"><span class="engine-start-model-status '+(ready?"is-ready":"is-pending")+'">'+(ready?"Disponível":"Não pronto")+'</span><span class="engine-start-model-arrow" aria-hidden="true">↗</span></span></div>'+
+          return '<button type="button" class="engine-start-model" data-engine-start-model="'+escapeHtml(name)+'" aria-label="Inspecionar arquitetura de '+escapeHtml(name)+'">'+
+            '<span class="engine-start-model-main"><strong>'+escapeHtml(name)+'</strong><span class="engine-start-model-main-right"><span class="engine-start-model-status '+(ready?"is-ready":"is-pending")+'">'+(ready?"Disponível":"Não pronto")+'</span><span class="engine-start-model-arrow" aria-hidden="true">↗</span></span></span>'+
             '<span class="engine-start-model-family">'+escapeHtml(family)+' · '+escapeHtml(backend)+'</span>'+
-            '<div class="engine-start-model-meta"><span>'+escapeHtml(size)+'</span><span class="engine-start-model-capacity '+escapeHtml(estimate.tone)+'">'+escapeHtml(estimate.label)+'</span></div>'+
+            '<span class="engine-start-model-meta"><span>'+escapeHtml(size)+'</span><span class="engine-start-model-capacity '+escapeHtml(estimate.tone)+'">'+escapeHtml(estimate.label)+'</span></span>'+
             (ready?"":'<small class="engine-start-model-reason">'+escapeHtml(reason)+'</small>')+
             '<small class="engine-start-model-estimate">'+escapeHtml(estimate.detail)+'</small>'+
-            '</a>';
+            '</button>';
         }).join("");
         const importCard=models.length%2===1
           ?'<a class="engine-start-import-card" href="store.html"><span class="engine-start-import-icon" aria-hidden="true">＋</span><span><strong>Procurar ou importar modelos</strong><small>Abrir a Loja de modelos do IAlocal.</small></span><span class="engine-start-model-arrow" aria-hidden="true">↗</span></a>'
@@ -1051,7 +1051,6 @@
   if(startModels)startModels.addEventListener("click",event=>{
     const button=event.target.closest("[data-engine-start-model]");
     if(!button)return;
-    event.preventDefault();
     const name=button.dataset.engineStartModel;
     const models=Array.isArray(state.models&&state.models.models)?state.models.models:[];
     const model=models.find(item=>item&&item.name===name);
