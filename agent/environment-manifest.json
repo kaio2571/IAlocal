@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.1.2",
-  "agent_version": "0.31.92",
+  "manifest_version": "1.1.4",
+  "agent_version": "0.31.94",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -82,12 +82,15 @@
     "http_router.py",
     "openai_compat.py",
     "mcp_server.py",
-    "artifact_integrity.py"
+    "artifact_integrity.py",
+    "model_studio.py",
+    "engine_contracts.py"
   ],
   "agent_support_files": [
     "configure-gpu-power-permissions.sh",
     "agent-platform-contracts-v0.2.0.schema.json",
-    "install-artifact-browser-runtime.sh"
+    "install-artifact-browser-runtime.sh",
+    "engine-contracts-v1.schema.json"
   ],
   "languages": [
     {

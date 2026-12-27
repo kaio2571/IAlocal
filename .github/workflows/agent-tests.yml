@@ -50,7 +50,7 @@ jobs:
       - name: Install compatibility static-analysis tools
         run: python -m pip install --disable-pip-version-check "ruff>=0.12" "mypy>=1.18"
       - name: Lint new compatibility and RAG modules
-        run: ruff check agent/http_router.py agent/openai_compat.py agent/mcp_server.py agent/artifact_integrity.py agent/team_execution_runtime.py agent/rag_chunking.py agent/rag_reranker.py agent/rag_benchmark.py
+        run: ruff check agent/http_router.py agent/openai_compat.py agent/mcp_server.py agent/artifact_integrity.py agent/team_execution_runtime.py agent/rag_chunking.py agent/rag_reranker.py agent/rag_benchmark.py agent/model_studio.py agent/engine_contracts.py
       - name: Type-check new compatibility modules
         run: mypy --config-file pyproject.toml agent/http_router.py agent/openai_compat.py agent/mcp_server.py agent/artifact_integrity.py
       - name: Test HTTP router and OpenAPI contract
@@ -86,6 +86,10 @@ jobs:
         run: node tests/sidebar-hover.test.cjs
       - name: Test IA Engine dashboard contracts
         run: node tests/engine-page.test.cjs
+      - name: Test Model Studio dataset pipeline and readiness
+        run: python -m unittest discover -s agent/tests -p "test_model_studio.py" -v
+      - name: Test IA Engine core contracts and canonical data
+        run: python -m unittest discover -s agent/tests -p "test_engine_contracts.py" -v
       - name: Test Codehub UI and security contracts
         run: node tests/codehub-ui.test.cjs
       - name: Test friendly settings layout

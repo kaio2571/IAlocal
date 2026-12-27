@@ -8,6 +8,9 @@ const page = fs.readFileSync(path.join(root, "pages/engine.html"), "utf8");
 const app = fs.readFileSync(path.join(root, "assets/app.js"), "utf8");
 const runtime = fs.readFileSync(path.join(root, "assets/engine.js"), "utf8");
 const styles = fs.readFileSync(path.join(root, "assets/engine.css"), "utf8");
+const studio = fs.readFileSync(path.join(root, "assets/model-studio.js"), "utf8");
+const agent = fs.readFileSync(path.join(root, "agent/ialocal_agent.py"), "utf8");
+const manifest = JSON.parse(fs.readFileSync(path.join(root, "agent/environment-manifest.json"), "utf8"));
 
 assert.match(page, /data-page="engine"/);
 assert.match(page, /data-engine-tab="overview"/);
@@ -27,7 +30,22 @@ assert.match(runtime, /method:"GET"/);
 assert.match(runtime, /value===null\|\|value===undefined/);
 assert.doesNotMatch(runtime, /method:"POST"|method:"DELETE"|\/start|\/stop|\/apply/);
 assert.match(runtime, /targetAddressSpace:"loopback"/);
-assert.match(page, /Nenhum modelo será criado ou alterado/);
+assert.match(page, /Origem e licença são metadados declarados pelo usuário/);
+assert.match(studio, /method: "POST"/);
+assert.ok(studio.includes("/v1/engine/model-studio/datasets"), "studio import must target the dataset endpoint");
+assert.match(studio, /targetAddressSpace: "loopback"/);
+assert.ok(studio.includes("MAX_FILE_BYTES = 16 * 1024 * 1024"));
+assert.ok(studio.includes("/v1/engine/model-studio/datasets/delete"), "Model Studio must expose explicit local dataset removal");
+assert.ok(!studio.includes("/start") && !studio.includes("/stop") && !studio.includes("/train"), "Model Studio must not expose training/runtime actions");
+assert.match(agent, /import model_studio/);
+assert.ok(agent.includes("model_studio.register_routes"), "Agent must register Model Studio routes");
+for (const endpoint of ["/v1/engine/model-studio/status", "/v1/engine/model-studio/datasets", "/v1/engine/model-studio/datasets/delete"]) {
+  assert.ok(agent.includes(endpoint), "missing Model Studio endpoint allowlist: " + endpoint);
+}
+assert.ok(manifest.agent_python_modules.includes("model_studio.py"));
+assert.ok(manifest.agent_python_modules.includes("engine_contracts.py"));
+assert.ok(manifest.agent_support_files.includes("engine-contracts-v1.schema.json"));
+assert.equal(manifest.agent_version, "0.31.94");
 assert.match(page, /não inicia, interrompe ou troca runtimes/i);
 assert.match(styles, /@media\(max-width:760px\)/);
 assert.match(styles, /\.engine-tabs/);
