@@ -728,7 +728,7 @@
       createdAt:new Date().toISOString(),
       updatedAt:new Date().toISOString()
     };
-    const persisted=writeEngineDrafts(drafts.concat(draft));
+    const persisted=writeEngineDrafts(drafts.concat(draft).slice(-50));
     draft.persisted=persisted;
     renderEngineStartScreen();
     openEngineWorkspace({kind:"draft",id:draft.id,name:draft.name,persisted:persisted,draft:draft});
