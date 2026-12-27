@@ -952,7 +952,11 @@ class RevisedArchitectureContractTests(unittest.TestCase):
             ledger_generation=4,
         )
         grant = contracts.ResourceLeaseGrant(reservation=reservation, fencing_token=token)
+        self.assertEqual(grant.fencing_token, token)
         self.assertNotIn(token, repr(grant))
+        self.assertFalse(hasattr(grant, "__dict__"))
+        with self.assertRaises(AttributeError):
+            grant.fencing_token = "mutated"
         with self.assertRaisesRegex(contracts.ContractError, "token_hash_mismatch"):
             contracts.ResourceLeaseGrant(reservation=reservation, fencing_token="wrong-token-" + ("y" * 48))
 
