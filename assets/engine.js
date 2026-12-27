@@ -1160,7 +1160,7 @@
   }
   function openEngineWorkspace(workspace){
     state.workspace=workspace;state.selectedNode=null;state.architectureInspectedName="";state.architectureInspection=null;
-    state.inspectedModelName=workspace.kind==="model"?workspace.name:"";state.graphView={x:0,y:0,scale:1};
+    state.inspectedModelName=workspace.kind==="model"?workspace.name:"";state.graphView={x:0,y:0,scale:1};state.graphDetailsExpanded=false;
     state.propertiesSearch="";
     const name=workspace.name||"Indisponível";
     const draft=workspace.kind==="draft"&&workspace.draft&&typeof workspace.draft==="object"?workspace.draft:null;
@@ -1234,16 +1234,23 @@
   function renderEngineWorkspaceSteps(){
     const target=$("engineWorkspaceSteps");
     if(!target)return;
-    target.innerHTML=ENGINE_WORKSPACE_STEPS.map(step=>{
-      if(step.available)return '<span class="engine-workspace-step is-current" aria-current="step"><strong>'+step.id+'</strong><span>'+step.label+'</span></span>';
-      return '<button class="engine-workspace-step is-disabled" type="button" disabled aria-disabled="true"><strong>'+step.id+'</strong><span>'+step.label+'</span><small>Em breve</small></button>';
-    }).join("");
+    const current=ENGINE_WORKSPACE_STEPS.find(step=>step.available);
+    const pending=ENGINE_WORKSPACE_STEPS.filter(step=>!step.available).map(step=>step.label).join(" · ");
+    target.innerHTML='<span class="engine-workspace-step is-current" aria-current="step"><strong>'+current.id+'</strong><span>'+current.label+'</span></span>'+
+      '<span class="engine-workspace-step-status">Modo somente leitura · '+pending+' indisponíveis</span>';
+  }
+  function updateStructureToggle(){
+    const structure=$("engineStructureDisclosure"),button=$("engineStructureToggle");
+    if(!structure||!button)return;
+    button.setAttribute("aria-expanded",String(structure.open));
+    button.textContent=structure.open?"Ocultar árvore":"Mostrar árvore";
   }
   function configureWorkspacePanels(){
     const narrow=window.matchMedia&&window.matchMedia("(max-width:760px)").matches;
     const structure=$("engineStructureDisclosure"),details=$("engineDetailsDisclosure");
     if(structure)structure.open=!narrow;
     if(details)details.open=!narrow;
+    updateStructureToggle();
   }
   function activateWorkspaceBottomTab(name){
     const allowed=["resources","console","profiler"];
@@ -1263,9 +1270,10 @@
     renderEngineWorkspaceSteps();applyWorkspaceMode(state.workspaceMode,false);
     const notice=$("engineNotice"),ok=!!state.health;
     if(notice){notice.dataset.state=ok?"ok":"error";notice.textContent=ok?"Conexão com o Agent verificada. Os dados são consultados diretamente dos endpoints locais existentes.":"Não foi possível confirmar o Agent. Algumas áreas podem estar indisponíveis; nenhum valor será estimado.";}
-    const stamp=state.lastUpdated?new Date(state.lastUpdated).toLocaleString():"Indisponível";
+    const stamp=state.lastUpdated?new Date(state.lastUpdated).toLocaleString("pt-BR"):"Indisponível";
     setText("engineLastUpdated",stamp);
     setText("engineActivity","Última consulta: "+stamp+". Inspeção somente leitura; nenhuma ação de execução é simulada.");
+    setText("engineWorkspaceFreshness",state.lastUpdated?"Inventário atualizado · "+new Date(state.lastUpdated).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"Inventário pendente");
   }
   async function refreshAll() {
     const button=state.workspace?$("engineWorkspaceRefresh"):$("engineRefresh"),notice=$("engineNotice");
@@ -1326,6 +1334,7 @@
     const narrow=window.matchMedia&&window.matchMedia("(max-width:760px)").matches;
     const structure=$("engineStructureDisclosure"),details=$("engineDetailsDisclosure");
     if(structure)structure.open=!narrow;if(details)details.open=!narrow;
+    updateStructureToggle();
     const layout=narrow?"compact":"wide";
     if(state.graphView.layout!==layout){state.graphView={x:0,y:0,scale:1,layout};renderEngineArchitectureGraph();}
   });
@@ -1335,6 +1344,17 @@
   if(graphZoomReset)graphZoomReset.addEventListener("click",()=>{state.graphView={x:0,y:0,scale:1};updateEngineGraphView();});
   const workspaceModeButton=$("engineWorkspaceModeToggle");
   if(workspaceModeButton)workspaceModeButton.addEventListener("click",()=>applyWorkspaceMode(state.workspaceMode==="simple"?"advanced":"simple",true));
+  const graphDetailsToggle=$("engineGraphDetailsToggle");
+  if(graphDetailsToggle)graphDetailsToggle.addEventListener("click",()=>{
+    state.graphDetailsExpanded=!state.graphDetailsExpanded;
+    state.graphView={x:0,y:0,scale:1,layout:state.graphView.layout};
+    renderEngineArchitectureGraph();
+  });
+  const structureToggle=$("engineStructureToggle"),structureDisclosure=$("engineStructureDisclosure");
+  if(structureToggle&&structureDisclosure)structureToggle.addEventListener("click",()=>{
+    structureDisclosure.open=!structureDisclosure.open;updateStructureToggle();
+  });
+  if(structureDisclosure)structureDisclosure.addEventListener("toggle",updateStructureToggle);
   const workspaceBottomTabs=$("engineWorkspaceBottomTabs");
   if(workspaceBottomTabs)workspaceBottomTabs.addEventListener("click",event=>{
     const button=event.target.closest("[data-engine-workspace-tab]");
