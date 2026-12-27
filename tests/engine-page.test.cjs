@@ -61,7 +61,7 @@ assert.ok(page.includes('data-engine-open-tab="studio"'), "Dataset preparation m
 assert.match(styles, /@media\(max-width:760px\)/);
 assert.match(styles, /\.engine-tabs/);
 assert.match(page, /engineAssetTree/);
-assert.match(page, /data-engine-node="transformer"/);
+assert.match(runtime, /node\("transformer"/, "graph nodes must share the model-node selection state");
 assert.match(page, /data-engine-panel="observability"/);
 assert.match(page, /engineInspectorVRAM/);
 assert.match(runtime, /function renderEngineStructureTree/, "workspace must render a dedicated model structure tree");
@@ -75,7 +75,7 @@ assert.ok(!page.includes('data-engine-tab="studio"'), "Studio must stay outside 
 assert.ok(!page.includes('data-engine-tab="resources"'), "Resource metrics belong to Observability / Inspector");
 
 assert.match(styles, /\.engine-content\{width:calc\(100% - 48px\);max-width:none;min-width:0;margin-inline:auto\}/, "IA Engine must use the available workspace width without a fixed desktop cap");
-assert.match(styles, /\.engine-workspace-main-grid\{[^}]*grid-template-columns:220px minmax\(0,1fr\) 280px/, "workspace reserves 220px and 280px rails around a flexible graph");
+assert.match(styles, /\.engine-workspace-main-grid\{[^}]*grid-template-columns:minmax\(190px,220px\) minmax\(0,1fr\) minmax\(330px,360px\)/, "workspace reserves 220px and 280px rails around a flexible graph");
 assert.match(styles, /\.engine-graph-node\{[^}]*width:min\(100%,760px\)/, "graph nodes expand inside the central canvas");
 assert.match(styles, /\.engine-graph-group\{display:flex;flex-direction:column;align-items:center;gap:8px;width:min\(100%,780px\)/, "nested Transformer group uses the central canvas width");
 assert.match(styles, /@media\(max-width:760px\)\{\.engine-content\{width:calc\(100% - 30px\)\}\}/, "mobile width must retain compact gutters");
@@ -102,7 +102,7 @@ assert.match(styles, /\.engine-properties-edit-note/);
 
 assert.match(styles, /body\.sidebar-collapsed \.engine-sidebar-tabs \.engine-tab-icon\{display:grid\}/, "collapsed Engine navigation must show centered icons");
 assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{[\s\S]*position:static!important/, "details panel must live inside the workspace grid");
-assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{[\s\S]*width:100%!important/, "details panel fills the 280px right rail");
+assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{[\s\S]*width:100%!important/, "details panel fills the responsive right rail");
 assert.match(page, /<details id="engineStructureDisclosure"/, "model tree must be collapsible on narrow screens");
 assert.match(styles, /@media\(max-width:760px\)[\s\S]*\.engine-workspace-main-grid\{[^}]*grid-template-areas:"graph" "structure" "details"/, "mobile layout stacks the graph and collapsible rails");
 
@@ -136,8 +136,8 @@ assert.match(runtime, /ialocal\.engine\.architecture-drafts\.v1/, "blank archite
 assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "new architecture drafts must start with an empty graph");
 assert.match(runtime, /não foi carregado nem alterou o runtime ativo/i, "choosing an existing model must not falsely imply runtime activation");
 assert.match(runtime, /não executável/i, "local architecture drafts must be clearly distinguished from executable models");
-assert.match(styles, /\.engine-workspace-main-grid\{[^}]*grid-template-columns:220px minmax\(0,1fr\) 280px/, "workspace preserves the required desktop column proportions");
-assert.match(styles, /\.engine-workspace-main-grid\{[^}]*grid-template-columns:220px minmax\(0,1fr\) 280px/);
+assert.match(styles, /\.engine-workspace-main-grid\{[^}]*grid-template-columns:minmax\(190px,220px\) minmax\(0,1fr\) minmax\(330px,360px\)/, "workspace preserves the required desktop column proportions");
+assert.match(styles, /\.engine-workspace-main-grid\{[^}]*grid-template-columns:minmax\(190px,220px\) minmax\(0,1fr\) minmax\(330px,360px\)/);
 assert.match(styles, /\.engine-start-layout/, "the start screen must use a responsive two-path layout");
 
 
@@ -165,8 +165,8 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain d
 assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
-assert.match(page, /engine\.css\?v=0\.8\.0-workspace\.1/, "workspace stylesheet must use a cache-busted version");
-assert.match(page, /engine\.js\?v=0\.5\.0-workspace\.1/, "workspace runtime must use a cache-busted version");
+assert.match(page, /engine\.css\?v=0\.8\.1-inspector\.2/, "workspace stylesheet must use a cache-busted version");
+assert.match(page, /engine\.js\?v=0\.5\.1-inspector\.2/, "workspace runtime must use a cache-busted version");
 
 assert.ok(page.includes("../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0"), "IA Engine must load the cache-busted shared navigation renderer");
 
@@ -180,6 +180,15 @@ assert.match(runtime, /function renderWorkspaceResources\(/);
 assert.match(runtime, /ialocal\.engine\.workspace-mode\.v1/);
 assert.match(runtime, /Em breve/);
 assert.match(runtime, /function returnToEngineStart/);
+assert.match(styles, /\.engine-workspace-details \.engine-property-row\{[^}]*grid-template-columns:minmax\(0,1fr\)/, "property rows stack labels above values");
+assert.match(page, /id="engineGraphSvg"/, "workspace must render a navigable SVG architecture graph");
+assert.match(page, /id="engineGraphZoomIn"/, "graph must provide zoom controls");
+assert.match(page, /id="engineInspectorVRAMSparkline"/, "resource cards must expose telemetry history sparklines");
+assert.match(runtime, /function renderEngineArchitectureGraph\(/, "graph must be derived from the selected model architecture profile");
+assert.match(runtime, /function inspectSelectedModelArchitecture\(/, "selected Ollama model must be enriched through read-only metadata");
+assert.match(runtime, /\/v1\/chat\/models\?inspect=/, "selected model inspection must query local Ollama metadata");
+assert.match(runtime, /function recordResourceHistory\(/, "resource history must use periodic telemetry samples");
+assert.match(runtime, /feed_forward_length/, "architecture inspector must expose FFN dimensions");
 assert.match(styles, /\.engine-workspace \.engine-kicker\{font-size:13px/);
 assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{/);
 console.log("IA Engine page contracts: PASS");
