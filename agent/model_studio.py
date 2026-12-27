@@ -181,6 +181,8 @@ def _normalize_sharegpt(record: dict[str, Any]) -> dict[str, Any]:
             raise ModelStudioError("sharegpt_message_must_be_object")
         if set(item) - {"from", "role", "value", "content"}:
             raise ModelStudioError("sharegpt_message_fields_unsupported")
+        if ("from" in item and "role" in item) or ("value" in item and "content" in item):
+            raise ModelStudioError("sharegpt_message_fields_ambiguous")
         raw_role = item.get("from", item.get("role"))
         raw_content = item.get("value", item.get("content"))
         role = aliases.get(str(raw_role).strip().lower()) if isinstance(raw_role, str) else None
@@ -249,7 +251,7 @@ def normalize_jsonl(content: str, data_format: str = "auto") -> dict[str, Any]:
                 parse_constant=_reject_json_constant,
                 object_pairs_hook=_reject_duplicate_json_keys,
             )
-        except (json.JSONDecodeError, ValueError) as exc:
+        except (json.JSONDecodeError, ValueError, RecursionError) as exc:
             raise ModelStudioError("dataset_invalid_json_line:" + str(line_number)) from exc
         if not isinstance(record, dict):
             raise ModelStudioError("dataset_record_must_be_object:" + str(line_number))
