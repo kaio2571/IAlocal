@@ -102,11 +102,35 @@ class MediaManifestTests(unittest.TestCase):
     def test_legacy_unverified_tts_definitions_are_not_download_allowlisted(self):
         for model_id in (
             "xtts-v2", "f5-tts", "gpt-sovits-pretrained",
-            "qwen3-tts-0-6b", "cosyvoice3-0-5b", "fish-speech-s2-pro",
+            "cosyvoice3-0-5b", "fish-speech-s2-pro",
         ):
             with self.subTest(model_id=model_id):
                 definition = media.MEDIA_MODELS["tts"][model_id]
                 self.assertNotIn("allow_patterns", definition)
+
+    def test_qwen3_tts_snapshot_is_allowlisted_for_download_only(self):
+        definition = media.MEDIA_MODELS["tts"]["qwen3-tts-0-6b"]
+        expected_patterns = [
+            "config.json",
+            "generation_config.json",
+            "merges.txt",
+            "model.safetensors",
+            "preprocessor_config.json",
+            "tokenizer_config.json",
+            "vocab.json",
+            "speech_tokenizer/config.json",
+            "speech_tokenizer/configuration.json",
+            "speech_tokenizer/model.safetensors",
+            "speech_tokenizer/preprocessor_config.json",
+        ]
+        self.assertEqual(definition["repo_id"], "Qwen/Qwen3-TTS-12Hz-0.6B-Base")
+        self.assertEqual(definition["allow_patterns"], expected_patterns)
+        self.assertEqual(definition["model_file"], "model.safetensors")
+        self.assertEqual(definition["speech_tokenizer_file"], "speech_tokenizer/model.safetensors")
+        self.assertIs(definition["download_only"], True)
+        self.assertEqual(definition["license"], "Apache-2.0")
+        from voice_install_manager import SUPPORTED_ADAPTERS
+        self.assertNotIn("qwen3-tts-0-6b", SUPPORTED_ADAPTERS)
 
     def test_recommended_manifests_select_runtime_compatible_artifacts(self):
         kokoro = media.MEDIA_MODELS["tts"]["kokoro-82m"]
