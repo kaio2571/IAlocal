@@ -19,11 +19,11 @@ for (const [tab, icon] of Object.entries({overview:"layout-dashboard",models:"br
   assert.ok(page.includes('data-engine-tab="' + tab + '"'), "missing Engine navigation item: " + tab);
   assert.ok(page.includes('data-lucide="' + icon + '"'), "missing compact navigation icon: " + icon);
 }
-assert.match(page, /id="enginePropertiesBackdrop"/, "property inspector must have a dismissible modal backdrop");
-assert.match(page, /role="dialog" aria-modal="true"/, "property inspector must expose dialog semantics");
-assert.match(runtime, /enginePropertiesBackdrop/, "property inspector backdrop must be wired to close");
-assert.match(runtime, /engine-properties-open/, "opening the inspector must lock background scrolling");
-assert.match(runtime, /propertiesPanel\.addEventListener\("keydown"/, "property inspector must trap keyboard focus");
+assert.match(page, /id="enginePropertiesBackdrop"[^>]*tabindex="-1"/, "legacy backdrop ID must remain outside the tab sequence");
+assert.match(page, /id="enginePropertiesClose"/, "legacy close control ID must remain available for integrations");
+assert.match(page, /id="enginePropertiesPanel"[^>]*role="complementary"/, "inspector must be a persistent complementary rail");
+assert.doesNotMatch(page, /role="dialog" aria-modal="true"/, "inspector must no longer behave as a modal");
+assert.match(page, /<details id="engineDetailsDisclosure"/, "details rail must be collapsible on narrow screens");
 for (const tab of ["models", "runtimes", "context", "orchestration", "observability"]) {
   assert.ok(page.includes('data-engine-tab="' + tab + '"'), "missing Engine tab: " + tab);
   assert.ok(page.includes('data-engine-panel="' + tab + '"'), "missing Engine panel: " + tab);
@@ -64,8 +64,8 @@ assert.match(page, /engineAssetTree/);
 assert.match(page, /data-engine-node="transformer"/);
 assert.match(page, /data-engine-panel="observability"/);
 assert.match(page, /engineInspectorVRAM/);
-assert.ok(runtime.includes("QUANTIZATIONS"), "Asset Browser must separate reported quantization metadata");
-assert.match(page, /sem trace ativo de kernels/i);
+assert.match(runtime, /function renderEngineStructureTree/, "workspace must render a dedicated model structure tree");
+assert.match(page, /Sem trace de kernels por requisição/i);
 assert.match(runtime, /renderAssetBrowser/);
 assert.match(runtime, /renderInspector/);
 assert.ok(runtime.includes("/v1/engine/model-studio/datasets"), "Asset Browser must read the existing Model Studio dataset registry");
@@ -75,9 +75,9 @@ assert.ok(!page.includes('data-engine-tab="studio"'), "Studio must stay outside 
 assert.ok(!page.includes('data-engine-tab="resources"'), "Resource metrics belong to Observability / Inspector");
 
 assert.match(styles, /\.engine-content\{width:calc\(100% - 48px\);max-width:none;min-width:0;margin-inline:auto\}/, "IA Engine must use the available workspace width without a fixed desktop cap");
-assert.match(styles, /\.engine-workbench-grid\{[^}]*grid-template-columns:minmax\(220px,\.9fr\) minmax\(0,2\.3fr\) minmax\(280px,1\.1fr\)/, "the three Workbench columns must scale with the available width");
-assert.match(styles, /\.engine-graph-node\{[^}]*width:min\(100%,640px\)/, "Execution Graph nodes must expand with the central column");
-assert.match(styles, /\.engine-graph-group\{width:min\(100%,680px\)/, "nested Transformer group must use the expanded graph width");
+assert.match(styles, /\.engine-workspace-main-grid\{[^}]*grid-template-columns:220px minmax\(0,1fr\) 280px/, "workspace reserves 220px and 280px rails around a flexible graph");
+assert.match(styles, /\.engine-graph-node\{[^}]*width:min\(100%,760px\)/, "graph nodes expand inside the central canvas");
+assert.match(styles, /\.engine-graph-group\{display:flex;flex-direction:column;align-items:center;gap:8px;width:min\(100%,780px\)/, "nested Transformer group uses the central canvas width");
 assert.match(styles, /@media\(max-width:760px\)\{\.engine-content\{width:calc\(100% - 30px\)\}\}/, "mobile width must retain compact gutters");
 assert.match(styles, /@media\(max-width:460px\)\{\.engine-content\{width:calc\(100% - 24px\)\}\}/, "narrow mobile width must keep safe gutters");
 
@@ -101,22 +101,21 @@ assert.match(styles, /\.engine-properties-model-context/);
 assert.match(styles, /\.engine-properties-edit-note/);
 
 assert.match(styles, /body\.sidebar-collapsed \.engine-sidebar-tabs \.engine-tab-icon\{display:grid\}/, "collapsed Engine navigation must show centered icons");
-assert.match(styles, /\.engine-properties-panel\{position:fixed/, "property inspector must be anchored to the viewport, not the workbench height");
-assert.match(styles, /\.engine-properties-backdrop\{position:fixed/, "property inspector must use a viewport backdrop");
-assert.match(styles, /height:min\(88dvh,760px\)/, "mobile property inspector must use a bounded bottom-sheet height");
+assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{[\s\S]*position:static!important/, "details panel must live inside the workspace grid");
+assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{[\s\S]*width:100%!important/, "details panel fills the 280px right rail");
+assert.match(page, /<details id="engineStructureDisclosure"/, "model tree must be collapsible on narrow screens");
+assert.match(styles, /@media\(max-width:760px\)[\s\S]*\.engine-workspace-main-grid\{[^}]*grid-template-areas:"graph" "structure" "details"/, "mobile layout stacks the graph and collapsible rails");
 
 assert.match(page, /enginePropertiesBackdrop[^>]*tabindex="-1"/, "backdrop must not enter the dialog tab sequence");
 assert.match(styles, /\.engine-page-head \.page-description\{[^}]*font-size:14px/, "Engine page descriptions must remain readable");
-assert.match(styles, /\.engine-property-value>strong\{font-size:11px/, "property values must not use micro typography");
+assert.match(styles, /\.engine-workspace \.engine-property-value>strong\{font-size:13px!important/, "workspace property values must meet the 13px minimum");
 
 
 
 // Property inspector content must remain reachable in short viewports and gain usable width.
-assert.match(styles, /\.engine-properties-panel\{[^}]*display:flex;[^}]*flex-direction:column;[^}]*overflow-y:auto/, "the full properties drawer must scroll instead of clipping its lower controls");
-assert.match(styles, /width:clamp\(420px,42vw,680px\)/, "desktop properties drawer must provide a larger readable width");
-assert.match(styles, /max-width:calc\(100vw - 32px\)/, "properties drawer must stay inside narrow viewports");
-assert.match(styles, /\.engine-properties-groups\{[^}]*overflow:visible/, "property groups must expand naturally inside the drawer scroll area");
-assert.match(styles, /\.engine-properties-panel \.engine-property-value>strong\{font-size:12px/, "property values must remain readable at the larger inspector size");
+assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{[\s\S]*overflow:auto/, "the details rail must scroll instead of clipping lower controls");
+assert.match(styles, /\.engine-properties-groups\{[^}]*overflow:visible/, "property groups must expand naturally inside the side rail");
+assert.match(styles, /\.engine-workspace \.engine-property-value>strong\{font-size:13px!important/, "property values remain readable inside the right rail");
 
 
 assert.match(page, /id="engineStartScreen"/, "IA Engine must open with a model-or-new-architecture start screen");
@@ -125,25 +124,20 @@ assert.match(page, /id="engineNewArchitectureForm"/, "start screen must expose t
 assert.match(page, /id="engineGraphDraft"/, "blank architecture drafts must open an empty graph canvas");
 assert.match(page, /id="engineWindowDock"/, "minimized panels must remain restorable from a window dock");
 assert.match(page, /id="engineWindowBackdrop"/, "maximized windows must have a dismissible backdrop");
-for (const windowName of ["assets", "inspector", "console", "profiler"]) {
-  assert.ok(page.includes('data-engine-window="' + windowName + '"'), "missing window panel: " + windowName);
-  assert.ok(page.includes('data-engine-window-action="minimize" data-engine-window="' + windowName + '"'), "missing minimize control: " + windowName);
-  assert.ok(page.includes('data-engine-window-action="maximize" data-engine-window="' + windowName + '"'), "missing maximize control: " + windowName);
-}
-assert.match(runtime, /function handleEngineWindowAction/, "Workbench windows must support minimize, maximize, and restore actions");
-assert.match(runtime, /event\.key==="Tab"&&state\.windowLayout&&state\.windowLayout\.maximized/, "maximized windows must keep keyboard focus inside the active window");
-assert.match(runtime, /function applyEngineWindowLayout/, "window states must be reflected in the Workbench layout");
-assert.match(runtime, /data-engine-window-restore/, "minimized panels must be restorable from the dock");
-assert.match(runtime, /sessionStorage\.getItem\("ialocal\.engine\.window-layout\.v1"\)/, "window layout must survive reloads within the session");
+assert.match(page, /id="engineWorkspaceBottomTabs"/, "workspace must expose bottom panel navigation");
+for (const panel of ["resources","console","profiler"]) assert.ok(page.includes('data-engine-workspace-tab="' + panel + '"'), "missing bottom panel: " + panel);
+assert.match(page, /data-engine-open-tab="studio"/, "Datasets must open the existing Studio tab");
+assert.match(runtime, /const ENGINE_WORKSPACE_STEPS=\[/, "workspace stages must have one source list");
+assert.equal((runtime.match(/ENGINE_WORKSPACE_STEPS/g)||[]).length,2, "stage list must be declared once and consumed by its renderer");
+assert.match(runtime, /function configureWorkspacePanels/, "responsive details must collapse on narrow screens");
 assert.match(runtime, /function openEngineWorkspace/, "model and draft selection must enter the Workbench");
 assert.match(runtime, /function returnToEngineStart/, "users must be able to return to model selection");
 assert.match(runtime, /ialocal\.engine\.architecture-drafts\.v1/, "blank architecture drafts must have a local persistence namespace");
 assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "new architecture drafts must start with an empty graph");
 assert.match(runtime, /não foi carregado nem alterou o runtime ativo/i, "choosing an existing model must not falsely imply runtime activation");
-assert.match(runtime, /não está registrado no Agent nem é executável/i, "local architecture drafts must be clearly distinguished from executable models");
-assert.match(styles, /\.engine-window\.is-maximized\{position:fixed!important/, "Workbench panels must be able to maximize into the available workspace");
-assert.match(styles, /\.engine-window\.is-minimized\{display:none!important/, "minimized Workbench panels must leave the main grid");
-assert.match(styles, /\.engine-window-dock/, "minimized panels must have a visible restore dock");
+assert.match(runtime, /não executável/i, "local architecture drafts must be clearly distinguished from executable models");
+assert.match(styles, /\.engine-workspace-main-grid\{[^}]*grid-template-columns:220px minmax\(0,1fr\) 280px/, "workspace preserves the required desktop column proportions");
+assert.match(styles, /\.engine-workspace-main-grid\{[^}]*grid-template-columns:220px minmax\(0,1fr\) 280px/);
 assert.match(styles, /\.engine-start-layout/, "the start screen must use a responsive two-path layout");
 
 
@@ -171,9 +165,21 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain d
 assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
-assert.match(page, /engine\.css\?v=0\.7\.0/, "the revised start screen must bust the Engine CSS cache");
-assert.match(page, /engine\.js\?v=0\.4\.0/, "the revised start screen must bust the Engine runtime cache");
+assert.match(page, /engine\.css\?v=0\.8\.0-workspace\.1/, "workspace stylesheet must use a cache-busted version");
+assert.match(page, /engine\.js\?v=0\.5\.0-workspace\.1/, "workspace runtime must use a cache-busted version");
 
 assert.ok(page.includes("../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0"), "IA Engine must load the cache-busted shared navigation renderer");
 
+assert.match(page, /id="engineWorkspaceSteps"/);
+assert.match(page, /id="engineWorkspaceAgentStatus"/);
+assert.match(page, /id="engineWorkspaceRefresh"/);
+assert.match(page, /id="engineWorkspaceModeToggle"/);
+assert.match(page, /id="engineGraphGenericNotice"/);
+assert.match(runtime, /function selectEngineNode\(key\)/);
+assert.match(runtime, /function renderWorkspaceResources\(/);
+assert.match(runtime, /ialocal\.engine\.workspace-mode\.v1/);
+assert.match(runtime, /Em breve/);
+assert.match(runtime, /function returnToEngineStart/);
+assert.match(styles, /\.engine-workspace \.engine-kicker\{font-size:13px/);
+assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{/);
 console.log("IA Engine page contracts: PASS");

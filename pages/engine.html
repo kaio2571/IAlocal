@@ -7,7 +7,7 @@
 <meta name="description" content="Painel central do IAlocal Engine: modelos, runtimes, recursos e orquestração local.">
 <title>IAlocal — IA Engine</title>
 <link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0&engine=0.1.0">
-<link rel="stylesheet" href="../assets/engine.css?v=0.7.0-startscreen.1">
+<link rel="stylesheet" href="../assets/engine.css?v=0.8.0-workspace.1">
 </head>
 <body data-page="engine">
 <div class="app-shell">
@@ -147,134 +147,123 @@
       </div>
       <p id="engineStartFeedback" class="engine-start-feedback" role="status" aria-live="polite"></p>
     </section>
-    <div id="engineWorkspaceContent" hidden>
-      <button id="engineWindowBackdrop" class="engine-window-backdrop" type="button" aria-label="Restaurar janela maximizada" title="Clique para restaurar" tabindex="-1" hidden></button>
-      <div id="engineWindowDock" class="engine-window-dock" hidden>
-        <span>JANELAS MINIMIZADAS</span><div id="engineWindowDockItems"></div>
+    <div id="engineWorkspaceContent" class="engine-workspace" data-mode="simple" hidden>
+      <div class="engine-workspace-legacy-state" hidden aria-hidden="true">
+        <span id="engineModelCount"></span><span id="engineModelFoot"></span>
+        <span id="engineRuntimeCount"></span><span id="engineRuntimeFoot"></span>
+        <span id="engineKpiVRAM"></span><span id="engineMemoryAvailable"></span><span id="engineMemoryFoot"></span>
+        <span id="engineGraphDraftTitle"></span>
+        <span id="engineInspectorTemperature"></span><span id="engineInspectorPower"></span>
+        <div id="engineResourceSummary"></div><div id="engineRuntimeSummary"></div>
+        <span id="engineLastUpdated"></span><span id="engineActivity"></span>
       </div>
-      <div class="engine-workspace-context">
-        <div><span id="engineWorkspaceKind" class="engine-kicker">WORKSPACE</span><strong id="engineWorkspaceName">—</strong><small id="engineWorkspaceDescription">—</small></div>
-        <button id="engineBackToStart" class="engine-link-button" type="button"><span aria-hidden="true">←</span> Trocar modelo / projeto</button>
-      </div>
-    <div class="engine-stat-grid engine-workbench-kpis">
-      <article class="engine-stat-card"><div class="engine-stat-label">Modelos disponíveis</div><strong id="engineModelCount" class="engine-stat-value">—</strong><span id="engineModelFoot" class="engine-stat-foot">Inventário local</span></article>
-      <article class="engine-stat-card"><div class="engine-stat-label">Runtimes ativos</div><strong id="engineRuntimeCount" class="engine-stat-value">—</strong><span id="engineRuntimeFoot" class="engine-stat-foot">Estado observado</span></article>
-      <article class="engine-stat-card"><div class="engine-stat-label">VRAM utilizada</div><strong id="engineKpiVRAM" class="engine-stat-value">—</strong><span class="engine-stat-foot">Uso global do dispositivo</span></article>
-      <article class="engine-stat-card"><div class="engine-stat-label">RAM disponível</div><strong id="engineMemoryAvailable" class="engine-stat-value">—</strong><span id="engineMemoryFoot" class="engine-stat-foot">Telemetria do sistema</span></article>
-    </div>
-
-    <div class="engine-workbench-grid">
-      <aside class="engine-card engine-workbench-assets engine-window" data-engine-window="assets">
-        <div class="engine-card-heading"><div><span class="engine-kicker">CONTENT BROWSER</span><h2>Assets</h2></div><div class="engine-window-heading-actions"><span class="engine-readonly-chip">Read-only</span><div class="engine-window-controls"><button type="button" data-engine-window-action="minimize" data-engine-window="assets" aria-label="Minimizar Assets" title="Minimizar">−</button><button type="button" data-engine-window-action="maximize" data-engine-window="assets" aria-label="Maximizar Assets" title="Maximizar">□</button></div></div></div>
-        <div class="engine-window-body">
-        <div id="engineAssetTree" class="engine-asset-tree"><div class="engine-empty">Carregando inventário local…</div></div>
-        <button class="engine-link-button engine-asset-action" type="button" data-engine-open-tab="studio">Preparar datasets <span aria-hidden="true">↗</span></button>
+      <button id="engineWindowBackdrop" class="engine-window-backdrop" type="button" aria-label="Restaurar janela" tabindex="-1" hidden></button>
+      <div id="engineWindowDock" class="engine-window-dock" hidden><div id="engineWindowDockItems"></div></div>
+      <header class="engine-workspace-toolbar" aria-label="Barra do workspace">
+        <div class="engine-workspace-toolbar-main">
+          <button id="engineBackToStart" class="engine-workspace-back" type="button">← Trocar modelo / projeto</button>
+          <div class="engine-workspace-identity">
+            <span id="engineWorkspaceKind" class="engine-kicker">INSPECIONAR</span>
+            <strong id="engineWorkspaceName">Indisponível</strong>
+            <small id="engineWorkspaceDescription">Inspeção somente leitura.</small>
+          </div>
         </div>
-      </aside>
-
-      <section class="engine-card engine-workbench-graph">
-        <div class="engine-card-heading"><div><span class="engine-kicker">RUNTIME TOPOLOGY</span><h2 id="engineGraphTitle">Execution Graph</h2></div><span id="engineGraphState" class="engine-readonly-chip">Topologia estrutural</span></div>
-        <div id="engineGraphPipeline">
-        <p class="engine-graph-caption">Fluxo lógico de inferência. Sem trace ativo de kernels nesta sessão.</p>
-        <div class="engine-graph-flow" aria-label="Topologia estrutural do pipeline de inferência">
-          <button class="engine-graph-node" type="button" data-engine-node="input"><span class="engine-node-index">01</span><strong>Input</strong><small>Request payload</small></button>
-          <span class="engine-graph-edge" aria-hidden="true"></span>
-          <button class="engine-graph-node" type="button" data-engine-node="tokenizer"><span class="engine-node-index">02</span><strong>Tokenizer</strong><small>Token IDs</small></button>
-          <span class="engine-graph-edge" aria-hidden="true"></span>
-          <button class="engine-graph-node" type="button" data-engine-node="prefill"><span class="engine-node-index">03</span><strong>Prefill</strong><small>Context + KV cache</small></button>
-          <span class="engine-graph-edge" aria-hidden="true"></span>
-          <div class="engine-graph-group">
-            <button class="engine-graph-node engine-node-parent" type="button" data-engine-node="transformer"><span class="engine-node-index">04</span><strong>Transformer blocks</strong><small>Layer execution</small></button>
-            <div class="engine-graph-children">
-              <button class="engine-graph-node engine-node-child" type="button" data-engine-node="attention"><strong>Attention</strong><small>Operation</small><em>Kernel calls nested</em></button>
-              <button class="engine-graph-node engine-node-child" type="button" data-engine-node="mlp"><strong>MLP</strong><small>Operation</small><em>Kernel calls nested</em></button>
+        <nav id="engineWorkspaceSteps" class="engine-workspace-steps" aria-label="Etapas do IA Engine"></nav>
+        <div class="engine-workspace-toolbar-actions">
+          <span id="engineWorkspaceAgentStatus" class="engine-workspace-agent-status" data-state="loading" role="status">Verificando Agent</span>
+          <button id="engineWorkspaceModeToggle" class="engine-workspace-mode" type="button" aria-pressed="false">Simples</button>
+          <button id="engineWorkspaceRefresh" class="engine-workspace-refresh" type="button"><span aria-hidden="true">↻</span> Atualizar</button>
+        </div>
+      </header>
+      <div class="engine-workspace-main-grid">
+        <details id="engineStructureDisclosure" class="engine-workspace-structure" open>
+          <summary><span class="engine-workspace-panel-title">Estrutura do modelo</span><span class="engine-workspace-panel-hint">Árvore</span></summary>
+          <div class="engine-structure-content">
+            <div id="engineAssetTree" class="engine-asset-tree" aria-label="Estrutura do modelo">
+              <div class="engine-empty">Selecione um modelo ou rascunho.</div>
             </div>
           </div>
-          <span class="engine-graph-edge" aria-hidden="true"></span>
-          <button class="engine-graph-node" type="button" data-engine-node="decode"><span class="engine-node-index">05</span><strong>Decode</strong><small>Autoregressive step</small></button>
-          <span class="engine-graph-edge" aria-hidden="true"></span>
-          <button class="engine-graph-node" type="button" data-engine-node="output"><span class="engine-node-index">06</span><strong>Output</strong><small>Response stream</small></button>
-        </div>
-        <div class="engine-graph-legend"><span><i class="engine-status-dot neutral"></i> Nó estrutural</span><span>Selecione um nó para inspecionar.</span></div>
-        </div>
-        <div id="engineGraphDraft" class="engine-graph-draft" hidden>
-          <span class="engine-kicker">BLANK ARCHITECTURE</span>
-          <h3 id="engineGraphDraftTitle">Arquitetura vazia</h3>
-          <p>Este rascunho começa sem operações ou conexões. A edição de operadores será habilitada quando os contratos de operação e o serviço de persistência estiverem conectados.</p>
-          <div class="engine-graph-draft-canvas"><span aria-hidden="true">＋</span><strong>Nenhuma operação adicionada</strong><small>Canvas estrutural vazio</small></div>
-          <small class="engine-graph-draft-note">Rascunho local · ainda não é um modelo executável.</small>
-        </div>
-      </section>
-
-      <aside class="engine-card engine-workbench-inspector engine-window" data-engine-window="inspector">
-        <div class="engine-card-heading"><div><span class="engine-kicker">DEVICE / RUNTIME</span><h2>Inspector</h2></div><div class="engine-window-heading-actions"><span class="engine-readonly-chip">Live samples</span><div class="engine-window-controls"><button type="button" data-engine-window-action="minimize" data-engine-window="inspector" aria-label="Minimizar Inspector" title="Minimizar">−</button><button type="button" data-engine-window-action="maximize" data-engine-window="inspector" aria-label="Maximizar Inspector" title="Maximizar">□</button></div></div></div>
-        <div class="engine-window-body">
-        <div class="engine-inspector-selection"><small>ELEMENTO SELECIONADO</small><strong id="engineSelectedNode">GPU / Runtime</strong><p id="engineSelectedNodeDescription">Métricas físicas disponibilizadas pelo Agent.</p></div>
-        <div class="engine-inspector-metrics">
-          <div><span>VRAM</span><strong id="engineInspectorVRAM">—</strong><small id="engineInspectorVRAMFoot">Memória do dispositivo</small></div>
-          <div><span>GPU activity</span><strong id="engineInspectorGPU">—</strong><small>Utilização reportada</small></div>
-          <div><span>RAM</span><strong id="engineInspectorRAM">—</strong><small id="engineInspectorRAMFoot">Memória do sistema</small></div>
-          <div><span>CPU</span><strong id="engineInspectorCPU">—</strong><small>Utilização</small></div>
-          <div><span>Temperatura</span><strong id="engineInspectorTemperature">—</strong><small>Sensor identificado</small></div>
-          <div><span>Potência</span><strong id="engineInspectorPower">—</strong><small>Fonte não disponível</small></div>
-        </div>
-        <div id="engineResourceSummary" class="engine-resource-summary"><div class="engine-empty">Aguardando telemetria local.</div></div>
-        <div id="engineRuntimeSummary" class="engine-runtime-list"><div class="engine-empty">Aguardando runtimes.</div></div>
-        </div>
-      </aside>
-      <button id="enginePropertiesBackdrop" class="engine-properties-backdrop" type="button" tabindex="-1" aria-label="Fechar painel de propriedades" hidden></button>
-      <aside id="enginePropertiesPanel" class="engine-properties-panel" role="dialog" aria-modal="true" aria-labelledby="enginePropertiesTitle" aria-describedby="enginePropertiesDescription" aria-hidden="true" hidden inert>
-        <div class="engine-properties-heading">
-          <div class="engine-properties-title-wrap">
-            <span class="engine-kicker">PROPERTIES</span>
-            <h3 id="enginePropertiesTitle">Properties</h3>
-            <span id="enginePropertiesKind" class="engine-properties-kind">Selecione um elemento</span>
-          </div>
-          <button id="enginePropertiesClose" class="engine-properties-close" type="button" aria-label="Fechar propriedades">×</button>
-        </div>
-        <p id="enginePropertiesDescription" class="engine-properties-description">Selecione um elemento do Execution Graph para inspecionar sua função e os dados disponíveis.</p>
-        <label class="engine-properties-search" for="enginePropertiesSearch">
-          <span aria-hidden="true">⌕</span>
-          <input id="enginePropertiesSearch" type="search" placeholder="Pesquisar propriedades..." autocomplete="off">
-        </label>
-        <div class="engine-properties-model-context">
-          <label for="enginePropertiesModelSelect">Modelo para inspeção</label>
-          <select id="enginePropertiesModelSelect" disabled>
-            <option value="">Inventário ainda não consultado</option>
-          </select>
-          <small id="enginePropertiesModelHint">Consultar um modelo não o carrega nem altera o runtime ativo.</small>
-        </div>
-        <div id="enginePropertiesGroups" class="engine-properties-groups">
-          <div class="engine-empty">Selecione um elemento do grafo.</div>
-        </div>
-        <p id="enginePropertiesNoResults" class="engine-properties-no-results" hidden>Nenhuma propriedade corresponde à pesquisa.</p>
-        <details class="engine-properties-advanced">
-          <summary>Detalhes da Engine</summary>
-          <div id="enginePropertiesAdvancedContent" class="engine-properties-advanced-content"></div>
         </details>
-        <div id="enginePropertiesEditNote" class="engine-properties-edit-note" role="note">
-          Este grafo representa etapas estruturais de inferência. A edição de arquitetura será habilitada quando houver definições de operação e persistência de configuração conectadas. Nenhuma alteração é aplicada por este painel.
-        </div>
-      </aside>
-    </div>
-
-    <div class="engine-workbench-bottom">
-      <section class="engine-card engine-console-panel engine-window" data-engine-window="console">
-        <div class="engine-card-heading"><div><span class="engine-kicker">INTERACTIVE SESSION</span><h2>Console</h2></div><div class="engine-window-heading-actions"><span class="engine-readonly-chip">Chat bridge</span><div class="engine-window-controls"><button type="button" data-engine-window-action="minimize" data-engine-window="console" aria-label="Minimizar Console" title="Minimizar">−</button><button type="button" data-engine-window-action="maximize" data-engine-window="console" aria-label="Maximizar Console" title="Maximizar">□</button></div></div></div>
-        <div class="engine-window-body">
-        <p>O Workbench ainda não possui endpoint próprio de sessão de inferência e streaming. Para executar prompts, utilize o fluxo de Chat já integrado.</p>
-        <a class="engine-link-button" href="chat.html">Abrir Chat <span aria-hidden="true">↗</span></a>
-        </div>
+        <section class="engine-card engine-workspace-graph" aria-labelledby="engineGraphTitle">
+          <div class="engine-workspace-section-heading">
+            <div><span class="engine-kicker">FLUXO DE INFERÊNCIA</span><h2 id="engineGraphTitle">Grafo de inferência</h2></div>
+            <span id="engineGraphState" class="engine-workspace-state">Esquema genérico</span>
+          </div>
+          <p id="engineGraphGenericNotice" class="engine-workspace-generic-note">Esquema genérico — o Agent não forneceu o grafo real deste modelo.</p>
+          <div id="engineGraphPipeline">
+            <p class="engine-graph-caption">Selecione uma etapa para inspecionar seus metadados.</p>
+            <div class="engine-graph-flow" aria-label="Esquema genérico do fluxo de inferência">
+              <button class="engine-graph-node" type="button" data-engine-node="input" aria-pressed="false"><span class="engine-node-index">01</span><strong>Entrada</strong><small>Recepção da solicitação</small></button>
+              <span class="engine-graph-edge" aria-hidden="true"></span>
+              <button class="engine-graph-node" type="button" data-engine-node="tokenizer" aria-pressed="false"><span class="engine-node-index">02</span><strong>Tokenização</strong><small>Conversão em IDs de tokens</small></button>
+              <span class="engine-graph-edge" aria-hidden="true"></span>
+              <button class="engine-graph-node" type="button" data-engine-node="prefill" aria-pressed="false"><span class="engine-node-index">03</span><strong>Pré-processamento</strong><small>Preparação do contexto</small></button>
+              <span class="engine-graph-edge" aria-hidden="true"></span>
+              <div class="engine-graph-group">
+                <button class="engine-graph-node engine-node-parent" type="button" data-engine-node="transformer" aria-pressed="false"><span class="engine-node-index">04</span><strong>Blocos Transformer</strong><small>Operações centrais</small></button>
+                <div class="engine-graph-children">
+                  <button class="engine-graph-node engine-node-child" type="button" data-engine-node="attention" aria-pressed="false"><strong>Atenção</strong><small>Combinação de contexto</small></button>
+                  <button class="engine-graph-node engine-node-child" type="button" data-engine-node="mlp" aria-pressed="false"><strong>MLP</strong><small>Rede feed-forward</small></button>
+                </div>
+              </div>
+              <span class="engine-graph-edge" aria-hidden="true"></span>
+              <button class="engine-graph-node" type="button" data-engine-node="decode" aria-pressed="false"><span class="engine-node-index">05</span><strong>Decodificação</strong><small>Geração autorregressiva</small></button>
+              <span class="engine-graph-edge" aria-hidden="true"></span>
+              <button class="engine-graph-node" type="button" data-engine-node="output" aria-pressed="false"><span class="engine-node-index">06</span><strong>Saída</strong><small>Resposta ao consumidor</small></button>
+            </div>
+            <div class="engine-graph-legend"><span>Estrutura ilustrativa, sem trace por camada.</span><span>Selecione um nó.</span></div>
+          </div>
+          <div id="engineGraphDraft" class="engine-graph-draft" hidden></div>
+        </section>
+        <details id="engineDetailsDisclosure" class="engine-workspace-details" open>
+          <summary><span class="engine-workspace-panel-title">Detalhes</span><span class="engine-workspace-panel-hint">Propriedades</span></summary>
+          <button id="enginePropertiesBackdrop" class="engine-properties-backdrop" type="button" tabindex="-1" aria-label="Fechar propriedades" hidden></button>
+          <aside id="enginePropertiesPanel" class="engine-properties-panel" role="complementary" aria-label="Detalhes do modelo e do item selecionado" aria-hidden="false">
+            <div class="engine-details-model"><span class="engine-kicker">MODELO / PROJETO</span><strong id="engineDetailsModelName">Indisponível</strong></div>
+            <div class="engine-inspector-selection">
+              <span class="engine-kicker">ITEM SELECIONADO</span><strong id="engineSelectedNode">Indisponível</strong>
+              <p id="engineSelectedNodeDescription">Selecione um item na árvore ou no grafo.</p>
+            </div>
+            <div class="engine-workspace-detail-actions">
+              <button id="engineAllPropertiesButton" class="engine-workspace-detail-button" type="button">Todas as propriedades</button>
+              <a id="engineOpenChat" class="engine-workspace-detail-button" href="chat.html">Abrir no Chat ↗</a>
+            </div>
+            <div class="engine-properties-heading">
+              <div class="engine-properties-title-wrap"><span class="engine-kicker">INSPEÇÃO</span><h3 id="enginePropertiesTitle">Item selecionado</h3><span id="enginePropertiesKind" class="engine-properties-kind">Selecione um elemento</span></div>
+            </div>
+            <p id="enginePropertiesDescription" class="engine-properties-description">Metadados reportados pelo Agent e descrição estrutural.</p>
+            <label class="engine-properties-search" for="enginePropertiesSearch"><span aria-hidden="true">⌕</span><input id="enginePropertiesSearch" type="search" placeholder="Pesquisar propriedades..." autocomplete="off"></label>
+            <select id="enginePropertiesModelSelect" aria-hidden="true" tabindex="-1" hidden disabled><option value="">Indisponível</option></select><small id="enginePropertiesModelHint" hidden>Consultar outro modelo não carrega pesos nem altera o runtime.</small>
+            <div id="enginePropertiesGroups" class="engine-properties-groups"><div class="engine-empty">Selecione um elemento do grafo.</div></div>
+            <p id="enginePropertiesNoResults" class="engine-properties-no-results" hidden>Nenhuma propriedade corresponde à pesquisa.</p>
+            <details id="enginePropertiesAdvanced" class="engine-properties-advanced"><summary>Detalhes da Engine</summary><div id="enginePropertiesAdvancedContent" class="engine-properties-advanced-content"></div></details>
+            <button id="enginePropertiesClose" class="engine-properties-close" type="button" aria-label="Fechar propriedades" hidden>×</button>
+            <div id="enginePropertiesEditNote" class="engine-properties-edit-note" role="note">Inspeção somente leitura. Nenhuma alteração de arquitetura, carregamento de pesos ou troca de runtime é realizada.</div>
+          </aside>
+        </details>
+      </div>
+      <section class="engine-workspace-bottom" aria-label="Painéis inferiores do workspace">
+        <nav id="engineWorkspaceBottomTabs" class="engine-workspace-bottom-tabs" role="tablist" aria-label="Painéis do workspace">
+          <button type="button" role="tab" data-engine-workspace-tab="resources" aria-selected="true">Recursos</button>
+          <button type="button" role="tab" data-engine-workspace-tab="console" aria-selected="false">Console</button>
+          <button type="button" role="tab" data-engine-workspace-tab="profiler" aria-selected="false">Profiler</button>
+          <button type="button" data-engine-open-tab="studio">Datasets ↗</button>
+        </nav>
+        <section id="engineWorkspaceResources" class="engine-workspace-bottom-panel" role="tabpanel" aria-label="Recursos">
+          <div class="engine-workspace-resource-grid">
+            <article class="engine-workspace-resource-card"><h3>VRAM</h3><strong id="engineInspectorVRAM">Indisponível</strong><small id="engineInspectorVRAMFoot">Memória da GPU</small></article>
+            <article class="engine-workspace-resource-card"><h3>RAM</h3><strong id="engineInspectorRAM">Indisponível</strong><small id="engineInspectorRAMFoot">Memória do sistema</small></article>
+            <article class="engine-workspace-resource-card"><h3>GPU</h3><strong id="engineInspectorGPU">Indisponível</strong><small id="engineWorkspaceGPUFoot">Atividade reportada</small></article>
+            <article class="engine-workspace-resource-card"><h3>CPU</h3><strong id="engineInspectorCPU">Indisponível</strong><small id="engineWorkspaceCPUFoot">Utilização reportada</small></article>
+          </div>
+        </section>
+        <section id="engineWorkspaceConsole" class="engine-workspace-bottom-panel" role="tabpanel" aria-label="Console" hidden>
+          <p>O workspace não possui endpoint próprio de sessão e streaming. Para enviar prompts, utilize o fluxo de Chat já integrado.</p><a class="engine-workspace-detail-button" href="chat.html">Abrir Chat ↗</a>
+        </section>
+        <section id="engineWorkspaceProfiler" class="engine-workspace-bottom-panel" role="tabpanel" aria-label="Profiler" hidden>
+          <p>Sem trace de kernels por requisição. Tempos por camada e energia individual não são estimados.</p><span class="engine-workspace-state">Sem trace</span>
+        </section>
       </section>
-      <section class="engine-card engine-profiler-panel engine-window" data-engine-window="profiler">
-        <div class="engine-card-heading"><div><span class="engine-kicker">EXECUTION TRACE</span><h2>Profiler</h2></div><div class="engine-window-heading-actions"><span class="engine-state-pill pending">Sem trace</span><div class="engine-window-controls"><button type="button" data-engine-window-action="minimize" data-engine-window="profiler" aria-label="Minimizar Profiler" title="Minimizar">−</button><button type="button" data-engine-window-action="maximize" data-engine-window="profiler" aria-label="Maximizar Profiler" title="Maximizar">□</button></div></div></div>
-        <div class="engine-window-body">
-        <p>O runtime selecionado não fornece eventos de kernel por requisição ao Workbench. Tempos por kernel e energia individual não serão estimados.</p>
-        <small>Fonte atual: telemetria física read-only; sem atribuição por processo.</small>
-        </div>
-      </section>
-    </div>
-    <div class="engine-workbench-footer"><span id="engineLastUpdated">Ainda não atualizado</span><span id="engineActivity">Nenhuma sessão de inferência está sendo iniciada por este painel.</span></div>
     </div>
   </section>
 
@@ -357,7 +346,7 @@
 </div>
 </div>
 <script src="../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0" defer></script>
-<script src="../assets/engine.js?v=0.4.0-startscreen.1" defer></script>
+<script src="../assets/engine.js?v=0.5.0-workspace.1" defer></script>
 <script src="../assets/model-studio.js?v=0.1.0" defer></script>
 </body>
 </html>
