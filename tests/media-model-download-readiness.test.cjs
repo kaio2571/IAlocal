@@ -41,7 +41,7 @@ assert.ok(qwenRow.includes('parameters:"600 milhões"'));
 assert.ok(qwenRow.includes('architecture:"Qwen3-TTS · 12 Hz"'));
 assert.ok(qwenRow.includes("ramGb:8"), "the catalog must publish the tested RAM estimate");
 assert.ok(!manager.includes('"qwen3-tts-0.6b": {'), "Qwen3-TTS must not be allowlisted for managed download before its runtime adapter exists");
-assert.doesNotMatch(voice.slice(voice.indexOf("SUPPORTED_ADAPTERS = {"), voice.indexOf("\\n}", voice.indexOf("SUPPORTED_ADAPTERS = {"))), /qwen3-tts/, "Qwen3-TTS must not be added to the validated runtime adapter allowlist yet");
+assert.doesNotMatch(voice.slice(voice.indexOf("SUPPORTED_ADAPTERS = {"), voice.indexOf("\n}", voice.indexOf("SUPPORTED_ADAPTERS = {"))), /qwen3-tts/, "Qwen3-TTS must not be added to the validated runtime adapter allowlist yet");
 for (const row of rows.filter(line => line !== qwenRow)) {
   assert.ok(row.includes("downloadId:"), "the six managed voices keep their download actions");
 }
