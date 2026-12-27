@@ -966,7 +966,7 @@ class RevisedArchitectureContractTests(unittest.TestCase):
             metric="memory_used", value=1024.0, unit="bytes", observed_at=self.NOW,
         )
         self.assertEqual(sample.unit, "bytes")
-        with self.assertRaisesRegex(contracts.ContractError, "nonfinite"):
+        with self.assertRaisesRegex(contracts.ContractError, "invalid_telemetry_value"):
             contracts.TelemetrySample(
                 sample_id="telemetry-2", source_kind="gpu", source_id="gpu-0",
                 metric="temperature", value=float("nan"), unit="celsius", observed_at=self.NOW,
