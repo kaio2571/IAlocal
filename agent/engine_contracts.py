@@ -911,6 +911,23 @@ class ResourceReservation:
 
 
 @dataclass(frozen=True)
+class ResourceLeaseGrant:
+    """Ephemeral capability returned to a worker; never persist or log the raw fencing token."""
+
+    reservation: ResourceReservation
+    fencing_token: str = field(repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.reservation, ResourceReservation) or not self.reservation.hard:
+            raise ContractError("engine_lease_grant_requires_hard_reservation")
+        if not isinstance(self.fencing_token, str) or len(self.fencing_token) < 32:
+            raise ContractError("engine_lease_grant_token_invalid")
+        actual = hashlib.sha256(self.fencing_token.encode("utf-8")).hexdigest()
+        if actual != self.reservation.lease_token_sha256:
+            raise ContractError("engine_lease_grant_token_hash_mismatch")
+
+
+@dataclass(frozen=True)
 class WorkerManifest:
     """Observed worker identity, capacity and proven capabilities for one host/process pool."""
 
@@ -1873,9 +1890,9 @@ class ResourceLeaseCoordinator(Protocol):
         *,
         owner_id: str,
         ttl_seconds: int,
-    ) -> ResourceReservation: ...
+    ) -> ResourceLeaseGrant: ...
 
-    def renew(self, reservation_id: str, *, ttl_seconds: int) -> ResourceReservation: ...
+    def renew(self, reservation_id: str, *, ttl_seconds: int) -> ResourceLeaseGrant: ...
 
     def get_reservation(self, reservation_id: str) -> ResourceReservation | None: ...
 
@@ -1894,7 +1911,7 @@ __all__ = [
     "JobSnapshot", "JobState", "LifecycleSnapshot", "ModelIdentity", "ModelManifest", "ProviderDescriptor",
     "ProviderJobContext", "ProviderKind", "ProviderPreflight", "ProviderReadiness", "ProviderTrust",
     "ProvenanceEdge", "ReservationState", "ResourceConfidence", "ResourceCoordinator", "ResourceProfile",
-    "ResourceLeaseCoordinator", "ResourceReservation", "SampleKind", "SecurityPolicy", "TelemetrySample", "ToolContract",
+    "ResourceLeaseCoordinator", "ResourceLeaseGrant", "ResourceReservation", "SampleKind", "SecurityPolicy", "TelemetrySample", "ToolContract",
     "TrainingCheckpointManifest", "TrainingPlan", "TrainingProvider", "TrainingRecipe", "ValidationState",
     "WorkerManifest", "WorkflowManifest", "compare_base_models", "validate_job_transition",
     "validate_lifecycle_transition", "validate_reservation_transition",
