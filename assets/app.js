@@ -85,16 +85,18 @@ const NAV_ICONS = {
   codehub: "workflow",
   engine: "cpu"
 };
+function renderNavigationIcon(link) {
+  if (!link) return;
+  const icon = link.querySelector(".nav-icon");
+  const name = NAV_ICONS[link.dataset.pageLink];
+  if (icon && name) {
+    const markup = lucideSvg(name, "lucide-icon");
+    // Preserve the static fallback if a future navigation icon key is missing.
+    if (markup) icon.innerHTML = markup;
+  }
+}
 function renderNavigationIcons() {
-  document.querySelectorAll("[data-page-link]").forEach(link => {
-    const icon = link.querySelector(".nav-icon");
-    const name = NAV_ICONS[link.dataset.pageLink];
-    if (icon && name) {
-      const markup = lucideSvg(name, "lucide-icon");
-      // Do not erase a static fallback if a future navigation icon key is missing.
-      if (markup) icon.innerHTML = markup;
-    }
-  });
+  document.querySelectorAll("[data-page-link]").forEach(renderNavigationIcon);
   document.querySelectorAll("[data-lucide]").forEach(node => {
     node.innerHTML = lucideSvg(node.dataset.lucide, "lucide-icon");
   });
@@ -914,6 +916,8 @@ function setupCodehubNavigation(){
   if(page==="codehub")link.setAttribute("aria-current","page");
   link.innerHTML='<span class="nav-icon" aria-hidden="true">⌘</span><span class="nav-text">Codehub</span>';
   agents.insertAdjacentElement("afterend",link);
+  // This item is created after the initial page-wide icon pass; render only this link.
+  renderNavigationIcon(link);
 }
 function setupEngineNavigation(){
   const sidebar=$("sidebar");
