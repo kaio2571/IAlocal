@@ -89,6 +89,7 @@ import http_router
 import openai_compat
 import mcp_server
 import artifact_integrity
+import model_studio
 
 VERSION = "0.31.92"
 HOST = "127.0.0.1"
@@ -211,6 +212,7 @@ _POST_ROUTES = frozenset({
     "/v1/chat/files/stream",
     "/v1/chat/completions",
     "/v1/mcp",
+    "/v1/engine/model-studio/datasets",
     "/v1/chat/attachments/ingest",
     "/v1/chat/attachments/delete",
     "/v1/chat/uploads/init",
@@ -5203,6 +5205,7 @@ def _compat_route_registry() -> http_router.RouteRegistry:
         agent_module = sys.modules[__name__]
         openai_compat.register_routes(registry, agent_module)
         mcp_server.register_routes(registry, agent_module)
+        model_studio.register_routes(registry, agent_module)
         registry.register(
             "GET", "/v1/openapi.json",
             lambda handler, params: _compat_openapi_document(handler, params, registry),
@@ -5214,10 +5217,11 @@ def _compat_route_registry() -> http_router.RouteRegistry:
         return registry
 
 
-_COMPAT_DIRECT_GET_ROUTES = frozenset({"/v1/models", "/v1/openapi.json"})
-_COMPAT_DIRECT_POST_ROUTES = frozenset({"/v1/chat/completions", "/v1/mcp"})
+_COMPAT_DIRECT_GET_ROUTES = frozenset({"/v1/models", "/v1/openapi.json", "/v1/engine/model-studio/status", "/v1/engine/model-studio/datasets"})
+_COMPAT_DIRECT_POST_ROUTES = frozenset({"/v1/chat/completions", "/v1/mcp", "/v1/engine/model-studio/datasets"})
 _COMPAT_CORS_ROUTES = frozenset({
     "/v1/models", "/v1/openapi.json", "/v1/chat/completions", "/v1/mcp",
+    "/v1/engine/model-studio/status", "/v1/engine/model-studio/datasets",
 })
 
 
