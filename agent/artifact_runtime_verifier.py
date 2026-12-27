@@ -114,6 +114,8 @@ def runtime_verification_required(
         normalized = _normalize_text(content)
         if re.search(action, normalized) and re.search(interactive_subject, normalized):
             return True
+        if re.search(action, normalized) and tic_tac_toe_requested([message]):
+            return True
         if re.search(action, normalized) and re.search(r"interativ[oa]|interactive", normalized):
             return True
     return False
