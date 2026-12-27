@@ -7,7 +7,7 @@
 <meta name="description" content="Painel central do IAlocal Engine: modelos, runtimes, recursos e orquestração local.">
 <title>IAlocal — IA Engine</title>
 <link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0&engine=0.1.0">
-<link rel="stylesheet" href="../assets/engine.css?v=0.8.0-workspace.1">
+<link rel="stylesheet" href="../assets/engine.css?v=0.8.1-inspector.2">
 </head>
 <body data-page="engine">
 <div class="app-shell">
@@ -190,28 +190,27 @@
             <span id="engineGraphState" class="engine-workspace-state">Esquema genérico</span>
           </div>
           <p id="engineGraphGenericNotice" class="engine-workspace-generic-note">Esquema genérico — o Agent não forneceu o grafo real deste modelo.</p>
-          <div id="engineGraphPipeline">
-            <p class="engine-graph-caption">Selecione uma etapa para inspecionar seus metadados.</p>
-            <div class="engine-graph-flow" aria-label="Esquema genérico do fluxo de inferência">
-              <button class="engine-graph-node" type="button" data-engine-node="input" aria-pressed="false"><span class="engine-node-index">01</span><strong>Entrada</strong><small>Recepção da solicitação</small></button>
-              <span class="engine-graph-edge" aria-hidden="true"></span>
-              <button class="engine-graph-node" type="button" data-engine-node="tokenizer" aria-pressed="false"><span class="engine-node-index">02</span><strong>Tokenização</strong><small>Conversão em IDs de tokens</small></button>
-              <span class="engine-graph-edge" aria-hidden="true"></span>
-              <button class="engine-graph-node" type="button" data-engine-node="prefill" aria-pressed="false"><span class="engine-node-index">03</span><strong>Pré-processamento</strong><small>Preparação do contexto</small></button>
-              <span class="engine-graph-edge" aria-hidden="true"></span>
-              <div class="engine-graph-group">
-                <button class="engine-graph-node engine-node-parent" type="button" data-engine-node="transformer" aria-pressed="false"><span class="engine-node-index">04</span><strong>Blocos Transformer</strong><small>Operações centrais</small></button>
-                <div class="engine-graph-children">
-                  <button class="engine-graph-node engine-node-child" type="button" data-engine-node="attention" aria-pressed="false"><strong>Atenção</strong><small>Combinação de contexto</small></button>
-                  <button class="engine-graph-node engine-node-child" type="button" data-engine-node="mlp" aria-pressed="false"><strong>MLP</strong><small>Rede feed-forward</small></button>
-                </div>
+          <div id="engineGraphPipeline" class="engine-graph-workspace">
+            <div class="engine-graph-controls">
+              <p id="engineGraphSummary" class="engine-graph-caption">Selecione um nó para inspecionar arquitetura e dimensões reportadas.</p>
+              <div class="engine-graph-zoom-controls" role="group" aria-label="Escala do grafo">
+                <button id="engineGraphZoomOut" type="button" aria-label="Diminuir zoom">−</button>
+                <button id="engineGraphZoomReset" type="button" aria-label="Restaurar zoom">100%</button>
+                <button id="engineGraphZoomIn" type="button" aria-label="Aumentar zoom">+</button>
               </div>
-              <span class="engine-graph-edge" aria-hidden="true"></span>
-              <button class="engine-graph-node" type="button" data-engine-node="decode" aria-pressed="false"><span class="engine-node-index">05</span><strong>Decodificação</strong><small>Geração autorregressiva</small></button>
-              <span class="engine-graph-edge" aria-hidden="true"></span>
-              <button class="engine-graph-node" type="button" data-engine-node="output" aria-pressed="false"><span class="engine-node-index">06</span><strong>Saída</strong><small>Resposta ao consumidor</small></button>
             </div>
-            <div class="engine-graph-legend"><span>Estrutura ilustrativa, sem trace por camada.</span><span>Selecione um nó.</span></div>
+            <div id="engineGraphViewport" class="engine-graph-viewport" tabindex="0" aria-label="Canvas de arquitetura. Arraste para mover e use os controles para ampliar.">
+              <svg id="engineGraphSvg" viewBox="0 0 900 900" role="group" aria-labelledby="engineGraphSvgTitle engineGraphSvgDesc" xmlns="http://www.w3.org/2000/svg">
+                <title id="engineGraphSvgTitle">Fluxo de inferência do modelo</title>
+                <desc id="engineGraphSvgDesc">Diagrama estrutural com conexões direcionais. Dimensões aparecem somente quando reportadas pelo modelo.</desc>
+                <defs>
+                  <marker id="engineGraphArrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto" markerUnits="strokeWidth"><path d="M0 0 L9 4.5 L0 9 Z" fill="#8292a5"/></marker>
+                  <marker id="engineGraphLoopArrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto" markerUnits="strokeWidth"><path d="M0 0 L9 4.5 L0 9 Z" fill="#c5a45e"/></marker>
+                </defs>
+                <g id="engineGraphEdges" aria-hidden="true"></g><g id="engineGraphNodes"></g>
+              </svg>
+            </div>
+            <div class="engine-graph-legend"><span id="engineGraphLegendStatus">Topologia estrutural · sem trace de execução</span><span>Selecione nós · arraste o canvas · zoom</span></div>
           </div>
           <div id="engineGraphDraft" class="engine-graph-draft" hidden></div>
         </section>
@@ -251,10 +250,29 @@
         </nav>
         <section id="engineWorkspaceResources" class="engine-workspace-bottom-panel" role="tabpanel" aria-label="Recursos">
           <div class="engine-workspace-resource-grid">
-            <article class="engine-workspace-resource-card"><h3>VRAM</h3><strong id="engineInspectorVRAM">Indisponível</strong><small id="engineInspectorVRAMFoot">Memória da GPU</small></article>
-            <article class="engine-workspace-resource-card"><h3>RAM</h3><strong id="engineInspectorRAM">Indisponível</strong><small id="engineInspectorRAMFoot">Memória do sistema</small></article>
-            <article class="engine-workspace-resource-card"><h3>GPU</h3><strong id="engineInspectorGPU">Indisponível</strong><small id="engineWorkspaceGPUFoot">Atividade reportada</small></article>
-            <article class="engine-workspace-resource-card"><h3>CPU</h3><strong id="engineInspectorCPU">Indisponível</strong><small id="engineWorkspaceCPUFoot">Utilização reportada</small></article>
+            <article class="engine-workspace-resource-card">
+              <div class="engine-resource-card-heading"><h3>VRAM</h3><span id="engineInspectorVRAMPercent">—</span></div><strong id="engineInspectorVRAM">Indisponível</strong>
+              <div id="engineInspectorVRAMBar" class="engine-resource-meter" role="progressbar" aria-label="Uso atual de VRAM" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+              <svg class="engine-resource-sparkline" viewBox="0 0 120 30" role="img" aria-label="Histórico recente de uso de VRAM"><polyline id="engineInspectorVRAMSparkline" points="" /></svg><small id="engineInspectorVRAMFoot">Memória da GPU</small>
+              <div class="engine-resource-estimate"><div><span>Modelo selecionado</span><strong id="engineInspectorVRAMEstimate">Sem estimativa</strong></div>
+                <div id="engineInspectorVRAMEstimateBar" class="engine-resource-meter is-estimate" role="progressbar" aria-label="Estimativa do tamanho do modelo em relação à VRAM" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+                <small id="engineInspectorVRAMEstimateFoot">Tamanho do artefato não equivale à memória carregada.</small></div>
+            </article>
+            <article class="engine-workspace-resource-card">
+              <div class="engine-resource-card-heading"><h3>RAM</h3><span id="engineInspectorRAMPercent">—</span></div><strong id="engineInspectorRAM">Indisponível</strong>
+              <div id="engineInspectorRAMBar" class="engine-resource-meter" role="progressbar" aria-label="Uso atual de RAM" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+              <svg class="engine-resource-sparkline" viewBox="0 0 120 30" role="img" aria-label="Histórico recente de uso de RAM"><polyline id="engineInspectorRAMSparkline" points="" /></svg><small id="engineInspectorRAMFoot">Memória do sistema</small>
+            </article>
+            <article class="engine-workspace-resource-card">
+              <div class="engine-resource-card-heading"><h3>GPU</h3><span id="engineInspectorGPUPercent">—</span></div><strong id="engineInspectorGPU">Indisponível</strong>
+              <div id="engineInspectorGPUBar" class="engine-resource-meter" role="progressbar" aria-label="Atividade atual da GPU" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+              <svg class="engine-resource-sparkline" viewBox="0 0 120 30" role="img" aria-label="Histórico recente de atividade da GPU"><polyline id="engineInspectorGPUSparkline" points="" /></svg><small id="engineWorkspaceGPUFoot">Atividade reportada</small>
+            </article>
+            <article class="engine-workspace-resource-card">
+              <div class="engine-resource-card-heading"><h3>CPU</h3><span id="engineInspectorCPUPercent">—</span></div><strong id="engineInspectorCPU">Indisponível</strong>
+              <div id="engineInspectorCPUBar" class="engine-resource-meter" role="progressbar" aria-label="Uso atual de CPU" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+              <svg class="engine-resource-sparkline" viewBox="0 0 120 30" role="img" aria-label="Histórico recente de uso de CPU"><polyline id="engineInspectorCPUSparkline" points="" /></svg><small id="engineWorkspaceCPUFoot">Utilização reportada</small>
+            </article>
           </div>
         </section>
         <section id="engineWorkspaceConsole" class="engine-workspace-bottom-panel" role="tabpanel" aria-label="Console" hidden>
@@ -346,7 +364,7 @@
 </div>
 </div>
 <script src="../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0" defer></script>
-<script src="../assets/engine.js?v=0.5.0-workspace.1" defer></script>
+<script src="../assets/engine.js?v=0.5.1-inspector.2" defer></script>
 <script src="../assets/model-studio.js?v=0.1.0" defer></script>
 </body>
 </html>

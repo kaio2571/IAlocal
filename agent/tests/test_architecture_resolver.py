@@ -37,6 +37,31 @@ class ArchitectureResolverTests(unittest.TestCase):
         self.assertIn("text_generation", profile["supported_tasks"])
         self.assertIn("vision_chat", profile["supported_tasks"])
 
+    def test_architecture_dimensions_include_hidden_ffn_context_vocab_and_layer_map(self):
+        profile = resolver.resolve_architecture(
+            ollama_show={
+                "capabilities": ["completion"],
+                "model_info": {
+                    "general.architecture": "llama",
+                    "llama.block_count": 32,
+                    "llama.embedding_length": 4096,
+                    "llama.feed_forward_length": 14336,
+                    "llama.context_length": 32768,
+                    "llama.vocab_size": 128256,
+                    "general.parameter_count": 8000000000,
+                    "llama.layer_types": ["full_attention", "full_attention"],
+                },
+            }
+        )
+        dimensions = resolver.public_architecture_summary(profile)["dimensions"]
+        self.assertEqual(dimensions["block_count"], 32)
+        self.assertEqual(dimensions["embedding_length"], 4096)
+        self.assertEqual(dimensions["feed_forward_length"], 14336)
+        self.assertEqual(dimensions["context_length"], 32768)
+        self.assertEqual(dimensions["vocabulary_size"], 128256)
+        self.assertEqual(dimensions["parameter_count"], 8000000000)
+        self.assertEqual(dimensions["layer_types"], ["full_attention", "full_attention"])
+
     def test_nemotron_h_mamba_and_moe_are_independent_traits(self):
         profile = resolver.resolve_architecture(
             ollama_show={

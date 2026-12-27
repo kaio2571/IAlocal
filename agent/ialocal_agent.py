@@ -1085,6 +1085,7 @@ def _ollama_api() -> tuple[list[dict[str, Any]], bool]:
             "name": model.get("name") or model.get("model") or "Unknown",
             "size_bytes": int(model.get("size") or 0),
             "family": details.get("family") or "",
+            "parameter_size": details.get("parameter_size") or "",
             "quantization": details.get("quantization_level") or "",
             "source": "ollama-api",
             "path": "",
@@ -1926,11 +1927,13 @@ def _annotate_model_architecture(
     model: dict[str, Any],
     *,
     gguf_header: dict[str, Any] | None = None,
+    ollama_show: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Attach a metadata-derived architecture profile and an evidence-based backend path."""
     if not isinstance(model, dict) or model.get("backend") == "agent-pack":
         return model
     profile = architecture_resolver.resolve_architecture(
+        ollama_show=ollama_show,
         gguf_header=gguf_header,
         model_details={
             "family": model.get("family"),
@@ -1964,8 +1967,8 @@ def _annotate_model_architecture(
     return model
 
 
-def ollama_chat_models() -> dict[str, Any]:
-    """Return locally detected Ollama models and whether the runtime is reachable."""
+def ollama_chat_models(*, inspect_model: str | None = None) -> dict[str, Any]:
+    """Return local models and optionally inspect one selected Ollama model."""
     inventory = collect_inventory()
     api_models, online = _ollama_api()
     runtime_names = {str(item.get("name") or "") for item in api_models}
@@ -1979,6 +1982,8 @@ def ollama_chat_models() -> dict[str, Any]:
                 "name": name,
                 "size_bytes": int(item.get("size_bytes") or 0),
                 "family": str(item.get("family") or ""),
+                "parameter_size": str(item.get("parameter_size") or ""),
+                "quantization": str(item.get("quantization") or ""),
                 "backend": "ollama",
                 "ready": online and name in runtime_names,
             }
@@ -1989,6 +1994,8 @@ def ollama_chat_models() -> dict[str, Any]:
                 "name": name,
                 "size_bytes": int(item.get("size_bytes") or 0),
                 "family": str(item.get("family") or ""),
+                "parameter_size": str(item.get("parameter_size") or ""),
+                "quantization": str(item.get("quantization") or ""),
                 "backend": "ollama",
                 "ready": online,
             }
@@ -2004,7 +2011,24 @@ def ollama_chat_models() -> dict[str, Any]:
         rustingstrata_models = []
     models.extend(rustingstrata_models)
     models.append(development_agent_pack.model_entry(api_models, online=online))
-    models = [_annotate_model_architecture(item) for item in models]
+    inspected_name = None
+    inspected_show = None
+    if inspect_model is not None:
+        inspected_name = validate_ollama_model_name(inspect_model)
+        inspected_entry = next(
+            (item for item in models if item.get("backend") == "ollama" and item.get("name") == inspected_name),
+            None,
+        )
+        if inspected_entry is None or inspected_entry.get("ready") is not True:
+            raise ValueError("ollama_model_not_available")
+        inspected_show = _ollama_model_show(inspected_name)
+    models = [
+        _annotate_model_architecture(
+            item,
+            ollama_show=inspected_show if inspected_name and item.get("name") == inspected_name else None,
+        )
+        for item in models
+    ]
     models = sorted(models, key=lambda item: item["name"].lower())
     return {
         "online": online,
@@ -5623,8 +5647,15 @@ class AgentHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self._json(503, {"error": "llama_runtime_status_failed", "message": type(exc).__name__})
         elif route == "/v1/chat/models":
+            params = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+            inspect_values = params.get("inspect", [])
+            if len(inspect_values) > 1 or (inspect_values and not inspect_values[0].strip()):
+                self._json(400, {"error": "invalid_model_inspection_request"})
+                return
             try:
-                self._json(200, ollama_chat_models())
+                self._json(200, ollama_chat_models(inspect_model=inspect_values[0] if inspect_values else None))
+            except ValueError:
+                self._json(400, {"error": "invalid_or_unavailable_model"})
             except Exception as exc:
                 self._json(500, {"error": "chat_models_failed", "message": type(exc).__name__})
         elif route == "/v1/setup/status":

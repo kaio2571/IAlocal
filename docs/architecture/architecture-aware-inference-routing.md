@@ -36,7 +36,8 @@ The planner consumes a task and a list of runtime facts supplied by the caller. 
 - `task_not_declared`: the model metadata does not advertise the requested task.
 
 Current integration annotates the local Chat inventory:
-- Ollama models use the family metadata from `/api/tags`; this is a medium-confidence candidate, not a claim that every kernel was optimized.
+- Ollama `/api/tags` supplies the light inventory (family, parameter-size and quantization hints). When a user opens one installed model in IA Engine, a read-only `/api/show` request enriches only that selected entry with its architecture ID, layer count, attention dimensions, context, vocabulary and other dimensions Ollama actually reports. This request does not load weights or switch the active runner.
+- The resolver labels this selected `model_info` evidence as high confidence; missing fields remain absent. A model family reported by `/api/tags` without `/api/show` remains medium confidence.
 - GGUF models exposed by llama.cpp use the inspected GGUF header and retain the existing successful smoke-test evidence.
 - RustingStrata remains governed by its own runtime/architecture validation and is not promoted based on a display name.
 

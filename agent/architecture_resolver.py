@@ -208,6 +208,24 @@ def resolve_architecture(
         config.get("hidden_size"),
         config.get("d_model"),
     )
+    feed_forward_length = _positive_int(
+        _metadata_value("feed_forward_length", architecture, sources,
+                        ("ffn_length", "intermediate_size", "mlp_hidden_size", "ffn_dim")),
+        config.get("intermediate_size"), config.get("ffn_dim"), config.get("mlp_hidden_size"),
+    )
+    vocabulary_size = _positive_int(
+        _metadata_value("vocab_size", architecture, sources, ("tokenizer.ggml.vocab_size",)),
+        config.get("vocab_size"),
+    )
+    context_length = _positive_int(
+        _metadata_value("context_length", architecture, sources,
+                        ("n_ctx", "max_position_embeddings", "max_sequence_length")),
+        config.get("max_position_embeddings"), config.get("max_sequence_length"),
+    )
+    parameter_count = _positive_int(
+        _metadata_value("parameter_count", architecture, sources, ("general.parameter_count",)),
+        config.get("num_parameters"),
+    )
     topology_source = "model_metadata"
     # Validated Qwen3.5-4B reference topology. The preset is applied only when
     # the complete architecture dimensions match the official 4B config;
@@ -231,6 +249,10 @@ def resolve_architecture(
     layer_types = _metadata_value("layer_types", architecture, sources, ("layers_block_type",))
     if not isinstance(layer_types, list):
         layer_types = config.get("layer_types") if isinstance(config.get("layer_types"), list) else None
+    layer_types = (
+        [str(item).strip().lower()[:48] for item in layer_types[:512] if isinstance(item, str) and item.strip()]
+        if isinstance(layer_types, list) else None
+    )
 
     metadata_keys = " ".join(str(key).lower() for source in sources for key in source.keys())
     has_ssm = _contains(architecture_text + " " + metadata_keys, _SSM_MARKERS)
@@ -410,6 +432,12 @@ def resolve_architecture(
         },
         "dimensions": {
             "block_count": block_count,
+            "embedding_length": embedding_length,
+            "feed_forward_length": feed_forward_length,
+            "vocabulary_size": vocabulary_size,
+            "context_length": context_length,
+            "parameter_count": parameter_count,
+            "layer_types": layer_types,
             "expert_count": expert_count,
             "experts_per_token": experts_per_token,
             "active_expert_ratio": active_expert_ratio,
@@ -558,10 +586,11 @@ def public_architecture_summary(profile: dict[str, Any]) -> dict[str, Any]:
         },
         "dimensions": {
             key: dimensions.get(key)
-            for key in ("block_count", "expert_count", "experts_per_token",
-                        "attention_heads", "kv_heads", "attention_head_dimension",
-                        "full_attention_interval", "full_attention_layers", "linear_attention_layers",
-                        "topology_source")
+            for key in ("block_count", "embedding_length", "feed_forward_length",
+                        "vocabulary_size", "context_length", "parameter_count", "layer_types",
+                        "expert_count", "experts_per_token", "attention_heads", "kv_heads",
+                        "attention_head_dimension", "full_attention_interval",
+                        "full_attention_layers", "linear_attention_layers", "topology_source")
         },
         "memory_profile": {
             "kv_strategy": str(memory.get("kv_strategy") or "unknown_backend_managed"),

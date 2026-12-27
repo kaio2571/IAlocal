@@ -5595,6 +5595,33 @@ class ArchitectureResolverAgentIntegrationTests(unittest.TestCase):
         self.assertEqual(result["execution_path"]["selected_backend"], "ollama")
         self.assertEqual(result["execution_path"]["status"], "candidate_requires_validation")
 
+    def test_selected_ollama_show_metadata_enriches_architecture_without_loading_model(self):
+        model = {"name": "qwen3.5:9b", "family": "qwen3_5", "backend": "ollama", "ready": True}
+        show = {
+            "capabilities": ["completion", "tools"],
+            "model_info": {
+                "general.architecture": "qwen3_5",
+                "qwen3_5.block_count": 32,
+                "qwen3_5.embedding_length": 4096,
+                "qwen3_5.feed_forward_length": 12288,
+                "qwen3_5.context_length": 32768,
+                "qwen3_5.attention.head_count": 32,
+                "qwen3_5.attention.head_count_kv": 8,
+                "qwen3_5.attention.key_length": 128,
+            },
+        }
+        result = agent._annotate_model_architecture(model, ollama_show=show)
+        profile = result["architecture_profile"]
+        self.assertEqual(profile["confidence"], "high")
+        self.assertEqual(profile["detected_from"], "ollama_model_info")
+        self.assertEqual(profile["dimensions"]["block_count"], 32)
+        self.assertEqual(profile["dimensions"]["embedding_length"], 4096)
+        self.assertEqual(profile["dimensions"]["feed_forward_length"], 12288)
+        self.assertEqual(profile["dimensions"]["context_length"], 32768)
+        self.assertEqual(profile["dimensions"]["attention_heads"], 32)
+        self.assertEqual(profile["dimensions"]["kv_heads"], 8)
+        self.assertEqual(profile["dimensions"]["attention_head_dimension"], 128)
+
     def test_successful_ollama_generation_records_architecture_and_measured_rates(self):
         payload = {
             "message": {"role": "assistant", "content": "Resposta de teste."},
