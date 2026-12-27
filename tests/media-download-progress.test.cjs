@@ -263,6 +263,6 @@ assert.equal(terminationHelpers.needsWorkerTerminationDetails({
 assert.equal(terminationHelpers.needsWorkerTerminationDetails({
   status:"failed",error:"media_download_worker_exit_nonzero",worker_exit_code:1
 }),false,"terminal worker failures must not be polled for interruption details");
-assert.match(app,/attempt<3&&needsWorkerTerminationDetails\\(current\\)/,
+assert.match(app,/attempt<3&&needsWorkerTerminationDetails\(current\)/,
   "post-terminal enrichment polling must be bounded");
 console.log("Download lifecycle progress UI tests passed.");
