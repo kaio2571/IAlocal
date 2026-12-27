@@ -97,8 +97,8 @@ def runtime_verification_required(
             return True
 
     action = (
-        r"(?:crie|criar|gere|gerar|faça|fazer|implemente|implementar|"
-        r"construa|construir|desenvolva|desenvolver|build|create|make|implement)"
+        r"(?:crie|criar|gere|gera|gerar|faca|fazer|implemente|implementar|"
+        r"produza|produzir|construa|construir|desenvolva|desenvolver|monta|montar|build|create|make|implement)"
     )
     interactive_subject = (
         r"(?:calculadora|calculator|jogo|game|contador|counter|clicker|"
