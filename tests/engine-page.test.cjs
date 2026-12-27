@@ -192,6 +192,10 @@ assert.match(runtime, /function recordResourceHistory\(/, "resource history must
 assert.match(runtime, /feed_forward_length/, "architecture inspector must expose FFN dimensions");
 
 assert.match(runtime, /PREFILL \+ BLOCOS TRANSFORMER/, "prefill must be represented as the first pass through Transformer blocks");
+assert.match(runtime, /Prefill \+ Blocos Transformer/, "the prefill operation is part of the Transformer execution profile");
+assert.match(runtime, /Prefill \+ Camadas Transformer/, "graph represents prefill and Transformer layers as one combined node");
+assert.doesNotMatch(runtime, /node\("prefill"/, "prefill must not appear as a sequential node before Transformer blocks");
+assert.doesNotMatch(runtime, /item\("prefill"/, "model tree must not present prefill as a separate stage before Transformer");
 assert.ok(runtime.includes('edge("M700 "+loopY+" L925 "+loopY+" L925 "+transformerCenter+" L700 "+transformerCenter,"loop")'), "wide loop must route outside output nodes and return to Transformer");
 assert.ok(runtime.includes('edge("M460 "+loopY+" L520 "+loopY+" L520 "+transformerCenter+" L460 "+transformerCenter,"loop")'), "compact loop must return to Transformer outside node column");
 assert.doesNotMatch(runtime, /contagem de blocos não reportada|Dimensões não reportadas|Dimensão FFN não reportada|Índice não reportado/, "missing architecture dimensions must not be repeated inside graph nodes");
@@ -199,7 +203,7 @@ assert.match(runtime, /architecture_inspection/, "the UI must distinguish an una
 assert.match(styles, /\.engine-svg-node-title\{fill:#f0f5fa;font-size:18px/, "SVG node titles must remain within the node width");
 assert.match(styles, /\.engine-svg-node-detail\{fill:#c2cfdb;font-size:14px/, "SVG details must use compact text sizing");
 assert.doesNotMatch(styles, /engine-svg-node-(?:title|detail|meta)\{font-size:(?:23|18|15)px/, "legacy oversized SVG type overrides must be absent");
-assert.match(runtime, /graphDetailsExpanded\?1580:1370/, "mobile canvas height adapts to collapsed and expanded operations");
+assert.match(runtime, /graphDetailsExpanded\?1460:1240/, "mobile canvas height adapts to collapsed and expanded operations");
 assert.match(styles, /aspect-ratio:auto/, "mobile SVG follows its dynamic viewBox ratio");
 assert.match(page, /engine\.css\?v=0\.8\.3-inspector-graph\.1/);
 assert.match(page, /engine\.js\?v=0\.5\.3-inspector-graph\.1/);
