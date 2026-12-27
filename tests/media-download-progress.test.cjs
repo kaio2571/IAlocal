@@ -248,4 +248,21 @@ assert.match(app,/data\.worker_termination_signal/,
 assert.match(app,/data\.preparation_log_tail/,
   "the TTS preparation failure must expose its bounded log tail");
 
+const terminationHelpersStart=app.indexOf("function terminalStatus(status){");
+const terminationHelpersEnd=app.indexOf("\\nfunction createJobView(",terminationHelpersStart);
+assert.ok(terminationHelpersStart>=0&&terminationHelpersEnd>terminationHelpersStart,
+  "worker exit diagnostic retry policy must be independently testable");
+const terminationHelpers=new Function(app.slice(terminationHelpersStart,terminationHelpersEnd)+
+  "; return {terminalStatus,needsWorkerTerminationDetails};")();
+assert.equal(terminationHelpers.needsWorkerTerminationDetails({
+  status:"interrupted",error:"process_ended_unexpectedly"
+}),true,"generic process interruption should allow the watcher to publish its exit details");
+assert.equal(terminationHelpers.needsWorkerTerminationDetails({
+  status:"interrupted",error:"worker_terminated_by_signal",worker_exit_code:-9,worker_termination_signal:"SIGKILL"
+}),false,"a recorded worker signal must be treated as complete diagnostics");
+assert.equal(terminationHelpers.needsWorkerTerminationDetails({
+  status:"failed",error:"media_download_worker_exit_nonzero",worker_exit_code:1
+}),false,"terminal worker failures must not be polled for interruption details");
+assert.match(app,/attempt<3&&needsWorkerTerminationDetails\\(current\\)/,
+  "post-terminal enrichment polling must be bounded");
 console.log("Download lifecycle progress UI tests passed.");
