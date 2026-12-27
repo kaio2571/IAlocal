@@ -1,6 +1,7 @@
 # IA Engine Core — arquitetura, contratos e plano de integração
 
-**Versão da especificação:** 1.0  
+**Versão-base da especificação:** 1.0  
+**Revisão arquitetural integrada:** 1.1 (2026-12-27)  
 **Contrato programático:** \`agent/engine_contracts.py\` · API \`1\`  
 **Schema:** \`agent/engine-contracts-v1.schema.json\`  
 **Base de implementação:** IAlocal Agent / IA Engine  
