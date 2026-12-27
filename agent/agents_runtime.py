@@ -4977,6 +4977,115 @@ class _TeamOrchestrator:
                 "note": "A varredura determinística cobre todos os bytes; a cobertura semântica exige leitura integral via artifact_read. Hashes precisam coincidir com o artefato persistido.",
             }
 
+        def team_artifact_runtime_gate() -> dict[str, Any]:
+            raw_records = session.get("artifacts") if isinstance(session.get("artifacts"), list) else []
+            records = session_artifact_records({})
+            if len(records) != len(raw_records):
+                return {
+                    "required": bool(html_artifact_requested),
+                    "status": "blocked",
+                    "reason": "artifact_metadata_invalid",
+                    "checks": {},
+                    "findings": [{"severity": "error", "code": "artifact_metadata_invalid"}],
+                }
+            if html_artifact_requested and not records:
+                return {
+                    "required": True,
+                    "status": "blocked",
+                    "reason": "html_artifact_missing",
+                    "checks": {},
+                    "findings": [{"severity": "error", "code": "html_artifact_missing"}],
+                }
+            if not records:
+                return {
+                    "required": False, "status": "not_required",
+                    "reason": "no_artifacts", "checks": {}, "findings": [],
+                }
+
+            files: list[dict[str, str]] = []
+            for item in records:
+                filename = str(item.get("filename") or "")
+                content = item.get("content")
+                expected = str(item.get("sha256") or "")
+                if not filename or not isinstance(content, str):
+                    return {
+                        "required": bool(html_artifact_requested),
+                        "status": "blocked",
+                        "reason": "artifact_record_invalid",
+                        "checks": {},
+                        "findings": [{"severity": "error", "code": "artifact_record_invalid"}],
+                    }
+                digest = hashlib.sha256(content.encode("utf-8", errors="strict")).hexdigest()
+                if not expected or digest != expected:
+                    return {
+                        "required": bool(html_artifact_requested),
+                        "status": "blocked",
+                        "reason": "artifact_hash_mismatch",
+                        "checks": {},
+                        "findings": [{"severity": "error", "code": "artifact_hash_mismatch"}],
+                    }
+                files.append({"filename": filename, "content": content})
+
+            required = artifact_runtime_verifier.runtime_verification_required(
+                files, [{"role": "user", "content": original_message}],
+            )
+            if not required:
+                return {
+                    "required": False,
+                    "status": "not_required",
+                    "reason": "no_interactive_runtime",
+                    "checks": {},
+                    "findings": [],
+                    "files_sha256": artifact_runtime_verifier._files_digest(files),
+                }
+
+            report = session.get("artifact_runtime_validation")
+            digest = artifact_runtime_verifier._files_digest(files)
+            if not isinstance(report, dict):
+                return {
+                    "required": True,
+                    "status": "blocked",
+                    "reason": "runtime_test_evidence_missing",
+                    "checks": {},
+                    "findings": [{"severity": "error", "code": "runtime_test_evidence_missing"}],
+                    "files_sha256": digest,
+                }
+            if report.get("files_sha256") != digest:
+                return {
+                    "required": True,
+                    "status": "blocked",
+                    "reason": "runtime_test_evidence_stale",
+                    "checks": report.get("checks", {}),
+                    "findings": [{"severity": "error", "code": "runtime_test_evidence_stale"}],
+                    "files_sha256": digest,
+                }
+            checks = report.get("checks") if isinstance(report.get("checks"), dict) else {}
+            behavioural_checks = {
+                key: value for key, value in checks.items()
+                if key.startswith(("calculator_", "tic_tac_toe_", "behavior_"))
+            }
+            all_checks_passed = bool(behavioural_checks) and all(
+                value == "passed" for value in behavioural_checks.values()
+            )
+            status = str(report.get("status") or "unavailable")
+            allowed = status == "passed" and all_checks_passed
+            return {
+                "required": True,
+                "status": "passed" if allowed else (
+                    "failed" if status == "failed" or any(value == "failed" for value in behavioural_checks.values())
+                    else "blocked"
+                ),
+                "reason": "verified" if allowed else str(
+                    report.get("reason") or status or "behavioural_checks_incomplete"
+                ),
+                "checks": checks,
+                "findings": report.get("findings", []) if isinstance(report.get("findings"), list) else [],
+                "files_sha256": digest,
+                "test_case_count": report.get("test_case_count", 0),
+                "duration_ms": report.get("duration_ms"),
+                "engine": report.get("engine", "chromium"),
+            }
+
         def record_artifact_checkpoint(
             checkpoint: dict[str, Any],
             source_agent_id: str,
