@@ -159,7 +159,14 @@ class MediaManifestTests(unittest.TestCase):
                 ]
                 return SimpleNamespace(sha="revision-1", siblings=siblings)
 
-        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
+        hub = SimpleNamespace(
+            HfApi=Api,
+            hf_hub_url=lambda **kwargs: "https://huggingface.co/org/voices/resolve/revision-1/model.onnx.json",
+            get_hf_file_metadata=lambda url, token=None: SimpleNamespace(
+                size=20, etag='"' + "b" * 40 + '"', commit_hash="revision-1"
+            ),
+        )
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
             result = media._inspect_repo("org/voices", None, ["model.onnx", "model.onnx.json"])
         self.assertTrue(result["ok"])
         self.assertEqual(result["total_bytes"], 120)
@@ -186,10 +193,142 @@ class MediaManifestTests(unittest.TestCase):
                     )],
                 )
 
-        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
+        hub = SimpleNamespace(
+            HfApi=Api,
+            hf_hub_url=lambda **kwargs: "https://huggingface.co/org/weights/resolve/revision-weight/weights.safetensors",
+            get_hf_file_metadata=lambda url, token=None: SimpleNamespace(
+                size=128 * 1024 * 1024, etag=None, commit_hash="revision-weight"
+            ),
+        )
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
             result = media._inspect_repo("org/weights", None)
         self.assertFalse(result["ok"])
-        self.assertEqual(result["error"], "huggingface_source_integrity_metadata_incomplete")
+        self.assertEqual(result["error"], "huggingface_metadata_incomplete")
+
+    def test_xet_backed_kokoro_gguf_uses_revision_pinned_sha256_etags(self):
+        revision = "a" * 40
+        files = {
+            "kokoro-82m-q8_0.gguf": (900 * 1024 * 1024, "1" * 64),
+            "voices/kokoro-voice-pf_dora.gguf": (512 * 1024, "2" * 64),
+        }
+        resolved = []
+
+        class Api:
+            def __init__(self, token=None):
+                pass
+            def model_info(self, repo_id, files_metadata=True):
+                return SimpleNamespace(
+                    sha=revision,
+                    siblings=[
+                        SimpleNamespace(rfilename=name, size=size, blob_id="b" * 40, lfs=None)
+                        for name, (size, _digest) in files.items()
+                    ],
+                )
+
+        def build_url(**kwargs):
+            self.assertEqual(kwargs["repo_id"], "simonfxr/kokoro.cpp-GGUF")
+            self.assertEqual(kwargs["revision"], revision)
+            url = (
+                "https://huggingface.co/" + kwargs["repo_id"]
+                + "/resolve/" + kwargs["revision"] + "/" + kwargs["filename"]
+            )
+            resolved.append(url)
+            return url
+
+        def metadata(url, token=None):
+            filename = url.split("/resolve/" + revision + "/", 1)[1]
+            size, digest = files[filename]
+            return SimpleNamespace(size=size, etag='"' + digest + '"', commit_hash=revision)
+
+        hub = SimpleNamespace(
+            HfApi=Api,
+            hf_hub_url=build_url,
+            get_hf_file_metadata=metadata,
+        )
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
+            result = media._inspect_repo(
+                "simonfxr/kokoro.cpp-GGUF", None,
+                ["kokoro-82m-q8_0.gguf", "voices/kokoro-voice-pf_dora.gguf"],
+            )
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["revision"], revision)
+        self.assertEqual(result["file_count"], 2)
+        self.assertEqual(result["total_bytes"], sum(size for size, _ in files.values()))
+        self.assertEqual(
+            {entry["path"]: entry["source_sha256"] for entry in result["files"]},
+            {name: digest for name, (_size, digest) in files.items()},
+        )
+        self.assertEqual(len(resolved), 2)
+
+    def test_xet_etag_from_a_different_revision_is_rejected(self):
+        class Api:
+            def __init__(self, token=None):
+                pass
+            def model_info(self, repo_id, files_metadata=True):
+                return SimpleNamespace(
+                    sha="pinned-revision",
+                    siblings=[SimpleNamespace(
+                        rfilename="weights.gguf", size=900 * 1024 * 1024,
+                        blob_id="b" * 40, lfs=None,
+                    )],
+                )
+
+        hub = SimpleNamespace(
+            HfApi=Api,
+            hf_hub_url=lambda **kwargs: "https://huggingface.co/org/model/resolve/pinned-revision/weights.gguf",
+            get_hf_file_metadata=lambda url, token=None: SimpleNamespace(
+                size=900 * 1024 * 1024, etag="1" * 64, commit_hash="different-revision"
+            ),
+        )
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
+            result = media._inspect_repo("org/model", None)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "huggingface_inspection_failed")
+        self.assertIn("huggingface_metadata_revision_mismatch", result["diagnostic"])
+
+    def test_huggingface_inspection_exception_is_classified_and_token_redacted(self):
+        class Api:
+            def __init__(self, token=None):
+                pass
+            def model_info(self, repo_id, files_metadata=True):
+                raise TypeError("HF_TOKEN=hf_1234567890abcdefghijklmnop metadata API mismatch")
+
+        hub = SimpleNamespace(
+            HfApi=Api,
+            hf_hub_url=lambda **kwargs: "https://huggingface.co/org/model/resolve/rev/file",
+            get_hf_file_metadata=lambda url, token=None: SimpleNamespace(size=None, etag=None, commit_hash=None),
+        )
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
+            result = media._inspect_repo("simonfxr/kokoro.cpp-GGUF", None, ["file.gguf"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "huggingface_inspection_failed")
+        self.assertIn("TypeError", result["diagnostic"])
+        self.assertIn("[redacted]", result["diagnostic"])
+        self.assertNotIn("hf_1234567890abcdefghijklmnop", result["diagnostic"])
+
+    def test_parent_inspector_preserves_integrity_error_instead_of_generic_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            agent_dir = Path(__file__).resolve().parents[1]
+            python = root / "Environments" / "MediaDownloader" / "bin" / "python"
+            python.parent.mkdir(parents=True)
+            python.write_text("#!/bin/sh\n", encoding="utf-8")
+            python.chmod(0o700)
+            manager = media.MediaDownloadManager(root, agent_dir)
+            payload = {
+                "ok": False,
+                "error": "huggingface_metadata_incomplete",
+                "diagnostic": "source integrity metadata incomplete: 1 selected file lacks SHA-256",
+            }
+            with mock.patch.object(media.subprocess, "run", return_value=SimpleNamespace(
+                stdout=json.dumps(payload) + "\n", returncode=1,
+            )):
+                with self.assertRaisesRegex(
+                    RuntimeError,
+                    "huggingface_metadata_incomplete: source integrity metadata incomplete",
+                ):
+                    manager._inspect("simonfxr/kokoro.cpp-GGUF", None, ["weights.gguf"])
 
     def test_artifact_inspection_rejects_unsafe_repository_paths(self):
         class Api:
@@ -204,10 +343,15 @@ class MediaManifestTests(unittest.TestCase):
                     ],
                 )
 
-        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
+        hub = SimpleNamespace(
+            HfApi=Api,
+            hf_hub_url=lambda **kwargs: "https://huggingface.co/org/model/resolve/revision-unsafe/file",
+            get_hf_file_metadata=lambda url, token=None: SimpleNamespace(size=None, etag=None, commit_hash=None),
+        )
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
             result = media._inspect_repo("org/model", None)
         self.assertFalse(result["ok"])
-        self.assertEqual(result["error"], "huggingface_source_integrity_metadata_incomplete")
+        self.assertEqual(result["error"], "huggingface_metadata_incomplete")
 
     def test_invalid_category_and_model_id_are_rejected(self):
         manager = media.MediaDownloadManager(Path("/tmp/ialocal-test"), Path(__file__).resolve().parents[1])

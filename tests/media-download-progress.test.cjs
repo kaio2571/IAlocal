@@ -239,4 +239,10 @@ const downloadActionsStyle=css.match(/\.store-download-actions\s*\{([^}]*)\}/)?.
 assert.match(downloadActionsStyle,/min-width:0/,"download action row must be allowed to shrink with its panel");
 assert.match(downloadActionsStyle,/max-width:100%/,"download action row must stay within the panel width");
 
+assert.ok(app.includes('huggingface_metadata_incomplete:"O Hugging Face não forneceu metadados de integridade suficientes; download automático bloqueado."'),
+  "the catalog must describe this as an integrity metadata failure");
+assert.ok(app.includes("data.message") && app.includes("Diagnóstico:"),
+  "the catalog must show sanitized backend diagnostics returned by the Agent");
+assert.ok(app.includes("media_downloader_dependency_missing:"),
+  "a missing isolated downloader dependency must not be shown as generic inspection failure");
 console.log("Download lifecycle progress UI tests passed.");

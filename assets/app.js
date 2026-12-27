@@ -9307,8 +9307,9 @@ function errorMessage(code){
  huggingface_auth_required:"Acesso negado pelo Hugging Face. Aceite os termos do modelo e informe um token hf_ válido.",
  huggingface_repo_not_found:"O repositório Hugging Face não foi encontrado ou não está acessível.",
  huggingface_connection_failed:"Não foi possível conectar ao Hugging Face. Verifique a rede e tente novamente.",
- huggingface_metadata_incomplete:"O Hugging Face não forneceu metadados de tamanho suficientes; download automático bloqueado.",
+ huggingface_metadata_incomplete:"O Hugging Face não forneceu metadados de integridade suficientes; download automático bloqueado.",
  huggingface_inspection_failed:"Falha ao consultar os metadados oficiais do modelo.",
+ media_downloader_dependency_missing:"O ambiente isolado de download está sem uma dependência necessária. Atualize o Agent pelo instalador local.",
  media_model_size_out_of_policy:"O tamanho informado excede o limite de segurança de 100 GB.",
  media_download_artifacts_incomplete:"A transferência terminou, mas nem todos os arquivos esperados foram validados. Os parciais foram preservados para inspeção ou retomada.",
  media_download_storage_unsafe:"O destino ou um diretório do download contém um link simbólico ou caminho não seguro. Nenhum arquivo novo foi gravado.",
@@ -9673,7 +9674,7 @@ async function startDownload(item,category,button){
    headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
    body:JSON.stringify({category,model_id:item.downloadId,hf_token:token})});
   let data={};try{data=await response.json();}catch{}
-  if(!response.ok)throw new Error(errorMessage(data.error||("HTTP "+response.status)));
+  if(!response.ok)throw new Error(errorMessage(data.error||("HTTP "+response.status))+(data.message?"\nDiagnóstico: "+String(data.message).slice(0,400):""));
   if(data.already_downloaded){
    if(category==="tts")applyCatalogInstallState(item.downloadId,{...data,category,status:"downloaded"});
    button.textContent="Baixado";button.disabled=true;
