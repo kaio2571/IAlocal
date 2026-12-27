@@ -411,7 +411,7 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
                     raise AssertionError(
                         f"unexpected_session_status:{session.get('status')}:{json.dumps(diagnostics, ensure_ascii=False)[:2400]}"
                     )
-                minimum_specialists = 2 if session.get("plan_source") == "policy_direct_engineer" else 2
+                minimum_specialists = 2
                 if len(session.get("participants", [])) < minimum_specialists:
                     raise AssertionError("software_workflow_requires_engineer_and_tester")
                 if not session.get("reviews") or session["reviews"][0].get("status") != "completed":
