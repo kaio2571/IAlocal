@@ -6156,8 +6156,13 @@ class _TeamOrchestrator:
                         if isinstance(item, dict)
                         and item.get("filename") == "index.html"
                         and self._is_complete_html_document(str(item.get("content") or ""))
-                        and isinstance(item.get("validation"), dict)
-                        and item["validation"].get("status") in {"passed", "passed_with_warnings"}
+                        # Artifact release is a structural/integrity gate. A functional
+                        # Chromium failure must remain visible to the Auditor and trigger
+                        # the Engineer revision cycle; it must not mark the Engineer or the
+                        # structurally valid HTML as failed before that cycle can run.
+                        and isinstance(item.get("static_validation"), dict)
+                        and item.get("static_validation_sha256") == item.get("sha256")
+                        and item["static_validation"].get("status") in {"passed", "passed_with_warnings"}
                     ),
                     None,
                 )
