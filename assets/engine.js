@@ -2,216 +2,262 @@
 (() => {
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = {"X-IAlocal-Client":"web-v1"};
-  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,engineSchema:null,engineSchemaError:null,selectedNode:null,validationAttempted:false,lastUpdated:null};
+  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null};
   const $ = id => document.getElementById(id);
 
-  const graphContracts={
-    input:{definition:"ExecutionRequest",description:"Entrada: contrato de solicitação de execução."},
-    tokenizer:{definition:"ModelManifest",description:"Tokenizer: contrato de manifesto do modelo; a configuração efetiva do tokenizer não é modelada por este nó."},
-    prefill:{definition:"ResourceProfile",description:"Prefill: contrato de perfil de recursos; não descreve o estado real do KV cache."},
-    transformer:{definition:"ArchitectureManifest",description:"Transformer: contrato de arquitetura; não descreve camadas individuais em execução."},
-    attention:{definition:"ComponentManifest",description:"Attention: contrato de componente; não é um contrato específico de kernel de atenção."},
-    mlp:{definition:"ComponentManifest",description:"MLP: contrato de componente; não é um contrato específico de operação MLP."},
-    decode:{definition:"ExecutionRequest",description:"Decode: contrato de solicitação de execução, sem trace de tokens por etapa."},
-    output:{definition:"EngineEvent",description:"Output: contrato de evento do Engine, sem schema do stream de resposta."}
+  const graphNodeProfiles={
+    input:{kind:"Etapa de entrada",role:"Recebe o payload da solicitação antes do processamento.",operation:"Entrada de solicitação",details:"O formato efetivo do payload não é descrito pela topologia estrutural atual."},
+    tokenizer:{kind:"Etapa de tokenização",role:"Converte texto em IDs de tokens usando o tokenizer associado ao modelo.",operation:"Tokenização",details:"Vocabulário, regras e arquivos do tokenizer não são expostos pelo inventário resumido."},
+    prefill:{kind:"Etapa de prefill",role:"Processa o contexto inicial e prepara o caminho de atenção/KV cache.",operation:"Prefill de contexto",details:"O estado real do KV cache por etapa não é fornecido por esta topologia."},
+    transformer:{kind:"Bloco arquitetural",role:"Agrupa as operações centrais repetidas pela arquitetura Transformer.",operation:"Transformer block stack",details:"O perfil arquitetural pode informar contagem de blocos e características, quando detectadas."},
+    attention:{kind:"Operação neural",role:"Relaciona tokens de consulta, chave e valor para combinar contexto.",operation:"Attention",details:"Cabeças e dimensões são exibidas somente quando o perfil do modelo as reporta."},
+    mlp:{kind:"Operação neural",role:"Representa a sub-rede feed-forward dentro de um bloco Transformer.",operation:"Feed-forward / MLP",details:"Dimensões de entrada/intermediária/saída, ativação e bias exigem configuração de camada; o inventário atual não fornece esses parâmetros."},
+    decode:{kind:"Etapa de geração",role:"Executa os passos autorregressivos após o processamento inicial do contexto.",operation:"Autoregressive decode",details:"Tokens por etapa e temporização do decode não são expostos sem trace de execução."},
+    output:{kind:"Etapa de saída",role:"Entrega a resposta produzida ao consumidor da solicitação.",operation:"Resposta",details:"O schema de resposta não está conectado a este nó estrutural."}
   };
-  function schemaReference(schema) {
-    if(!schema||typeof schema!=="object"||typeof schema.$ref!=="string")return null;
-    const match=schema.$ref.match(/^#\/\$defs\/([^/]+)$/);
-    return match?match[1]:null;
+  const architectureDimensionLabels={
+    block_count:"Blocos Transformer",
+    expert_count:"Total de experts",
+    experts_per_token:"Experts por token",
+    attention_heads:"Cabeças de atenção",
+    kv_heads:"Cabeças Key/Value",
+    attention_head_dimension:"Dimensão por cabeça",
+    full_attention_interval:"Intervalo de full attention",
+    full_attention_layers:"Camadas de full attention",
+    linear_attention_layers:"Camadas de linear attention",
+    topology_source:"Fonte da topologia"
+  };
+  const architectureTraitLabels={
+    mixture_of_experts:"Mixture of Experts",
+    state_space_or_mamba:"State Space / Mamba",
+    linear_attention:"Linear attention",
+    vision_input:"Entrada de visão",
+    audio:"Áudio",
+    video:"Vídeo",
+    diffusion:"Difusão"
+  };
+  function propertySourceLabel(source){
+    return ({reported:"Inventário local",profile:"Perfil arquitetural",structural:"Estrutura do grafo",global:"Telemetria global",unavailable:"Não informado"})[source]||"Não informado";
   }
-  function schemaForDisplay(schema,documentSchema,depth=0) {
-    if(!schema||typeof schema!=="object"||depth>8)return {};
-    const ref=schemaReference(schema);
-    if(ref&&documentSchema&&documentSchema.$defs&&documentSchema.$defs[ref]){
-      return schemaForDisplay({...documentSchema.$defs[ref],...Object.fromEntries(Object.entries(schema).filter(([key])=>key!=="$ref"))},documentSchema,depth+1);
-    }
-    if(Array.isArray(schema.anyOf)){
-      const candidate=schema.anyOf.find(item=>item&&item.type!=="null")||schema.anyOf[0];
-      return {...schemaForDisplay(candidate,documentSchema,depth+1),...Object.fromEntries(Object.entries(schema).filter(([key])=>key!=="anyOf"))};
-    }
-    return schema;
+  function propertyValueText(value){
+    if(value===null||value===undefined||value==="")return "Não informado";
+    if(typeof value==="boolean")return value?"Sim":"Não";
+    if(Array.isArray(value))return value.length?value.map(item=>String(item)).join(", "):"Nenhum";
+    if(typeof value==="object")return JSON.stringify(value);
+    return String(value);
   }
-  function validateJsonSchema(value,schema,documentSchema,path,errors,depth=0) {
-    if(!schema||typeof schema!=="object"||depth>16)return;
-    const ref=schemaReference(schema);
-    if(ref&&documentSchema&&documentSchema.$defs&&documentSchema.$defs[ref]){
-      validateJsonSchema(value,documentSchema.$defs[ref],documentSchema,path,errors,depth+1);
-      const siblings=Object.fromEntries(Object.entries(schema).filter(([key])=>key!=="$ref"));
-      if(Object.keys(siblings).length)validateJsonSchema(value,siblings,documentSchema,path,errors,depth+1);
-      return;
-    }
-    if(Array.isArray(schema.anyOf)){
-      const valid=schema.anyOf.some(candidate=>{
-        const candidateErrors=[];
-        validateJsonSchema(value,candidate,documentSchema,path,candidateErrors,depth+1);
-        return candidateErrors.length===0;
-      });
-      if(!valid)errors.push(path+" must match at least one anyOf schema (keyword: anyOf)");
-      return;
-    }
-    if(Object.prototype.hasOwnProperty.call(schema,"const")&&value!==schema.const){
-      errors.push(path+" must equal "+JSON.stringify(schema.const)+" (keyword: const)");
-      return;
-    }
-    if(Array.isArray(schema.enum)&&!schema.enum.some(item=>item===value)){
-      errors.push(path+" must be one of "+schema.enum.map(item=>JSON.stringify(item)).join(", ")+" (keyword: enum)");
-    }
-    if(schema.type){
-      const matches=schema.type==="object"?value!==null&&typeof value==="object"&&!Array.isArray(value):
-        schema.type==="array"?Array.isArray(value):
-        schema.type==="integer"?Number.isInteger(value):
-        schema.type==="number"?typeof value==="number"&&Number.isFinite(value):
-        schema.type==="null"?value===null:
-        typeof value===schema.type;
-      if(!matches){errors.push(path+" must be "+schema.type+" (keyword: type)");return;}
-    }
-    if(typeof value==="string"){
-      if(Number.isInteger(schema.minLength)&&value.length<schema.minLength)errors.push(path+" must contain at least "+schema.minLength+" characters (keyword: minLength)");
-      if(Number.isInteger(schema.maxLength)&&value.length>schema.maxLength)errors.push(path+" must contain at most "+schema.maxLength+" characters (keyword: maxLength)");
-      if(typeof schema.pattern==="string"){
-        try{if(!(new RegExp(schema.pattern)).test(value))errors.push(path+" does not match the required pattern (keyword: pattern)");}
-        catch{errors.push(path+" uses an invalid schema pattern (keyword: pattern)");}
-      }
-      if(schema.format==="date-time"&&(!/^\d{4}-\d\d-\d\dT/.test(value)||!Number.isFinite(Date.parse(value))))errors.push(path+" must be a valid date-time (keyword: format)");
-    }
-    if(typeof value==="number"&&Number.isFinite(value)){
-      if(typeof schema.minimum==="number"&&value<schema.minimum)errors.push(path+" must be >= "+schema.minimum+" (keyword: minimum)");
-      if(typeof schema.maximum==="number"&&value>schema.maximum)errors.push(path+" must be <= "+schema.maximum+" (keyword: maximum)");
-    }
-    if(Array.isArray(value)){
-      if(Number.isInteger(schema.minItems)&&value.length<schema.minItems)errors.push(path+" must contain at least "+schema.minItems+" items (keyword: minItems)");
-      if(schema.uniqueItems===true&&new Set(value.map(item=>JSON.stringify(item))).size!==value.length)errors.push(path+" must contain unique items (keyword: uniqueItems)");
-      if(schema.items&&typeof schema.items==="object")value.forEach((item,index)=>validateJsonSchema(item,schema.items,documentSchema,path+"/"+index,errors,depth+1));
-    }
-    if(value&&typeof value==="object"&&!Array.isArray(value)){
-      if(Array.isArray(schema.required))schema.required.forEach(key=>{
-        if(!Object.prototype.hasOwnProperty.call(value,key))errors.push(path+"/"+key+" is required (keyword: required)");
-      });
-      const properties=schema.properties&&typeof schema.properties==="object"?schema.properties:{};
-      Object.entries(properties).forEach(([key,childSchema])=>{
-        if(Object.prototype.hasOwnProperty.call(value,key))validateJsonSchema(value[key],childSchema,documentSchema,path+"/"+key,errors,depth+1);
-      });
-      if(schema.additionalProperties===false)Object.keys(value).forEach(key=>{
-        if(!Object.prototype.hasOwnProperty.call(properties,key))errors.push(path+"/"+key+" is not allowed (keyword: additionalProperties)");
-      });
-      else if(schema.additionalProperties&&typeof schema.additionalProperties==="object")Object.entries(value).forEach(([key,item])=>{
-        if(!Object.prototype.hasOwnProperty.call(properties,key))validateJsonSchema(item,schema.additionalProperties,documentSchema,path+"/"+key,errors,depth+1);
-      });
+  function propertyRowMarkup(row){
+    const value=propertyValueText(row.value);
+    const source=row.source||"unavailable";
+    const searchable=[row.label,value,row.hint||"",propertySourceLabel(source)].join(" ").toLocaleLowerCase();
+    return '<div class="engine-property-row" data-property-row data-property-search="'+escapeHtml(searchable)+'">'+
+      '<div class="engine-property-label"><span>'+escapeHtml(row.label)+'</span>'+(row.hint?'<small>'+escapeHtml(row.hint)+'</small>':"")+'</div>'+
+      '<div class="engine-property-value"><strong>'+escapeHtml(value)+'</strong><span class="engine-property-source engine-property-source--'+escapeHtml(source)+'">'+escapeHtml(propertySourceLabel(source))+'</span></div>'+
+      '</div>';
+  }
+  function propertyGroupMarkup(title,rows,open){
+    const content=rows.map(propertyRowMarkup).join("");
+    return '<details class="engine-property-group" data-property-group data-property-group-search="'+escapeHtml(title.toLocaleLowerCase())+'" '+(open?"open":"")+'>'+
+      '<summary><span>'+escapeHtml(title)+'</span><small>'+rows.length+'</small></summary>'+
+      '<div class="engine-property-group-content">'+content+'</div></details>';
+  }
+  function unavailableProperty(label,hint){
+    return {label:label,value:"Não fornecido pelos dados conectados",source:"unavailable",hint:hint||"Este dado não está disponível no inventário atual."};
+  }
+  function getInspectedModel(){
+    const models=Array.isArray(state.models&&state.models.models)?state.models.models:[];
+    return models.find(model=>model&&model.name===state.inspectedModelName)||null;
+  }
+  function renderInspectedModelOptions(){
+    const select=$("enginePropertiesModelSelect");
+    const hint=$("enginePropertiesModelHint");
+    if(!select)return;
+    const models=Array.isArray(state.models&&state.models.models)?state.models.models.filter(model=>model&&typeof model.name==="string"):[];
+    if(state.inspectedModelName&&!models.some(model=>model.name===state.inspectedModelName))state.inspectedModelName="";
+    select.innerHTML='<option value="">Nenhum modelo selecionado</option>'+models.map(model=>
+      '<option value="'+escapeHtml(model.name)+'">'+escapeHtml(model.name)+'</option>'
+    ).join("");
+    select.disabled=models.length===0;
+    select.value=state.inspectedModelName;
+    if(hint){
+      hint.textContent=models.length?
+        "Consulta o inventário local. Isso não carrega o modelo nem altera a seleção ativa do runtime.":
+        state.modelsError?"Inventário indisponível: "+state.modelsError:"Nenhum modelo foi reportado pelo inventário local.";
     }
   }
-  async function loadEngineSchema() {
-    try{
-      const response=await fetch("../agent/engine-contracts-v1.schema.json",{method:"GET",credentials:"same-origin",cache:"no-store"});
-      if(!response.ok)throw new Error("HTTP "+response.status);
-      const schema=await response.json();
-      if(schema["x-engine-contract-revision"]!=="1.2"||!schema.$defs)throw new Error("schema_revision_unexpected");
-      state.engineSchema=schema;state.engineSchemaError=null;
-    }catch(error){
-      state.engineSchema=null;state.engineSchemaError=error instanceof Error?error.message:"schema_unavailable";
-    }
-    if(state.selectedNode)renderNodeProperties(state.selectedNode);
+  function modelInventoryRows(model){
+    if(!model)return [{label:"Modelo",value:"Selecione um modelo no inventário acima para consultar seus metadados.",source:"unavailable"}];
+    const rows=[
+      {label:"Nome",value:model.name,source:"reported"},
+      {label:"Backend",value:model.backend||model.provider,source:model.backend||model.provider?"reported":"unavailable"},
+      {label:"Família",value:model.family||model.architecture,source:model.family||model.architecture?"reported":"unavailable"},
+      {label:"Disponibilidade",value:model.ready===true?"Disponível no inventário":model.ready===false?"Não pronto":"Não informada",source:typeof model.ready==="boolean"?"reported":"unavailable",hint:"Disponibilidade não significa que o modelo esteja carregado."},
+      {label:"Tamanho em disco",value:Number(model.size_bytes)>0?formatBytes(model.size_bytes):null,source:Number(model.size_bytes)>0?"reported":"unavailable"},
+      {label:"Tamanho de parâmetros",value:model.parameter_size||null,source:model.parameter_size?"reported":"unavailable"},
+      {label:"Quantização",value:model.quantization||null,source:model.quantization?"reported":"unavailable"}
+    ];
+    return rows;
   }
-  function schemaFieldMarkup(name,rawSchema,required,documentSchema) {
-    const schema=schemaForDisplay(rawSchema,documentSchema);
-    const label=escapeHtml(name.replace(/_/g," "));
-    const requiredLabel=required?'<em> · obrigatório</em>':'<em> · opcional</em>';
-    const nameAttr=escapeHtml(name);
-    let control="";
-    if(Object.prototype.hasOwnProperty.call(schema,"const")){
-      control='<input data-schema-value data-schema-default="'+escapeHtml(String(schema.const))+'" value="'+escapeHtml(String(schema.const))+'" readonly>';
-    }else if(Array.isArray(schema.enum)){
-      const nullableOption=Array.isArray(rawSchema.anyOf)&&rawSchema.anyOf.some(option=>option&&option.type==="null")?'<option value="null">null</option>':"";
-      control='<select data-schema-value data-schema-default=""><option value="">Selecione…</option>'+nullableOption+schema.enum.map(item=>'<option value="'+escapeHtml(String(item))+'">'+escapeHtml(String(item))+'</option>').join("")+'</select>';
-    }else if(schema.type==="boolean"){
-      control='<select data-schema-value data-schema-default=""><option value="">Selecione…</option><option value="true">true</option><option value="false">false</option></select>';
-    }else if(schema.type==="object"||schema.type==="array"){
-      control='<textarea data-schema-value data-schema-default="" spellcheck="false" placeholder="'+(schema.type==="array"?"JSON array: []":"JSON object: {}")+'"></textarea>';
-    }else{
-      const type=schema.type==="integer"||schema.type==="number"?"number":"text";
-      const step=schema.type==="integer"?' step="1"':schema.type==="number"?' step="any"':"";
-      const min=typeof schema.minimum==="number"?' min="'+schema.minimum+'"':"";
-      const max=typeof schema.maximum==="number"?' max="'+schema.maximum+'"':"";
-      const minLength=Number.isInteger(schema.minLength)?' minlength="'+schema.minLength+'"':"";
-      const maxLength=Number.isInteger(schema.maxLength)?' maxlength="'+schema.maxLength+'"':"";
-      const pattern=typeof schema.pattern==="string"?' pattern="'+escapeHtml(schema.pattern)+'"':"";
-      control='<input data-schema-value data-schema-default="" type="'+type+'"'+step+min+max+minLength+maxLength+pattern+' placeholder="'+(schema.type||"value")+'">';
-    }
-    return '<div class="engine-schema-field" data-schema-property="'+nameAttr+'"><label>'+label+requiredLabel+'</label>'+control+'</div>';
+  function modelArchitectureRows(model){
+    if(!model)return [{label:"Perfil",value:"Selecione um modelo para consultar o perfil arquitetural.",source:"unavailable"}];
+    const profile=model.architecture_profile&&typeof model.architecture_profile==="object"?model.architecture_profile:null;
+    if(!profile)return [unavailableProperty("Perfil arquitetural","O endpoint de inventário não retornou architecture_profile para este modelo.")];
+    const rows=[
+      {label:"Architecture ID",value:profile.architecture_id,source:"profile"},
+      {label:"Família arquitetural",value:profile.architecture_family,source:"profile"},
+      {label:"Classe do modelo",value:profile.model_class,source:"profile"},
+      {label:"Confiança da detecção",value:profile.confidence,source:"profile"},
+      {label:"Detectado a partir de",value:profile.detected_from,source:"profile"}
+    ].filter(row=>row.value!==null&&row.value!==undefined&&row.value!=="");
+    const dimensions=profile.dimensions&&typeof profile.dimensions==="object"?profile.dimensions:{};
+    Object.entries(architectureDimensionLabels).forEach(([key,label])=>{
+      const value=dimensions[key];
+      if(value!==null&&value!==undefined&&value!=="")rows.push({label:label,value:value,source:"profile"});
+    });
+    const traits=profile.traits&&typeof profile.traits==="object"?profile.traits:{};
+    Object.entries(architectureTraitLabels).forEach(([key,label])=>{
+      if(typeof traits[key]==="boolean")rows.push({label:label,value:traits[key],source:"profile"});
+    });
+    const memory=profile.memory_profile&&typeof profile.memory_profile==="object"?profile.memory_profile:{};
+    if(memory.kv_strategy)rows.push({label:"Estratégia de KV cache",value:memory.kv_strategy,source:"profile"});
+    if(memory.weight_residency)rows.push({label:"Residência dos pesos",value:memory.weight_residency,source:"profile"});
+    if(Array.isArray(profile.supported_tasks)&&profile.supported_tasks.length)rows.push({label:"Tarefas suportadas",value:profile.supported_tasks,source:"profile"});
+    if(!rows.length)return [unavailableProperty("Metadados arquiteturais","O perfil foi retornado sem dimensões ou características identificadas.")];
+    return rows;
   }
-  function renderNodeProperties(key) {
-    const panel=$("enginePropertiesPanel"),contract=graphContracts[key];
-    if(!panel||!contract)return;
+  function operationRows(key,model){
+    const config=graphNodeProfiles[key];
+    const rows=[
+      {label:"Operação",value:config.operation,source:"structural"},
+      {label:"Função no fluxo",value:config.role,source:"structural"},
+      {label:"Configuração específica",value:config.details,source:"unavailable"}
+    ];
+    if(key==="mlp"){
+      rows.push(unavailableProperty("Input / Hidden / Output Size","O perfil arquitetural público não expõe dimensões tensoriais específicas da MLP."));
+      rows.push(unavailableProperty("Activation / Bias / Dropout","Não há configuração de camada MLP vinculada ao nó."));
+    }else if(key==="attention"){
+      const dimensions=model&&model.architecture_profile&&model.architecture_profile.dimensions||{};
+      const mappings=[
+        ["attention_heads","Cabeças de atenção"],
+        ["kv_heads","Cabeças Key/Value"],
+        ["attention_head_dimension","Dimensão por cabeça"]
+      ];
+      mappings.forEach(([field,label])=>{
+        const value=dimensions[field];
+        rows.push(value!==null&&value!==undefined?{label:label,value:value,source:"profile"}:unavailableProperty(label,"A dimensão não foi identificada no perfil deste modelo."));
+      });
+    }else if(key==="transformer"){
+      const dimensions=model&&model.architecture_profile&&model.architecture_profile.dimensions||{};
+      const value=dimensions.block_count;
+      rows.push(value!==null&&value!==undefined?{label:"Quantidade de blocos",value:value,source:"profile"}:unavailableProperty("Quantidade de blocos","O perfil não identificou a contagem de blocos."));
+    }
+    return rows;
+  }
+  function executionRows(model){
+    if(!model)return [unavailableProperty("Execução","Selecione um modelo para consultar o backend reportado.")];
+    return [
+      {label:"Backend declarado",value:model.backend||model.provider,source:model.backend||model.provider?"reported":"unavailable"},
+      {label:"Disponibilidade",value:model.ready===true?"Disponível":model.ready===false?"Indisponível":"Não informada",source:typeof model.ready==="boolean"?"reported":"unavailable",hint:"Não indica que exista uma sessão ou inferência ativa."},
+      unavailableProperty("Estado deste nó","O Workbench não recebe estado de execução por nó ou por camada.")
+    ];
+  }
+  function resourceRows(){
+    const telemetry=normalizeGpus(state.resources&&state.resources.gpu);
+    const gpu=telemetry[0]||{};
+    const memory=getGpuMemory(gpu);
+    const busy=percent(gpu.gpu_busy_percent??gpu.utilization_percent);
+    const rows=[
+      unavailableProperty("VRAM atribuída a este nó","O Resource Manager atual reporta memória global da GPU, não alocação por camada."),
+      unavailableProperty("Latência desta operação","Não há trace de kernel ou temporização por nó conectado ao Workbench.")
+    ];
+    rows.push({
+      label:"VRAM global da GPU",
+      value:memory.total?formatBytes(memory.used)+" / "+formatBytes(memory.total):"Não disponível",
+      source:memory.total?"global":"unavailable",
+      hint:"Contexto do dispositivo; não é atribuído a este nó."
+    });
+    rows.push({
+      label:"Atividade global da GPU",
+      value:busy===null?"Não disponível":busy+"%",
+      source:busy===null?"unavailable":"global",
+      hint:"Amostra global do dispositivo."
+    });
+    return rows;
+  }
+  function renderNodeProperties(key){
+    const panel=$("enginePropertiesPanel");
+    const profile=graphNodeProfiles[key];
+    if(!panel||!profile)return;
     state.selectedNode=key;
     const node=document.querySelector('[data-engine-node="'+key+'"]');
-    setText("enginePropertiesTitle",node&&node.querySelector("strong")?node.querySelector("strong").textContent:key);
-    setText("enginePropertiesDescription",contract.description);
-    const schema=state.engineSchema;
-    if(!schema){
-      setText("enginePropertiesContract","Contrato: "+contract.definition+" · schema 1.2");
-      setHtml("engineNodeSchemaFields",'<div class="engine-empty">'+(state.engineSchemaError?"Não foi possível carregar o schema 1.2: "+escapeHtml(state.engineSchemaError):"Carregando schema 1.2…")+'</div>');
-      setHtml("engineNodeSchemaErrors","");
-      return;
-    }
-    const definition=schema.$defs[contract.definition];
-    if(!definition||!definition.properties){
-      setHtml("engineNodeSchemaFields",'<div class="engine-empty">A definição relacionada não contém campos editáveis.</div>');
-      return;
-    }
-    setText("enginePropertiesContract",contract.definition+" · schema "+schema["x-engine-contract-revision"]);
-    const required=Array.isArray(definition.required)?definition.required:[];
-    const fields=Object.entries(definition.properties).map(([name,propertySchema])=>schemaFieldMarkup(name,propertySchema,required.includes(name),schema)).join("");
-    setHtml("engineNodeSchemaFields",'<div class="engine-schema-fields">'+fields+'</div>');
-    setHtml("engineNodeSchemaErrors","");
-    state.validationAttempted=false;
+    const title=node&&node.querySelector("strong")?node.querySelector("strong").textContent:key;
+    const model=getInspectedModel();
+    setText("enginePropertiesTitle",title);
+    setText("enginePropertiesKind",profile.kind+" · leitura");
+    setText("enginePropertiesDescription",profile.role);
+    setText("engineSelectedNode",title);
+    setText("engineSelectedNodeDescription",profile.role);
+    renderInspectedModelOptions();
+    const generalRows=[
+      {label:"Name",value:title,source:"structural"},
+      {label:"Node key",value:key,source:"structural"},
+      {label:"Type",value:profile.kind,source:"structural"},
+      {label:"Graph role",value:profile.role,source:"structural"},
+      {label:"Editing",value:"Read-only structural view",source:"unavailable",hint:"Este nó não é uma instância editável de arquitetura."}
+    ];
+    const groups=[
+      propertyGroupMarkup("General",generalRows,true),
+      propertyGroupMarkup("Model",modelInventoryRows(model),true),
+      propertyGroupMarkup("Architecture",modelArchitectureRows(model),false),
+      propertyGroupMarkup("Operation",operationRows(key,model),true),
+      propertyGroupMarkup("Execution",executionRows(model),false),
+      propertyGroupMarkup("Resources",resourceRows(),false)
+    ];
+    setHtml("enginePropertiesGroups",groups.join(""));
+    const advanced=[
+      {label:"Graph node",value:key,source:"structural"},
+      {label:"Representation",value:"Structural inference stage",source:"structural"},
+      {label:"Formal node contract",value:"Not defined in Engine schema revision 1.2",source:"unavailable"},
+      {label:"Component binding",value:"No registered ComponentManifest is attached to this graph node",source:"unavailable"},
+      {label:"Configuration persistence",value:"No architecture mutation or operation-config endpoint is connected",source:"unavailable"}
+    ];
+    setHtml("enginePropertiesAdvancedContent",advanced.map(propertyRowMarkup).join(""));
+    const search=$("enginePropertiesSearch");
+    if(search)search.value=state.propertiesSearch||"";
+    applyNodePropertySearch();
   }
-  function collectNodeSchemaValue() {
-    const key=state.selectedNode,contract=graphContracts[key],schema=state.engineSchema;
-    const definition=contract&&schema&&schema.$defs[contract.definition];
-    const fields=$("engineNodeSchemaFields");
-    if(!definition||!fields)return {value:{},errors:["Schema indisponível"]};
-    const value={},errors=[];
-    fields.querySelectorAll("[data-schema-property]").forEach(wrapper=>{
-      const name=wrapper.dataset.schemaProperty,input=wrapper.querySelector("[data-schema-value]");
-      if(!input)return;
-      const raw=input.value.trim();
-      if(raw==="")return;
-      const rawSchema=definition.properties[name],fieldSchema=schemaForDisplay(rawSchema,schema);
-      try{
-        if(raw==="null"&&Array.isArray(rawSchema.anyOf)&&rawSchema.anyOf.some(option=>option&&option.type==="null")){
-          value[name]=null;
-        }else if(fieldSchema.type==="integer"||fieldSchema.type==="number"){
-          const number=Number(raw);
-          if(!Number.isFinite(number))throw new Error("valor numérico inválido");
-          value[name]=number;
-        }else if(fieldSchema.type==="boolean"){
-          value[name]=raw==="true";
-        }else if(fieldSchema.type==="object"||fieldSchema.type==="array"){
-          value[name]=JSON.parse(raw);
-        }else value[name]=raw;
-      }catch(error){
-        errors.push("#/"+name+" "+(error instanceof Error?error.message:"JSON inválido"));
-      }
+  function applyNodePropertySearch(){
+    const panel=$("enginePropertiesPanel");
+    const search=$("enginePropertiesSearch");
+    if(!panel||!search)return;
+    const query=String(search.value||"").trim().toLocaleLowerCase();
+    state.propertiesSearch=query;
+    let visible=0;
+    panel.querySelectorAll("[data-property-group]").forEach(group=>{
+      const rows=Array.from(group.querySelectorAll("[data-property-row]"));
+      let groupVisible=0;
+      rows.forEach(row=>{
+        const matches=!query||String(row.dataset.propertySearch||"").includes(query);
+        row.hidden=!matches;
+        if(matches)groupVisible++;
+      });
+      const groupMatches=!query||String(group.dataset.propertyGroupSearch||"").includes(query);
+      group.hidden=groupVisible===0&&!groupMatches;
+      if(query&&groupVisible>0)group.open=true;
+      if(query&&groupVisible===0&&groupMatches)group.open=true;
+      visible+=groupMatches&&groupVisible===0?rows.length:groupVisible;
     });
-    return {value,errors};
-  }
-  function validateNodeSchemaForm() {
-    const contract=graphContracts[state.selectedNode],definition=contract&&state.engineSchema&&state.engineSchema.$defs[contract.definition];
-    const output=collectNodeSchemaValue();
-    if(!definition){
-      setHtml("engineNodeSchemaErrors",'<span>Schema indisponível para validação.</span>');
-      return;
+    const advanced=$("enginePropertiesAdvanced");
+    if(advanced){
+      const advancedText=String($("enginePropertiesAdvancedContent")?.textContent||"").toLocaleLowerCase();
+      const advancedMatch=!!query&&advancedText.includes(query);
+      advanced.hidden=!!query&&!advancedMatch;
+      if(advancedMatch)advanced.open=true;
     }
-    const errors=output.errors.slice();
-    validateJsonSchema(output.value,definition,state.engineSchema,"#",errors);
-    if(errors.length){
-      setHtml("engineNodeSchemaErrors",'<span>'+errors.length+' erro(s) de validação no contrato. Corrija os campos destacados:</span><ul>'+errors.map(error=>'<li>'+escapeHtml(error)+'</li>').join("")+'</ul>');
-    }else{
-      setHtml("engineNodeSchemaErrors",'<span>Payload compatível com os constraints validados do contrato. Nenhum dado foi enviado ou salvo.</span>');
-      const status=$("engineNodeSchemaErrors");if(status)status.dataset.state="valid";
-    }
+    const noResults=$("enginePropertiesNoResults");
+    if(noResults)noResults.hidden=!query||visible>0;
   }
-  function setPropertiesPanelOpen(open) {
+  function setPropertiesPanelOpen(open){
     const panel=$("enginePropertiesPanel");
     if(!panel)return;
     panel.hidden=!open;
@@ -488,18 +534,8 @@
     setText("engineInspectorPower",power===null?"—":Number(power).toFixed(1)+" W");
   }
 
-  const graphDetails={
-    input:"Payload recebido pela camada de entrada.",
-    tokenizer:"Transformação do texto em IDs de tokens; detalhes dependem do tokenizer do modelo.",
-    prefill:"Processamento inicial do contexto e preparação do KV cache.",
-    transformer:"Blocos Transformer: operações de atenção e MLP; kernels são executados dentro dessas operações.",
-    attention:"Operação de atenção; chamadas e duração de kernels não são expostas pelo runtime nesta sessão.",
-    mlp:"Operações MLP; chamadas e duração de kernels não são expostas pelo runtime nesta sessão.",
-    decode:"Iterações autorregressivas de geração de tokens.",
-    output:"Resposta entregue ao consumidor da requisição."
-  };
   document.querySelectorAll("[data-engine-node]").forEach(node=>{
-    node.dataset.engineTooltip="Camada: não atribuída pelo runtime · VRAM: sem atribuição por nó no Resource Manager";
+    node.dataset.engineTooltip="Etapa estrutural · telemetria por nó não disponível";
     node.dataset.telemetryState="unavailable";
   });
   document.addEventListener("click",event=>{
@@ -507,30 +543,21 @@
     if(!node)return;
     document.querySelectorAll("[data-engine-node]").forEach(item=>item.classList.toggle("selected",item===node));
     const key=node.dataset.engineNode;
-    setText("engineSelectedNode",node.querySelector("strong")?.textContent||"Elemento");
-    setText("engineSelectedNodeDescription",graphDetails[key]||"Elemento estrutural.");
     renderNodeProperties(key);
     setPropertiesPanelOpen(true);
   });
   const propertiesClose=$("enginePropertiesClose");
   if(propertiesClose)propertiesClose.addEventListener("click",()=>setPropertiesPanelOpen(false));
-  const schemaReset=$("engineSchemaReset");
-  if(schemaReset)schemaReset.addEventListener("click",()=>{
-    const fields=$("engineNodeSchemaFields");
-    if(fields)fields.querySelectorAll("[data-schema-value]").forEach(input=>{input.value=input.dataset.schemaDefault||"";});
-    const errors=$("engineNodeSchemaErrors");if(errors){errors.dataset.state="";errors.innerHTML="";}
-    state.validationAttempted=false;
+  const propertiesModelSelect=$("enginePropertiesModelSelect");
+  if(propertiesModelSelect)propertiesModelSelect.addEventListener("change",()=>{
+    state.inspectedModelName=propertiesModelSelect.value||"";
+    if(state.selectedNode)renderNodeProperties(state.selectedNode);
   });
-  const schemaForm=$("engineNodeSchemaForm");
-  if(schemaForm)schemaForm.addEventListener("submit",event=>{
-    event.preventDefault();state.validationAttempted=true;validateNodeSchemaForm();
+  const propertiesSearch=$("enginePropertiesSearch");
+  if(propertiesSearch)propertiesSearch.addEventListener("input",applyNodePropertySearch);
+  document.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&!$("enginePropertiesPanel")?.hidden)setPropertiesPanelOpen(false);
   });
-  const schemaFields=$("engineNodeSchemaFields");
-  if(schemaFields){
-    schemaFields.addEventListener("input",()=>{if(state.validationAttempted)validateNodeSchemaForm();});
-    schemaFields.addEventListener("change",()=>{if(state.validationAttempted)validateNodeSchemaForm();});
-  }
-  document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!$("enginePropertiesPanel")?.hidden)setPropertiesPanelOpen(false);});
   function renderConnection() {
     const node=$("engineConnection"),text=$("engineConnectionText");
     if(!node||!text)return;
@@ -541,7 +568,7 @@
 
   }
   function renderAll() {
-    renderConnection();renderResources();renderRuntimes();renderModels();renderCapabilities();renderMetrics();renderAssetBrowser();renderInspector();renderOperationalContext();
+    renderConnection();renderResources();renderRuntimes();renderModels();renderCapabilities();renderMetrics();renderAssetBrowser();renderInspector();renderOperationalContext();if(state.selectedNode)renderNodeProperties(state.selectedNode);
     const notice=$("engineNotice");
     const ok=!!state.health;
     if(notice){notice.dataset.state=ok?"ok":"error";notice.textContent=ok?"Conexão com o Agent verificada. Os dados são consultados diretamente dos endpoints locais existentes.":"Não foi possível confirmar o Agent. Algumas áreas podem estar indisponíveis; nenhum valor será estimado.";}
@@ -590,7 +617,6 @@
   const refreshButton=$("engineRefresh");
   if(refreshButton)refreshButton.addEventListener("click",()=>void refreshAll());
   document.querySelectorAll("[data-engine-tab]").forEach((button,index)=>{button.tabIndex=index===0?0:-1;});
-  void loadEngineSchema();
   void refreshAll();
   let resourceTimer=window.setInterval(()=>{
     if(!document.hidden)void refreshResources();
