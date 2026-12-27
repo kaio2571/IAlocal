@@ -62,6 +62,65 @@ class UtilityTests(unittest.TestCase):
             models = agent._ollama_manifest_models(root)
             self.assertEqual(models[0]["name"], "example:latest")
 
+    def test_ollama_chat_model_inspection_reads_show_only_on_demand(self):
+        model_name = "qwen3.5:4b"
+        show = {
+            "model_info": {
+                "general.architecture": "qwen3_5",
+                "qwen3_5.block_count": 32,
+                "qwen3_5.embedding_length": 2560,
+                "qwen3_5.feed_forward_length": 9728,
+                "qwen3_5.attention.head_count": 16,
+                "qwen3_5.attention.head_count_kv": 4,
+                "qwen3_5.attention.key_length": 256,
+                "qwen3_5.vocab_size": 151936,
+                "qwen3_5.context_length": 32768,
+            }
+        }
+        api_model = {
+            "name": model_name,
+            "family": "qwen3_5",
+            "size_bytes": 1024,
+            "parameter_size": "4B",
+            "quantization": "Q4_K_M",
+        }
+        with (
+            mock.patch.object(agent, "collect_inventory", return_value={"models": []}),
+            mock.patch.object(agent, "_ollama_api", return_value=([api_model], True)),
+            mock.patch.object(agent, "_annotate_model_provenance", side_effect=lambda models: models),
+            mock.patch.object(agent, "llama_cpp_chat_models", return_value=[]),
+            mock.patch.object(agent.rustingstrata_runtime, "chat_models", return_value=[]),
+            mock.patch.object(
+                agent.development_agent_pack,
+                "model_entry",
+                return_value={"name": "agent-pack", "backend": "agent-pack"},
+            ),
+            mock.patch.object(agent, "_ollama_model_show", return_value=show) as model_show,
+        ):
+            inventory = agent.ollama_chat_models()
+            model_show.assert_not_called()
+            self.assertIsNone(inventory["architecture_inspection"])
+
+            inspected = agent.ollama_chat_models(inspect_model=model_name)
+            model_show.assert_called_once_with(model_name)
+
+            model_show.return_value = None
+            unavailable = agent.ollama_chat_models(inspect_model=model_name)
+            self.assertEqual(unavailable["architecture_inspection"]["status"], "unavailable")
+
+        self.assertEqual(inspected["architecture_inspection"], {
+            "model": model_name,
+            "source": "ollama_api_show",
+            "status": "received",
+        })
+        qwen = next(item for item in inspected["models"] if item["name"] == model_name)
+        dimensions = qwen["architecture_profile"]["dimensions"]
+        self.assertEqual(dimensions["block_count"], 32)
+        self.assertEqual(dimensions["embedding_length"], 2560)
+        self.assertEqual(dimensions["feed_forward_length"], 9728)
+        self.assertEqual(dimensions["attention_heads"], 16)
+        self.assertEqual(dimensions["kv_heads"], 4)
+
     def test_ollama_uninstall_removes_model_and_only_unshared_blobs(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

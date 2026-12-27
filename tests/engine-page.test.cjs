@@ -165,8 +165,8 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain d
 assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
-assert.match(page, /engine\.css\?v=0\.8\.1-inspector\.2/, "workspace stylesheet must use a cache-busted version");
-assert.match(page, /engine\.js\?v=0\.5\.1-inspector\.2/, "workspace runtime must use a cache-busted version");
+assert.match(page, /engine\.css\?v=0\.8\.2-graphflow\.1/, "workspace stylesheet must use a cache-busted version");
+assert.match(page, /engine\.js\?v=0\.5\.2-graphflow\.1/, "workspace runtime must use a cache-busted version");
 
 assert.ok(page.includes("../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0"), "IA Engine must load the cache-busted shared navigation renderer");
 
@@ -189,6 +189,18 @@ assert.match(runtime, /function inspectSelectedModelArchitecture\(/, "selected O
 assert.match(runtime, /\/v1\/chat\/models\?inspect=/, "selected model inspection must query local Ollama metadata");
 assert.match(runtime, /function recordResourceHistory\(/, "resource history must use periodic telemetry samples");
 assert.match(runtime, /feed_forward_length/, "architecture inspector must expose FFN dimensions");
+
+assert.match(runtime, /PREFILL \+ BLOCOS TRANSFORMER/, "prefill must be represented as the first pass through Transformer blocks");
+assert.ok(runtime.includes('edge("M880 635 L950 635 L950 570 L665 570 L665 500 L615 500","loop")'), "wide autoregressive loop must return to the Transformer block group around the output nodes");
+assert.ok(runtime.includes('edge("M460 1460 L520 1460 L520 764 L460 764","loop")'), "compact autoregressive loop must return to the Transformer block group");
+assert.doesNotMatch(runtime, /contagem de blocos não reportada|Dimensões não reportadas|Dimensão FFN não reportada|Índice não reportado/, "missing architecture dimensions must not be repeated inside graph nodes");
+assert.match(runtime, /architecture_inspection/, "the UI must distinguish an unavailable Ollama metadata inspection from missing model dimensions");
+assert.match(styles, /\.engine-svg-node-title\{fill:#f0f5fa;font-size:18px/, "SVG node titles must remain within the node width");
+assert.match(styles, /\.engine-svg-node-detail\{fill:#c2cfdb;font-size:14px/, "SVG details must use compact text sizing");
+assert.doesNotMatch(styles, /engine-svg-node-(?:title|detail|meta)\{font-size:(?:23|18|15)px/, "legacy oversized SVG type overrides must be absent");
+assert.match(styles, /aspect-ratio:560 \/ 1760/, "mobile SVG viewBox ratio must match the updated compact graph");
+assert.match(page, /engine\.css\?v=0\.8\.2-graphflow\.1/);
+assert.match(page, /engine\.js\?v=0\.5\.2-graphflow\.1/);
 assert.match(styles, /\.engine-workspace \.engine-kicker\{font-size:13px/);
 assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{/);
 console.log("IA Engine page contracts: PASS");

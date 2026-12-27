@@ -984,13 +984,13 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 .engine-workspace .engine-svg-node:hover rect{fill:#243341;stroke:#8ba9c7}
 .engine-workspace .engine-svg-node.selected rect,.engine-workspace .engine-svg-node:focus-visible rect{fill:#23364a;stroke:#79b4ee;stroke-width:3}
 .engine-workspace .engine-svg-node text{pointer-events:none;font-family:Inter,system-ui,sans-serif}
-.engine-workspace .engine-svg-node-title{fill:#f0f5fa;font-size:20px;font-weight:700}
-.engine-workspace .engine-svg-node-detail{fill:#c2cfdb;font-size:15px;font-weight:550}
-.engine-workspace .engine-svg-node-meta{fill:#91a5b8;font-size:13px}
+.engine-workspace .engine-svg-node-title{fill:#f0f5fa;font-size:18px;font-weight:700}
+.engine-workspace .engine-svg-node-detail{fill:#c2cfdb;font-size:14px;font-weight:550}
+.engine-workspace .engine-svg-node-meta{fill:#91a5b8;font-size:12px}
 .engine-workspace .engine-svg-cluster{fill:#171f27;fill-opacity:.8;stroke:#46596c;stroke-width:1.8;stroke-dasharray:6 5}
 .engine-workspace .engine-svg-cluster-label{fill:#aebdcb;font-size:13px;font-weight:700;letter-spacing:1.2px}
-.engine-workspace .engine-svg-cluster-detail{fill:#d0dbe5;font-size:15px;font-weight:600}
-.engine-workspace .engine-svg-loop-label{fill:#d2b979;font-size:15px;font-weight:600}
+.engine-workspace .engine-svg-cluster-detail{fill:#d0dbe5;font-size:14px;font-weight:600}
+.engine-workspace .engine-svg-loop-label{fill:#d2b979;font-size:13px;font-weight:600}
 .engine-workspace-resource-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .engine-workspace-resource-card{min-height:152px;align-content:start;gap:7px;padding:12px}
 .engine-resource-card-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -1039,21 +1039,14 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 
 .engine-workspace .engine-graph-viewport{min-height:560px}
 .engine-workspace #engineGraphSvg{min-height:560px}
-.engine-workspace .engine-graph-viewport .engine-svg-node-title{font-size:23px}
-.engine-workspace .engine-graph-viewport .engine-svg-node-detail{font-size:18px}
-.engine-workspace .engine-graph-viewport .engine-svg-node-meta{font-size:15px}
 .engine-workspace .engine-svg-cluster-label{font-size:14px}
-.engine-workspace .engine-svg-cluster-detail,.engine-workspace .engine-svg-loop-label{font-size:16px}
 .engine-workspace[data-mode="simple"] .engine-workspace-section-heading .engine-kicker,
 .engine-workspace[data-mode="simple"] .engine-details-model>.engine-kicker,
 .engine-workspace[data-mode="simple"] .engine-inspector-selection>.engine-kicker,
 .engine-workspace[data-mode="simple"] .engine-properties-heading .engine-kicker{display:none}
 @media(max-width:760px){
  .engine-workspace .engine-graph-viewport{flex:none;min-height:0;height:auto;overflow:visible}
- .engine-workspace #engineGraphSvg{width:100%;height:auto;min-height:0;aspect-ratio:520 / 1760}
- .engine-workspace .engine-graph-viewport .engine-svg-node-title{font-size:23px}
- .engine-workspace .engine-graph-viewport .engine-svg-node-detail{font-size:18px}
- .engine-workspace .engine-graph-viewport .engine-svg-node-meta{font-size:15px}
+ .engine-workspace #engineGraphSvg{width:100%;height:auto;min-height:0;aspect-ratio:560 / 1760}
 }
 
 @media(max-width:760px){

@@ -2013,6 +2013,7 @@ def ollama_chat_models(*, inspect_model: str | None = None) -> dict[str, Any]:
     models.append(development_agent_pack.model_entry(api_models, online=online))
     inspected_name = None
     inspected_show = None
+    architecture_inspection = None
     if inspect_model is not None:
         inspected_name = validate_ollama_model_name(inspect_model)
         inspected_entry = next(
@@ -2022,6 +2023,16 @@ def ollama_chat_models(*, inspect_model: str | None = None) -> dict[str, Any]:
         if inspected_entry is None or inspected_entry.get("ready") is not True:
             raise ValueError("ollama_model_not_available")
         inspected_show = _ollama_model_show(inspected_name)
+        show_info = inspected_show.get("model_info") if isinstance(inspected_show, dict) else None
+        architecture_inspection = {
+            "model": inspected_name,
+            "source": "ollama_api_show",
+            "status": (
+                "received" if isinstance(show_info, dict) and bool(show_info)
+                else "incomplete" if isinstance(show_info, dict)
+                else "unavailable"
+            ),
+        }
     models = [
         _annotate_model_architecture(
             item,
@@ -2035,6 +2046,7 @@ def ollama_chat_models(*, inspect_model: str | None = None) -> dict[str, Any]:
         "llama_cpp_online": bool(local_gguf_models),
         "rustingstrata_online": bool(rustingstrata_models),
         "models": models,
+        "architecture_inspection": architecture_inspection,
         "agent": {"name": "IAlocal Agent", "version": VERSION, "platform": platform.platform()},
         "capabilities": {
             "chat_stream": True,
