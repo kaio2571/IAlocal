@@ -1055,3 +1055,7 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
  .engine-workspace .engine-graph-viewport .engine-svg-node-detail{font-size:18px}
  .engine-workspace .engine-graph-viewport .engine-svg-node-meta{font-size:15px}
 }
+
+@media(max-width:760px){
+ .engine-workspace .engine-graph-viewport{touch-action:pan-y;cursor:default}
+}
