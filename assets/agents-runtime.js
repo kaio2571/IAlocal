@@ -1617,9 +1617,17 @@
           "Teste funcional Chromium",
           runtime ? (runtimeStatusLabels[runtime.status] || String(runtime.status || "Não informado")) : "Não executado / sem evidência"
         );
-        if (runtime && runtime.files_sha256) {
-          addField(row, "Hash testado", runtime.files_sha256);
-          addField(row, "Hash corresponde ao arquivo entregue", runtime.files_sha256 === artifact.sha256 ? "Sim" : "Não");
+        if (runtime) {
+          const runtimeArtifactHashes = runtime.artifact_hashes && typeof runtime.artifact_hashes === "object"
+            ? runtime.artifact_hashes : {};
+          const runtimeArtifactHash = runtimeArtifactHashes[String(artifact.artifact_id || "")] || "";
+          if (runtime.files_sha256) addField(row, "Hash do pacote testado", runtime.files_sha256);
+          addField(row, "Hash do arquivo testado", runtimeArtifactHash || "Não informado");
+          addField(
+            row,
+            "Hash corresponde ao arquivo entregue",
+            runtimeArtifactHash ? (runtimeArtifactHash === artifact.sha256 ? "Sim" : "Não") : "Não comprovado"
+          );
           addField(row, "Duração dos testes", Number.isFinite(Number(runtime.duration_ms)) ? Number(runtime.duration_ms) + " ms" : "Não informada");
           if (runtime.checks && typeof runtime.checks === "object") {
             const checks = Object.entries(runtime.checks).map(([name, result]) => name + ": " + String(result));
