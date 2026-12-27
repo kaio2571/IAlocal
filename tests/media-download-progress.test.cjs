@@ -33,12 +33,12 @@ const iconDocument = {querySelectorAll(selector) {
   return [];
 }};
 const navMapStart = app.indexOf("const NAV_ICONS = {");
-const navMapEnd = app.indexOf("\\n};", navMapStart);
+const navMapEnd = app.indexOf("\n};", navMapStart);
 assert.ok(navMapStart >= 0 && navMapEnd > navMapStart, "shared navigation icon map must be available");
 const navIcons = new Function(app.slice(navMapStart, navMapEnd + 3) + "; return NAV_ICONS;")();
 const helperStart = app.indexOf("function renderNavigationIcon(link)");
 const renderStart = app.indexOf("function renderNavigationIcons()");
-const renderEnd = app.indexOf("\\nfunction setSidebarToggleIcon", renderStart);
+const renderEnd = app.indexOf("\nfunction setSidebarToggleIcon", renderStart);
 assert.ok(helperStart >= 0 && renderStart > helperStart && renderEnd > renderStart,
   "single-link and page-wide navigation icon renderers must be available");
 const renderIcons = new Function("document","lucideSvg","NAV_ICONS",
