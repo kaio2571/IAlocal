@@ -1398,8 +1398,8 @@ def _inspect_repo(
     except Exception as exc:
         name = type(exc).__name__
         message = re.sub(r"hf_[A-Za-z0-9]{10,}", "[redacted]", str(exc))
-        message = re.sub(r"(?i)(token|authorization|password|secret)(\\s*[=:]\\s*)[^\\s,;]+", r"\\1\\2[redacted]", message)
-        message = re.sub(r"https?://[^\\s]+", lambda match: match.group(0).split("?", 1)[0] + ("?[redacted]" if "?" in match.group(0) else ""), message)
+        message = re.sub(r"(?i)(token|authorization|password|secret)(\s*[=:]\s*)[^\s,;]+", r"\1\2[redacted]", message)
+        message = re.sub(r"https?://[^\s]+", lambda match: match.group(0).split("?", 1)[0] + ("?[redacted]" if "?" in match.group(0) else ""), message)
         diagnostic = (name + (": " + message if message else ""))[:400]
         status_code = getattr(exc, "response", None)
         status_code = getattr(status_code, "status_code", None) or getattr(exc, "status_code", None)
