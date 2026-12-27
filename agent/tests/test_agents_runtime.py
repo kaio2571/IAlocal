@@ -424,6 +424,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             by_preset = {item["preset_id"]: item for item in profiles}
             selected_models = []
             tester_reads = []
+            tester_runtime_reports = []
             selected_roles = []
             html_document = (
                 "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'>"
@@ -449,17 +450,37 @@ class AgentWorkspaceTests(unittest.TestCase):
                     return {"content": html_document, "metrics": {"eval_count": 120}}
                 if identity == "Testador de Software":
                     inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                    runtime_prefix = "RESULTADO DA FERRAMENTA artifact_runtime_test: "
                     read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
                     if latest.startswith(inspect_prefix):
                         inspection = json.loads(latest[len(inspect_prefix):])
                         self.assertEqual(inspection["artifact_count"], 1)
-                        artifact_id = inspection["artifacts"][0]["artifact_id"]
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_runtime_test",
+                                "arguments": {
+                                    "test_cases": [{
+                                        "name": "click increments score",
+                                        "steps": [
+                                            {"action": "click", "selector": "#clicker"},
+                                            {"action": "expect_text", "selector": "#score", "expected": "1"},
+                                        ],
+                                    }],
+                                },
+                            }),
+                            "metrics": {},
+                        }
+                    if latest.startswith(runtime_prefix):
+                        runtime_result = json.loads(latest[len(runtime_prefix):])
+                        self.assertEqual(runtime_result["status"], "passed")
+                        self.assertEqual(runtime_result["checks"]["behavior_01_click_increments_score"], "passed")
+                        tester_runtime_reports.append(runtime_result)
                         return {
                             "content": json.dumps({
                                 "action": "tool",
                                 "tool": "artifact_read",
                                 "arguments": {
-                                    "artifact_id": artifact_id,
                                     "offset": 0,
                                     "length": 3000,
                                 },
@@ -508,16 +529,33 @@ class AgentWorkspaceTests(unittest.TestCase):
                     }
                 raise AssertionError("Unexpected role or call: " + identity + " / " + latest[:80])
 
-            result = workspace.run_team(
-                "me gere um html de um jogo de click",
-                available_models=[
-                    {"name": "llama3.2:3b", "ready": True, "size_bytes": 2 * 1024**3},
-                    {"name": "qwen3.5:9b", "ready": True, "size_bytes": 6 * 1024**3},
-                    {"name": "qwen3-coder-next:latest", "ready": True, "size_bytes": 148 * 1024**3},
-                ],
-                generate=fake_generate,
-                resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
-            )
+            def fake_browser_verifier(files, **kwargs):
+                return {
+                    "status": "passed",
+                    "required": True,
+                    "engine": "chromium",
+                    "checks": {"behavior_01_click_increments_score": "passed"},
+                    "findings": [],
+                    "files_sha256": agents_runtime.artifact_runtime_verifier._files_digest(files),
+                    "test_case_count": len(kwargs.get("test_cases") or []),
+                    "duration_ms": 12.5,
+                }
+
+            with patch.object(
+                agents_runtime.artifact_runtime_verifier,
+                "verify_artifact_bundle",
+                side_effect=fake_browser_verifier,
+            ):
+                result = workspace.run_team(
+                    "me gere um html de um jogo de click",
+                    available_models=[
+                        {"name": "llama3.2:3b", "ready": True, "size_bytes": 2 * 1024**3},
+                        {"name": "qwen3.5:9b", "ready": True, "size_bytes": 6 * 1024**3},
+                        {"name": "qwen3-coder-next:latest", "ready": True, "size_bytes": 148 * 1024**3},
+                    ],
+                    generate=fake_generate,
+                    resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
+                )
             session = result["session"]
             self.assertTrue(result["success"])
             self.assertEqual(session["plan_source"], "policy_direct_engineer")
@@ -531,6 +569,11 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(participants[1]["depends_on"], [participants[0]["agent_id"]])
             self.assertIn("casos positivos", participants[1]["output"].casefold())
             self.assertEqual(len(tester_reads), 1)
+            self.assertEqual(len(tester_runtime_reports), 1)
+            self.assertEqual(session["artifact_runtime_validation"]["status"], "passed")
+            self.assertTrue(
+                all(item["validation"]["runtime"]["status"] == "passed" for item in session["artifacts"])
+            )
             self.assertLess(
                 selected_roles.index("Engenheiro de Software"),
                 selected_roles.index("Testador de Software"),
