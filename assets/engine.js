@@ -724,11 +724,22 @@
       notice.hidden=!noticeText;
       notice.textContent=noticeText;
     }
-    const node=(key,x,y,w,h,title,detail,meta)=>'<g class="engine-svg-node'+(state.selectedNode===key?" selected":"")+'" data-engine-node="'+key+'" data-node-title="'+escapeHtml(title)+'" data-provenance="conceptual" role="button" tabindex="0" aria-pressed="'+String(state.selectedNode===key)+'" aria-label="'+escapeHtml(title+". "+detail+". Estágio conceitual; não medido.")+'"><title>'+escapeHtml(title+". Representação conceitual do fluxo, sem trace por nó.")+'</title>'+
-      '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="13"></rect>'+
-      '<text class="engine-svg-node-title" x="'+(x+17)+'" y="'+(y+(h<90?25:31))+'">'+escapeHtml(title)+'</text>'+
-      '<text class="engine-svg-node-detail" x="'+(x+17)+'" y="'+(y+(h<90?48:59))+'">'+escapeHtml(detail)+'</text>'+
-      (meta?'<text class="engine-svg-node-meta" x="'+(x+17)+'" y="'+(y+(h<90?64:83))+'">'+escapeHtml(meta)+'</text>':"")+'</g>';
+    const node=(key,x,y,w,h,title,detail,meta)=>{
+      const profileBacked=({
+        tokenizer:!!vocab,embedding:!!embedding,transformer:!!(blockCount||context||layerComposition),
+        attention:!!(heads||kvHeads||headDim||traits.linear_attention||traits.state_space_or_mamba),
+        mlp:!!(ffn||traits.mixture_of_experts),lm_head:!!vocab
+      })[key]===true;
+      const source=profileBacked?"profile":"conceptual";
+      const provenance=profileBacked?"PERFIL · NÃO MEDIDO":"FLUXO · CONCEITUAL";
+      const provenanceTitle=profileBacked?"Dimensões estáticas do architecture_profile; sem medição por camada ou tensor.":"Estágio conceitual do fluxo; sem trace de execução.";
+      return '<g class="engine-svg-node'+(state.selectedNode===key?" selected":"")+'" data-engine-node="'+key+'" data-node-title="'+escapeHtml(title)+'" data-provenance="'+source+'" data-measured="false" role="button" tabindex="0" aria-pressed="'+String(state.selectedNode===key)+'" aria-label="'+escapeHtml(title+". "+detail+". "+provenance+".")+'"><title>'+escapeHtml(title+". "+provenanceTitle)+'</title>'+
+        '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="13"></rect>'+
+        '<text class="engine-svg-node-title" x="'+(x+17)+'" y="'+(y+(h<90?25:31))+'">'+escapeHtml(title)+'</text>'+
+        '<text class="engine-svg-node-detail" x="'+(x+17)+'" y="'+(y+(h<90?48:59))+'">'+escapeHtml(detail)+'</text>'+
+        (meta?'<text class="engine-svg-node-meta" x="'+(x+17)+'" y="'+(y+(h<90?62:76))+'">'+escapeHtml(meta)+'</text>':"")+
+        '<text class="engine-svg-node-provenance" x="'+(x+w-15)+'" y="'+(y+h-9)+'" text-anchor="end">'+provenance+'</text></g>';
+    };
     const edge=(path,kind)=>'<path class="engine-svg-edge'+(kind==="loop"?" is-loop":"")+'" d="'+path+'" marker-end="url(#'+(kind==="loop"?"engineGraphLoopArrow":"engineGraphArrow") +')">'+(kind==="loop"?'<title>Loop conceitual de KV cache no decode; sem medição por camada neste modo.</title>':"")+'</path>';
     if(bounds.layout==="compact"){
       const expanded=state.graphDetailsExpanded;
