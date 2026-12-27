@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 AGENT_DIR = Path(__file__).resolve().parents[1]
-MODEL_ID = "kokoro-82m-pm-alex"
+MODEL_ID = "kokoro-82m"
 TEXT = "Olá. Esta é uma validação ponta a ponta da voz brasileira Dora."
 
 
