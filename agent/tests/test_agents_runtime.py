@@ -940,6 +940,19 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(artifact["filename"], "index.html")
             self.assertEqual(artifact["content"], html_document)
             self.assertIn(artifact["validation"]["status"], {"passed", "passed_with_warnings"})
+            self.assertEqual(artifact["static_validation_sha256"], artifact["sha256"])
+            self.assertEqual(artifact["validation"]["runtime"]["status"], "passed")
+            self.assertFalse(any(
+                item.get("phase") == "tester_runtime_validation"
+                for item in session.get("errors", [])
+            ))
+            self.assertFalse(any(
+                item.get("code") in {
+                    "artifact_browser_verification_failed",
+                    "artifact_browser_verification_unavailable",
+                }
+                for item in artifact["validation"].get("findings", [])
+            ))
             self.assertEqual(session["reviews"][-1]["status"], "completed")
             self.assertEqual(session["reviews"][-1]["verdict"], "approve")
             self.assertTrue(session["reviews"][-1]["artifact_coverage"]["full_semantic_read_coverage"])
