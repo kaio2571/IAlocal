@@ -82,7 +82,8 @@ const NAV_ICONS = {
   chat: "message-circle",
   setup: "settings",
   agents: "users",
-  codehub: "file-code"
+  codehub: "file-code",
+  engine: "cpu"
 };
 function renderNavigationIcons() {
   document.querySelectorAll("[data-page-link]").forEach(link => {
@@ -594,6 +595,7 @@ const titles = {
   software:["Software","Bibliotecas e ambiente","Bibliotecas Python e informações técnicas reconhecidas pelo agente."],
   chat:["Chat","Conversa local","Converse diretamente com os modelos servidos pelo Ollama neste computador."],
   codehub:["Codehub","Projetos e repositórios Git","Gerencie projetos, branches, worktrees, histórico e recuperação em Git real."],
+  engine:["IA Engine","Centro de controle do Engine","Acompanhe modelos, runtimes, recursos, contexto e execução em um único painel operacional."],
   setup:["Configuração","Preparar ambiente local","Instale, verifique e gerencie os componentes locais do IAlocal."]
 };
 function safeGet(key){try{return localStorage.getItem(key);}catch{return null;}}
@@ -880,6 +882,7 @@ function shellMarkup(pageName){
     {key:"overview",label:"Visão geral",icon:"▦"},
     {key:"models",label:"Modelos",icon:"◇"},
     {key:"codehub",label:"Codehub",icon:"⌘"},
+    {key:"engine",label:"IA Engine",icon:"▣"},
     {key:"executors",label:"Executores",icon:"↗"},
     {key:"hardware",label:"Hardware",icon:"▣"},
     {key:"storage",label:"Armazenamento",icon:"▱"},
@@ -911,6 +914,27 @@ function setupCodehubNavigation(){
   if(page==="codehub")link.setAttribute("aria-current","page");
   link.innerHTML='<span class="nav-icon" aria-hidden="true">⌘</span><span class="nav-text">Codehub</span>';
   agents.insertAdjacentElement("afterend",link);
+}
+function setupEngineNavigation(){
+  const sidebar=$("sidebar");
+  if(!sidebar)return;
+  let link=sidebar.querySelector('[data-page-link="engine"]');
+  if(!link){
+    const anchor=sidebar.querySelector('[data-page-link="chat"]')||sidebar.querySelector('[data-page-link="agents"]');
+    if(!anchor)return;
+    link=document.createElement("a");
+    link.className="nav-link";
+    link.href=page==="home"?"pages/engine.html":"engine.html";
+    link.dataset.pageLink="engine";
+    link.title="IA Engine";
+    link.innerHTML='<span class="nav-icon" aria-hidden="true">▣</span><span class="nav-text">IA Engine</span>';
+    anchor.insertAdjacentElement("afterend",link);
+  }
+  link.classList.toggle("active",page==="engine");
+  if(page==="engine")link.setAttribute("aria-current","page");
+  else link.removeAttribute("aria-current");
+  const icon=link.querySelector(".nav-icon");
+  if(icon)icon.innerHTML=lucideSvg("cpu","lucide-icon");
 }
 function updatePageHeading(){
   const item=titles[page]||titles.home;
@@ -10892,6 +10916,7 @@ async function initialize(){
   await loadLocalSettings();
   applyChatFontSize();
   setupCodehubNavigation();
+  setupEngineNavigation();
   const title=titles[page]||titles.home;
   const heading=$("pageHeading");
   if(heading&&page!=="home")heading.textContent=title[1];
@@ -10904,6 +10929,7 @@ async function initialize(){
   if(page==="chat"||page==="agents")setupFloatingResourceMonitor();
   if(page==="codehub"){if(typeof window.setupCodehubPage==="function")void window.setupCodehubPage();return;}
   if(page==="agents"){setupAgentsPage();return;}
+  if(page==="engine")return;
   const payload=getInventory();
   if(page==="models"){
     const refreshButton=$("modelsRefreshButton");

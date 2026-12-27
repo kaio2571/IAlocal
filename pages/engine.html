@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080808">
+<meta name="description" content="Painel central do IAlocal Engine: modelos, runtimes, recursos e orquestração local.">
+<title>IAlocal — IA Engine</title>
+<link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0&engine=0.1.0">
+<link rel="stylesheet" href="../assets/engine.css?v=0.1.0">
+</head>
+<body data-page="engine">
+<div class="app-shell">
+<aside id="sidebar" class="sidebar" aria-label="Navegação principal">
+  <a class="sidebar-brand" href="../index.html"><span class="brand-mark"><img class="brand-logo" src="../Minimalist%20iA%20Geometric%20Logo.png" alt="Símbolo geométrico iA"></span><span class="brand-name-wrap"><span class="brand-name">IAlocal</span><span class="brand-caption">Local AI inventory</span></span></a>
+  <div class="nav-group"><p class="nav-label">Principal</p><nav class="sidebar-nav">
+    <a class="nav-link" href="../index.html" data-page-link="home" title="Início"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-text">Início</span></a>
+    <a class="nav-link" href="overview.html" data-page-link="overview" title="Visão geral"><span class="nav-icon" aria-hidden="true">▦</span><span class="nav-text">Visão geral</span></a>
+  </nav></div>
+  <div class="nav-group"><p class="nav-label">Gerenciamento</p><nav class="sidebar-nav">
+    <a class="nav-link" href="models.html" data-page-link="models" title="Modelos"><span class="nav-icon" aria-hidden="true">◇</span><span class="nav-text">Modelos</span></a>
+    <a class="nav-link" href="store.html" data-page-link="store" title="Loja de modelos"><span class="nav-icon" aria-hidden="true">▱</span><span class="nav-text">Loja de modelos</span></a>
+    <a class="nav-link" href="agents.html" data-page-link="agents" title="Agentes"><span class="nav-icon" aria-hidden="true">♧</span><span class="nav-text">Agentes</span></a>
+    <a class="nav-link" href="chat.html" data-page-link="chat" title="Chat"><span class="nav-icon" aria-hidden="true">◌</span><span class="nav-text">Chat</span></a>
+    <a class="nav-link" href="executors.html" data-page-link="executors" title="Executores"><span class="nav-icon" aria-hidden="true">↗</span><span class="nav-text">Executores</span></a>
+  </nav></div>
+  <div class="nav-group"><p class="nav-label">Recursos</p><nav class="sidebar-nav">
+    <a class="nav-link" href="hardware.html" data-page-link="hardware" title="Hardware"><span class="nav-icon" aria-hidden="true">▣</span><span class="nav-text">Hardware</span></a>
+    <a class="nav-link" href="storage.html" data-page-link="storage" title="Armazenamento"><span class="nav-icon" aria-hidden="true">▱</span><span class="nav-text">Armazenamento</span></a>
+    <a class="nav-link" href="library.html" data-page-link="library" title="Biblioteca"><span class="nav-icon" aria-hidden="true">▤</span><span class="nav-text">Biblioteca</span></a>
+    <a class="nav-link" href="software.html" data-page-link="software" title="Software"><span class="nav-icon" aria-hidden="true">⌘</span><span class="nav-text">Software</span></a>
+    <a class="nav-link" href="setup.html" data-page-link="setup" title="Configuração"><span class="nav-icon" aria-hidden="true">⚙</span><span class="nav-text">Configuração</span></a>
+  </nav></div>
+  <div class="sidebar-spacer"></div>
+  <div class="sidebar-agent"><div class="sidebar-agent-label">Conexão local</div><div class="sidebar-agent-row"><span class="sidebar-agent-name">IAlocal Agent</span><span id="sidebarAgentStatus" class="status">Aguardando</span></div><div id="sidebarAgentVersion" class="sidebar-agent-version">Aguardando análise</div><a class="sidebar-agent-link" href="../index.html#connectionSection">Configurar agente</a></div>
+</aside>
+<div id="mobileBackdrop" class="mobile-backdrop"></div>
+<div class="workspace">
+<header class="topbar">
+  <div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">IA Engine</span></div></div>
+  <div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div>
+</header>
+<main class="content engine-content">
+  <div class="engine-page-head">
+    <div><div id="pageEyebrow" class="eyebrow">CENTRO DE CONTROLE / ENGINE</div><h1 id="pageHeading">IA Engine</h1><p id="pageDescription" class="page-description">Coordenação local de modelos, contexto, recursos e execução.</p></div>
+    <div class="engine-head-actions"><span id="engineConnection" class="engine-connection" data-state="loading"><i></i><span id="engineConnectionText">Verificando Agent</span></span><button id="engineRefresh" class="primary" type="button"><span aria-hidden="true">↻</span> Atualizar dados</button></div>
+  </div>
+
+  <nav class="engine-tabs" role="tablist" aria-label="Áreas do IA Engine">
+    <button class="engine-tab active" type="button" role="tab" aria-selected="true" data-engine-tab="overview">Visão geral</button>
+    <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="models">Modelos e roteamento</button>
+    <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="runtimes">Runtimes</button>
+    <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="resources">Recursos</button>
+    <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="context">Contexto</button>
+    <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="orchestration">Orquestração</button>
+    <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="studio">Meu modelo</button>
+    <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="metrics">Métricas</button>
+  </nav>
+
+  <p id="engineNotice" class="engine-notice" role="status" aria-live="polite">Lendo os serviços locais do IAlocal Agent…</p>
+
+  <section class="engine-panel-view" id="engine-panel-overview" data-engine-panel="overview" role="tabpanel">
+    <div class="engine-stat-grid">
+      <article class="engine-stat-card"><div class="engine-stat-label">IAlocal Agent</div><strong id="engineAgentVersion" class="engine-stat-value">—</strong><span id="engineAgentState" class="engine-stat-foot">Verificando conexão</span></article>
+      <article class="engine-stat-card"><div class="engine-stat-label">Modelos utilizáveis</div><strong id="engineModelCount" class="engine-stat-value">—</strong><span id="engineModelFoot" class="engine-stat-foot">Inventário do Chat</span></article>
+      <article class="engine-stat-card"><div class="engine-stat-label">Runtimes reconhecidos</div><strong id="engineRuntimeCount" class="engine-stat-value">—</strong><span id="engineRuntimeFoot" class="engine-stat-foot">Estado reportado pelas APIs</span></article>
+      <article class="engine-stat-card"><div class="engine-stat-label">Memória disponível</div><strong id="engineMemoryAvailable" class="engine-stat-value">—</strong><span id="engineMemoryFoot" class="engine-stat-foot">RAM do sistema</span></article>
+    </div>
+    <div class="engine-dashboard-grid">
+      <section class="engine-card engine-span-2">
+        <div class="engine-card-heading"><div><span class="engine-kicker">PIPELINE</span><h2>Fluxo de execução</h2></div><span class="engine-readonly-chip">Visão arquitetural</span></div>
+        <div class="engine-pipeline">
+          <div class="engine-pipeline-step"><span>01</span><b>Tarefa</b><small>Chat / Agentes</small></div><i></i>
+          <div class="engine-pipeline-step"><span>02</span><b>Contexto</b><small>Memória / RAG</small></div><i></i>
+          <div class="engine-pipeline-step"><span>03</span><b>Seleção</b><small>Modelo / runtime</small></div><i></i>
+          <div class="engine-pipeline-step"><span>04</span><b>Admissão</b><small>CPU / GPU / RAM</small></div><i></i>
+          <div class="engine-pipeline-step"><span>05</span><b>Inferência</b><small>Executor</small></div>
+        </div>
+        <p class="engine-muted">O fluxo representa a arquitetura de integração. A seleção e a admissão continuam sob responsabilidade dos componentes atuais até a migração dos contratos para o Engine Core.</p>
+      </section>
+      <section class="engine-card">
+        <div class="engine-card-heading"><div><span class="engine-kicker">RECURSOS</span><h2>Uso atual</h2></div><button class="engine-link-button" type="button" data-engine-open-tab="resources">Detalhes</button></div>
+        <div id="engineResourceSummary" class="engine-resource-summary"><div class="engine-empty">Aguardando telemetria local.</div></div>
+      </section>
+      <section class="engine-card">
+        <div class="engine-card-heading"><div><span class="engine-kicker">EXECUTORES</span><h2>Runtimes</h2></div><button class="engine-link-button" type="button" data-engine-open-tab="runtimes">Ver todos</button></div>
+        <div id="engineRuntimeSummary" class="engine-runtime-list"><div class="engine-empty">Aguardando estado dos runtimes.</div></div>
+      </section>
+      <section class="engine-card engine-span-2">
+        <div class="engine-card-heading"><div><span class="engine-kicker">SUBSISTEMAS</span><h2>Integrações reconhecidas</h2></div><span class="engine-readonly-chip">Sem ações de escrita</span></div>
+        <div id="engineSubsystems" class="engine-subsystem-grid"><div class="engine-empty">Verificando capacidades do Agent.</div></div>
+      </section>
+      <section class="engine-card engine-span-2">
+        <div class="engine-card-heading"><div><span class="engine-kicker">SESSÃO DO PAINEL</span><h2>Atividade de atualização</h2></div><span id="engineLastUpdated" class="engine-card-meta">Ainda não atualizado</span></div>
+        <p id="engineActivity" class="engine-muted">Nenhuma inferência é iniciada por esta página. O painel somente consulta endpoints de leitura.</p>
+      </section>
+    </div>
+  </section>
+
+  <section class="engine-panel-view" id="engine-panel-models" data-engine-panel="models" role="tabpanel" hidden>
+    <div class="engine-section-intro"><div><span class="engine-kicker">MODEL INTELLIGENCE</span><h2>Modelos e roteamento</h2><p>Inventário de modelos que o Chat declara como candidatos. Compatibilidade não significa que um modelo esteja carregado na memória.</p></div><span id="engineModelsStatus" class="engine-state-pill">Aguardando consulta</span></div>
+    <div id="engineModelsList" class="engine-model-list"><div class="engine-empty">O inventário será consultado ao atualizar os dados.</div></div>
+  </section>
+
+  <section class="engine-panel-view" id="engine-panel-runtimes" data-engine-panel="runtimes" role="tabpanel" hidden>
+    <div class="engine-section-intro"><div><span class="engine-kicker">EXECUTION BACKENDS</span><h2>Runtimes</h2><p>Estado reportado pelos adaptadores e endpoints atuais. Este painel não inicia, interrompe ou troca runtimes.</p></div></div>
+    <div id="engineRuntimesList" class="engine-runtime-grid"><div class="engine-empty">Aguardando diagnóstico.</div></div>
+  </section>
+
+  <section class="engine-panel-view" id="engine-panel-resources" data-engine-panel="resources" role="tabpanel" hidden>
+    <div class="engine-section-intro"><div><span class="engine-kicker">RESOURCE MANAGER</span><h2>Recursos do computador</h2><p>Telemetria de leitura do IAlocal Agent. RAM e VRAM são métricas distintas; percentual de VRAM não equivale a utilização computacional da GPU.</p></div><span id="engineResourceTimestamp" class="engine-card-meta">Aguardando</span></div>
+    <div id="engineResourcesDetail" class="engine-resource-grid"><div class="engine-empty">Aguardando telemetria local.</div></div>
+  </section>
+
+  <section class="engine-panel-view" id="engine-panel-context" data-engine-panel="context" role="tabpanel" hidden>
+    <div class="engine-section-intro"><div><span class="engine-kicker">CONTEXT ENGINE</span><h2>Contexto e memória</h2><p>Mapa das capacidades já presentes no Agent. O estado exibido deriva dos contratos reportados, não de uma alegação de saúde interna de cada módulo.</p></div></div>
+    <div id="engineContextList" class="engine-capability-grid"><div class="engine-empty">Aguardando capacidades do Agent.</div></div>
+  </section>
+
+  <section class="engine-panel-view" id="engine-panel-orchestration" data-engine-panel="orchestration" role="tabpanel" hidden>
+    <div class="engine-section-intro"><div><span class="engine-kicker">EXECUTION ORCHESTRATOR</span><h2>Orquestração</h2><p>Coordenação de equipes e ferramentas conforme as capacidades existentes no Agent.</p></div></div>
+    <div id="engineOrchestrationList" class="engine-capability-grid"><div class="engine-empty">Aguardando capacidades do Agent.</div></div>
+  </section>
+
+  <section class="engine-panel-view" id="engine-panel-studio" data-engine-panel="studio" role="tabpanel" hidden>
+    <div class="engine-section-intro"><div><span class="engine-kicker">MODEL STUDIO</span><h2>Meu modelo</h2><p>Área reservada para criação, versionamento, avaliação e preparação de variantes personalizadas.</p></div><span class="engine-state-pill engine-state-pending">Integração pendente</span></div>
+    <div class="engine-card engine-studio-card">
+      <div class="engine-studio-symbol">M</div>
+      <div><h3>Personalização de modelos</h3><p>A aba e o backend de criação de variantes ainda não fazem parte desta entrega. Nenhum modelo será criado ou alterado por este painel.</p><p class="engine-muted">Próxima etapa: integrar o Model Studio com persistência de Modelfiles, identidade de variantes, proteção do modelo-base, datasets JSONL e validação do Ollama real. Treinamento LoRA será uma capacidade separada.</p></div>
+      <span class="engine-state-pill engine-state-pending">Não implementado</span>
+    </div>
+  </section>
+
+  <section class="engine-panel-view" id="engine-panel-metrics" data-engine-panel="metrics" role="tabpanel" hidden>
+    <div class="engine-section-intro"><div><span class="engine-kicker">OBSERVABILITY</span><h2>Métricas e avaliação</h2><p>Indicadores físicos disponíveis agora. Métricas de qualidade e desempenho por execução precisam de um contrato agregado futuro.</p></div></div>
+    <div id="engineMetricsDetail" class="engine-resource-grid"><div class="engine-empty">Aguardando telemetria.</div></div>
+    <div class="engine-card engine-metrics-note"><h3>Medições ainda não agregadas neste painel</h3><p>Tokens/s, TTFT, qualidade por tarefa, custo de contexto e desempenho histórico não são inferidos nem estimados nesta primeira versão. Os valores por inferência continuam nas interfaces de Chat e Agentes.</p></div>
+  </section>
+
+  <footer class="engine-footer"><span>IA Engine · Painel local de leitura</span><span>Sem upload de telemetria · Sem alteração automática de runtime</span></footer>
+</main>
+</div>
+</div>
+<script src="../assets/app.js?v=nanbeige43-catalog-0.1.0&engineNav=0.1.0" defer></script>
+<script src="../assets/engine.js?v=0.1.0" defer></script>
+</body>
+</html>
