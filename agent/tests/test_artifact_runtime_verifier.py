@@ -41,6 +41,26 @@ class ArtifactRuntimeVerifierTests(unittest.TestCase):
         }]
         self.assertTrue(runtime.runtime_verification_required(files))
 
+    def test_calculator_intent_requires_runtime_even_when_generated_html_has_no_controls(self):
+        files = [{
+            "filename": "index.html",
+            "content": "<!doctype html><html><head><title>Calculadora</title></head><body><h1>Calculadora</h1></body></html>",
+        }]
+        messages = [{"role": "user", "content": "me gere uma calculadora em html"}]
+        self.assertTrue(runtime.runtime_verification_required(files, messages))
+        with mock.patch.object(runtime, "_candidate_python_paths", return_value=[]):
+            report = runtime.verify_artifact_bundle(files, messages=messages)
+        self.assertEqual(report["status"], "unavailable")
+        self.assertTrue(report["required"])
+
+    def test_explanation_about_calculator_does_not_force_browser_runtime(self):
+        files = [{
+            "filename": "index.html",
+            "content": "<!doctype html><html><head><title>Informação</title></head><body><h1>Como funciona uma calculadora</h1></body></html>",
+        }]
+        messages = [{"role": "user", "content": "Explique como funciona uma calculadora."}]
+        self.assertFalse(runtime.runtime_verification_required(files, messages))
+
     def test_unavailable_browser_runtime_is_explicit_and_fail_closed(self):
         files = [{
             "filename": "index.html",
