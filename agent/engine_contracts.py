@@ -1887,7 +1887,7 @@ __all__ = [
     "AssetDescriptor", "AssetKind", "AssetRevisionRecord", "AssetRevisionRef", "AvailabilityState", "CancellationToken",
     "CanonicalProvenance", "CanonicalSample", "CanonicalSegment", "CapabilityDescriptor", "CheckpointKind",
     "CompatibilityAxis", "CompatibilityCheck", "CompatibilityReport", "ComponentManifest", "ContentModality",
-    "CompatibilityStatus", "CompositionProvider", "ContractError", "DatasetRevisionRef", "EntityCategory",
+    "CompatibilityStatus", "CompositionProvider", "ContractError", "DatasetRevisionRef", "DatasetTransformer", "EntityCategory",
     "ExecutionEnvironmentSnapshot", "ExecutionLifecycleState", "ExecutionRequest", "EvaluationDecision",
     "EvaluationMetric", "EvaluationProvider", "EngineEvent", "EvaluationReport", "ExperimentSpec",
     "HealthState", "HardwareBudget", "InferenceProvider", "InstallationState", "JobHandle",
