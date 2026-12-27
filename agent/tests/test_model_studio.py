@@ -210,8 +210,8 @@ class CompatibilityTests(unittest.TestCase):
         }
         result = model_studio._backend_readiness(probe)
         self.assertFalse(result["execution_enabled"])
-        self.assertEqual(result["backends"]["qlora_bitsandbytes"]["state"], "blocked_for_detected_target")
-        self.assertEqual(result["backends"]["unsloth"]["state"], "blocked_for_detected_target")
+        self.assertEqual(result["backends"]["qlora_bitsandbytes"]["state"], "not_validated_for_detected_target")
+        self.assertEqual(result["backends"]["unsloth"]["state"], "not_validated_for_detected_target")
 
     def test_presence_of_packages_does_not_enable_training(self):
         result = model_studio._backend_readiness({
