@@ -2,8 +2,241 @@
 (() => {
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = {"X-IAlocal-Client":"web-v1"};
-  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,lastUpdated:null};
+  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,engineSchema:null,engineSchemaError:null,selectedNode:null,validationAttempted:false,lastUpdated:null};
   const $ = id => document.getElementById(id);
+
+  const graphContracts={
+    input:{definition:"ExecutionRequest",description:"Entrada: contrato de solicitação de execução."},
+    tokenizer:{definition:"ModelManifest",description:"Tokenizer: contrato de manifesto do modelo; a configuração efetiva do tokenizer não é modelada por este nó."},
+    prefill:{definition:"ResourceProfile",description:"Prefill: contrato de perfil de recursos; não descreve o estado real do KV cache."},
+    transformer:{definition:"ArchitectureManifest",description:"Transformer: contrato de arquitetura; não descreve camadas individuais em execução."},
+    attention:{definition:"ComponentManifest",description:"Attention: contrato de componente; não é um contrato específico de kernel de atenção."},
+    mlp:{definition:"ComponentManifest",description:"MLP: contrato de componente; não é um contrato específico de operação MLP."},
+    decode:{definition:"ExecutionRequest",description:"Decode: contrato de solicitação de execução, sem trace de tokens por etapa."},
+    output:{definition:"EngineEvent",description:"Output: contrato de evento do Engine, sem schema do stream de resposta."}
+  };
+  function schemaReference(schema) {
+    if(!schema||typeof schema!=="object"||typeof schema.$ref!=="string")return null;
+    const match=schema.$ref.match(/^#\/$defs\/([^/]+)$/);
+    return match?match[1]:null;
+  }
+  function schemaForDisplay(schema,documentSchema,depth=0) {
+    if(!schema||typeof schema!=="object"||depth>8)return {};
+    const ref=schemaReference(schema);
+    if(ref&&documentSchema&&documentSchema.$defs&&documentSchema.$defs[ref]){
+      return schemaForDisplay({...documentSchema.$defs[ref],...Object.fromEntries(Object.entries(schema).filter(([key])=>key!=="$ref"))},documentSchema,depth+1);
+    }
+    if(Array.isArray(schema.anyOf)){
+      const candidate=schema.anyOf.find(item=>item&&item.type!=="null")||schema.anyOf[0];
+      return {...schemaForDisplay(candidate,documentSchema,depth+1),...Object.fromEntries(Object.entries(schema).filter(([key])=>key!=="anyOf"))};
+    }
+    return schema;
+  }
+  function validateJsonSchema(value,schema,documentSchema,path,errors,depth=0) {
+    if(!schema||typeof schema!=="object"||depth>16)return;
+    const ref=schemaReference(schema);
+    if(ref&&documentSchema&&documentSchema.$defs&&documentSchema.$defs[ref]){
+      validateJsonSchema(value,documentSchema.$defs[ref],documentSchema,path,errors,depth+1);
+      const siblings=Object.fromEntries(Object.entries(schema).filter(([key])=>key!=="$ref"));
+      if(Object.keys(siblings).length)validateJsonSchema(value,siblings,documentSchema,path,errors,depth+1);
+      return;
+    }
+    if(Array.isArray(schema.anyOf)){
+      const valid=schema.anyOf.some(candidate=>{
+        const candidateErrors=[];
+        validateJsonSchema(value,candidate,documentSchema,path,candidateErrors,depth+1);
+        return candidateErrors.length===0;
+      });
+      if(!valid)errors.push(path+" must match at least one anyOf schema (keyword: anyOf)");
+      return;
+    }
+    if(Object.prototype.hasOwnProperty.call(schema,"const")&&value!==schema.const){
+      errors.push(path+" must equal "+JSON.stringify(schema.const)+" (keyword: const)");
+      return;
+    }
+    if(Array.isArray(schema.enum)&&!schema.enum.some(item=>item===value)){
+      errors.push(path+" must be one of "+schema.enum.map(item=>JSON.stringify(item)).join(", ")+" (keyword: enum)");
+    }
+    if(schema.type){
+      const matches=schema.type==="object"?value!==null&&typeof value==="object"&&!Array.isArray(value):
+        schema.type==="array"?Array.isArray(value):
+        schema.type==="integer"?Number.isInteger(value):
+        schema.type==="number"?typeof value==="number"&&Number.isFinite(value):
+        schema.type==="null"?value===null:
+        typeof value===schema.type;
+      if(!matches){errors.push(path+" must be "+schema.type+" (keyword: type)");return;}
+    }
+    if(typeof value==="string"){
+      if(Number.isInteger(schema.minLength)&&value.length<schema.minLength)errors.push(path+" must contain at least "+schema.minLength+" characters (keyword: minLength)");
+      if(Number.isInteger(schema.maxLength)&&value.length>schema.maxLength)errors.push(path+" must contain at most "+schema.maxLength+" characters (keyword: maxLength)");
+      if(typeof schema.pattern==="string"){
+        try{if(!(new RegExp(schema.pattern)).test(value))errors.push(path+" does not match the required pattern (keyword: pattern)");}
+        catch{errors.push(path+" uses an invalid schema pattern (keyword: pattern)");}
+      }
+      if(schema.format==="date-time"&&(!/^\d{4}-\d\d-\d\dT/.test(value)||!Number.isFinite(Date.parse(value))))errors.push(path+" must be a valid date-time (keyword: format)");
+    }
+    if(typeof value==="number"&&Number.isFinite(value)){
+      if(typeof schema.minimum==="number"&&value<schema.minimum)errors.push(path+" must be >= "+schema.minimum+" (keyword: minimum)");
+      if(typeof schema.maximum==="number"&&value>schema.maximum)errors.push(path+" must be <= "+schema.maximum+" (keyword: maximum)");
+    }
+    if(Array.isArray(value)){
+      if(Number.isInteger(schema.minItems)&&value.length<schema.minItems)errors.push(path+" must contain at least "+schema.minItems+" items (keyword: minItems)");
+      if(schema.uniqueItems===true&&new Set(value.map(item=>JSON.stringify(item))).size!==value.length)errors.push(path+" must contain unique items (keyword: uniqueItems)");
+      if(schema.items&&typeof schema.items==="object")value.forEach((item,index)=>validateJsonSchema(item,schema.items,documentSchema,path+"/"+index,errors,depth+1));
+    }
+    if(value&&typeof value==="object"&&!Array.isArray(value)){
+      if(Array.isArray(schema.required))schema.required.forEach(key=>{
+        if(!Object.prototype.hasOwnProperty.call(value,key))errors.push(path+"/"+key+" is required (keyword: required)");
+      });
+      const properties=schema.properties&&typeof schema.properties==="object"?schema.properties:{};
+      Object.entries(properties).forEach(([key,childSchema])=>{
+        if(Object.prototype.hasOwnProperty.call(value,key))validateJsonSchema(value[key],childSchema,documentSchema,path+"/"+key,errors,depth+1);
+      });
+      if(schema.additionalProperties===false)Object.keys(value).forEach(key=>{
+        if(!Object.prototype.hasOwnProperty.call(properties,key))errors.push(path+"/"+key+" is not allowed (keyword: additionalProperties)");
+      });
+      else if(schema.additionalProperties&&typeof schema.additionalProperties==="object")Object.entries(value).forEach(([key,item])=>{
+        if(!Object.prototype.hasOwnProperty.call(properties,key))validateJsonSchema(item,schema.additionalProperties,documentSchema,path+"/"+key,errors,depth+1);
+      });
+    }
+  }
+  async function loadEngineSchema() {
+    try{
+      const response=await fetch("../agent/engine-contracts-v1.schema.json",{method:"GET",credentials:"same-origin",cache:"no-store"});
+      if(!response.ok)throw new Error("HTTP "+response.status);
+      const schema=await response.json();
+      if(schema["x-engine-contract-revision"]!=="1.2"||!schema.$defs)throw new Error("schema_revision_unexpected");
+      state.engineSchema=schema;state.engineSchemaError=null;
+    }catch(error){
+      state.engineSchema=null;state.engineSchemaError=error instanceof Error?error.message:"schema_unavailable";
+    }
+    if(state.selectedNode)renderNodeProperties(state.selectedNode);
+  }
+  function schemaFieldMarkup(name,rawSchema,required,documentSchema) {
+    const schema=schemaForDisplay(rawSchema,documentSchema);
+    const label=escapeHtml(name.replace(/_/g," "));
+    const requiredLabel=required?'<em> · obrigatório</em>':'<em> · opcional</em>';
+    const nameAttr=escapeHtml(name);
+    let control="";
+    if(Object.prototype.hasOwnProperty.call(schema,"const")){
+      control='<input data-schema-value data-schema-default="'+escapeHtml(String(schema.const))+'" value="'+escapeHtml(String(schema.const))+'" readonly>';
+    }else if(Array.isArray(schema.enum)){
+      control='<select data-schema-value data-schema-default=""><option value="">Selecione…</option>'+schema.enum.map(item=>'<option value="'+escapeHtml(String(item))+'">'+escapeHtml(String(item))+'</option>').join("")+'</select>';
+    }else if(schema.type==="boolean"){
+      control='<select data-schema-value data-schema-default=""><option value="">Selecione…</option><option value="true">true</option><option value="false">false</option></select>';
+    }else if(schema.type==="object"||schema.type==="array"){
+      control='<textarea data-schema-value data-schema-default="" spellcheck="false" placeholder="'+(schema.type==="array"?"JSON array: []":"JSON object: {}")+'"></textarea>';
+    }else{
+      const type=schema.type==="integer"||schema.type==="number"?"number":"text";
+      const step=schema.type==="integer"?' step="1"':schema.type==="number"?' step="any"':"";
+      const min=typeof schema.minimum==="number"?' min="'+schema.minimum+'"':"";
+      const max=typeof schema.maximum==="number"?' max="'+schema.maximum+'"':"";
+      const minLength=Number.isInteger(schema.minLength)?' minlength="'+schema.minLength+'"':"";
+      const maxLength=Number.isInteger(schema.maxLength)?' maxlength="'+schema.maxLength+'"':"";
+      const pattern=typeof schema.pattern==="string"?' pattern="'+escapeHtml(schema.pattern)+'"':"";
+      control='<input data-schema-value data-schema-default="" type="'+type+'"'+step+min+max+minLength+maxLength+pattern+' placeholder="'+(schema.type||"value")+'">';
+    }
+    return '<div class="engine-schema-field" data-schema-property="'+nameAttr+'"><label>'+label+requiredLabel+'</label>'+control+'</div>';
+  }
+  function renderNodeProperties(key) {
+    const panel=$("enginePropertiesPanel"),contract=graphContracts[key];
+    if(!panel||!contract)return;
+    state.selectedNode=key;
+    const node=document.querySelector('[data-engine-node="'+key+'"]');
+    setText("enginePropertiesTitle",node&&node.querySelector("strong")?node.querySelector("strong").textContent:key);
+    setText("enginePropertiesDescription",contract.description);
+    const schema=state.engineSchema;
+    if(!schema){
+      setText("enginePropertiesContract","Contrato: "+contract.definition+" · schema 1.2");
+      setHtml("engineNodeSchemaFields",'<div class="engine-empty">'+(state.engineSchemaError?"Não foi possível carregar o schema 1.2: "+escapeHtml(state.engineSchemaError):"Carregando schema 1.2…")+'</div>');
+      setHtml("engineNodeSchemaErrors","");
+      return;
+    }
+    const definition=schema.$defs[contract.definition];
+    if(!definition||!definition.properties){
+      setHtml("engineNodeSchemaFields",'<div class="engine-empty">A definição relacionada não contém campos editáveis.</div>');
+      return;
+    }
+    setText("enginePropertiesContract",contract.definition+" · schema "+schema["x-engine-contract-revision"]);
+    const required=Array.isArray(definition.required)?definition.required:[];
+    const fields=Object.entries(definition.properties).map(([name,propertySchema])=>schemaFieldMarkup(name,propertySchema,required.includes(name),schema)).join("");
+    setHtml("engineNodeSchemaFields",'<div class="engine-schema-fields">'+fields+'</div>');
+    setHtml("engineNodeSchemaErrors","");
+    state.validationAttempted=false;
+  }
+  function collectNodeSchemaValue() {
+    const key=state.selectedNode,contract=graphContracts[key],schema=state.engineSchema;
+    const definition=contract&&schema&&schema.$defs[contract.definition];
+    const fields=$("engineNodeSchemaFields");
+    if(!definition||!fields)return {value:{},errors:["Schema indisponível"]};
+    const value={},errors=[];
+    fields.querySelectorAll("[data-schema-property]").forEach(wrapper=>{
+      const name=wrapper.dataset.schemaProperty,input=wrapper.querySelector("[data-schema-value]");
+      if(!input)return;
+      const raw=input.value.trim();
+      if(raw==="")return;
+      const rawSchema=definition.properties[name],fieldSchema=schemaForDisplay(rawSchema,schema);
+      try{
+        if(raw==="null"&&Array.isArray(rawSchema.anyOf)&&rawSchema.anyOf.some(option=>option&&option.type==="null")){
+          value[name]=null;
+        }else if(fieldSchema.type==="integer"||fieldSchema.type==="number"){
+          const number=Number(raw);
+          if(!Number.isFinite(number))throw new Error("valor numérico inválido");
+          value[name]=number;
+        }else if(fieldSchema.type==="boolean"){
+          value[name]=raw==="true";
+        }else if(fieldSchema.type==="object"||fieldSchema.type==="array"){
+          value[name]=JSON.parse(raw);
+        }else value[name]=raw;
+      }catch(error){
+        errors.push("#/"+name+" "+(error instanceof Error?error.message:"JSON inválido"));
+      }
+    });
+    return {value,errors};
+  }
+  function validateNodeSchemaForm() {
+    const contract=graphContracts[state.selectedNode],definition=contract&&state.engineSchema&&state.engineSchema.$defs[contract.definition];
+    const output=collectNodeSchemaValue();
+    if(!definition){
+      setHtml("engineNodeSchemaErrors",'<span>Schema indisponível para validação.</span>');
+      return;
+    }
+    const errors=output.errors.slice();
+    validateJsonSchema(output.value,definition,state.engineSchema,"#",errors);
+    if(errors.length){
+      setHtml("engineNodeSchemaErrors",'<span>'+errors.length+' erro(s) de validação no contrato. Corrija os campos destacados:</span><ul>'+errors.map(error=>'<li>'+escapeHtml(error)+'</li>').join("")+'</ul>');
+    }else{
+      setHtml("engineNodeSchemaErrors",'<span>Payload compatível com os constraints validados do contrato. Nenhum dado foi enviado ou salvo.</span>');
+      const status=$("engineNodeSchemaErrors");if(status)status.dataset.state="valid";
+    }
+  }
+  function setPropertiesPanelOpen(open) {
+    const panel=$("enginePropertiesPanel");
+    if(!panel)return;
+    panel.hidden=!open;
+    panel.inert=!open;
+    panel.setAttribute("aria-hidden",String(!open));
+    panel.classList.toggle("is-open",open);
+  }
+  function assetTelemetryTooltip(model) {
+    const layer=Number.isSafeInteger(model.layer_count)?String(model.layer_count):"não atribuída";
+    const bytes=Number.isSafeInteger(model.model_vram_bytes)&&model.model_vram_bytes>=0?formatBytes(model.model_vram_bytes):"não atribuída pelo Resource Manager";
+    return {text:"Camada(s): "+layer+" · VRAM: "+bytes,available:Number.isSafeInteger(model.model_vram_bytes)&&model.model_vram_bytes>=0};
+  }
+  function renderOperationalContext() {
+    const models=Array.isArray(state.models&&state.models.models)?state.models.models:[];
+    const rows=runtimeRows();
+    const known=rows.some(row=>row.known);
+    const active=rows.filter(row=>row.online).length;
+    const telemetryGpus=normalizeGpus(state.resources&&state.resources.gpu);
+    const hardwareGpus=state.hardware&&state.hardware.hardware&&Array.isArray(state.hardware.hardware.gpus)?state.hardware.hardware.gpus:[];
+    const gpus=hardwareGpus.length?hardwareGpus.map((gpu,index)=>({...gpu,...(telemetryGpus[index]||{})})):telemetryGpus;
+    setText("engineContextAgent",state.health?"Conectado":"Indisponível");
+    setText("engineContextModels",state.models?models.length+" no inventário":"Indisponível");
+    setText("engineContextRuntimes",known?active+" / "+rows.length+" ativos":"Indisponível");
+    setText("engineContextDevice",gpus.length?getGpuLabel(gpus[0]):"Não identificado");
+    setText("engineContextSession","Sem sessão ativa");
+  }
   const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
   const formatBytes = value => {
     if(value===null||value===undefined||value==="")return "—";
@@ -193,33 +426,46 @@
     ];
     setHtml("engineMetricsDetail",cards.map(card=>'<article class="engine-resource-card"><h3>'+escapeHtml(card[0])+'</h3><div class="engine-resource-value">'+escapeHtml(card[1])+'</div><div class="engine-resource-sub">'+escapeHtml(card[2])+'</div></article>').join(""));
   }
+
   function renderAssetBrowser() {
     const modelPayload=state.models;
     const models=Array.isArray(modelPayload&&modelPayload.models)?modelPayload.models:[];
     const datasets=Array.isArray(state.datasets&&state.datasets.datasets)?state.datasets.datasets:[];
-    const modelMarkup=models.length?models.map(model=>{
-      const name=String(model.name||"Modelo sem nome");
-      const ready=model.ready===true;
-      const stateLabel=ready?"Disponível":"Não pronto";
-      const status=ready?"ok":"pending";
-      return '<button class="engine-asset-row" type="button" data-engine-open-tab="models"><i class="engine-status-dot '+status+'"></i><span><strong>'+escapeHtml(name)+'</strong><small>'+escapeHtml(model.backend||model.provider||"Runtime não identificado")+' · '+escapeHtml(model.size_bytes?formatBytes(model.size_bytes):"Tamanho não informado")+'</small></span><em>'+stateLabel+'</em></button>';
-    }).join(""):'<div class="engine-empty">Inventário de modelos indisponível.</div>';
-    const datasetMarkup=state.datasetsError?'<div class="engine-asset-muted">Registro de datasets indisponível.</div>':datasets.length?datasets.map(dataset=>
-      '<div class="engine-asset-row engine-asset-static"><i class="engine-status-dot neutral"></i><span><strong>'+escapeHtml(dataset.name||dataset.dataset_id)+'</strong><small>Dataset · SHA-256 '+escapeHtml(String(dataset.sha256||"").slice(0,12))+'</small></span><em>Registrado</em></div>'
-    ).join(""):'<div class="engine-asset-muted">Nenhum dataset registrado.</div>';
+    const groups=[];
+    const sourceIssues=[];
+    if(!modelPayload&&state.modelsError)sourceIssues.push("Inventário de modelos indisponível.");
+    if(state.datasetsError)sourceIssues.push("Registro de datasets indisponível.");
+    if(models.length){
+      const modelRows=models.map(model=>{
+        const name=String(model.name||"Modelo sem nome");
+        const ready=model.ready===true;
+        const telemetry=assetTelemetryTooltip(model);
+        const status=ready?"ok":"pending";
+        return '<button class="engine-asset-row" type="button" data-engine-open-tab="models" data-engine-tooltip="'+escapeHtml(telemetry.text)+'" data-telemetry-state="'+(telemetry.available?"available":"unavailable")+'"><i class="engine-status-dot '+status+'"></i><span><strong>'+escapeHtml(name)+'</strong><small>'+escapeHtml(model.backend||model.provider||"Runtime não identificado")+' · '+escapeHtml(model.size_bytes?formatBytes(model.size_bytes):"Tamanho não informado")+'</small></span><em>'+(ready?"Disponível":"Não pronto")+'</em></button>';
+      }).join("");
+      groups.push('<div class="engine-asset-group"><strong>MODELS / WEIGHTS</strong>'+modelRows+'</div>');
+    }
     const quantizedModels=models.filter(model=>typeof model.quantization==="string"&&model.quantization.length>0);
-    const quantizationMarkup=quantizedModels.length?quantizedModels.map(model=>
-      '<div class="engine-asset-row engine-asset-static"><i class="engine-status-dot neutral"></i><span><strong>'+escapeHtml(model.name||"Modelo sem nome")+'</strong><small>'+escapeHtml(model.quantization)+'</small></span><em>Metadata</em></div>'
-    ).join(""):'<div class="engine-asset-muted">Sem metadados de quantização reportados.</div>';
-    const unavailable='<div class="engine-asset-muted">Fonte de inventário não conectada</div>';
-    setHtml("engineAssetTree",
-      '<div class="engine-asset-group"><strong>MODELS / WEIGHTS</strong>'+modelMarkup+'</div>'+
-      '<div class="engine-asset-group"><strong>QUANTIZATIONS</strong>'+quantizationMarkup+'</div>'+
-      '<div class="engine-asset-group"><strong>DATASETS</strong>'+datasetMarkup+'</div>'+
-      '<div class="engine-asset-group"><strong>ADAPTERS</strong>'+unavailable+'</div>'+
-      '<div class="engine-asset-group"><strong>COMPILED KERNELS</strong>'+unavailable+'</div>'+
-      '<div class="engine-asset-group"><strong>CHECKPOINTS</strong>'+unavailable+'</div>'
-    );
+    if(quantizedModels.length){
+      const rows=quantizedModels.map(model=>{
+        const telemetry=assetTelemetryTooltip(model);
+        return '<div class="engine-asset-row engine-asset-static" data-engine-tooltip="'+escapeHtml(telemetry.text)+'" data-telemetry-state="'+(telemetry.available?"available":"unavailable")+'"><i class="engine-status-dot neutral"></i><span><strong>'+escapeHtml(model.name||"Modelo sem nome")+'</strong><small>'+escapeHtml(model.quantization)+'</small></span><em>Metadata</em></div>';
+      }).join("");
+      groups.push('<div class="engine-asset-group"><strong>QUANTIZATIONS</strong>'+rows+'</div>');
+    }
+    if(datasets.length){
+      const rows=datasets.map(dataset=>
+        '<div class="engine-asset-row engine-asset-static" data-engine-tooltip="Camada(s): não atribuída · VRAM: não atribuída pelo Resource Manager" data-telemetry-state="unavailable"><i class="engine-status-dot neutral"></i><span><strong>'+escapeHtml(dataset.name||dataset.dataset_id)+'</strong><small>Dataset · SHA-256 '+escapeHtml(String(dataset.sha256||"").slice(0,12))+'</small></span><em>Registrado</em></div>'
+      ).join("");
+      groups.push('<div class="engine-asset-group"><strong>DATASETS</strong>'+rows+'</div>');
+    }
+    if(!groups.length){
+      const empty=sourceIssues.length?sourceIssues.join(" "):"Nenhum asset foi reportado pelas fontes conectadas.";
+      setHtml("engineAssetTree",'<div class="engine-empty">'+escapeHtml(empty)+'</div>');
+      return;
+    }
+    if(sourceIssues.length)groups.push('<div class="engine-asset-muted">'+escapeHtml(sourceIssues.join(" "))+'</div>');
+    setHtml("engineAssetTree",groups.join(""));
   }
   function renderInspector() {
     const resources=state.resources||{},cpu=resources.cpu||{},memory=resources.memory||{};
@@ -241,6 +487,7 @@
     setText("engineInspectorTemperature",temperature===null?"—":Number(temperature).toFixed(1)+" °C");
     setText("engineInspectorPower",power===null?"—":Number(power).toFixed(1)+" W");
   }
+
   const graphDetails={
     input:"Payload recebido pela camada de entrada.",
     tokenizer:"Transformação do texto em IDs de tokens; detalhes dependem do tokenizer do modelo.",
@@ -251,6 +498,10 @@
     decode:"Iterações autorregressivas de geração de tokens.",
     output:"Resposta entregue ao consumidor da requisição."
   };
+  document.querySelectorAll("[data-engine-node]").forEach(node=>{
+    node.dataset.engineTooltip="Camada: não atribuída pelo runtime · VRAM: sem atribuição por nó no Resource Manager";
+    node.dataset.telemetryState="unavailable";
+  });
   document.addEventListener("click",event=>{
     const node=event.target.closest("[data-engine-node]");
     if(!node)return;
@@ -258,7 +509,28 @@
     const key=node.dataset.engineNode;
     setText("engineSelectedNode",node.querySelector("strong")?.textContent||"Elemento");
     setText("engineSelectedNodeDescription",graphDetails[key]||"Elemento estrutural.");
+    renderNodeProperties(key);
+    setPropertiesPanelOpen(true);
   });
+  const propertiesClose=$("enginePropertiesClose");
+  if(propertiesClose)propertiesClose.addEventListener("click",()=>setPropertiesPanelOpen(false));
+  const schemaReset=$("engineSchemaReset");
+  if(schemaReset)schemaReset.addEventListener("click",()=>{
+    const fields=$("engineNodeSchemaFields");
+    if(fields)fields.querySelectorAll("[data-schema-value]").forEach(input=>{input.value=input.dataset.schemaDefault||"";});
+    const errors=$("engineNodeSchemaErrors");if(errors){errors.dataset.state="";errors.innerHTML="";}
+    state.validationAttempted=false;
+  });
+  const schemaForm=$("engineNodeSchemaForm");
+  if(schemaForm)schemaForm.addEventListener("submit",event=>{
+    event.preventDefault();state.validationAttempted=true;validateNodeSchemaForm();
+  });
+  const schemaFields=$("engineNodeSchemaFields");
+  if(schemaFields){
+    schemaFields.addEventListener("input",()=>{if(state.validationAttempted)validateNodeSchemaForm();});
+    schemaFields.addEventListener("change",()=>{if(state.validationAttempted)validateNodeSchemaForm();});
+  }
+  document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!$("enginePropertiesPanel")?.hidden)setPropertiesPanelOpen(false);});
   function renderConnection() {
     const node=$("engineConnection"),text=$("engineConnectionText");
     if(!node||!text)return;
@@ -269,7 +541,7 @@
 
   }
   function renderAll() {
-    renderConnection();renderResources();renderRuntimes();renderModels();renderCapabilities();renderMetrics();renderAssetBrowser();renderInspector();
+    renderConnection();renderResources();renderRuntimes();renderModels();renderCapabilities();renderMetrics();renderAssetBrowser();renderInspector();renderOperationalContext();
     const notice=$("engineNotice");
     const ok=!!state.health;
     if(notice){notice.dataset.state=ok?"ok":"error";notice.textContent=ok?"Conexão com o Agent verificada. Os dados são consultados diretamente dos endpoints locais existentes.":"Não foi possível confirmar o Agent. Algumas áreas podem estar indisponíveis; nenhum valor será estimado.";}
@@ -318,6 +590,7 @@
   const refreshButton=$("engineRefresh");
   if(refreshButton)refreshButton.addEventListener("click",()=>void refreshAll());
   document.querySelectorAll("[data-engine-tab]").forEach((button,index)=>{button.tabIndex=index===0?0:-1;});
+  void loadEngineSchema();
   void refreshAll();
   let resourceTimer=window.setInterval(()=>{
     if(!document.hidden)void refreshResources();
