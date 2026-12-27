@@ -543,3 +543,10 @@ body.engine-window-maximized-open{overflow:hidden}
   .engine-start-card-head h3{font-size:17px}
   .engine-workspace-context>button{align-self:flex-start}
 }
+
+.engine-window-backdrop{display:block;width:auto;height:auto;margin:0;padding:0;border:0;border-radius:0;appearance:none;-webkit-appearance:none;cursor:default}
+@media(max-width:760px){
+  .engine-workbench-grid.engine-assets-minimized,
+  .engine-workbench-grid.engine-inspector-minimized,
+  .engine-workbench-grid.engine-assets-minimized.engine-inspector-minimized{grid-template-columns:minmax(0,1fr)}
+}
