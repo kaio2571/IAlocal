@@ -160,7 +160,11 @@ class MediaManifestTests(unittest.TestCase):
                 ]
                 return SimpleNamespace(sha="revision-1", siblings=siblings)
 
-        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
+        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(
+            HfApi=Api,
+            hf_hub_url=lambda **kwargs: "https://huggingface.co/org/model/resolve/revision/file",
+            get_hf_file_metadata=lambda url, token=None: SimpleNamespace(size=None, etag=None, commit_hash=None),
+        )}):
             result = media._inspect_repo("org/voices", None, ["model.onnx", "model.onnx.json"])
         self.assertTrue(result["ok"])
         self.assertEqual(result["total_bytes"], 120)
@@ -301,7 +305,11 @@ class MediaManifestTests(unittest.TestCase):
                     ],
                 )
 
-        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
+        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(
+            HfApi=Api,
+            hf_hub_url=lambda **kwargs: "https://huggingface.co/org/model/resolve/revision/file",
+            get_hf_file_metadata=lambda url, token=None: SimpleNamespace(size=None, etag=None, commit_hash=None),
+        )}):
             result = media._inspect_repo("org/model", None)
         self.assertFalse(result["ok"])
         self.assertEqual(result["error"], "huggingface_metadata_incomplete")
@@ -313,7 +321,11 @@ class MediaManifestTests(unittest.TestCase):
             def model_info(self, repo_id, files_metadata=True):
                 raise TypeError("HF_TOKEN=hf_1234567890abcdefghijklmnop unexpected model_info error")
 
-        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
+        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(
+            HfApi=Api,
+            hf_hub_url=lambda **kwargs: "https://huggingface.co/org/model/resolve/revision/file",
+            get_hf_file_metadata=lambda url, token=None: SimpleNamespace(size=None, etag=None, commit_hash=None),
+        )}):
             result = media._inspect_repo("simonfxr/kokoro.cpp-GGUF", None, [
                 "kokoro-82m-q8_0.gguf", "voices/kokoro-voice-pm_alex.gguf",
             ])
