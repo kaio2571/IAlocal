@@ -4,6 +4,7 @@ import hashlib
 import tempfile
 import unittest
 import subprocess
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -290,6 +291,40 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             self.assertEqual(result["status"], "completed")
             self.assertEqual(result["downloaded_bytes"], 1024)
             self.assertEqual(result["pid"], 45678)
+
+    def test_start_merges_worker_progress_with_pid_metadata_atomically(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            agent_dir = Path(__file__).resolve().parents[1]
+            env_python = root / "Environments" / "MediaDownloader" / "bin" / "python"
+            env_python.parent.mkdir(parents=True)
+            env_python.write_text("#!/bin/sh\\n", encoding="utf-8")
+            env_python.chmod(0o700)
+            manager = media.MediaDownloadManager(root, agent_dir)
+
+            def publish_progress_before_parent_pid(command, **_kwargs):
+                state_path = Path(command[command.index("--state") + 1])
+                media._update_job_state(state_path, {
+                    "stage": "download",
+                    "downloaded_bytes": 512,
+                    "download_progress": 50.0,
+                    "worker_progress_marker": "preserve-me",
+                }, expected_status="running")
+                return SimpleNamespace(pid=98765)
+
+            with mock.patch.object(manager, "_inspect", return_value={
+                "ok": True, "revision": "race-rev", "total_bytes": 1024,
+            }), mock.patch.object(media.shutil, "disk_usage", return_value=SimpleNamespace(free=10 * 1024**3)), \
+                 mock.patch.object(media.subprocess, "Popen", side_effect=publish_progress_before_parent_pid):
+                result = manager.start("image", "flux-1-schnell")
+
+            self.assertEqual(result["status"], "running")
+            self.assertEqual(result["pid"], 98765)
+            self.assertEqual(result["process_group_id"], 98765)
+            self.assertEqual(result["process_session_id"], 98765)
+            self.assertEqual(result["downloaded_bytes"], 512)
+            self.assertEqual(result["download_progress"], 50.0)
+            self.assertEqual(result["worker_progress_marker"], "preserve-me")
 
     def test_legacy_completion_receipt_is_preserved_without_claiming_verified_total(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -901,6 +936,71 @@ class MediaJobCancellationTests(unittest.TestCase):
 
 
 class MediaDownloadProcessSupervisionTests(unittest.TestCase):
+    def test_job_state_updates_merge_concurrent_fields(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_path = Path(temporary) / "job.json"
+            media._write_json(state_path, {"status": "running", "downloaded_bytes": 0})
+            barrier = threading.Barrier(3)
+            failures = []
+
+            def update(fields):
+                try:
+                    barrier.wait(timeout=3)
+                    media._update_job_state(state_path, fields, expected_status="running")
+                except Exception as exc:
+                    failures.append(exc)
+
+            workers = [
+                threading.Thread(target=update, args=({"pid": 1234, "process_group_id": 1234},)),
+                threading.Thread(target=update, args=({"downloaded_bytes": 8192, "download_progress": 75.0},)),
+            ]
+            for worker in workers:
+                worker.start()
+            barrier.wait(timeout=3)
+            for worker in workers:
+                worker.join(timeout=3)
+
+            self.assertFalse(failures)
+            self.assertTrue(all(not worker.is_alive() for worker in workers))
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(state["pid"], 1234)
+            self.assertEqual(state["process_group_id"], 1234)
+            self.assertEqual(state["downloaded_bytes"], 8192)
+            self.assertEqual(state["download_progress"], 75.0)
+
+    def test_download_watcher_records_external_signal_termination(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_path = Path(temporary) / "job.json"
+            media._write_json(state_path, {
+                "status": "running", "downloaded_bytes": 4096,
+                "stage": "download",
+            })
+
+            class KilledWorker:
+                def wait(self):
+                    return -9
+
+            media._watch_download_process(KilledWorker(), state_path)
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(state["status"], "interrupted")
+            self.assertEqual(state["error"], "worker_terminated_by_signal")
+            self.assertEqual(state["worker_exit_code"], -9)
+            self.assertEqual(state["worker_termination_signal"], "SIGKILL")
+            self.assertEqual(state["downloaded_bytes"], 4096)
+
+    def test_terminal_state_guard_prevents_stale_reconciliation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_path = Path(temporary) / "job.json"
+            media._write_json(state_path, {"status": "completed", "downloaded_bytes": 1024})
+            state, changed = media._update_job_state(
+                state_path,
+                {"status": "interrupted", "error": "process_ended_unexpectedly"},
+                expected_status="running",
+            )
+            self.assertFalse(changed)
+            self.assertEqual(state["status"], "completed")
+            self.assertNotIn("error", state)
+
     def test_manager_lock_excludes_a_second_manager_instance(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "AI"
