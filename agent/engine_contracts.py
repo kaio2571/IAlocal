@@ -311,6 +311,10 @@ class CanonicalSegment:
         if modality in {ContentModality.TEXT, ContentModality.CODE}:
             if not isinstance(self.content, str) or not self.content.strip():
                 raise ContractError("engine_text_segment_requires_content")
+            try:
+                self.content.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise ContractError("engine_canonical_segment_invalid_unicode") from exc
         elif modality in {ContentModality.IMAGE, ContentModality.AUDIO, ContentModality.VIDEO}:
             if not isinstance(self.artifact, ArtifactRef):
                 raise ContractError("engine_media_segment_requires_artifact")
@@ -436,6 +440,8 @@ class TrainingRecipe:
             _positive_integer(self.rank, "adapter_rank")
         if method == AdapterMethod.QLORA and self.quantization not in {"nf4", "fp4"}:
             raise ContractError("engine_qlora_requires_4bit_quantization")
+        if not isinstance(self.assistant_only_loss, bool) or not isinstance(self.packing, bool):
+            raise ContractError("engine_invalid_training_boolean_options")
 
 
 @dataclass(frozen=True)
@@ -479,6 +485,14 @@ class ExperimentSpec:
     def __post_init__(self) -> None:
         _identifier(self.experiment_id, "experiment_id")
         _identifier(self.project_id, "project_id")
+        if not isinstance(self.base_model, ModelIdentity):
+            raise ContractError("engine_experiment_base_model_required")
+        if not isinstance(self.dataset, DatasetRevisionRef):
+            raise ContractError("engine_experiment_dataset_revision_required")
+        if not isinstance(self.recipe, TrainingRecipe):
+            raise ContractError("engine_experiment_training_recipe_required")
+        if not isinstance(self.hardware_budget, HardwareBudget):
+            raise ContractError("engine_experiment_hardware_budget_required")
         _slug(self.training_provider_id, "training_provider_id")
         _identifier(self.evaluation_profile_id, "evaluation_profile_id")
         _non_negative_integer(self.seed, "seed")
@@ -545,6 +559,12 @@ class AdapterManifest:
     def __post_init__(self) -> None:
         _identifier(self.adapter_id, "adapter_id")
         _identifier(self.revision, "adapter_revision")
+        if not isinstance(self.base_model, ModelIdentity):
+            raise ContractError("engine_adapter_base_model_required")
+        if not isinstance(self.weights, ArtifactRef):
+            raise ContractError("engine_adapter_weights_required")
+        if not isinstance(self.dataset, DatasetRevisionRef):
+            raise ContractError("engine_adapter_dataset_revision_required")
         method = AdapterMethod.parse(self.method, "adapter_method")
         object.__setattr__(self, "method", method)
         _slug(self.format, "adapter_format")
@@ -907,12 +927,13 @@ class ResourceCoordinator(Protocol):
 
 __all__ = [
     "ENGINE_CONTRACT_API", "AdapterManifest", "AdapterMethod", "ArtifactRef", "ArtifactStore",
-    "AssetKind", "CancellationToken", "CompatibilityCheck", "CompatibilityReport",
+    "AssetKind", "CancellationToken", "CanonicalProvenance", "CanonicalSample", "CanonicalSegment",
+    "CompatibilityCheck", "CompatibilityReport", "ContentModality",
     "CompatibilityStatus", "CompositionProvider", "ContractError", "DatasetRevisionRef",
     "DatasetTransformer", "EvaluationDecision", "EvaluationMetric", "EvaluationProvider",
     "EvaluationReport", "ExperimentSpec", "HardwareBudget", "InferenceProvider", "JobHandle",
     "JobSnapshot", "JobState", "ModelIdentity", "ProviderDescriptor", "ProviderJobContext",
     "ProviderKind", "ProviderPreflight", "ProviderReadiness", "ProviderTrust", "ProvenanceEdge",
-    "ResourceCoordinator", "TrainingProvider", "TrainingRecipe", "compare_base_models",
+    "ResourceCoordinator", "TrainingProvider", "TrainingRecipe", "SampleKind", "compare_base_models",
     "validate_job_transition",
 ]
