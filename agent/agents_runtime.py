@@ -6545,10 +6545,49 @@ class _TeamOrchestrator:
                                     })
                                 persist_progress(record_engineer_revision)
                                 if html_artifact_requested and session.get("artifacts"):
-                                    retest_report = run_team_artifact_tests({
-                                        "test_cases": session.get("artifact_runtime_test_cases", []),
-                                    })
-                                    retest_gate = team_artifact_runtime_gate()
+                                    try:
+                                        retest_report = run_team_artifact_tests({
+                                            "test_cases": session.get("artifact_runtime_test_cases", []),
+                                        })
+                                        retest_gate = team_artifact_runtime_gate()
+                                    except Exception as retest_exc:
+                                        if cancel_event.is_set():
+                                            raise
+                                        retest_detail = self._format_exception_diagnostic(retest_exc)
+                                        current_files = [
+                                            {"filename": item.get("filename", ""), "content": item.get("content", "")}
+                                            for item in session_artifact_records({})
+                                        ]
+                                        current_digest = artifact_runtime_verifier._files_digest(current_files)
+                                        retest_report = {
+                                            "status": "failed",
+                                            "required": True,
+                                            "engine": "chromium",
+                                            "checks": {},
+                                            "findings": [{
+                                                "severity": "error",
+                                                "code": "browser_retest_execution_exception",
+                                                "detail": retest_detail[:320],
+                                            }],
+                                            "files_sha256": current_digest,
+                                            "artifact_ids": [
+                                                str(item.get("artifact_id") or "")
+                                                for item in session_artifact_records({})
+                                            ],
+                                            "tested_at": _now(),
+                                            "session_id": session_id,
+                                        }
+                                        session["artifact_runtime_validation"] = retest_report
+                                        for artifact in session_artifact_records({}):
+                                            static_validation = (
+                                                artifact.get("validation")
+                                                if isinstance(artifact.get("validation"), dict) else {}
+                                            )
+                                            artifact["validation"] = artifact_runtime_verifier.merge_runtime_report(
+                                                static_validation, retest_report,
+                                            )
+                                        retest_gate = team_artifact_runtime_gate()
+
                                     runtime_errors = [
                                         item for item in session.get("errors", [])
                                         if isinstance(item, dict)
