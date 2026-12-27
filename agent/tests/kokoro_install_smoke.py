@@ -8,12 +8,15 @@ the voice, and asks the Agent's ctypes runtime wrapper to synthesize pt-BR.
 """
 from __future__ import annotations
 
+import argparse
+import array
 import base64
 import json
 import subprocess
 import sys
 import tempfile
 import time
+import wave
 from pathlib import Path
 
 AGENT_DIR = Path(__file__).resolve().parents[1]
@@ -44,7 +47,52 @@ def _fail(message: str, state: dict | None, state_path: Path | None) -> int:
     return 1
 
 
+def _write_reference_wav(output: Path, events: list[bytes], expected_sample_rate: int = 24000) -> dict:
+    """Write the baseline Kokoro stream as mono PCM16 for a second-model voice-clone test."""
+    output = Path(output)
+    if output.exists() or output.is_symlink():
+        raise ValueError("reference_audio_output_already_exists")
+    if not output.parent.is_dir():
+        raise ValueError("reference_audio_parent_missing")
+
+    samples = array.array("f")
+    sample_rates = set()
+    for event in events:
+        payload = json.loads(event.decode("utf-8"))
+        if payload.get("type") != "audio":
+            raise ValueError("reference_audio_event_invalid")
+        pcm = base64.b64decode(payload.get("samples_f32le") or "", validate=True)
+        if not pcm or len(pcm) % 4:
+            raise ValueError("reference_audio_pcm_invalid")
+        if sys.byteorder != "little":
+            raise ValueError("reference_audio_requires_little_endian_host")
+        samples.frombytes(pcm)
+        sample_rates.add(int(payload.get("sample_rate_hz") or 0))
+    if sample_rates != {expected_sample_rate} or not samples:
+        raise ValueError("reference_audio_sample_rate_invalid")
+
+    pcm16 = array.array("h", (
+        max(-32768, min(32767, round(max(-1.0, min(1.0, value)) * 32767)))
+        for value in samples
+    ))
+    with wave.open(str(output), "wb") as target:
+        target.setnchannels(1)
+        target.setsampwidth(2)
+        target.setframerate(expected_sample_rate)
+        target.writeframes(pcm16.tobytes())
+    return {
+        "path": str(output),
+        "sample_rate_hz": expected_sample_rate,
+        "channels": 1,
+        "samples": len(samples),
+        "seconds": round(len(samples) / expected_sample_rate, 3),
+    }
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Real Kokoro pf_dora install/build/synthesis smoke test.")
+    parser.add_argument("--output-wav", type=Path, help="Optionally export the validated Kokoro output as a PCM16 reference WAV.")
+    args = parser.parse_args()
     sys.path.insert(0, str(AGENT_DIR))
     import media_model_manager
     import voice_install_manager
@@ -140,6 +188,7 @@ def main() -> int:
         if sample_rates != {24000} or total_samples <= 0:
             return _fail("VoiceRuntime audio format validation failed.", state, state_path)
 
+        reference_audio = _write_reference_wav(args.output_wav, events) if args.output_wav else None
         print(json.dumps({
             "status": "passed",
             "model_id": MODEL_ID,
@@ -151,6 +200,7 @@ def main() -> int:
             "audio_seconds": round(total_samples / 24000, 3),
             "integrity": state.get("integrity"),
             "runtime_id": config.get("runtime_id"),
+            "reference_audio": reference_audio,
         }, ensure_ascii=False, indent=2))
         return 0
 
