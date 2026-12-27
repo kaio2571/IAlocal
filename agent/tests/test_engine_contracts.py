@@ -477,6 +477,7 @@ class CoreRecordTests(unittest.TestCase):
         self.assertNotIn("suite_sha256", report_required)
         promote = schema["$defs"]["EvaluationReport"]["allOf"][0]["then"]
         self.assertIn("suite_sha256", promote["required"])
+        self.assertIn("repetitions", promote["required"])
         self.assertIn("run_seeds", promote["required"])
 
     def test_evaluation_confidence_interval_must_enclose_paired_delta(self):
