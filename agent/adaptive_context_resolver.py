@@ -80,11 +80,11 @@ def _project_mention_matches(
             tokens = re.findall(r"[a-z0-9]+", normalized)
             if not tokens or len("".join(tokens)) < 3:
                 continue
-            separators = r"[\\s._-]+"
+            separators = r"[\s._-]+"
             pattern = (
-                r"(?<![\\w@])@"
+                r"(?<![\w@])@"
                 + separators.join(re.escape(token) for token in tokens)
-                + r"(?![\\w-])"
+                + r"(?![\w-])"
             )
             for match in re.finditer(pattern, text):
                 matches.append((match.start(), match.end(), project))
