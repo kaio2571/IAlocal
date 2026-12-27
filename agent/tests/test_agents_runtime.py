@@ -609,7 +609,12 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(all(model == "qwen3.5:9b" for model in selected_models))
             self.assertTrue(all(model == "qwen3.5:9b" for model in selected_models))
             self.assertEqual(len(session["artifacts"]), 1)
-            self.assertIn("addEventListener", session["artifacts"][0]["content"])
+            simple_artifact = session["artifacts"][0]
+            self.assertEqual(
+                session["artifact_runtime_validation"]["artifact_hashes"][simple_artifact["artifact_id"]],
+                simple_artifact["sha256"],
+            )
+            self.assertIn("addEventListener", simple_artifact["content"])
 
     def test_software_plan_repair_adds_engineer_when_coordinator_omits_implementation(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -962,6 +967,10 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(tester_runtime_statuses, ["failed"])
             self.assertEqual(browser_verifier_calls, 2)
             self.assertEqual(session["artifact_runtime_validation"]["status"], "passed")
+            self.assertEqual(
+                session["artifact_runtime_validation"]["artifact_hashes"][artifact["artifact_id"]],
+                artifact["sha256"],
+            )
             self.assertEqual(
                 session["artifact_runtime_validation"]["checks"]["calculator_division_by_zero"],
                 "passed",
