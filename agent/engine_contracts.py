@@ -49,6 +49,13 @@ class AssetKind(_ContractEnum):
     TRAINING_RECIPE = "training_recipe"
     EVALUATION_REPORT = "evaluation_report"
     BENCHMARK = "benchmark"
+    MODEL_WEIGHTS = "model_weights"
+    TRAINING_CHECKPOINT = "training_checkpoint"
+    QUANTIZED_MODEL = "quantized_model"
+    MODEL_BUNDLE = "model_bundle"
+    ARCHITECTURE_DEFINITION = "architecture_definition"
+    EXECUTABLE_COMPONENT = "executable_component"
+    EXECUTABLE_SYSTEM = "executable_system"
 
 
 class SampleKind(_ContractEnum):
@@ -700,6 +707,24 @@ def validate_lifecycle_transition(dimension: str, current: Any, target: Any) -> 
     return current_state, target_state
 
 
+
+_RESERVATION_TRANSITIONS = {
+    ReservationState.HELD: {ReservationState.ACTIVE, ReservationState.RELEASED, ReservationState.EXPIRED, ReservationState.REVOKED},
+    ReservationState.ACTIVE: {ReservationState.RELEASED, ReservationState.EXPIRED, ReservationState.REVOKED},
+    ReservationState.RELEASED: set(),
+    ReservationState.EXPIRED: set(),
+    ReservationState.REVOKED: set(),
+}
+
+
+def validate_reservation_transition(current: ReservationState | str, target: ReservationState | str) -> tuple[ReservationState, ReservationState]:
+    current_state = ReservationState.parse(current, "current_reservation_state")
+    target_state = ReservationState.parse(target, "target_reservation_state")
+    if target_state not in _RESERVATION_TRANSITIONS[current_state]:
+        raise ContractError("engine_invalid_reservation_transition")
+    return current_state, target_state
+
+
 @dataclass(frozen=True)
 class SecurityPolicy:
     """Deny-by-default capabilities and limits; paths are logical scopes, not host paths."""
@@ -1072,6 +1097,7 @@ class ExecutionEnvironmentSnapshot:
     runtime_versions: Mapping[str, str] = field(default_factory=dict)
     driver_versions: Mapping[str, str] = field(default_factory=dict)
     device_fingerprints: tuple[str, ...] = ()
+    deterministic_settings: Mapping[str, bool] = field(default_factory=dict)
     source_commit_sha: str | None = None
     seed: int | None = None
 
@@ -1098,6 +1124,15 @@ class ExecutionEnvironmentSnapshot:
         for digest in devices:
             _sha256(digest, "environment_device_fingerprint")
         object.__setattr__(self, "device_fingerprints", devices)
+        if not isinstance(self.deterministic_settings, Mapping):
+            raise ContractError("engine_environment_deterministic_settings_must_be_object")
+        deterministic: dict[str, bool] = {}
+        for key, value in self.deterministic_settings.items():
+            _slug(key, "environment_deterministic_setting")
+            if not isinstance(value, bool):
+                raise ContractError("engine_environment_deterministic_setting_must_be_boolean")
+            deterministic[key] = value
+        object.__setattr__(self, "deterministic_settings", MappingProxyType(deterministic))
         if self.source_commit_sha is not None and not re.fullmatch(r"[0-9a-f]{40}", self.source_commit_sha):
             raise ContractError("engine_invalid_environment_source_commit")
         _non_negative_integer(self.seed, "environment_seed", optional=True)
@@ -1105,7 +1140,6 @@ class ExecutionEnvironmentSnapshot:
     @property
     def fingerprint_sha256(self) -> str:
         payload = {
-            "snapshot_id": self.snapshot_id,
             "python_version": self.python_version,
             "os_name": self.os_name,
             "os_version": self.os_version,
@@ -1116,6 +1150,7 @@ class ExecutionEnvironmentSnapshot:
             "runtime_versions": _plain_json(self.runtime_versions),
             "driver_versions": _plain_json(self.driver_versions),
             "device_fingerprints": list(self.device_fingerprints),
+            "deterministic_settings": _plain_json(self.deterministic_settings),
             "source_commit_sha": self.source_commit_sha,
             "seed": self.seed,
         }
@@ -1827,12 +1862,12 @@ __all__ = [
     "CompatibilityStatus", "CompositionProvider", "ContractError", "DatasetRevisionRef", "EntityCategory",
     "ExecutionEnvironmentSnapshot", "ExecutionLifecycleState", "ExecutionRequest", "EvaluationDecision",
     "EvaluationMetric", "EvaluationProvider", "EngineEvent", "EvaluationReport", "ExperimentSpec",
-    "HealthState", "HardwareBudget", "HealthState", "InferenceProvider", "InstallationState", "JobHandle",
+    "HealthState", "HardwareBudget", "InferenceProvider", "InstallationState", "JobHandle",
     "JobSnapshot", "JobState", "LifecycleSnapshot", "ModelIdentity", "ModelManifest", "ProviderDescriptor",
     "ProviderJobContext", "ProviderKind", "ProviderPreflight", "ProviderReadiness", "ProviderTrust",
     "ProvenanceEdge", "ReservationState", "ResourceConfidence", "ResourceCoordinator", "ResourceProfile",
     "ResourceReservation", "SampleKind", "SecurityPolicy", "TelemetrySample", "ToolContract",
     "TrainingCheckpointManifest", "TrainingPlan", "TrainingProvider", "TrainingRecipe", "ValidationState",
     "WorkerManifest", "WorkflowManifest", "compare_base_models", "validate_job_transition",
-    "validate_lifecycle_transition",
+    "validate_lifecycle_transition", "validate_reservation_transition",
 ]
