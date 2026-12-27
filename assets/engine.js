@@ -101,7 +101,6 @@
   function modelInventoryRows(model){
     if(!model)return [unavailableProperty("Modelo","O Agent não reportou os metadados deste modelo.")];
     const rows=[
-      {label:"Nome",value:model.name,source:"reported"},
       {label:"Backend",value:model.backend||model.provider,source:model.backend||model.provider?"reported":"unavailable"},
       {label:"Família",value:model.family||model.architecture,source:model.family||model.architecture?"reported":"unavailable"},
       {label:"Disponibilidade",value:model.ready===true?"Disponível no inventário":model.ready===false?"Não pronto":"Indisponível",source:typeof model.ready==="boolean"?"reported":"unavailable",hint:"Disponibilidade não significa que o modelo esteja carregado."},
