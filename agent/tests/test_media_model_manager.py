@@ -187,10 +187,106 @@ class MediaManifestTests(unittest.TestCase):
                     )],
                 )
 
-        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
+        hub = SimpleNamespace(
+            HfApi=Api,
+            hf_hub_url=lambda **kwargs: "https://huggingface.co/org/weights/resolve/revision-weight/weights.safetensors",
+            get_hf_file_metadata=lambda url, token=None: SimpleNamespace(
+                size=128 * 1024 * 1024, etag=None, commit_hash="revision-weight"
+            ),
+        )
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
             result = media._inspect_repo("org/weights", None)
         self.assertFalse(result["ok"])
         self.assertEqual(result["error"], "huggingface_metadata_incomplete")
+
+    def test_xet_backed_gguf_uses_pinned_head_etag_for_sha256_verification(self):
+        revision = "a" * 40
+        digests = {
+            "kokoro-82m-q8_0.gguf": "1" * 64,
+            "voices/kokoro-voice-pm_alex.gguf": "2" * 64,
+        }
+        sizes = {
+            "kokoro-82m-q8_0.gguf": 900 * 1024 * 1024,
+            "voices/kokoro-voice-pm_alex.gguf": 512 * 1024,
+        }
+        urls = []
+
+        class Api:
+            def __init__(self, token=None):
+                pass
+            def model_info(self, repo_id, files_metadata=True):
+                return SimpleNamespace(
+                    sha=revision,
+                    siblings=[
+                        SimpleNamespace(rfilename=name, size=size, blob_id="b" * 40, lfs=None)
+                        for name, size in sizes.items()
+                    ],
+                )
+
+        def hf_hub_url(**kwargs):
+            self.assertEqual(kwargs["revision"], revision)
+            self.assertEqual(kwargs["repo_id"], "simonfxr/kokoro.cpp-GGUF")
+            url = "https://huggingface.co/" + kwargs["repo_id"] + "/resolve/" + kwargs["revision"] + "/" + kwargs["filename"]
+            urls.append(url)
+            return url
+
+        def get_hf_file_metadata(url, token=None):
+            filename = url.rsplit("/", 1)[-1]
+            return SimpleNamespace(
+                size=sizes[filename],
+                etag='"' + digests[filename] + '"',
+                commit_hash=revision,
+            )
+
+        hub = SimpleNamespace(
+            HfApi=Api,
+            hf_hub_url=hf_hub_url,
+            get_hf_file_metadata=get_hf_file_metadata,
+        )
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
+            result = media._inspect_repo(
+                "simonfxr/kokoro.cpp-GGUF", None,
+                ["kokoro-82m-q8_0.gguf", "voices/kokoro-voice-pm_alex.gguf"],
+            )
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["revision"], revision)
+        self.assertEqual(result["total_bytes"], sum(sizes.values()))
+        self.assertEqual(result["file_count"], 2)
+        self.assertEqual(set(urls), {
+            "https://huggingface.co/simonfxr/kokoro.cpp-GGUF/resolve/" + revision + "/kokoro-82m-q8_0.gguf",
+            "https://huggingface.co/simonfxr/kokoro.cpp-GGUF/resolve/" + revision + "/voices/kokoro-voice-pm_alex.gguf",
+        })
+        self.assertEqual(
+            {item["path"]: item["source_sha256"] for item in result["files"]},
+            digests,
+        )
+
+    def test_xet_head_etag_from_a_different_commit_is_rejected(self):
+        class Api:
+            def __init__(self, token=None):
+                pass
+            def model_info(self, repo_id, files_metadata=True):
+                return SimpleNamespace(
+                    sha="pinned-revision",
+                    siblings=[SimpleNamespace(
+                        rfilename="weights.gguf", size=1024 * 1024,
+                        blob_id="b" * 40, lfs=None,
+                    )],
+                )
+
+        hub = SimpleNamespace(
+            HfApi=Api,
+            hf_hub_url=lambda **kwargs: "https://huggingface.co/org/model/resolve/pinned-revision/weights.gguf",
+            get_hf_file_metadata=lambda url, token=None: SimpleNamespace(
+                size=1024 * 1024, etag="1" * 64, commit_hash="different-revision"
+            ),
+        )
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
+            result = media._inspect_repo("org/model", None)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "huggingface_inspection_failed")
+        self.assertIn("huggingface_metadata_revision_mismatch", result["diagnostic"])
 
     def test_artifact_inspection_rejects_unsafe_repository_paths(self):
         class Api:
