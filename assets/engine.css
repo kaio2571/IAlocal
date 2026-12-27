@@ -1036,3 +1036,22 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
  .engine-workspace .engine-graph-zoom-controls button{min-width:32px}
  .engine-workspace .engine-graph-viewport,.engine-workspace #engineGraphSvg{min-height:430px}
 }
+
+.engine-workspace .engine-graph-viewport{min-height:560px}
+.engine-workspace #engineGraphSvg{min-height:560px}
+.engine-workspace .engine-graph-viewport .engine-svg-node-title{font-size:23px}
+.engine-workspace .engine-graph-viewport .engine-svg-node-detail{font-size:18px}
+.engine-workspace .engine-graph-viewport .engine-svg-node-meta{font-size:15px}
+.engine-workspace .engine-svg-cluster-label{font-size:14px}
+.engine-workspace .engine-svg-cluster-detail,.engine-workspace .engine-svg-loop-label{font-size:16px}
+.engine-workspace[data-mode="simple"] .engine-workspace-section-heading .engine-kicker,
+.engine-workspace[data-mode="simple"] .engine-details-model>.engine-kicker,
+.engine-workspace[data-mode="simple"] .engine-inspector-selection>.engine-kicker,
+.engine-workspace[data-mode="simple"] .engine-properties-heading .engine-kicker{display:none}
+@media(max-width:760px){
+ .engine-workspace .engine-graph-viewport{flex:none;min-height:0;height:auto;overflow:visible}
+ .engine-workspace #engineGraphSvg{width:100%;height:auto;min-height:0;aspect-ratio:520 / 1760}
+ .engine-workspace .engine-graph-viewport .engine-svg-node-title{font-size:23px}
+ .engine-workspace .engine-graph-viewport .engine-svg-node-detail{font-size:18px}
+ .engine-workspace .engine-graph-viewport .engine-svg-node-meta{font-size:15px}
+}
