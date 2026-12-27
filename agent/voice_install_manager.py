@@ -133,13 +133,13 @@ def _ensure_kokoro_shared_test_linkage(source: Path) -> None:
         current = cmake_file.read_text(encoding="utf-8")
     except OSError as exc:
         raise VoicePreparationBlocked("kokoro_cmake_patch_read_failed", "Não foi possível ler o CMakeLists.txt fixado do Kokoro.") from exc
-    original = "    target_link_libraries(test-simd-math PRIVATE kokoro)\\n"
+    original = "    target_link_libraries(test-simd-math PRIVATE kokoro)\n"
     patched = (
-        "    # core_simd helpers are intentionally hidden in libkokoro.so.\\n"
-        "    # Compile their implementation into the test executable instead of\\n"
-        "    # linking a test against non-exported shared-library symbols.\\n"
-        "    target_sources(test-simd-math PRIVATE src/core/simd_math.cpp)\\n"
-        "    target_link_libraries(test-simd-math PRIVATE ${_kokoro_highway_target})\\n"
+        "    # core_simd helpers are intentionally hidden in libkokoro.so.\n"
+        "    # Compile their implementation into the test executable instead of\n"
+        "    # linking a test against non-exported shared-library symbols.\n"
+        "    target_sources(test-simd-math PRIVATE src/core/simd_math.cpp)\n"
+        "    target_link_libraries(test-simd-math PRIVATE ${_kokoro_highway_target})\n"
     )
     if patched in current:
         return
