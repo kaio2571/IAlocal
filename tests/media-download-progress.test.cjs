@@ -239,4 +239,13 @@ const downloadActionsStyle=css.match(/\.store-download-actions\s*\{([^}]*)\}/)?.
 assert.match(downloadActionsStyle,/min-width:0/,"download action row must be allowed to shrink with its panel");
 assert.match(downloadActionsStyle,/max-width:100%/,"download action row must stay within the panel width");
 
+assert.match(app,/worker_terminated_by_signal:"O sistema encerrou o processo de download\."/,
+  "signal termination must have a human-readable explanation");
+assert.match(app,/data\.worker_error_message/,
+  "the download dock must display the sanitized worker exception detail");
+assert.match(app,/data\.worker_termination_signal/,
+  "the download dock must display the exact worker termination signal");
+assert.match(app,/data\.preparation_log_tail/,
+  "the TTS preparation failure must expose its bounded log tail");
+
 console.log("Download lifecycle progress UI tests passed.");
