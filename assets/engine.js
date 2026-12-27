@@ -101,7 +101,13 @@
   function modelArchitectureRows(model){
     if(!model)return [{label:"Perfil",value:"Selecione um modelo para consultar o perfil arquitetural.",source:"unavailable"}];
     const profile=model.architecture_profile&&typeof model.architecture_profile==="object"?model.architecture_profile:null;
-    if(!profile)return [unavailableProperty("Perfil arquitetural","O endpoint de inventário não retornou architecture_profile para este modelo.")];
+    if(!profile){
+      const family=model.family||model.architecture;
+      return [
+        {label:"Família arquitetural",value:family||"Não informada",source:family?"reported":"unavailable"},
+        unavailableProperty("Perfil arquitetural","O endpoint de inventário não retornou architecture_profile para este modelo.")
+      ];
+    }
     const rows=[
       {label:"Architecture ID",value:profile.architecture_id,source:"profile"},
       {label:"Família arquitetural",value:profile.architecture_family,source:"profile"},
@@ -242,10 +248,13 @@
         if(matches)groupVisible++;
       });
       const groupMatches=!query||String(group.dataset.propertyGroupSearch||"").includes(query);
-      group.hidden=groupVisible===0&&!groupMatches;
+      if(groupMatches&&query){
+        rows.forEach(row=>{row.hidden=false;});
+        groupVisible=rows.length;
+      }
+      group.hidden=groupVisible===0;
       if(query&&groupVisible>0)group.open=true;
-      if(query&&groupVisible===0&&groupMatches)group.open=true;
-      visible+=groupMatches&&groupVisible===0?rows.length:groupVisible;
+      visible+=groupVisible;
     });
     const advanced=$("enginePropertiesAdvanced");
     if(advanced){
@@ -255,6 +264,7 @@
       if(advancedMatch)advanced.open=true;
     }
     const noResults=$("enginePropertiesNoResults");
+    if(advanced&&query&&!advanced.hidden)visible++;
     if(noResults)noResults.hidden=!query||visible>0;
   }
   function setPropertiesPanelOpen(open){
