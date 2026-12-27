@@ -56,8 +56,8 @@ class AgentWorkspaceTests(unittest.TestCase):
             workspace = agents_runtime.AgentWorkspace(temporary)
             with patch.object(agents_runtime.os, "chmod", side_effect=OSError("chmod unsupported")) as chmod:
                 result = workspace.install_predefined_agents()
-            self.assertEqual(result["installed_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS)
-            self.assertEqual(workspace.list_agents()["count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS)
+            self.assertEqual(result["installed_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
+            self.assertEqual(workspace.list_agents()["count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
             chmod.assert_not_called()
 
     def test_storage_reports_unsupported_permissions_only_when_mode_is_not_private(self):
@@ -89,9 +89,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             agents_runtime.os.chmod(agents_root, 0o755)
             workspace = agents_runtime.AgentWorkspace(temporary)
             result = workspace.install_predefined_agents()
-            self.assertEqual(result["installed_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS)
+            self.assertEqual(result["installed_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
             self.assertEqual(stat.S_IMODE(agents_root.stat().st_mode), 0o700)
-            self.assertEqual(workspace.list_agents()["count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS)
+            self.assertEqual(workspace.list_agents()["count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
 
     def test_systemd_state_directory_is_preferred_for_agent_fallback(self):
         import hashlib
@@ -136,10 +136,10 @@ class AgentWorkspaceTests(unittest.TestCase):
                 with patch.object(workspace, "_ensure_directory", side_effect=read_only_primary):
                     installed = workspace.install_predefined_agents()
 
-                self.assertEqual(installed["installed_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS)
+                self.assertEqual(installed["installed_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
                 self.assertTrue(workspace.storage_status()["fallback_active"])
                 self.assertEqual(workspace.storage_status()["backend"], "local_state_fallback")
-                self.assertEqual(workspace.list_agents()["count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS)
+                self.assertEqual(workspace.list_agents()["count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
                 self.assertFalse((agents_root / "Registry").exists())
                 fallback_root = workspace._fallback_root
                 self.assertTrue((fallback_root / "Agents" / "Registry").is_dir())
@@ -149,7 +149,7 @@ class AgentWorkspaceTests(unittest.TestCase):
 
                 restarted = agents_runtime.AgentWorkspace(primary)
                 self.assertTrue(restarted.storage_status()["fallback_active"])
-                self.assertEqual(restarted.list_agents()["count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS)
+                self.assertEqual(restarted.list_agents()["count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
 
     def test_read_only_fallback_migrates_existing_agents_without_modifying_primary(self):
         import errno
@@ -203,29 +203,29 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(workspace.storage_status()["fallback_active"])
             self.assertEqual(workspace.list_agents()["count"], 1)
 
-    def test_six_predefined_agents_install_idempotently(self):
+    def test_predefined_agents_install_idempotently(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
             first = workspace.install_predefined_agents()
-            self.assertEqual(first["installed_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS)
-            self.assertEqual(first["preset_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS)
+            self.assertEqual(first["installed_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
+            self.assertEqual(first["preset_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
             self.assertEqual(first["missing_count"], 0)
-            self.assertEqual(len(first["agents"]), len(agents_runtime.PREDEFINED_AGENT_PRESETS)
+            self.assertEqual(len(first["agents"]), len(agents_runtime.PREDEFINED_AGENT_PRESETS))
             self.assertEqual(
                 {item["preset_id"] for item in first["agents"]},
                 set(agents_runtime.PREDEFINED_AGENT_PRESET_IDS),
             )
             second = workspace.install_predefined_agents()
             self.assertEqual(second["installed_count"], 0)
-            self.assertEqual(len(second["agents"]), len(agents_runtime.PREDEFINED_AGENT_PRESETS)
-            self.assertEqual(len({item["id"] for item in second["agents"]}), len(agents_runtime.PREDEFINED_AGENT_PRESETS)
+            self.assertEqual(len(second["agents"]), len(agents_runtime.PREDEFINED_AGENT_PRESETS))
+            self.assertEqual(len({item["id"] for item in second["agents"]}), len(agents_runtime.PREDEFINED_AGENT_PRESETS))
 
     def test_preset_install_preserves_custom_agents_and_fills_missing_presets(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
             custom = workspace.create_agent(self._profile("Meu agente"))["agent"]
             first = workspace.install_predefined_agents()
-            self.assertEqual(first["installed_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS)
+            self.assertEqual(first["installed_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
             self.assertEqual(len(first["agents"]), len(agents_runtime.PREDEFINED_AGENT_PRESETS) + 1)
             self.assertTrue(any(item["id"] == custom["id"] for item in first["agents"]))
             preset = next(item for item in first["agents"] if item["preset_id"] == "coordenador")
@@ -292,7 +292,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             first = workspace.migrate_to_team_only()
             self.assertTrue(first["migration_applied"])
             self.assertEqual(first["removed_legacy_count"], 2)
-            self.assertEqual(first["agents_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS)
+            self.assertEqual(first["agents_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
             self.assertFalse(Path(temporary, "Agents", "Registry", legacy["id"] + ".json").exists())
             self.assertFalse(Path(temporary, "Agents", "Instances", legacy["id"]).exists())
             self.assertFalse(Path(temporary, "Agents", "Registry", duplicate["id"] + ".json").exists())
