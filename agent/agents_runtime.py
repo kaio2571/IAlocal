@@ -6161,6 +6161,7 @@ class _TeamOrchestrator:
                     maximum_chars: int = MAX_TEAM_AUDIT_INPUT_CHARS,
                     compact: bool = False,
                 ) -> str:
+                    nonlocal latest_artifact_scan
                     audit_has_artifacts = bool(session.get("artifacts"))
                     maximum_context = audit_context_window
                     audit_output = audit_output_tokens
