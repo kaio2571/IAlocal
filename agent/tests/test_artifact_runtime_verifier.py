@@ -89,6 +89,89 @@ class ArtifactRuntimeVerifierTests(unittest.TestCase):
             {item["code"] for item in merged["findings"]},
         )
 
+    def test_interactive_generic_html_requires_real_action_and_assertion_cases(self):
+        files = [{
+            "filename": "index.html",
+            "content": "<!doctype html><html><body><button id='go'>Run</button></body></html>",
+        }]
+        report = runtime.verify_artifact_bundle(
+            files,
+            messages=[{"role": "user", "content": "Create an interactive HTML tool"}],
+            require_behavioral_tests=True,
+        )
+        self.assertEqual(report["status"], "failed")
+        self.assertIn(
+            "browser_behavioral_tests_missing",
+            {item["code"] for item in report["findings"]},
+        )
+
+    def test_declarative_browser_cases_are_validated_before_launch(self):
+        files = [{
+            "filename": "index.html",
+            "content": "<!doctype html><html><body><button id='go'>Run</button></body></html>",
+        }]
+        cases = [{
+            "name": "button updates result",
+            "steps": [
+                {"action": "click", "selector": "#go"},
+                {"action": "expect_text", "selector": "#result", "expected": "Done"},
+            ],
+        }]
+        with mock.patch.object(runtime, "_candidate_python_paths", return_value=[]):
+            report = runtime.verify_artifact_bundle(
+                files,
+                messages=[{"role": "user", "content": "Create an interactive HTML tool"}],
+                test_cases=cases,
+                require_behavioral_tests=True,
+            )
+        self.assertEqual(report["status"], "unavailable")
+        self.assertEqual(report["test_case_count"], 1)
+        self.assertNotIn(
+            "browser_behavioral_tests_missing",
+            {item["code"] for item in report["findings"]},
+        )
+
+    def test_declarative_browser_tests_reject_arbitrary_code_actions(self):
+        files = [{
+            "filename": "index.html",
+            "content": "<!doctype html><html><body><button id='go'>Run</button></body></html>",
+        }]
+        report = runtime.verify_artifact_bundle(
+            files,
+            test_cases=[{
+                "name": "unsafe script",
+                "steps": [
+                    {"action": "evaluate", "selector": "body", "value": "fetch('https://example.invalid')"},
+                    {"action": "expect_text", "selector": "body", "expected": "Done"},
+                ],
+            }],
+            require_behavioral_tests=True,
+        )
+        self.assertEqual(report["status"], "failed")
+        self.assertIn(
+            "browser_probe_invalid_test_step",
+            {item["code"] for item in report["findings"]},
+        )
+
+    def test_behavioral_test_case_requires_a_real_action_and_assertion(self):
+        files = [{
+            "filename": "index.html",
+            "content": "<!doctype html><html><body><button id='go'>Run</button></body></html>",
+        }]
+        report = runtime.verify_artifact_bundle(
+            files,
+            test_cases=[{
+                "name": "assertion only",
+                "steps": [{"action": "expect_visible", "selector": "#go"}],
+            }],
+            require_behavioral_tests=True,
+        )
+        self.assertEqual(report["status"], "failed")
+        self.assertIn(
+            "browser_probe_test_case_requires_action_and_assertion",
+            {item["code"] for item in report["findings"]},
+        )
+
     def test_probe_rejects_unsafe_filenames(self):
         files = [{
             "filename": "../escape.html",
