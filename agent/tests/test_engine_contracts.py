@@ -367,7 +367,9 @@ class CoreRecordTests(unittest.TestCase):
         first = contracts.EngineEvent(**first_fields, event_sha256=first_hash)
         self.assertEqual(first.event_sha256, first_hash)
         with self.assertRaisesRegex(contracts.ContractError, "event_hash_mismatch"):
-            contracts.EngineEvent(**first_fields, payload={"project_id": "tampered"}, event_sha256=first_hash)
+            tampered_fields = dict(first_fields)
+            tampered_fields["payload"] = {"project_id": "tampered"}
+            contracts.EngineEvent(**tampered_fields, event_sha256=first_hash)
         second_fields = {
             "event_id": "event-002",
             "aggregate_type": "experiment",
