@@ -4584,6 +4584,8 @@ class _TeamOrchestrator:
             "final_output": "",
             "artifacts": [],
             "artifact_workspace": None,
+            "artifact_runtime_validation": None,
+            "artifact_runtime_test_cases": [],
             "errors": [],
             "recovered_errors": [],
         }
@@ -4807,9 +4809,92 @@ class _TeamOrchestrator:
                 "complete": end == len(content),
             }
 
+        def run_team_artifact_tests(arguments: dict[str, Any]) -> dict[str, Any]:
+            if not isinstance(arguments, dict) or set(arguments) - {"test_cases"}:
+                raise AgentWorkspaceError("agent_artifact_runtime_test_arguments_invalid", 400)
+            raw_records = session.get("artifacts") if isinstance(session.get("artifacts"), list) else []
+            records = session_artifact_records({})
+            if not records or len(records) != len(raw_records):
+                raise AgentWorkspaceError("agent_artifact_runtime_test_artifact_invalid", 409)
+
+            files: list[dict[str, str]] = []
+            for item in records:
+                filename = str(item.get("filename") or "")
+                content = item.get("content")
+                expected_hash = str(item.get("sha256") or "")
+                if not filename or not isinstance(content, str):
+                    raise AgentWorkspaceError("agent_artifact_runtime_test_artifact_invalid", 409)
+                digest = hashlib.sha256(content.encode("utf-8", errors="strict")).hexdigest()
+                if not expected_hash or digest != expected_hash:
+                    raise AgentWorkspaceError("agent_artifact_integrity_failed", 409)
+                files.append({"filename": filename, "content": content})
+
+            requested_cases = arguments.get("test_cases", [])
+            normalized_cases, case_error = artifact_runtime_verifier._normalize_runtime_test_cases(
+                requested_cases
+            )
+            if case_error:
+                raise AgentWorkspaceError(
+                    "agent_artifact_runtime_test_cases_invalid", 400,
+                    diagnostics={"reason": case_error},
+                )
+
+            messages = [{"role": "user", "content": original_message}]
+            runtime_report = artifact_runtime_verifier.verify_artifact_bundle(
+                files,
+                messages=messages,
+                timeout_seconds=35,
+                test_cases=normalized_cases,
+                require_behavioral_tests=True,
+            )
+            expected_bundle_hash = artifact_runtime_verifier._files_digest(files)
+            runtime_report = dict(runtime_report)
+            runtime_report["files_sha256"] = expected_bundle_hash
+            runtime_report["artifact_ids"] = [str(item["artifact_id"]) for item in records]
+            runtime_report["tested_at"] = _now()
+            runtime_report["session_id"] = session_id
+            session["artifact_runtime_validation"] = runtime_report
+            session["artifact_runtime_test_cases"] = normalized_cases
+
+            for artifact in records:
+                static_report = (
+                    artifact.get("validation")
+                    if isinstance(artifact.get("validation"), dict) else {}
+                )
+                artifact["validation"] = artifact_runtime_verifier.merge_runtime_report(
+                    static_report, runtime_report,
+                )
+
+            session["messages"].append({
+                "stage": "artifact_runtime_test",
+                "from_agent": "Testador de Software",
+                "content": json.dumps({
+                    "status": runtime_report.get("status"),
+                    "required": runtime_report.get("required"),
+                    "engine": runtime_report.get("engine"),
+                    "checks": runtime_report.get("checks", {}),
+                    "findings": runtime_report.get("findings", []),
+                    "files_sha256": expected_bundle_hash,
+                }, ensure_ascii=False)[:6000],
+                "created_at": runtime_report["tested_at"],
+            })
+            persist_progress()
+            return {
+                "status": runtime_report.get("status"),
+                "required": runtime_report.get("required"),
+                "engine": runtime_report.get("engine"),
+                "checks": runtime_report.get("checks", {}),
+                "findings": runtime_report.get("findings", []),
+                "test_case_count": runtime_report.get("test_case_count", len(normalized_cases)),
+                "files_sha256": expected_bundle_hash,
+                "artifact_ids": runtime_report["artifact_ids"],
+                "duration_ms": runtime_report.get("duration_ms"),
+            }
+
         team_tool_handlers = dict(tool_handlers or {})
         team_tool_handlers["artifact_inspect"] = inspect_team_artifacts
         team_tool_handlers["artifact_read"] = read_team_artifact
+        team_tool_handlers["artifact_runtime_test"] = run_team_artifact_tests
 
 
         def measure_artifact_audit_coverage(
