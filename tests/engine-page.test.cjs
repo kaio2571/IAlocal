@@ -213,7 +213,7 @@ assert.match(page, /id="engineGraphDetailsToggle"/, "Transformer internals need 
 assert.match(page, /id="engineStructureToggle"/, "model structure rail needs a quick collapse control");
 assert.match(page, /id="engineWorkspaceFreshness"/, "workspace exposes last inventory refresh time");
 assert.match(runtime, /graphDetailsExpanded:false/, "internal graph nodes start collapsed");
-assert.match(runtime, /Estrutura de referência · inspeção não altera o runtime/, "graph distinguishes reference structure from live execution");
+assert.match(runtime, /Estrutura de referência · Prefill integrado ao Transformer · não é medição de runtime/, "graph distinguishes reference structure from live execution");
 assert.doesNotMatch(page, /enginePropertiesTitle|engineSelectedNodeDescription/, "inspector must not duplicate the selected node title or description");
 assert.match(page, /engineOpenChat[^>]*href="chat\.html"/, "Chat action stays beside model identity");
 console.log("IA Engine page contracts: PASS");
