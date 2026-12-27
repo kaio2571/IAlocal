@@ -258,7 +258,7 @@ def _plain_json(value: Any) -> Any:
     return value
 
 
-def _freeze_json(value: Any, *, depth: int = 0, counter: list[int] | None = None) Any:
+def _freeze_json(value: Any, *, depth: int = 0, counter: list[int] | None = None) -> Any:
     """Defensively freeze bounded JSON metadata; never retain caller-owned containers."""
     if counter is None:
         counter = [0]
