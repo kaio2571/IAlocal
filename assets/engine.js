@@ -354,12 +354,17 @@
     return String(gpu.name||gpu.product_name||gpu.device||gpu.vendor||"GPU detectada");
   }
   function getGpuMemory(gpu) {
-    const total=Number(gpu.vram_total_bytes??gpu.vram_bytes??gpu.memory_total_bytes??gpu.memory_total??0);
-    const used=Number(gpu.vram_used_bytes??gpu.memory_used_bytes??gpu.memory_used??0);
+    const totalValue=Number(gpu.vram_total_bytes??gpu.vram_bytes??gpu.memory_total_bytes??gpu.memory_total??0);
+    const total=Number.isFinite(totalValue)&&totalValue>0?totalValue:0;
+    const usedRaw=gpu.vram_used_bytes??gpu.memory_used_bytes??gpu.memory_used;
+    const usedValue=usedRaw===undefined||usedRaw===null?null:Number(usedRaw);
+    const usedKnown=usedValue!==null&&Number.isFinite(usedValue)&&usedValue>=0;
+    const used=usedKnown?usedValue:0;
     const reportedFree=gpu.vram_free_bytes??gpu.memory_free_bytes;
-    const free=reportedFree!==undefined&&reportedFree!==null&&Number.isFinite(Number(reportedFree))
-      ?Math.max(0,Number(reportedFree)):Math.max(0,total-used);
-    return {total,used,free};
+    const reportedFreeValue=reportedFree===undefined||reportedFree===null?null:Number(reportedFree);
+    const free=reportedFreeValue!==null&&Number.isFinite(reportedFreeValue)&&reportedFreeValue>=0
+      ?reportedFreeValue:(total>0&&usedKnown?Math.max(0,total-used):null);
+    return {total,used,usedKnown,free};
   }
   function getEngineCapacitySnapshot() {
     const resources=state.resources||{},memory=resources.memory||{};
@@ -368,7 +373,7 @@
     const devices=hardwareGpus.length?hardwareGpus.map((gpu,index)=>({...gpu,...(telemetryGpus[index]||{})})):telemetryGpus;
     const candidates=devices.map(device=>({device,memory:getGpuMemory(device)}))
       .filter(item=>item.memory.total>0)
-      .sort((a,b)=>b.memory.free-a.memory.free);
+      .sort((a,b)=>(b.memory.free??-1)-(a.memory.free??-1));
     const rawRam=memory.available_bytes;
     const ramAvailable=rawRam!==undefined&&rawRam!==null&&Number.isFinite(Number(rawRam))?Math.max(0,Number(rawRam)):null;
     const rawRamTotal=memory.total_bytes;
@@ -380,22 +385,25 @@
     const snapshot=getEngineCapacitySnapshot();
     if(!Number.isFinite(bytes)||bytes<=0)return {label:"Estimativa indisponível",tone:"unknown",detail:"O inventário não informou o tamanho do artefato (size_bytes)."};
     const gpu=snapshot.gpu,ram=snapshot.ramAvailable;
-    if(gpu&&bytes<=gpu.memory.free){
+    const vramFree=gpu?gpu.memory.free:null;
+    if(gpu&&vramFree!==null&&bytes<=vramFree){
       return {label:"Cabe na VRAM · pesos",tone:"fits",detail:"O arquivo é menor que a VRAM livre reportada em "+getGpuLabel(gpu.device)+". KV cache, contexto, buffers e overhead não estão incluídos."};
     }
-    if(gpu&&ram!==null&&bytes<=gpu.memory.free+ram){
+    if(gpu&&vramFree!==null&&ram!==null&&bytes<=vramFree+ram){
       if(bytes<=ram)return {label:"RAM suficiente · VRAM limitada",tone:"partial",detail:"O arquivo cabe na RAM disponível, mas excede a VRAM livre. Uso de GPU ou offload depende do backend."};
       return {label:"RAM + GPU · offload possível",tone:"partial",detail:"O arquivo só cabe na soma de RAM e VRAM livres observadas. A execução depende de suporte real a offload no backend."};
     }
     if(ram!==null&&bytes<=ram){
       return {label:"Cabe na RAM · pesos",tone:"fits",detail:"O arquivo cabe na RAM disponível observada. A execução em CPU, ou qualquer offload para GPU, depende do backend."};
     }
-    if(gpu||ram!==null){
-      const ramLabel=ram===null?"RAM não reportada":formatBytes(ram)+" de RAM livre";
-      const vramLabel=gpu?formatBytes(gpu.memory.free)+" de VRAM livre":"VRAM não reportada";
-      return {label:"Excede memória livre",tone:"blocked",detail:"O artefato supera a capacidade disponível observada ("+ramLabel+"; "+vramLabel+"). Reduzir carga ou liberar memória pode alterar esta estimativa."};
+    if(gpu&&vramFree===null){
+      const ramDetail=ram===null?"A RAM disponível também não foi reportada.":"O artefato é maior que a RAM livre reportada ("+formatBytes(ram)+").";
+      return {label:"VRAM livre não reportada",tone:"unknown",detail:"A GPU foi detectada, mas o Agent não informou VRAM livre nem uso de memória para calcular a disponibilidade. "+ramDetail};
     }
-    return {label:"Memória não reportada",tone:"unknown",detail:"O Agent ainda não forneceu RAM disponível nem VRAM total/livre para estimar a capacidade."};
+    if(ram!==null){
+      return {label:"Excede RAM livre · GPU não confirmada",tone:"blocked",detail:"O artefato supera a RAM disponível reportada ("+formatBytes(ram)+"). Nenhuma VRAM livre foi reportada nesta consulta; isto não comprova incompatibilidade com outros backends."};
+    }
+    return {label:"Memória não reportada",tone:"unknown",detail:"O Agent ainda não forneceu RAM disponível nem VRAM livre verificável para estimar a capacidade."};
   }
   function modelAvailabilityDetail(model) {
     const supplied=[model&&model.availability_detail,model&&model.detail,model&&model.reason,model&&model.status_detail]
@@ -413,7 +421,7 @@
     const snapshot=getEngineCapacitySnapshot();
     const ready=Array.isArray(models)?models.filter(model=>model&&model.ready===true).length:0;
     const total=Array.isArray(models)?models.length:0;
-    const vram=snapshot.gpu?formatBytes(snapshot.gpu.memory.free)+" livres":"Não reportada";
+    const vram=snapshot.gpu?(snapshot.gpu.memory.free===null?"Livre não reportada":formatBytes(snapshot.gpu.memory.free)+" livres"):"Não reportada";
     const vramDetail=snapshot.gpu?getGpuLabel(snapshot.gpu.device)+" · "+formatBytes(snapshot.gpu.memory.total)+" totais":"Nenhuma GPU com telemetria de VRAM";
     const ram=snapshot.ramAvailable!==null?formatBytes(snapshot.ramAvailable):"Não reportada";
     const ramDetail=snapshot.ramTotal!==null?"Disponível de "+formatBytes(snapshot.ramTotal):"Telemetria do Agent";
@@ -799,13 +807,13 @@
           const size=Number(model.size_bytes)>0?formatBytes(model.size_bytes):"Tamanho não informado";
           const estimate=estimateModelCapacity(model);
           const reason=ready?"":modelAvailabilityDetail(model);
-          return '<button type="button" class="engine-start-model" data-engine-start-model="'+escapeHtml(name)+'" aria-label="Inspecionar arquitetura de '+escapeHtml(name)+'">'+
+          return '<a href="#engineWorkspaceContent" role="button" class="engine-start-model" data-engine-start-model="'+escapeHtml(name)+'" aria-label="Inspecionar arquitetura de '+escapeHtml(name)+'">'+
             '<div class="engine-start-model-main"><strong>'+escapeHtml(name)+'</strong><span class="engine-start-model-main-right"><span class="engine-start-model-status '+(ready?"is-ready":"is-pending")+'">'+(ready?"Disponível":"Não pronto")+'</span><span class="engine-start-model-arrow" aria-hidden="true">↗</span></span></div>'+
-            '<p>'+escapeHtml(family)+' · '+escapeHtml(backend)+'</p>'+
+            '<span class="engine-start-model-family">'+escapeHtml(family)+' · '+escapeHtml(backend)+'</span>'+
             '<div class="engine-start-model-meta"><span>'+escapeHtml(size)+'</span><span class="engine-start-model-capacity '+escapeHtml(estimate.tone)+'">'+escapeHtml(estimate.label)+'</span></div>'+
             (ready?"":'<small class="engine-start-model-reason">'+escapeHtml(reason)+'</small>')+
             '<small class="engine-start-model-estimate">'+escapeHtml(estimate.detail)+'</small>'+
-            '</button>';
+            '</a>';
         }).join("");
         const importCard=models.length%2===1
           ?'<a class="engine-start-import-card" href="store.html"><span class="engine-start-import-icon" aria-hidden="true">＋</span><span><strong>Procurar ou importar modelos</strong><small>Abrir a Loja de modelos do IAlocal.</small></span><span class="engine-start-model-arrow" aria-hidden="true">↗</span></a>'
@@ -1043,6 +1051,7 @@
   if(startModels)startModels.addEventListener("click",event=>{
     const button=event.target.closest("[data-engine-start-model]");
     if(!button)return;
+    event.preventDefault();
     const name=button.dataset.engineStartModel;
     const models=Array.isArray(state.models&&state.models.models)?state.models.models:[];
     const model=models.find(item=>item&&item.name===name);
