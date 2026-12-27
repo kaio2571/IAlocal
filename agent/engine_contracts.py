@@ -348,10 +348,10 @@ class CanonicalSample:
         indexes = [item.sequence_index for item in segments]
         if sorted(indexes) != list(range(len(segments))):
             raise ContractError("engine_canonical_sample_sequence_must_be_contiguous")
-        if kind == SampleKind.CONVERSATION and not any(
-            item.speaker in {"user", "assistant"} for item in segments
-        ):
-            raise ContractError("engine_conversation_requires_user_or_assistant")
+        if kind == SampleKind.CONVERSATION:
+            speakers = {item.speaker for item in segments}
+            if not {"user", "assistant"}.issubset(speakers):
+                raise ContractError("engine_conversation_requires_user_and_assistant")
         if kind == SampleKind.PREFERENCE_PAIR:
             labels = {item.label for item in segments}
             if not {"chosen", "rejected"}.issubset(labels):
@@ -615,8 +615,10 @@ class CompatibilityReport:
         _identifier(self.report_id, "compatibility_report_id")
         status = CompatibilityStatus.parse(self.status, "compatibility_status")
         object.__setattr__(self, "status", status)
-        if status == CompatibilityStatus.COMPATIBLE and any(item.passed is not True for item in self.checks):
-            raise ContractError("engine_compatible_report_has_unpassed_checks")
+        if status == CompatibilityStatus.COMPATIBLE and (
+            not self.checks or any(item.passed is not True for item in self.checks)
+        ):
+            raise ContractError("engine_compatible_report_requires_passed_checks")
         if status == CompatibilityStatus.INCOMPATIBLE and not self.blockers:
             raise ContractError("engine_incompatible_report_requires_blocker")
         for name in ("checks", "blockers", "warnings", "conversions"):
