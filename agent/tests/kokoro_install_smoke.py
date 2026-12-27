@@ -21,7 +21,8 @@ from pathlib import Path
 
 AGENT_DIR = Path(__file__).resolve().parents[1]
 MODEL_ID = "kokoro-82m"
-TEXT = "Olá. Esta é uma validação ponta a ponta da voz brasileira Dora."
+TEXT = "Agora vamos comparar a qualidade da fala, a pronúncia do português brasileiro, as pausas naturais e a expressividade desta nova voz."
+REFERENCE_TEXT = "Olá. Esta é uma validação ponta a ponta da voz brasileira Dora."
 
 
 def _tail(path: Path, limit: int = 6000) -> str:
@@ -91,7 +92,8 @@ def _write_reference_wav(output: Path, events: list[bytes], expected_sample_rate
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Real Kokoro pf_dora install/build/synthesis smoke test.")
-    parser.add_argument("--output-wav", type=Path, help="Optionally export the validated Kokoro output as a PCM16 reference WAV.")
+    parser.add_argument("--output-wav", type=Path, help="Export the Kokoro comparison sentence as PCM16 WAV.")
+    parser.add_argument("--reference-wav", type=Path, help="Export a separate Portuguese reference utterance for voice cloning.")
     args = parser.parse_args()
     sys.path.insert(0, str(AGENT_DIR))
     import media_model_manager
@@ -188,7 +190,11 @@ def main() -> int:
         if sample_rates != {24000} or total_samples <= 0:
             return _fail("VoiceRuntime audio format validation failed.", state, state_path)
 
-        reference_audio = _write_reference_wav(args.output_wav, events) if args.output_wav else None
+        baseline_audio = _write_reference_wav(args.output_wav, events) if args.output_wav else None
+        reference_audio = None
+        if args.reference_wav:
+            reference_events = list(runtime.events(REFERENCE_TEXT))
+            reference_audio = _write_reference_wav(args.reference_wav, reference_events)
         print(json.dumps({
             "status": "passed",
             "model_id": MODEL_ID,
@@ -200,6 +206,7 @@ def main() -> int:
             "audio_seconds": round(total_samples / 24000, 3),
             "integrity": state.get("integrity"),
             "runtime_id": config.get("runtime_id"),
+            "baseline_audio": baseline_audio,
             "reference_audio": reference_audio,
         }, ensure_ascii=False, indent=2))
         return 0
