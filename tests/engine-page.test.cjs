@@ -72,4 +72,22 @@ assert.match(styles, /@media\(max-width:760px\)\{\.engine-content\{width:calc\(1
 assert.match(styles, /@media\(max-width:460px\)\{\.engine-content\{width:calc\(100% - 24px\)\}\}/, "narrow mobile width must keep safe gutters");
 
 
+
+assert.match(page, /id="enginePropertiesSearch"/, "Node Properties must provide contextual property search");
+assert.match(page, /id="enginePropertiesModelSelect"/, "Node Properties must allow inspection of a model from the local inventory");
+assert.match(page, /id="enginePropertiesGroups"/, "Node Properties must render categorized property groups");
+assert.match(page, /Detalhes da Engine/, "advanced engine details must remain available without dominating the default view");
+assert.doesNotMatch(page, /engineNodeSchemaForm|Validar payload|ComponentManifest · schema 1\.2/, "internal contract manifests must not be exposed as the default node editor");
+assert.match(runtime, /const graphNodeProfiles=/, "graph stages must have contextual roles instead of generic schema mappings");
+assert.match(runtime, /function modelArchitectureRows/, "the inspector must use the model's reported architecture profile");
+assert.match(runtime, /architecture_profile/, "architecture values must come from the connected model inventory");
+assert.match(runtime, /function applyNodePropertySearch/, "property search must filter the categorized inspector");
+assert.match(runtime, /No registered ComponentManifest is attached to this graph node/, "the inspector must not imply a component manifest is bound to a structural node");
+assert.doesNotMatch(runtime, /graphContracts|engineNodeSchemaForm|loadEngineSchema|validateJsonSchema/, "the generic schema form must be removed from the node inspector");
+assert.match(runtime, /No architecture mutation or operation-config endpoint is connected/, "read-only state must be explicit while architecture editing has no backing API");
+assert.match(styles, /\.engine-property-group/);
+assert.match(styles, /\.engine-properties-search/);
+assert.match(styles, /\.engine-properties-model-context/);
+assert.match(styles, /\.engine-properties-edit-note/);
+
 console.log("IA Engine page contracts: PASS");

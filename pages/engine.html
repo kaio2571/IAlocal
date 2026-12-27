@@ -7,7 +7,7 @@
 <meta name="description" content="Painel central do IAlocal Engine: modelos, runtimes, recursos e orquestração local.">
 <title>IAlocal — IA Engine</title>
 <link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0&engine=0.1.0">
-<link rel="stylesheet" href="../assets/engine.css?v=0.4.0">
+<link rel="stylesheet" href="../assets/engine.css?v=0.5.0">
 </head>
 <body data-page="engine">
 <div class="app-shell">
@@ -129,17 +129,36 @@
       </aside>
       <aside id="enginePropertiesPanel" class="engine-properties-panel" aria-label="Propriedades do nó" aria-hidden="true" hidden inert>
         <div class="engine-properties-heading">
-          <div><span class="engine-kicker">NODE PROPERTIES</span><h3 id="enginePropertiesTitle">Propriedades</h3></div>
+          <div class="engine-properties-title-wrap">
+            <span class="engine-kicker">PROPERTIES</span>
+            <h3 id="enginePropertiesTitle">Properties</h3>
+            <span id="enginePropertiesKind" class="engine-properties-kind">Selecione um elemento</span>
+          </div>
           <button id="enginePropertiesClose" class="engine-properties-close" type="button" aria-label="Fechar propriedades">×</button>
         </div>
-        <p id="enginePropertiesDescription" class="engine-properties-description">Selecione um nó do Execution Graph.</p>
-        <div id="enginePropertiesContract" class="engine-properties-contract">Contrato: não selecionado</div>
-        <p class="engine-properties-note">O schema abaixo é o contrato relacionado mais próximo da revisão 1.2. Ele não define um tipo formal de nó do grafo. Os valores são um rascunho local: não são persistidos, enviados ao Agent nem executados. A validação no navegador aplica os constraints presentes nos contratos mapeados; a validação autoritativa do Agent continua no backend.</p>
-        <form id="engineNodeSchemaForm" class="engine-schema-form" novalidate>
-          <div id="engineNodeSchemaFields"><div class="engine-empty">Carregando contrato…</div></div>
-          <div id="engineNodeSchemaErrors" class="engine-schema-errors" role="status" aria-live="polite"></div>
-          <div class="engine-schema-actions"><button type="submit" class="engine-schema-validate">Validar payload</button><button id="engineSchemaReset" type="button" class="engine-schema-reset">Limpar campos</button></div>
-        </form>
+        <p id="enginePropertiesDescription" class="engine-properties-description">Selecione um elemento do Execution Graph para inspecionar sua função e os dados disponíveis.</p>
+        <label class="engine-properties-search" for="enginePropertiesSearch">
+          <span aria-hidden="true">⌕</span>
+          <input id="enginePropertiesSearch" type="search" placeholder="Pesquisar propriedades..." autocomplete="off">
+        </label>
+        <div class="engine-properties-model-context">
+          <label for="enginePropertiesModelSelect">Modelo para inspeção</label>
+          <select id="enginePropertiesModelSelect" disabled>
+            <option value="">Inventário ainda não consultado</option>
+          </select>
+          <small id="enginePropertiesModelHint">Consultar um modelo não o carrega nem altera o runtime ativo.</small>
+        </div>
+        <div id="enginePropertiesGroups" class="engine-properties-groups">
+          <div class="engine-empty">Selecione um elemento do grafo.</div>
+        </div>
+        <p id="enginePropertiesNoResults" class="engine-properties-no-results" hidden>Nenhuma propriedade corresponde à pesquisa.</p>
+        <details class="engine-properties-advanced">
+          <summary>Detalhes da Engine</summary>
+          <div id="enginePropertiesAdvancedContent" class="engine-properties-advanced-content"></div>
+        </details>
+        <div id="enginePropertiesEditNote" class="engine-properties-edit-note" role="note">
+          Este grafo representa etapas estruturais de inferência. A edição de arquitetura será habilitada quando houver definições de operação e persistência de configuração conectadas. Nenhuma alteração é aplicada por este painel.
+        </div>
       </aside>
     </div>
 
