@@ -154,6 +154,14 @@ class DatasetNormalizationTests(unittest.TestCase):
         })
         with self.assertRaisesRegex(model_studio.ModelStudioError, "sharegpt_message_fields_unsupported"):
             model_studio.normalize_jsonl(sharegpt_with_weight)
+        ambiguous_sharegpt = jsonl({
+            "conversations": [
+                {"from": "human", "role": "user", "value": "question"},
+                {"from": "gpt", "value": "answer"},
+            ]
+        })
+        with self.assertRaisesRegex(model_studio.ModelStudioError, "sharegpt_message_fields_ambiguous"):
+            model_studio.normalize_jsonl(ambiguous_sharegpt)
 
     def test_rejects_unpaired_unicode_surrogates(self):
         malformed_unicode = jsonl({
