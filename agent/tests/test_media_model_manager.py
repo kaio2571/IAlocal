@@ -342,7 +342,7 @@ class MediaManifestTests(unittest.TestCase):
             agent_dir = Path(__file__).resolve().parents[1]
             python = root / "Environments" / "MediaDownloader" / "bin" / "python"
             python.parent.mkdir(parents=True)
-            python.write_text("#!/bin/sh\\n", encoding="utf-8")
+            python.write_text("#!/bin/sh\n", encoding="utf-8")
             python.chmod(0o700)
             manager = media.MediaDownloadManager(root, agent_dir)
             payload = {
@@ -351,7 +351,7 @@ class MediaManifestTests(unittest.TestCase):
                 "diagnostic": "source integrity metadata incomplete: 1 selected file lacks a supported size/digest",
             }
             with mock.patch.object(media.subprocess, "run", return_value=SimpleNamespace(
-                stdout=json.dumps(payload) + "\\n", returncode=1,
+                stdout=json.dumps(payload) + "\n", returncode=1,
             )):
                 with self.assertRaisesRegex(
                     RuntimeError,
