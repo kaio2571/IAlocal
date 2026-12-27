@@ -82,7 +82,7 @@ const NAV_ICONS = {
   chat: "message-circle",
   setup: "settings",
   agents: "users",
-  codehub: "file-code",
+  codehub: "workflow",
   engine: "cpu"
 };
 function renderNavigationIcons() {

@@ -63,6 +63,13 @@ assert.match(app, /agents:\s*"users"/, "Agents should use the Lucide users icon"
 assert.match(app, /users:\s*'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"\/>/, "Lucide users path must be bundled locally");
 assert.match(app, /function setupAgentsPage\(\)/, "Agents page must have explicit initialization");
 assert.match(app, /if\(page==="agents"\)\{setupAgentsPage\(\);return;\}/, "Agents page must bypass unrelated inventory fallback states");
+
+assert.ok(app.includes('codehub: "workflow"'), "CodeHub should use the balanced workflow glyph in the shared sidebar");
+assert.ok(app.includes('workflow: \'<rect x="3"'), "the CodeHub workflow glyph must be bundled locally");
+const codehubPage = fs.readFileSync(path.join(root, "pages", "codehub.html"), "utf8");
+assert.match(codehubPage, /data-page-link="codehub"[^>]*title="Codehub"/, "the CodeHub page must expose its own navigation item");
+assert.ok(codehubPage.includes("../assets/app.js?v=codehub-foundation-0.1.1&engineNav=0.1.0"), "the CodeHub page must bust the shared script cache after an icon change");
+
 let sharedAppVersion = null;
 for (const file of pages) {
   const html = fs.readFileSync(path.join(root, file), "utf8");
