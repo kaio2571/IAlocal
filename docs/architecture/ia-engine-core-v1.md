@@ -858,9 +858,13 @@ A API de projeto pode manter a mesma forma, mas semântica operacional expõe pl
 
 ### 18.8 Avaliação estatística e evolução sem falso ganho
 
-A comparação baseline/candidate controla mesmos prompts, templates, tokenizer, geração, ordem/counterbalancing e versão do evaluator; holdout congelado e separado de treino, geração sintética e seleção de hiperparâmetros; seeds/repetições quando aplicável; sample count, strata, intervalos de confiança, tamanho de efeito e variância; regressões por capacidade e guardrails não compensáveis; revisão humana cega para casos ambíguos; leakage/duplicatas entre splits.
+A comparação baseline/candidate controla mesmos prompts, templates, tokenizer, parâmetros de geração, ordem/counterbalancing e versão do evaluator; holdout congelado e separado de treino, geração sintética e seleção de hiperparâmetros; seeds/repetições; sample count e strata; intervalos de confiança, tamanho de efeito e variância; regressões por capacidade e guardrails não compensáveis; revisão humana cega para casos ambíguos; leakage/duplicatas entre splits.
 
-Promoção não é decidida apenas por média agregada, loss, uma única seed ou LLM judge. Se a variância atravessa o limite de decisão, resultado é inconclusive/human_review. Quando muitas variantes/testes são avaliados, seleção controla múltiplas comparações e evita escolher máximo de ruído. Fronteira de Pareto é útil para qualidade/custo/latência/VRAM, mas guardrails de capacidades críticas prevalecem.
+O contrato EvaluationReport registra hashes da suite, holdout, prompt template, geração e environment, versão do evaluator, número de repetições e seeds. Cada EvaluationMetric registra o valor do candidato, baseline, delta pareado, intervalo de confiança, nível de confiança, erro padrão, quantidade de réplicas e papel da métrica: objective, guardrail ou informational.
+
+Promoção exige ao menos uma métrica objective cujo intervalo de confiança do delta indique melhoria na direção correta; guardrails precisam passar uma margem explícita de não inferioridade; todas as métricas possuem evidência hashada e o relatório não apresenta regressões bloqueantes. Um intervalo que cruza zero não demonstra melhoria: o resultado fica inconclusive ou vai para human_review. Campos estatísticos adicionais são opcionais na leitura de registros históricos não promovidos, mas uma nova decisão PROMOTE sob a revisão 1.1 exige o conjunto completo de evidências. LLM judge pode ajudar a rotular, mas não é autoridade única.
+
+Quando muitas variantes/testes são avaliados, a seleção controla múltiplas comparações e evita escolher o máximo do ruído. Fronteira de Pareto é útil para qualidade/custo/latência/VRAM, mas guardrails de capacidades críticas prevalecem.
 
 ### 18.9 Reprodutibilidade: registrar ambiente sem prometer determinismo impossível
 
