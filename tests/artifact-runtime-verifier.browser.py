@@ -292,13 +292,22 @@ def main() -> int:
         "role": "user",
         "content": "Crie um contador interativo em HTML.",
     }]
-    generic_cases = [{
-        "name": "increment counter",
-        "steps": [
-            {"action": "click", "selector": "#increment"},
-            {"action": "expect_text", "selector": "#count", "expected": "1"},
-        ],
-    }]
+    generic_cases = [
+        {
+            "name": "increment counter",
+            "steps": [
+                {"action": "click", "selector": "#increment"},
+                {"action": "expect_text", "selector": "#count", "expected": "1"},
+            ],
+        },
+        {
+            "name": "second increment",
+            "steps": [
+                {"action": "click", "selector": "#increment"},
+                {"action": "expect_text", "selector": "#count", "expected": "2"},
+            ],
+        },
+    ]
     generic_valid = artifact_runtime_verifier.verify_artifact_bundle(
         [{"filename": "index.html", "content": CLICK_COUNTER_HTML}],
         messages=generic_messages,
