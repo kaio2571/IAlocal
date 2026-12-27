@@ -249,7 +249,7 @@ assert.match(app,/data\.preparation_log_tail/,
   "the TTS preparation failure must expose its bounded log tail");
 
 const terminationHelpersStart=app.indexOf("function terminalStatus(status){");
-const terminationHelpersEnd=app.indexOf("\\nfunction createJobView(",terminationHelpersStart);
+const terminationHelpersEnd=app.indexOf("\nfunction createJobView(",terminationHelpersStart);
 assert.ok(terminationHelpersStart>=0&&terminationHelpersEnd>terminationHelpersStart,
   "worker exit diagnostic retry policy must be independently testable");
 const terminationHelpers=new Function(app.slice(terminationHelpersStart,terminationHelpersEnd)+
