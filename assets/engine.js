@@ -126,13 +126,14 @@
   }
   function modelInventoryRows(model){
     if(!model)return [unavailableProperty("Modelo","O Agent não reportou os metadados deste modelo.")];
+    const inventorySource=state.health?"verified":"disconnected";
     const candidates=[
-      {label:"Backend",value:model.backend||model.provider,source:"verified"},
-      {label:"Família",value:model.family||model.architecture,source:"verified"},
-      {label:"Disponibilidade",value:model.ready===true?"Disponível no inventário":model.ready===false?"Não pronto":null,source:"verified",hint:"Disponibilidade não significa que o modelo esteja carregado."},
-      {label:"Tamanho em disco",value:Number(model.size_bytes)>0?formatBytes(model.size_bytes):null,source:"verified"},
-      {label:"Tamanho de parâmetros",value:model.parameter_size||null,source:"verified"},
-      {label:"Quantização",value:model.quantization||null,source:"verified"}
+      {label:"Backend",value:model.backend||model.provider,source:inventorySource},
+      {label:"Família",value:model.family||model.architecture,source:inventorySource},
+      {label:"Disponibilidade",value:model.ready===true?"Disponível no inventário":model.ready===false?"Não pronto":null,source:inventorySource,hint:"Disponibilidade não significa que o modelo esteja carregado."},
+      {label:"Tamanho em disco",value:Number(model.size_bytes)>0?formatBytes(model.size_bytes):null,source:inventorySource},
+      {label:"Tamanho de parâmetros",value:model.parameter_size||null,source:inventorySource},
+      {label:"Quantização",value:model.quantization||null,source:inventorySource}
     ];
     const rows=candidates.filter(row=>row.value!==null&&row.value!==undefined&&row.value!=="");
     return rows;
@@ -143,7 +144,7 @@
     if(!profile){
       const family=model.family||model.architecture;
       return [
-        {label:"Família arquitetural",value:family||"Indisponível",source:family?"verified":"unavailable"},
+        {label:"Família arquitetural",value:family||"Indisponível",source:family?(state.health?"verified":"disconnected"):"unavailable"},
         unavailableProperty("Perfil arquitetural","O endpoint de inventário não retornou architecture_profile para este modelo.")
       ];
     }
@@ -220,9 +221,10 @@
   }
   function executionRows(model){
     if(!model)return [unavailableProperty("Execução","Selecione um modelo para consultar o backend reportado.")];
+    const runtimeSource=state.health?"verified":"disconnected";
     return [
-      {label:"Backend declarado",value:model.backend||model.provider,source:model.backend||model.provider?"verified":"unavailable"},
-      {label:"Disponibilidade",value:model.ready===true?"Disponível":model.ready===false?"Indisponível":"Não informada",source:typeof model.ready==="boolean"?"verified":"unavailable",hint:"Não indica que exista uma sessão ou inferência ativa."},
+      {label:"Backend declarado",value:model.backend||model.provider,source:model.backend||model.provider?runtimeSource:"unavailable"},
+      {label:"Disponibilidade",value:model.ready===true?"Disponível":model.ready===false?"Indisponível":"Não informada",source:typeof model.ready==="boolean"?runtimeSource:"unavailable",hint:"Não indica que exista uma sessão ou inferência ativa."},
       unavailableProperty("Estado deste nó","O Workbench não recebe estado de execução por nó ou por camada.")
     ];
   }
@@ -856,9 +858,15 @@
   function applyArchitectureInspection(name,payload,at){
     const models=Array.isArray(state.models&&state.models.models)?state.models.models:[];
     const model=models.find(item=>item&&item.name===name&&String(item.backend||item.provider||"").toLowerCase()==="ollama");
-    if(model&&payload&&modelArchitectureProfile({architecture_profile:payload.architecture_profile})){
-      model.architecture_profile=payload.architecture_profile;
-      if(payload.execution_path)model.execution_path=payload.execution_path;
+    if(model&&payload){
+      const profile=modelArchitectureProfile({architecture_profile:payload.architecture_profile});
+      if(profile){
+        model.architecture_profile=profile;
+        if(payload.execution_path)model.execution_path=payload.execution_path;
+      }else{
+        delete model.architecture_profile;
+        delete model.execution_path;
+      }
     }
     state.architectureInspection={model:name,source:payload&&payload.source||"ollama_api_show",status:payload&&payload.status||"unavailable",measured:false};
     state.architectureInspectionAt=at||Date.now();
