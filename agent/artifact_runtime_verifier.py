@@ -405,11 +405,15 @@ def verify_artifact_bundle(
         )
         or tic_tac_toe_requested(messages)
     )
-    if required and require_behavioral_tests and not known_domain_probe and not normalized_cases:
+    if required and require_behavioral_tests and not known_domain_probe and not 2 <= len(normalized_cases) <= 5:
         report.update(status="failed", findings=[{
             "severity": "error",
-            "code": "browser_behavioral_tests_missing",
-            "detail": "Interactive HTML requires at least one declarative action-and-assertion test case.",
+            "code": (
+                "browser_behavioral_tests_missing"
+                if not normalized_cases else
+                "browser_behavioral_test_case_count_invalid"
+            ),
+            "detail": "Interactive HTML outside the deterministic domain suites requires two to five declarative action-and-assertion test cases.",
         }])
         return report
     if not required:
