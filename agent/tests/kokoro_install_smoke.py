@@ -169,6 +169,9 @@ def main() -> int:
             runtime = VoiceRuntime(config)
             try:
                 events = list(runtime.events(TEXT))
+                reference_events = (
+                    list(runtime.events(REFERENCE_TEXT)) if args.reference_wav else []
+                )
             finally:
                 runtime.close()
         except Exception as exc:
@@ -193,7 +196,6 @@ def main() -> int:
         baseline_audio = _write_reference_wav(args.output_wav, events) if args.output_wav else None
         reference_audio = None
         if args.reference_wav:
-            reference_events = list(runtime.events(REFERENCE_TEXT))
             reference_audio = _write_reference_wav(args.reference_wav, reference_events)
         print(json.dumps({
             "status": "passed",
