@@ -6543,6 +6543,49 @@ class _TeamOrchestrator:
                                         "created_at": _now(),
                                     })
                                 persist_progress(record_engineer_revision)
+                                if html_artifact_requested and session.get("artifacts"):
+                                    retest_report = run_team_artifact_tests({
+                                        "test_cases": session.get("artifact_runtime_test_cases", []),
+                                    })
+                                    retest_gate = team_artifact_runtime_gate()
+                                    runtime_errors = [
+                                        item for item in session.get("errors", [])
+                                        if isinstance(item, dict)
+                                        and item.get("phase") == "tester_runtime_validation"
+                                    ]
+                                    if retest_gate.get("status") == "passed":
+                                        if runtime_errors:
+                                            session["errors"] = [
+                                                item for item in session.get("errors", [])
+                                                if not (
+                                                    isinstance(item, dict)
+                                                    and item.get("phase") == "tester_runtime_validation"
+                                                )
+                                            ]
+                                            session.setdefault("recovered_errors", []).extend([
+                                                {
+                                                    **item,
+                                                    "recovered_at": _now(),
+                                                    "recovery": "engineer_revision_and_chromium_retest_passed",
+                                                }
+                                                for item in runtime_errors[-4:]
+                                            ])
+                                    else:
+                                        session["errors"].append({
+                                            "agent_id": audit_profile["id"],
+                                            "error": "agent_team_runtime_retest_not_passed",
+                                            "phase": "tester_runtime_validation",
+                                            "runtime_status": retest_report.get("status"),
+                                            "gate": retest_gate,
+                                        })
+                                    session["messages"].append({
+                                        "stage": "artifact_runtime_retest",
+                                        "from_agent": "IAlocal · gate de qualidade",
+                                        "content": json.dumps(retest_gate, ensure_ascii=False)[:4200],
+                                        "created_at": _now(),
+                                    })
+                                    persist_progress()
+
                             except Exception as revision_exc:
                                 detail = self._format_exception_diagnostic(revision_exc)
                                 engineer_state["status"] = "failed"
@@ -6576,6 +6619,9 @@ class _TeamOrchestrator:
                                     record_agent_run(audit_profile["id"], audit_run)
                                     audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
                                     revised_audit = self._parse_team_audit_output(audit_text)
+                                    revised_audit = enforce_team_runtime_audit_payload(
+                                        revised_audit, allow_revision=False,
+                                    )
                                     revised_coverage = measure_artifact_audit_coverage(
                                         audit_run, latest_artifact_scan
                                     )
@@ -6622,6 +6668,9 @@ class _TeamOrchestrator:
                                     })
                                     persist_progress()
                     audit_payload = self._parse_team_audit_output(audit_text)
+                    audit_payload = enforce_team_runtime_audit_payload(
+                        audit_payload, allow_revision=False,
+                    )
                     latest_coverage = measure_artifact_audit_coverage(audit_run, latest_artifact_scan)
                     if (
                         audit_payload is not None
