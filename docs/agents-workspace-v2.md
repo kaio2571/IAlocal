@@ -14,7 +14,7 @@ SPDX-License-Identifier: GPL-2.0-only
 
 ## Shared-model execution
 
-All five configured roles use one selected Ollama model and run sequentially. The model remains resident between the team's inference stages (`keep_alive=5m`) so the same model is not repeatedly loaded. After synthesis, failure or cooperative cancellation, the controller performs one unload request and verifies absence from Ollama `/api/ps`.
+All six configured roles use one selected Ollama model. For software work, the Testador de Software runs after the Engenheiro de Software and before the independent Auditor review; dependency barriers enforce this ordering. The model remains resident between the team's inference stages (`keep_alive=5m`) so the same model is not repeatedly loaded. After synthesis, failure or cooperative cancellation, the controller performs one unload request and verifies absence from Ollama `/api/ps`.
 
 The admission planner distinguishes estimated model weights, estimated weight allocation that may fit in available unpinned VRAM, remaining host-resident weights, KV-cache reserve and runtime headroom. It does not set `num_gpu=0` merely because the complete model does not fit in VRAM. When the thermal/resource policy allows GPU offload, the runtime requests the Ollama GPU-first placement policy; the resulting `size_vram` value in `/api/ps` is treated as the observed placement.
 
