@@ -6940,15 +6940,26 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(507 if error == "insufficient_disk_space" else 500, {"error": error})
             except RuntimeError as exc:
                 allowed = {
-                    "media_downloader_not_installed", "huggingface_auth_required",
-                    "huggingface_repo_not_found", "huggingface_connection_failed",
-                    "huggingface_metadata_incomplete", "huggingface_inspection_failed",
-                    "media_model_size_out_of_policy", "media_download_start_failed", "media_download_concurrency_limit",
+                    "media_downloader_not_installed", "media_downloader_dependency_missing",
+                    "huggingface_auth_required", "huggingface_repo_not_found",
+                    "huggingface_connection_failed", "huggingface_metadata_incomplete",
+                    "huggingface_inspection_failed", "media_model_size_out_of_policy",
+                    "media_download_start_failed", "media_download_concurrency_limit",
                     "media_download_artifacts_incomplete", "media_download_storage_unsafe",
                     "voice_runtime_adapter_not_verified", "voice_runtime_adapter_unavailable",
                 }
-                error = str(exc) if str(exc) in allowed else "media_download_start_failed"
-                self._json(503 if error in {"media_downloader_not_installed", "huggingface_connection_failed", "voice_runtime_adapter_unavailable"} else 409, {"error": error})
+                raw_error = str(exc)
+                error, separator, diagnostic = raw_error.partition(": ")
+                if error not in allowed:
+                    error, diagnostic = "media_download_start_failed", ""
+                body = {"error": error}
+                if separator and diagnostic:
+                    body["message"] = diagnostic[:400]
+                status = 503 if error in {
+                    "media_downloader_not_installed", "media_downloader_dependency_missing",
+                    "huggingface_connection_failed", "voice_runtime_adapter_unavailable",
+                } else 409
+                self._json(status, body)
             return
 
         if route == "/v1/voice/activate":
