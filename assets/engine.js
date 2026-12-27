@@ -628,9 +628,15 @@
     setHtml("engineMetricsDetail",cards.map(card=>'<article class="engine-resource-card"><h3>'+escapeHtml(card[0])+'</h3><div class="engine-resource-value">'+escapeHtml(card[1])+'</div><div class="engine-resource-sub">'+escapeHtml(card[2])+'</div></article>').join(""));
   }
 
+  function getEngineGraphBounds(){
+    const compact=!!(window.matchMedia&&window.matchMedia("(max-width:760px)").matches);
+    return compact?{width:520,height:1760,layout:"compact"}:{width:900,height:900,layout:"wide"};
+  }
   function renderEngineArchitectureGraph(){
     const edges=$("engineGraphEdges"),nodes=$("engineGraphNodes"),svg=$("engineGraphSvg"),model=getInspectedModel();
     if(!edges||!nodes||!svg)return;
+    const bounds=getEngineGraphBounds();
+    if(state.graphView.layout!==bounds.layout)state.graphView={x:0,y:0,scale:1,layout:bounds.layout};
     const profile=model&&model.architecture_profile||{},d=profile.dimensions||{},traits=profile.traits||{},confidence=profile.confidence||"unknown";
     const positive=value=>value!==null&&value!==undefined&&Number.isFinite(Number(value))&&Number(value)>0?Number(value):null;
     const blockCount=positive(d.block_count),embedding=positive(d.embedding_length),ffn=positive(d.feed_forward_length);
@@ -651,41 +657,68 @@
       blockCount?blockCount+" camadas":null,embedding?"hidden "+embedding:null,ffn?"FFN "+ffn:null,context?"contexto máx. "+context:null
     ].filter(Boolean).join(" · ")||"Perfil sem dimensões publicadas":"Selecione um modelo para visualizar sua arquitetura.");
     setText("engineGraphLegendStatus",confidence==="high"?"Topologia a partir de metadados locais · sem trace de execução":confidence==="medium"?"Perfil parcial · topologia de referência, sem trace":"Topologia de referência · arquitetura e dimensões não confirmadas");
-    const notice=$("engineGraphGenericNotice");
+    const notice=$("engineGraphGenericNotice"),hasStructuralDimensions=!!(blockCount||embedding||heads||ffn);
     if(notice){
-      notice.hidden=!!(family&&confidence==="high");
+      notice.hidden=confidence==="high"&&hasStructuralDimensions;
       notice.textContent=confidence==="medium"
         ?"Perfil parcial: a família foi identificada, mas o inventário não informou dimensões suficientes para confirmar a topologia completa."
-        :"Arquitetura não identificada nos metadados disponíveis. O fluxo exibido é uma referência conceitual, não um grafo medido do modelo.";
+        :"Arquitetura não identificada nos metadados disponíveis. O fluxo é uma referência conceitual; não representa um grafo medido do modelo.";
     }
     const node=(key,x,y,w,h,title,detail,meta)=>'<g class="engine-svg-node'+(state.selectedNode===key?" selected":"")+'" data-engine-node="'+key+'" data-node-title="'+escapeHtml(title)+'" role="button" tabindex="0" aria-pressed="'+String(state.selectedNode===key)+'" aria-label="'+escapeHtml(title+". "+detail+(meta?". "+meta:""))+'">'+
       '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="13"></rect>'+
-      '<text class="engine-svg-node-title" x="'+(x+17)+'" y="'+(y+30)+'">'+escapeHtml(title)+'</text>'+
-      '<text class="engine-svg-node-detail" x="'+(x+17)+'" y="'+(y+56)+'">'+escapeHtml(detail)+'</text>'+
-      (meta?'<text class="engine-svg-node-meta" x="'+(x+17)+'" y="'+(y+79)+'">'+escapeHtml(meta)+'</text>':"")+'</g>';
-    const edge=(d,kind)=>'<path class="engine-svg-edge'+(kind==="loop"?" is-loop":"")+'" d="'+d+'" marker-end="url(#'+(kind==="loop"?"engineGraphLoopArrow":"engineGraphArrow")+')" />';
-    edges.innerHTML=[
-      edge("M220 410 C236 410 244 410 260 410"),edge("M455 410 C472 410 480 410 500 410"),
-      edge("M695 410 C712 410 720 410 740 410"),edge("M935 410 C960 410 966 375 990 375"),
-      edge("M1115 407 C1115 418 1115 425 1115 440"),edge("M1230 490 C1260 490 1275 315 1315 315"),
-      edge("M1430 365 C1430 395 1430 410 1430 440"),edge("M1430 535 C1430 565 1430 575 1430 600"),
-      edge("M1315 487 C1240 710 930 726 835 638 C740 552 645 535 600 468","loop")
-    ].join("");
-    nodes.innerHTML=
-      '<rect class="engine-svg-cluster" x="970" y="190" width="285" height="420" rx="20"></rect>'+
-      '<text class="engine-svg-cluster-label" x="992" y="220">COMPUTE / BLOCOS REPETIDOS</text>'+
-      '<text class="engine-svg-cluster-detail" x="992" y="242">'+escapeHtml(composition)+'</text>'+
-      node("input",40,355,180,110,"Entrada","Prompt · payload","Solicitação")+
-      node("tokenizer",260,355,195,110,"Tokenizer",vocab?"IDs · vocabulário "+vocab.toLocaleString("pt-BR"):"IDs de tokens","Codificação")+
-      node("embedding",500,355,195,110,"Embedding",embedding?"Vetor · "+embedding.toLocaleString("pt-BR")+" dimensões":"Representação vetorial","Embedding")+
-      node("prefill",740,355,195,110,"Prefill / estado",context?"Contexto máximo · "+context.toLocaleString("pt-BR"):"KV / estado de contexto","Preparação")+
-      node("transformer",990,255,245,68,"Camadas Transformer",composition,blockCount?"0 … "+(blockCount-1):"Índice não reportado")+
-      node("attention",990,340,245,82,attentionTitle,attentionDetail,traits.linear_attention?"Linear + full quando declarado":"Projeções Q / K / V / O")+
-      node("mlp",990,440,245,82,traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",mlpDetail,"Feed-forward")+
-      node("lm_head",1315,265,230,100,"LM Head",vocab?"Projeção · "+vocab.toLocaleString("pt-BR")+" saídas":"Projeção para o vocabulário","Saída neural")+
-      node("decode",1315,440,230,95,"Decodificação","Próximo token · autoregressivo","Loop de geração")+
-      node("output",1315,600,230,90,"Saída","Resposta ao consumidor","Fim do fluxo")+
-      '<text class="engine-svg-loop-label" x="850" y="705">token gerado retorna ao contexto</text>';
+      '<text class="engine-svg-node-title" x="'+(x+17)+'" y="'+(y+31)+'">'+escapeHtml(title)+'</text>'+
+      '<text class="engine-svg-node-detail" x="'+(x+17)+'" y="'+(y+59)+'">'+escapeHtml(detail)+'</text>'+
+      (meta?'<text class="engine-svg-node-meta" x="'+(x+17)+'" y="'+(y+83)+'">'+escapeHtml(meta)+'</text>':"")+'</g>';
+    const edge=(path,kind)=>'<path class="engine-svg-edge'+(kind==="loop"?" is-loop":"")+'" d="'+path+'" marker-end="url(#'+(kind==="loop"?"engineGraphLoopArrow":"engineGraphArrow") +')" />';
+    if(bounds.layout==="compact"){
+      edges.innerHTML=[
+        edge("M260 150 L260 220"),edge("M260 320 L260 390"),edge("M260 490 L260 560"),
+        edge("M260 660 C260 715 260 745 260 790"),edge("M260 860 L260 900"),
+        edge("M260 988 L260 1030"),edge("M260 1118 C260 1205 260 1240 260 1320"),
+        edge("M260 1420 L260 1480"),edge("M260 1580 L260 1640"),
+        edge("M440 1530 C500 1400 500 640 440 610","loop")
+      ].join("");
+      nodes.innerHTML=
+        '<rect class="engine-svg-cluster" x="48" y="745" width="424" height="500" rx="20"></rect>'+
+        '<text class="engine-svg-cluster-label" x="74" y="778">BLOCOS / OPERAÇÕES INTERNAS</text>'+
+        '<text class="engine-svg-cluster-detail" x="74" y="805">'+escapeHtml(composition)+'</text>'+
+        node("input",80,50,360,100,"Entrada","Prompt · payload","Solicitação")+
+        node("tokenizer",80,220,360,100,"Tokenizer",vocab?"IDs · vocabulário "+vocab.toLocaleString("pt-BR"):"IDs de tokens","Codificação")+
+        node("embedding",80,390,360,100,"Embedding",embedding?"Vetor · "+embedding.toLocaleString("pt-BR")+" dimensões":"Representação vetorial","Embedding")+
+        node("prefill",80,560,360,100,"Prefill / estado",context?"Contexto máximo · "+context.toLocaleString("pt-BR"):"KV / estado de contexto","Preparação")+
+        node("transformer",80,820,360,68,"Camadas Transformer",composition,blockCount?"0 … "+(blockCount-1):"Índice não reportado")+
+        node("attention",80,900,360,88,attentionTitle,attentionDetail,traits.linear_attention?"Linear + full quando declarado":"Projeções Q / K / V / O")+
+        node("mlp",80,1030,360,88,traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",mlpDetail,"Feed-forward")+
+        node("lm_head",80,1320,360,100,"LM Head",vocab?"Projeção · "+vocab.toLocaleString("pt-BR")+" saídas":"Projeção para o vocabulário","Saída neural")+
+        node("decode",80,1480,360,100,"Decodificação","Próximo token · autoregressivo","Loop de geração")+
+        node("output",80,1640,360,90,"Saída","Resposta ao consumidor","Fim do fluxo")+
+        '<text class="engine-svg-loop-label" x="90" y="1280">token gerado retorna ao contexto</text>';
+    }else{
+      edges.innerHTML=[
+        edge("M210 170 C220 170 225 170 235 170"),edge("M425 170 C435 170 440 170 450 170"),
+        edge("M640 170 C650 170 655 170 665 170"),
+        edge("M770 220 C770 275 430 275 430 350"),
+        edge("M430 418 L430 445"),edge("M430 530 L430 560"),
+        edge("M615 602 C645 602 640 415 665 415"),
+        edge("M770 465 L770 530"),edge("M770 625 L770 705"),
+        edge("M875 575 C895 320 885 260 770 220","loop")
+      ].join("");
+      nodes.innerHTML=
+        '<rect class="engine-svg-cluster" x="215" y="300" width="430" height="390" rx="20"></rect>'+
+        '<text class="engine-svg-cluster-label" x="240" y="332">BLOCOS / OPERAÇÕES INTERNAS</text>'+
+        '<text class="engine-svg-cluster-detail" x="240" y="356">'+escapeHtml(composition)+'</text>'+
+        node("input",20,120,190,100,"Entrada","Prompt · payload","Solicitação")+
+        node("tokenizer",235,120,190,100,"Tokenizer",vocab?"Vocabulário · "+vocab.toLocaleString("pt-BR"):"IDs de tokens","Codificação")+
+        node("embedding",450,120,190,100,"Embedding",embedding?"Vetor · "+embedding.toLocaleString("pt-BR"):"Representação vetorial","Embedding")+
+        node("prefill",665,120,210,100,"Prefill / estado",context?"Contexto máx. · "+context.toLocaleString("pt-BR"):"KV / estado de contexto","Preparação")+
+        node("transformer",245,370,370,68,"Camadas Transformer",composition,blockCount?"0 … "+(blockCount-1):"Índice não reportado")+
+        node("attention",245,445,370,85,attentionTitle,attentionDetail,traits.linear_attention?"Linear + full quando declarado":"Projeções Q / K / V / O")+
+        node("mlp",245,560,370,85,traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",mlpDetail,"Feed-forward")+
+        node("lm_head",665,365,210,100,"LM Head",vocab?"Projeção · "+vocab.toLocaleString("pt-BR")+" saídas":"Projeção para o vocabulário","Saída neural")+
+        node("decode",665,530,210,95,"Decodificação","Próximo token · autoregressivo","Loop de geração")+
+        node("output",665,705,210,85,"Saída","Resposta ao consumidor","Fim do fluxo")+
+        '<text class="engine-svg-loop-label" x="792" y="300">loop autoregressivo</text>';
+    }
     const viewport=$("engineGraphViewport");
     if(viewport&&!viewport.dataset.graphPanBound){
       viewport.dataset.graphPanBound="true";let drag=null;
@@ -696,10 +729,11 @@
       });
       viewport.addEventListener("pointermove",event=>{
         if(!drag||drag.id!==event.pointerId)return;
-        const rect=viewport.getBoundingClientRect(),width=1600/drag.view.scale,height=760/drag.view.scale;
+        const rect=viewport.getBoundingClientRect(),current=getEngineGraphBounds();
+        const width=current.width/drag.view.scale,height=current.height/drag.view.scale;
         const dx=(event.clientX-drag.x)*width/Math.max(1,rect.width),dy=(event.clientY-drag.y)*height/Math.max(1,rect.height);
-        state.graphView.x=Math.max(0,Math.min(1600-width,drag.view.x-dx));
-        state.graphView.y=Math.max(0,Math.min(760-height,drag.view.y-dy));updateEngineGraphView();
+        state.graphView.x=Math.max(0,Math.min(current.width-width,drag.view.x-dx));
+        state.graphView.y=Math.max(0,Math.min(current.height-height,drag.view.y-dy));updateEngineGraphView();
       });
       const finish=event=>{if(drag&&drag.id===event.pointerId){drag=null;viewport.classList.remove("is-panning");}};
       viewport.addEventListener("pointerup",finish);viewport.addEventListener("pointercancel",finish);
@@ -716,17 +750,20 @@
   }
   function updateEngineGraphView(){
     const svg=$("engineGraphSvg");if(!svg)return;
-    const scale=Math.max(.65,Math.min(1.7,Number(state.graphView.scale)||1)),width=1600/scale,height=760/scale;
-    state.graphView.scale=scale;state.graphView.x=Math.max(0,Math.min(1600-width,Number(state.graphView.x)||0));
-    state.graphView.y=Math.max(0,Math.min(760-height,Number(state.graphView.y)||0));
+    const bounds=getEngineGraphBounds(),scale=Math.max(.65,Math.min(1.7,Number(state.graphView.scale)||1));
+    const width=bounds.width/scale,height=bounds.height/scale;
+    state.graphView.scale=scale;
+    state.graphView.x=Math.max(0,Math.min(bounds.width-width,Number(state.graphView.x)||0));
+    state.graphView.y=Math.max(0,Math.min(bounds.height-height,Number(state.graphView.y)||0));
+    svg.setAttribute("viewBox",state.graphView.x+" "+state.graphView.y+" "+width+" "+height);
     svg.setAttribute("viewBox",state.graphView.x+" "+state.graphView.y+" "+width+" "+height);
     const label=$("engineGraphZoomReset");if(label)label.textContent=Math.round(scale*100)+"%";
   }
   function applyEngineGraphZoom(factor){
-    const oldScale=state.graphView.scale||1,next=Math.max(.65,Math.min(1.7,oldScale*factor));
+    const bounds=getEngineGraphBounds(),oldScale=state.graphView.scale||1,next=Math.max(.65,Math.min(1.7,oldScale*factor));
     if(next===oldScale)return;
-    const centerX=state.graphView.x+800/oldScale,centerY=state.graphView.y+380/oldScale;
-    state.graphView.scale=next;state.graphView.x=centerX-800/next;state.graphView.y=centerY-380/next;updateEngineGraphView();
+    const centerX=state.graphView.x+(bounds.width/2)/oldScale,centerY=state.graphView.y+(bounds.height/2)/oldScale;
+    state.graphView.scale=next;state.graphView.x=centerX-(bounds.width/2)/next;state.graphView.y=centerY-(bounds.height/2)/next;updateEngineGraphView();
   }
   async function inspectSelectedModelArchitecture(){
     const workspace=state.workspace,model=getInspectedModel();
@@ -1251,6 +1288,8 @@
     const narrow=window.matchMedia&&window.matchMedia("(max-width:760px)").matches;
     const structure=$("engineStructureDisclosure"),details=$("engineDetailsDisclosure");
     if(structure)structure.open=!narrow;if(details)details.open=!narrow;
+    const layout=narrow?"compact":"wide";
+    if(state.graphView.layout!==layout){state.graphView={x:0,y:0,scale:1,layout};renderEngineArchitectureGraph();}
   });
   const graphZoomIn=$("engineGraphZoomIn"),graphZoomOut=$("engineGraphZoomOut"),graphZoomReset=$("engineGraphZoomReset");
   if(graphZoomIn)graphZoomIn.addEventListener("click",()=>applyEngineGraphZoom(1.18));
