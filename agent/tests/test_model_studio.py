@@ -155,6 +155,16 @@ class DatasetNormalizationTests(unittest.TestCase):
         with self.assertRaisesRegex(model_studio.ModelStudioError, "sharegpt_message_fields_unsupported"):
             model_studio.normalize_jsonl(sharegpt_with_weight)
 
+    def test_rejects_unpaired_unicode_surrogates(self):
+        malformed_unicode = jsonl({
+            "messages": [
+                {"role": "user", "content": "pergunta"},
+                {"role": "assistant", "content": "\ud800"},
+            ]
+        })
+        with self.assertRaisesRegex(model_studio.ModelStudioError, "chatml_content_invalid_unicode"):
+            model_studio.normalize_jsonl(malformed_unicode)
+
     def test_rejects_invalid_json_and_empty_dataset(self):
         with self.assertRaisesRegex(model_studio.ModelStudioError, "dataset_invalid_json_line"):
             model_studio.normalize_jsonl("{not json}\n")
