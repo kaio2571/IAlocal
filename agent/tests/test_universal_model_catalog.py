@@ -316,7 +316,7 @@ class CatalogRecordTests(unittest.TestCase):
         self.assertEqual(record["metadata"]["voice_count"], 54)
         self.assertEqual(
             record["metadata"]["voice_languages"],
-            ["en-GB", "en-US", "es", "fr-FR", "hi", "it", "pt-BR", "zh-CN", "ja"],
+            ["en-GB", "en-US", "es", "fr-FR", "hi", "it", "ja", "pt-BR", "zh-CN"],
         )
         self.assertIn("54 pacotes oficiais de voz", record["description"])
         self.assertIn("GGUF e kokoro.cpp", record["description"])
