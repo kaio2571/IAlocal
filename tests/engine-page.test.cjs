@@ -199,7 +199,7 @@ assert.doesNotMatch(runtime, /item\("prefill"/, "model tree must not present pre
 assert.ok(runtime.includes('edge("M700 "+loopY+" L925 "+loopY+" L925 "+transformerCenter+" L700 "+transformerCenter,"loop")'), "wide loop must route outside output nodes and return to Transformer");
 assert.ok(runtime.includes('edge("M460 "+loopY+" L520 "+loopY+" L520 "+transformerCenter+" L460 "+transformerCenter,"loop")'), "compact loop must return to Transformer outside node column");
 assert.doesNotMatch(runtime, /contagem de blocos não reportada|Dimensões não reportadas|Dimensão FFN não reportada|Índice não reportado/, "missing architecture dimensions must not be repeated inside graph nodes");
-assert.match(runtime, /architecture_inspection/, "the UI must distinguish an unavailable Ollama metadata inspection from missing model dimensions");
+assert.match(runtime, /architectureInspection/, "the UI must distinguish a selected-model metadata inspection from missing model dimensions");
 assert.match(styles, /\.engine-svg-node-title\{fill:#f0f5fa;font-size:18px/, "SVG node titles must remain within the node width");
 assert.match(styles, /\.engine-svg-node-detail\{fill:#c2cfdb;font-size:14px/, "SVG details must use compact text sizing");
 assert.doesNotMatch(styles, /engine-svg-node-(?:title|detail|meta)\{font-size:(?:23|18|15)px/, "legacy oversized SVG type overrides must be absent");
