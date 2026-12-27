@@ -272,6 +272,8 @@ const inspectionFlow = runtime.slice(runtime.indexOf("async function inspectSele
 const inspectionStatus = runtime.slice(runtime.indexOf("function renderWorkspaceInspectionStatus"), runtime.indexOf("function renderAll"));
 const startInventory = runtime.slice(runtime.indexOf("function renderEngineStartScreen"), runtime.indexOf("function setEngineWorkspaceVisible"));
 assert.match(startInventory, /if\(!state\.models\)/, "empty or unavailable model inventory has an explicit empty state");
+assert.match(startInventory, /if\(!sections\.length\)/, "a connected Agent with an empty model list has a distinct empty state");
+assert.match(startInventory, /Nenhum modelo ou pacote foi encontrado no inventário local\./, "the empty inventory explains that no models were reported");
 assert.match(runtime, /select\.disabled=models\.length===0/, "the topbar model selector is disabled when the inventory is empty");
 assert.match(inspectionStatus, /if\(!state\.health\).*status="disconnected"/s, "offline Agent is explicitly represented as disconnected");
 assert.match(inspectionStatus, /else if\(!model\).*status="unavailable"/s, "a workspace without a selected model is explicitly unavailable");
