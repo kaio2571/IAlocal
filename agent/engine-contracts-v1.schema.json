@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ialocal.local/schemas/engine/contracts/v1",
-  "title": "IAlocal IA Engine Core Contracts v1",
-  "description": "Versioned contracts for immutable assets, experiments, providers, adapters, jobs and evaluation.",
+  "title": "IAlocal IA Engine Core Contracts v1 (additive architecture revision 1.1)",
+  "description": "Backward-compatible additive contracts for immutable assets, lifecycle dimensions, capabilities, security, workers, resource leases, execution, training, checkpoints, architectures and telemetry. Cross-field and temporal invariants remain enforced by the typed Python validators.",
   "$defs": {
     "sha256": {
       "type": "string",
@@ -1386,7 +1386,14 @@
             "merged_model",
             "training_recipe",
             "evaluation_report",
-            "benchmark"
+            "benchmark",
+            "model_weights",
+            "training_checkpoint",
+            "quantized_model",
+            "model_bundle",
+            "architecture_definition",
+            "executable_component",
+            "executable_system"
           ]
         },
         "project_id": {
@@ -1519,6 +1526,1306 @@
           ]
         }
       }
+    },
+    "EntityCategory": {
+      "enum": [
+        "executable_component",
+        "computational_asset",
+        "executable_system",
+        "architecture_definition"
+      ]
+    },
+    "LifecycleSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "validation",
+        "installation",
+        "availability",
+        "execution",
+        "health",
+        "updated_at",
+        "generation"
+      ],
+      "properties": {
+        "validation": {
+          "enum": [
+            "draft",
+            "validating",
+            "validated",
+            "rejected"
+          ]
+        },
+        "installation": {
+          "enum": [
+            "absent",
+            "installing",
+            "installed",
+            "uninstalling",
+            "failed"
+          ]
+        },
+        "availability": {
+          "enum": [
+            "enabled",
+            "disabled",
+            "quarantined"
+          ]
+        },
+        "execution": {
+          "enum": [
+            "stopped",
+            "starting",
+            "ready",
+            "running",
+            "stopping"
+          ]
+        },
+        "health": {
+          "enum": [
+            "unknown",
+            "healthy",
+            "degraded",
+            "unhealthy"
+          ]
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "SecurityPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "policy_id",
+        "revision",
+        "filesystem_read_scopes",
+        "filesystem_write_scopes",
+        "network_endpoints",
+        "device_scopes",
+        "secret_scopes",
+        "side_effects",
+        "max_ram_bytes",
+        "max_vram_bytes",
+        "max_cpu_threads",
+        "timeout_seconds",
+        "allow_subprocess",
+        "cancellation_policy",
+        "signature_sha256",
+        "provenance_sha256"
+      ],
+      "properties": {
+        "policy_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "revision": {
+          "$ref": "#/$defs/identifier"
+        },
+        "filesystem_read_scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "filesystem_write_scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "network_endpoints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "device_scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "secret_scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "side_effects": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "max_ram_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_vram_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_cpu_threads": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "allow_subprocess": {
+          "type": "boolean"
+        },
+        "cancellation_policy": {
+          "enum": [
+            "cooperative",
+            "terminate_process_group",
+            "non_cancellable"
+          ]
+        },
+        "signature_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provenance_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "CapabilityDescriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capability_id",
+        "version",
+        "input_schema_sha256",
+        "output_schema_sha256",
+        "readiness",
+        "runtime_targets",
+        "hardware_targets",
+        "evidence_ids",
+        "constraints"
+      ],
+      "properties": {
+        "capability_id": {
+          "$ref": "#/$defs/slug"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "input_schema_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "output_schema_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "readiness": {
+          "enum": [
+            "disabled",
+            "unavailable",
+            "candidate",
+            "validated"
+          ]
+        },
+        "runtime_targets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "hardware_targets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        },
+        "constraints": {
+          "type": "object"
+        }
+      }
+    },
+    "ComponentManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "component_id",
+        "revision",
+        "version",
+        "component_type",
+        "api_version",
+        "capabilities",
+        "security_policy_id",
+        "trust",
+        "dependencies",
+        "entrypoint",
+        "signature_sha256",
+        "provenance_sha256"
+      ],
+      "properties": {
+        "component_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "revision": {
+          "$ref": "#/$defs/identifier"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "component_type": {
+          "$ref": "#/$defs/slug"
+        },
+        "api_version": {
+          "const": "1"
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/slug"
+          },
+          "uniqueItems": true
+        },
+        "security_policy_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "trust": {
+          "enum": [
+            "builtin",
+            "trusted_local",
+            "untrusted"
+          ]
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        },
+        "entrypoint": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signature_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provenance_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ResourceProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile_id",
+        "ram_bytes",
+        "pinned_ram_bytes",
+        "cpu_threads",
+        "disk_bytes",
+        "device_memory_bytes",
+        "confidence",
+        "estimator_id",
+        "estimator_version",
+        "evidence_ids"
+      ],
+      "properties": {
+        "profile_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "ram_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "pinned_ram_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cpu_threads": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "disk_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "device_memory_bytes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "confidence": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "estimator_id": {
+          "$ref": "#/$defs/slug"
+        },
+        "estimator_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "ResourceReservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reservation_id",
+        "owner_id",
+        "profile",
+        "state",
+        "issued_at",
+        "expires_at",
+        "hard",
+        "lease_token_sha256",
+        "ledger_generation"
+      ],
+      "properties": {
+        "reservation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "owner_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "profile": {
+          "$ref": "#/$defs/ResourceProfile"
+        },
+        "state": {
+          "enum": [
+            "held",
+            "active",
+            "released",
+            "expired",
+            "revoked"
+          ]
+        },
+        "issued_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hard": {
+          "type": "boolean"
+        },
+        "lease_token_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ledger_generation": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "WorkerManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "worker_id",
+        "version",
+        "host_fingerprint_sha256",
+        "os_name",
+        "os_version",
+        "architecture",
+        "resource_capacity",
+        "security_policy_id",
+        "runtime_versions",
+        "device_targets",
+        "capability_ids",
+        "trust",
+        "evidence_ids"
+      ],
+      "properties": {
+        "worker_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "host_fingerprint_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "os_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "os_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "architecture": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resource_capacity": {
+          "$ref": "#/$defs/ResourceProfile"
+        },
+        "security_policy_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "runtime_versions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "device_targets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "capability_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/slug"
+          },
+          "uniqueItems": true
+        },
+        "trust": {
+          "enum": [
+            "builtin",
+            "trusted_local",
+            "untrusted"
+          ]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "ExecutionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request_id",
+        "project_id",
+        "operation_kind",
+        "provider_id",
+        "input_revisions",
+        "resource_profile",
+        "security_policy_id",
+        "idempotency_key",
+        "created_at",
+        "timeout_seconds",
+        "max_attempts",
+        "priority"
+      ],
+      "properties": {
+        "request_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "project_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "operation_kind": {
+          "$ref": "#/$defs/slug"
+        },
+        "provider_id": {
+          "$ref": "#/$defs/slug"
+        },
+        "input_revisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AssetRevisionRef"
+          },
+          "uniqueItems": true
+        },
+        "resource_profile": {
+          "$ref": "#/$defs/ResourceProfile"
+        },
+        "security_policy_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/identifier"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "TrainingPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "objective",
+        "parameter_update",
+        "optimizer",
+        "execution_strategy",
+        "recipe",
+        "teacher_model",
+        "determinism"
+      ],
+      "properties": {
+        "objective": {
+          "$ref": "#/$defs/slug"
+        },
+        "parameter_update": {
+          "$ref": "#/$defs/slug"
+        },
+        "optimizer": {
+          "$ref": "#/$defs/slug"
+        },
+        "execution_strategy": {
+          "$ref": "#/$defs/slug"
+        },
+        "recipe": {
+          "$ref": "#/$defs/TrainingRecipe"
+        },
+        "teacher_model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "determinism": {
+          "enum": [
+            "strict",
+            "best_effort",
+            "nondeterministic"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "objective": {
+                "const": "distillation"
+              }
+            },
+            "required": [
+              "objective"
+            ]
+          },
+          "then": {
+            "properties": {
+              "teacher_model": {
+                "$ref": "#/$defs/ModelIdentity"
+              }
+            },
+            "required": [
+              "teacher_model"
+            ]
+          }
+        }
+      ]
+    },
+    "TrainingCheckpointManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checkpoint_id",
+        "revision",
+        "kind",
+        "global_step",
+        "epoch",
+        "model_state_artifacts",
+        "state_manifest_sha256",
+        "environment_sha256",
+        "format",
+        "created_at",
+        "world_size",
+        "optimizer_state_artifacts",
+        "scheduler_state",
+        "precision_state",
+        "rng_state_artifacts",
+        "input_pipeline_state",
+        "provider_state",
+        "required_state"
+      ],
+      "properties": {
+        "checkpoint_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "revision": {
+          "$ref": "#/$defs/identifier"
+        },
+        "kind": {
+          "enum": [
+            "weights_only",
+            "resume_training"
+          ]
+        },
+        "global_step": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "epoch": {
+          "type": "number",
+          "minimum": 0
+        },
+        "model_state_artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "minItems": 1
+        },
+        "state_manifest_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "environment_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "format": {
+          "$ref": "#/$defs/slug"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "world_size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "optimizer_state_artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          }
+        },
+        "scheduler_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "precision_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rng_state_artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          }
+        },
+        "input_pipeline_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "required_state": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "model",
+              "optimizer",
+              "scheduler",
+              "precision",
+              "rng",
+              "input_pipeline",
+              "provider"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "resume_training"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "required_state": {
+                "allOf": [
+                  {
+                    "contains": {
+                      "const": "optimizer"
+                    }
+                  },
+                  {
+                    "contains": {
+                      "const": "rng"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ExecutionEnvironmentSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "snapshot_id",
+        "python_version",
+        "os_name",
+        "os_version",
+        "architecture",
+        "precision",
+        "determinism",
+        "captured_at",
+        "framework_versions",
+        "runtime_versions",
+        "driver_versions",
+        "device_fingerprints",
+        "deterministic_settings",
+        "source_commit_sha",
+        "seed"
+      ],
+      "properties": {
+        "snapshot_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "python_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "os_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "os_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "architecture": {
+          "type": "string",
+          "minLength": 1
+        },
+        "precision": {
+          "type": "string",
+          "minLength": 1
+        },
+        "determinism": {
+          "enum": [
+            "strict",
+            "best_effort",
+            "nondeterministic"
+          ]
+        },
+        "captured_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "framework_versions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "runtime_versions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "driver_versions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "device_fingerprints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sha256"
+          },
+          "uniqueItems": true
+        },
+        "deterministic_settings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        },
+        "source_commit_sha": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ArchitectureManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "architecture_id",
+        "revision",
+        "definition_format",
+        "definition",
+        "input_schema_sha256",
+        "output_schema_sha256",
+        "operator_set",
+        "target_backends",
+        "source_commit_sha"
+      ],
+      "properties": {
+        "architecture_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "revision": {
+          "$ref": "#/$defs/identifier"
+        },
+        "definition_format": {
+          "$ref": "#/$defs/slug"
+        },
+        "definition": {
+          "$ref": "#/$defs/ArtifactRef"
+        },
+        "input_schema_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "output_schema_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "operator_set": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/slug"
+          },
+          "uniqueItems": true
+        },
+        "target_backends": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "source_commit_sha": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ModelManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identity",
+        "revision",
+        "weights",
+        "config",
+        "tokenizer",
+        "architecture",
+        "quantization",
+        "precision"
+      ],
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/ModelIdentity"
+        },
+        "revision": {
+          "$ref": "#/$defs/AssetRevisionRef"
+        },
+        "weights": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "minItems": 1
+        },
+        "config": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tokenizer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "architecture": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssetRevisionRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quantization": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/slug"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "precision": {
+          "anyOf": [
+            {
+              "enum": [
+                "fp32",
+                "fp16",
+                "bf16",
+                "fp8",
+                "int8",
+                "int4"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "WorkflowManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflow_id",
+        "revision",
+        "definition",
+        "definition_format",
+        "definition_schema_sha256",
+        "node_count",
+        "edge_count",
+        "required_capabilities",
+        "control_flow_features"
+      ],
+      "properties": {
+        "workflow_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "revision": {
+          "$ref": "#/$defs/identifier"
+        },
+        "definition": {
+          "$ref": "#/$defs/ArtifactRef"
+        },
+        "definition_format": {
+          "$ref": "#/$defs/slug"
+        },
+        "definition_schema_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "node_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "edge_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "required_capabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/slug"
+          },
+          "uniqueItems": true
+        },
+        "control_flow_features": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/slug"
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "ToolContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tool_id",
+        "version",
+        "input_schema_sha256",
+        "output_schema_sha256",
+        "security_policy_id",
+        "side_effects",
+        "idempotent",
+        "cancellation_policy",
+        "timeout_seconds"
+      ],
+      "properties": {
+        "tool_id": {
+          "$ref": "#/$defs/slug"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "input_schema_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "output_schema_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "security_policy_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "side_effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/slug"
+          },
+          "uniqueItems": true
+        },
+        "idempotent": {
+          "type": "boolean"
+        },
+        "cancellation_policy": {
+          "enum": [
+            "cooperative",
+            "terminate_process_group",
+            "non_cancellable"
+          ]
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "TelemetrySample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sample_id",
+        "source_kind",
+        "source_id",
+        "metric",
+        "value",
+        "unit",
+        "observed_at",
+        "attributes"
+      ],
+      "properties": {
+        "sample_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "source_kind": {
+          "$ref": "#/$defs/slug"
+        },
+        "source_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "metric": {
+          "$ref": "#/$defs/slug"
+        },
+        "value": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "attributes": {
+          "type": "object"
+        }
+      }
     }
-  }
+  },
+  "x-engine-contract-revision": "1.1"
 }
