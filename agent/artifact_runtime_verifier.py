@@ -193,7 +193,8 @@ def _normalize_runtime_test_cases(
             action = step.get("action")
             selector = step.get("selector")
             if (
-                action not in _RUNTIME_TEST_ACTIONS
+                not isinstance(action, str)
+                or action not in _RUNTIME_TEST_ACTIONS
                 or not isinstance(selector, str)
                 or not selector.strip()
                 or len(selector) > MAX_RUNTIME_TEST_SELECTOR_CHARS
@@ -222,6 +223,7 @@ def _normalize_runtime_test_cases(
                 if (
                     not isinstance(expected, str)
                     or len(expected) > MAX_RUNTIME_TEST_VALUE_CHARS
+                    or not isinstance(mode, str)
                     or mode not in {"equals", "contains"}
                 ):
                     return [], "browser_probe_invalid_test_step"
