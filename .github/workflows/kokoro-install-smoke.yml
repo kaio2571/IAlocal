@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 jobs:
-  kokoro-pm-alex:
+  kokoro-pf-dora:
     name: Download, build, activate and synthesize pf_dora
     runs-on: ubuntu-24.04
     timeout-minutes: 45
