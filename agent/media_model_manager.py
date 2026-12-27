@@ -352,6 +352,7 @@ def _update_job_state(
     updates: dict[str, Any],
     *,
     expected_status: str | tuple[str, ...] | None = None,
+    expected_fields: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Atomically merge job fields without losing another process's updates."""
     with _job_state_lock(path):
@@ -365,6 +366,8 @@ def _update_job_state(
             expected = (expected_status,) if isinstance(expected_status, str) else expected_status
             if state.get("status") not in expected:
                 return state, False
+        if expected_fields and any(state.get(key) != value for key, value in expected_fields.items()):
+            return state, False
         state.update(updates)
         _write_json(Path(path), state)
         return state, True
@@ -404,7 +407,15 @@ def _watch_download_process(process: subprocess.Popen[Any], state_path: Path) ->
             "updated_at": _now(),
         }
     try:
-        _update_job_state(state_path, updates, expected_status="running")
+        _, updated = _update_job_state(state_path, updates, expected_status="running")
+        if not updated:
+            # Status polling may have recorded a generic interruption first. Preserve
+            # its terminal state while enriching it with the exact worker signal/exit.
+            _update_job_state(
+                state_path, updates,
+                expected_status="interrupted",
+                expected_fields={"error": "process_ended_unexpectedly"},
+            )
     except (OSError, RuntimeError):
         pass
 
