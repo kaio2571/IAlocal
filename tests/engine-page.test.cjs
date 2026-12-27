@@ -174,4 +174,6 @@ assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must 
 assert.match(page, /engine\.css\?v=0\.7\.0/, "the revised start screen must bust the Engine CSS cache");
 assert.match(page, /engine\.js\?v=0\.4\.0/, "the revised start screen must bust the Engine runtime cache");
 
+assert.ok(page.includes("../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0"), "IA Engine must load the cache-busted shared navigation renderer");
+
 console.log("IA Engine page contracts: PASS");
