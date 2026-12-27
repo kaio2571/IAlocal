@@ -74,8 +74,8 @@ assert.match(app, /function mediaDownloadProgressModel\(data=\{\}\)/,
   "downloads and voice preparation must keep the shared lifecycle progress model");
 assert.match(app, /const stage=number\(data\.stage_progress\)/,
   "voice preparation progress must use the current stage percentage");
-assert.match(store, /7 modelos de voz: 6 com download gerenciado e 1 referência informativa/,
-  "the store heading must describe the six directly downloadable and preparable voice packages");
+assert.match(store, /7 modelos de voz: 6 com download gerenciado e preparação automática pelo IAlocal Agent, mais 1 referência informativa/,
+  "the store heading must distinguish six managed voice packages from one informational entry");
 assert.match(store, /7 opções/, "the visible TTS count must match the catalog");
 const visionStart = catalog.indexOf("vision:[");
 assert.ok(visionStart >= 0, "Qwen3-VL vision models must have a dedicated catalog category");
