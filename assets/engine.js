@@ -1021,6 +1021,9 @@
   }
   function selectEngineNode(key){
     if(!workspaceNodeProfile(key))return;
+    if((key==="attention"||key==="mlp")&&!state.graphDetailsExpanded&&hasInspectableArchitectureProfile(getInspectedModel())){
+      state.graphDetailsExpanded=true;renderEngineArchitectureGraph();
+    }
     state.selectedNode=key;
     document.querySelectorAll("[data-engine-node]").forEach(node=>{
       const selected=node.dataset.engineNode===key;
@@ -1434,7 +1437,7 @@
     const stamp=state.lastUpdated?new Date(state.lastUpdated).toLocaleString("pt-BR"):"Indisponível";
     setText("engineLastUpdated",stamp);
     setText("engineActivity","Última consulta: "+stamp+". Inspeção somente leitura; nenhuma ação de execução é simulada.");
-    setText("engineWorkspaceFreshness",state.lastUpdated?"Inventário atualizado · "+new Date(state.lastUpdated).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"Inventário pendente");
+    setText("engineWorkspaceFreshness",state.lastUpdated?(state.workspace?"Dados locais atualizados · ":"Inventário atualizado · ")+new Date(state.lastUpdated).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"Inventário pendente");
     renderWorkspaceInspectionStatus();renderWorkspaceDatasets();
   }
   async function refreshAll() {
@@ -1447,9 +1450,10 @@
       state.architectureInspectedName="";state.architectureInspection=null;state.architectureInspectionAt=null;
     }
     const paths=[
-      ["health","/health"],["resources","/v1/telemetry/resources"],["hardware","/v1/hardware"],["models","/v1/chat/models"],["datasets","/v1/engine/model-studio/datasets"],
+      ["health","/health"],["resources","/v1/telemetry/resources"],["hardware","/v1/hardware"],["datasets","/v1/engine/model-studio/datasets"],
       ["llama","/v1/models/gguf/runtime"],["experimental","/v1/experimental/models/status"],["catalog","/v1/catalog/status"]
     ];
+    if(!state.workspace)paths.splice(3,0,["models","/v1/chat/models"]);
     const results=await Promise.all(paths.map(async ([key,path])=>[key,await read(path)]));
     for(const [key,result] of results){
       if(result.ok){state[key]=result.data;delete state[key+"Error"];if(key==="resources")state.resourceSampleAt=Date.now();}
