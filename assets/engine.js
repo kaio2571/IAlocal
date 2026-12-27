@@ -624,8 +624,8 @@
 
   function getEngineGraphBounds(){
     const compact=!!(window.matchMedia&&window.matchMedia("(max-width:760px)").matches);
-    if(compact)return {width:560,height:state.graphDetailsExpanded?1580:1370,layout:"compact"};
-    return {width:1000,height:state.graphDetailsExpanded?1320:1120,layout:"wide"};
+    if(compact)return {width:560,height:state.graphDetailsExpanded?1460:1240,layout:"compact"};
+    return {width:1000,height:state.graphDetailsExpanded?1270:1060,layout:"wide"};
   }
   function renderEngineArchitectureGraph(){
     const edges=$("engineGraphEdges"),nodes=$("engineGraphNodes"),svg=$("engineGraphSvg"),model=getInspectedModel();
@@ -646,7 +646,7 @@
       ?(positive(d.expert_count)?d.expert_count+" experts":"Rede de experts")+(positive(d.experts_per_token)?" · "+d.experts_per_token+" ativos/token":"")+(ffn?" · FFN "+ffn:"")
       :ffn?"FFN · "+ffn:"Rede feed-forward";
     const transformerDetail=blockCount?blockCount+" blocos":"Operações repetidas";
-    const transformerMeta=layerComposition||(traits.linear_attention?"Atenção híbrida":"Bloco causal");
+    const transformerMeta=["Prefill inicial · KV cache",layerComposition||(traits.linear_attention?"Atenção híbrida":"Bloco causal")].join(" · ");
     const missingDimensions=[
       ["block_count","blocos Transformer",blockCount],["embedding_length","dimensão de embedding",embedding],
       ["feed_forward_length","dimensão FFN",ffn],["attention_heads","cabeças de atenção",heads],
@@ -662,7 +662,7 @@
     ].filter(Boolean).join(" · ")||"Perfil sem dimensões publicadas":"Selecione um modelo para visualizar sua arquitetura.");
     setText("engineGraphLegendStatus",inspection&&inspection.status==="unavailable"
       ?"Consulta local /api/show indisponível · estrutura de referência · sem trace"
-      :"Estrutura de referência · inspeção não altera o runtime · sem trace por camada");
+      :"Estrutura de referência · Prefill integrado ao Transformer · sem trace por camada");
     const detailToggle=$("engineGraphDetailsToggle");
     if(detailToggle){
       detailToggle.textContent=state.graphDetailsExpanded?"Ocultar operações internas":"Mostrar operações internas";
@@ -692,41 +692,38 @@
     const edge=(path,kind)=>'<path class="engine-svg-edge'+(kind==="loop"?" is-loop":"")+'" d="'+path+'" marker-end="url(#'+(kind==="loop"?"engineGraphLoopArrow":"engineGraphArrow") +')" />';
     if(bounds.layout==="compact"){
       const expanded=state.graphDetailsExpanded;
-      const lmY=expanded?1050:840,decodeY=expanded?1230:1020,outputY=expanded?1410:1200;
-      const loopY=decodeY+50,transformerCenter=725,clusterHeight=expanded?510:280;
+      const lmY=expanded?980:760,decodeY=expanded?1150:930,outputY=expanded?1320:1100;
+      const loopY=decodeY+45,transformerCenter=595,clusterHeight=expanded?420:180;
       edges.innerHTML=[
-        edge("M280 145 L280 200"),edge("M280 295 L280 350"),edge("M280 445 L280 585"),
-        edge("M280 665 L280 690"),
-        expanded?edge("M280 760 L280 790"):edge("M280 760 L280 "+lmY),
-        ...(expanded?[edge("M280 870 L280 895"),edge("M280 975 L280 "+lmY)]:[]),
-        edge("M280 "+(lmY+100)+" L280 "+decodeY),
-        edge("M280 "+(decodeY+100)+" L280 "+outputY),
+        edge("M280 145 L280 200"),edge("M280 295 L280 350"),edge("M280 445 L280 545"),
+        expanded?edge("M280 645 L280 700"):edge("M280 645 L280 "+lmY),
+        ...(expanded?[edge("M280 780 L280 810"),edge("M280 890 L280 "+lmY)]:[]),
+        edge("M280 "+(lmY+90)+" L280 "+decodeY),
+        edge("M280 "+(decodeY+90)+" L280 "+outputY),
         edge("M460 "+loopY+" L520 "+loopY+" L520 "+transformerCenter+" L460 "+transformerCenter,"loop")
       ].join("");
       nodes.innerHTML=
         '<rect class="engine-svg-cluster" x="55" y="500" width="450" height="'+clusterHeight+'" rx="20"></rect>'+
         '<text class="engine-svg-cluster-label" x="80" y="535">PREFILL + BLOCOS TRANSFORMER</text>'+
-        '<text class="engine-svg-cluster-detail" x="80" y="560">Passagem inicial e operações centrais</text>'+
+        '<text class="engine-svg-cluster-detail" x="80" y="560">Primeira passagem e KV cache</text>'+
         node("input",100,50,360,95,"Entrada","Prompt · payload","Solicitação")+
         node("tokenizer",100,200,360,95,"Tokenizer",vocab?"Vocabulário · "+vocab.toLocaleString("pt-BR"):"IDs de tokens","Codificação")+
         node("embedding",100,350,360,95,"Embedding",embedding?"Vetor · "+embedding.toLocaleString("pt-BR"):"Vetores densos","Representação")+
-        node("prefill",100,585,360,80,"Prefill / contexto",context?"Contexto máx. · "+context.toLocaleString("pt-BR"):"Passagem inicial","Estado / KV")+
-        node("transformer",100,690,360,70,"Camadas Transformer",transformerDetail,expanded?transformerMeta:transformerMeta+" · internos recolhidos")+
-        (expanded?node("attention",100,790,360,80,attentionTitle,attentionDetail,traits.linear_attention?"Padrão híbrido":"Operação interna")+
-          node("mlp",100,895,360,80,traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",mlpDetail,traits.mixture_of_experts?"Experts esparsos":"Feed-forward"):"")+
-        node("lm_head",100,lmY,360,100,"LM Head",vocab?"Saídas · "+vocab.toLocaleString("pt-BR"):"Projeção vocab.","Logits")+
-        node("decode",100,decodeY,360,100,"Decodificação","Próximo token","Amostragem")+
+        node("transformer",100,545,360,100,"Prefill + Camadas Transformer",transformerDetail,transformerMeta)+
+        (expanded?node("attention",100,700,360,80,attentionTitle,attentionDetail,traits.linear_attention?"Padrão híbrido":"Operação interna")+
+          node("mlp",100,810,360,80,traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",mlpDetail,traits.mixture_of_experts?"Experts esparsos":"Feed-forward"):"")+
+        node("lm_head",100,lmY,360,90,"LM Head",vocab?"Saídas · "+vocab.toLocaleString("pt-BR"):"Projeção vocab.","Logits")+
+        node("decode",100,decodeY,360,90,"Decodificação","Próximo token","Amostragem")+
         node("output",100,outputY,360,90,"Saída","Resposta ao consumidor","Fim do fluxo")+
         '<text class="engine-svg-loop-label" x="370" y="'+(loopY+95)+'">loop · KV reutilizado</text>';
     }else{
       const expanded=state.graphDetailsExpanded;
-      const lmY=expanded?920:720,decodeY=expanded?1060:860,outputY=expanded?1200:1000;
-      const loopY=decodeY+40,transformerCenter=615,clusterHeight=expanded?450:250;
+      const lmY=expanded?900:690,decodeY=expanded?1040:830,outputY=expanded?1180:970;
+      const loopY=decodeY+40,transformerCenter=535,clusterHeight=expanded?420:190;
       edges.innerHTML=[
-        edge("M500 140 L500 180"),edge("M500 260 L500 300"),edge("M500 380 L500 490"),
-        edge("M500 560 L500 580"),
-        expanded?edge("M500 650 L500 680"):edge("M500 650 L500 "+lmY),
-        ...(expanded?[edge("M500 750 L500 780"),edge("M500 850 L500 "+lmY)]:[]),
+        edge("M500 140 L500 180"),edge("M500 260 L500 300"),edge("M500 380 L500 485"),
+        expanded?edge("M500 585 L500 640"):edge("M500 585 L500 "+lmY),
+        ...(expanded?[edge("M500 715 L500 745"),edge("M500 820 L500 "+lmY)]:[]),
         edge("M500 "+(lmY+80)+" L500 "+decodeY),
         edge("M500 "+(decodeY+80)+" L500 "+outputY),
         edge("M700 "+loopY+" L925 "+loopY+" L925 "+transformerCenter+" L700 "+transformerCenter,"loop")
@@ -734,14 +731,13 @@
       nodes.innerHTML=
         '<rect class="engine-svg-cluster" x="190" y="420" width="620" height="'+clusterHeight+'" rx="20"></rect>'+
         '<text class="engine-svg-cluster-label" x="220" y="450">PREFILL + BLOCOS TRANSFORMER</text>'+
-        '<text class="engine-svg-cluster-detail" x="220" y="474">Passagem inicial e operações centrais</text>'+
+        '<text class="engine-svg-cluster-detail" x="220" y="474">Primeira passagem processada dentro dos blocos</text>'+
         node("input",300,40,400,100,"Entrada","Prompt · payload","Solicitação")+
         node("tokenizer",300,180,400,80,"Tokenizer",vocab?"Vocabulário · "+vocab.toLocaleString("pt-BR"):"IDs de tokens","Codificação")+
         node("embedding",300,300,400,80,"Embedding",embedding?"Vetor · "+embedding.toLocaleString("pt-BR"):"Vetores densos","Representação")+
-        node("prefill",300,490,400,70,"Prefill / contexto",context?"Contexto máx. · "+context.toLocaleString("pt-BR"):"Passagem inicial","Estado / KV")+
-        node("transformer",300,580,400,70,"Camadas Transformer",transformerDetail,expanded?transformerMeta:transformerMeta+" · internos recolhidos")+
-        (expanded?node("attention",300,680,400,70,attentionTitle,attentionDetail,traits.linear_attention?"Padrão híbrido":"Operação interna")+
-          node("mlp",300,780,400,70,traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",mlpDetail,traits.mixture_of_experts?"Experts esparsos":"Feed-forward"):"")+
+        node("transformer",300,485,400,100,"Prefill + Camadas Transformer",transformerDetail,transformerMeta)+
+        (expanded?node("attention",300,640,400,75,attentionTitle,attentionDetail,traits.linear_attention?"Padrão híbrido":"Operação interna")+
+          node("mlp",300,745,400,75,traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",mlpDetail,traits.mixture_of_experts?"Experts esparsos":"Feed-forward"):"")+
         node("lm_head",300,lmY,400,80,"LM Head",vocab?"Saídas · "+vocab.toLocaleString("pt-BR"):"Projeção vocab.","Logits")+
         node("decode",300,decodeY,400,80,"Decodificação","Próximo token","Amostragem")+
         node("output",300,outputY,400,80,"Saída","Resposta ao consumidor","Fim do fluxo")+
