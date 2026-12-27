@@ -880,11 +880,31 @@ Seed não é garantia de determinismo. GPU kernels, operações atômicas, vers�
 
 ### 18.10 Posição de mercado e integração, não reimplementação
 
-A proposta deve competir pela integração coerente, não afirmar exclusividade de ideias já existentes. O ecossistema oferece blocos fortes: Hugging Face para modelos/tokenizers/datasets/adapters; NeMo e TRL/PEFT para treinamento/adaptação; Ray para execução distribuída/workers/fault tolerance; ComfyUI para composição visual; ClearML e MLflow para experimentos/métricas/registry/lineage; LangGraph para orquestração durável; MLIR/PyTorch Export para IR/lowering/operators.
+A oportunidade deve ser posicionada como **integração de engenharia computacional**, não como alegação de que treinamento, componentes, grafos ou execução distribuída são conceitos inéditos. Os ecossistemas pesquisados cobrem domínios relevantes, mas foram concebidos com objetivos e fronteiras diferentes. A tabela é uma matriz de referência técnica, não um ranking de qualidade ou uma promessa de integração já implementada.
 
-A diferenciação será integrar esses domínios com contratos próprios, lifecycle honesto, segurança, provenance, recursos por device, avaliação independente e modo local-first. Core deve usar provider externo sem tornar provider dono do estado canônico.
+| Ecossistema | O que já resolve bem | O que a IA Engine deve reutilizar/adaptar | O que não deve delegar a ele |
+|---|---|---|---|
+| **Hugging Face Transformers / Hub / Datasets** | Catálogo e formatos de modelos, tokenizers, datasets, configs e integrações | Import/export, carregamento de modelos, tokenizers, estruturas conhecidas, adapters e compatibilidade | Estado canônico local, autoridade de identidade/linhagem, scheduler global, política de hardware e lifecycle do IAlocal |
+| **PEFT / TRL / NeMo** | Métodos de adaptação, treinamento supervisionado/preferência e caminhos de treino especializados | Providers para SFT, LoRA/QLoRA, DPO e treinamento distribuído quando houver suporte real | Contrato global de experimento, Registry canônico, política de recursos, aprovação/promoção e controle de execução do Agent |
+| **Ray Core / Train / Tune / Serve** | Workers, task/actor scheduling, execução distribuída, tuning, serving e recuperação de workers | Provider para filas, treino distribuído, placement e fault tolerance quando a máquina/cluster justificar | Semântica de workflow/agent/architecture graphs, identidade de assets e formatos canônicos da Engine |
+| **ComfyUI** | Grafo visual de nós, composição de pipelines e ecossistema de extensões multimodais | Inspiração e adapters para pipelines visuais, nodes e execução gráfica multimodal | IR tensorial universal, estado de treinamento, permissões globais, gestão de recursos e linhagem transversal |
+| **ClearML / MLflow / DVC** | Tracking, métricas, artefatos, registry, datasets e execução de pipelines | Integrações opcionais para experiment tracking, observabilidade, modelos e versionamento externo | Obrigatoriedade de serviços adicionais no baseline local; Registry/Object Store canônico e políticas de retenção da Engine |
+| **LangGraph** | Agent loops, estado, persistência, retomada e human-in-the-loop | Adapter de Agent Runtime/Workflow para execução durável e interação de ferramentas | Execução de kernels, treinamento, runtime de modelo, gestão de hardware ou definição de arquitetura neural |
+| **MLIR / PyTorch Export / torch.library** | IR extensível, captura de graphs tensorial, lowering e operadores customizados | Backends/adapters do Architecture Lab, representação/transformação e verificação de operadores | Identidade e versionamento de Architecture Definitions, editor/workspace, proveniência de artefatos, capabilities por host e promoção experimental |
 
-NeMo/Ray/MLflow/ComfyUI/LangGraph são integrações potenciais, não dependências obrigatórias. A Engine continua funcional no baseline local e armazena contratos/artefatos no formato canônico.
+Referências oficiais para a matriz:
+- Hugging Face Transformers: <https://huggingface.co/docs/transformers/>
+- NeMo: <https://docs.nvidia.com/nemo/>
+- TRL e PEFT: <https://huggingface.co/docs/trl/> · <https://huggingface.co/docs/peft/>
+- Ray: <https://docs.ray.io/en/latest/>
+- ComfyUI: <https://docs.comfy.org/>
+- ClearML e MLflow: <https://clear.ml/docs/latest/> · <https://mlflow.org/docs/latest/>
+- LangGraph: <https://docs.langchain.com/oss/python/langgraph/overview>
+- MLIR, PyTorch Export e custom operators: <https://mlir.llvm.org/> · <https://docs.pytorch.org/docs/stable/export> · <https://docs.pytorch.org/docs/main/library.html>
+
+O levantamento não constitui um censo exaustivo do mercado nem prova que nenhuma plataforma possa cobrir combinações semelhantes. A conclusão técnica defensável é mais restrita: cada referência resolve um subconjunto valioso, mas a IA Engine precisa preservar uma camada de integração comum para estado, proveniência, segurança, capabilities, recursos, avaliação e composição de sistemas completos.
+
+A diferenciação será a **composição local-first, governada por contratos e evidências**: usar providers externos sem entregar a eles a autoridade sobre os assets, a identidade de revisão, a segurança, a admissão de hardware ou a decisão de evolução. NeMo/Ray/MLflow/ComfyUI/LangGraph não são dependências obrigatórias; a Engine deve manter um caminho de execução local mínimo e instalar integrações somente quando necessárias.
 
 ### 18.11 Primeiro protótipo funcional e gates
 
