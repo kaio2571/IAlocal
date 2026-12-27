@@ -451,6 +451,7 @@ class CoreRecordTests(unittest.TestCase):
             candidate_adapter_id="adapter-001",
             decision="promote",
             metrics=(approved_metric,),
+            candidate_adapter_revision=contracts.AssetRevisionRef("adapter-001", "r1", SHA_A),
             suite_sha256=SHA_A,
             holdout_sha256=SHA_B,
             prompt_template_sha256=SHA_C,
@@ -479,6 +480,7 @@ class CoreRecordTests(unittest.TestCase):
         self.assertIn("suite_sha256", promote["required"])
         self.assertIn("repetitions", promote["required"])
         self.assertIn("run_seeds", promote["required"])
+        self.assertIn("candidate_adapter_revision", promote["required"])
 
     def test_evaluation_confidence_interval_must_enclose_paired_delta(self):
         with self.assertRaisesRegex(contracts.ContractError, "confidence_interval_invalid"):
@@ -487,6 +489,15 @@ class CoreRecordTests(unittest.TestCase):
                 sample_count=100, decision_role="objective", baseline_value=0.86,
                 delta=0.05, confidence_lower=0.06, confidence_upper=0.08,
                 confidence_level=0.95, standard_error=0.01, replicate_count=3,
+            )
+
+    def test_evaluation_report_requires_candidate_revision_to_match_adapter_id(self):
+        with self.assertRaisesRegex(contracts.ContractError, "candidate_revision_id_mismatch"):
+            contracts.EvaluationReport(
+                report_id="report-revision-mismatch", experiment_id="exp-001",
+                baseline_model=model_identity(), candidate_adapter_id="adapter-001",
+                decision="inconclusive", metrics=(),
+                candidate_adapter_revision=contracts.AssetRevisionRef("adapter-other", "r1", SHA_A),
             )
 
     def test_evaluation_report_rejects_objective_without_statistical_improvement(self):
@@ -525,7 +536,9 @@ class CoreRecordTests(unittest.TestCase):
         report = contracts.EvaluationReport(
             report_id="report-with-guardrail", experiment_id="exp-001",
             baseline_model=model_identity(), candidate_adapter_id="adapter-001",
-            decision="promote", metrics=(objective, guardrail), suite_sha256=SHA_A,
+            decision="promote", metrics=(objective, guardrail),
+            candidate_adapter_revision=contracts.AssetRevisionRef("adapter-001", "r1", SHA_A),
+            suite_sha256=SHA_A,
             holdout_sha256=SHA_B, prompt_template_sha256=SHA_C,
             generation_config_sha256=SHA_A, environment_sha256=SHA_B,
             evaluator_version="eval-suite-1.0", repetitions=3, run_seeds=(1, 2, 3),
