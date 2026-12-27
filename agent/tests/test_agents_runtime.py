@@ -947,7 +947,8 @@ class AgentWorkspaceTests(unittest.TestCase):
                 set(tester_profile["tools"]),
                 {"artifact_inspect", "artifact_read", "artifact_runtime_test"},
             )
-            self.assertIn("casos positivos", session["participants"][1]["output"])
+            self.assertIn("Chromium: failed", session["participants"][1]["output"])
+            self.assertIn("calculator_addition_7_plus_8", session["participants"][1]["output"])
             self.assertEqual(
                 session["status"], "completed",
                 json.dumps({
@@ -2605,6 +2606,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(coordinator_options[1]["num_predict"], 512)
             self.assertIn("index.html", session["final_output"])
             self.assertNotIn("execução funcional no navegador não foi comprovada", session["final_output"])
+            self.assertIn("Testes funcionais executados em Chromium e aprovados", session["final_output"])
             self.assertEqual(session["artifact_runtime_validation"]["checks"]["behavior_01_snake_advances"], "passed")
             self.assertIn("Detalhes da geração", session["final_output"])
             self.assertEqual(len(session["artifacts"]), 1)
