@@ -304,7 +304,7 @@ class MediaManifestTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
             result = media._inspect_repo("org/model", None)
         self.assertFalse(result["ok"])
-        self.assertEqual(result["error"], "huggingface_source_integrity_metadata_incomplete")
+        self.assertEqual(result["error"], "huggingface_metadata_incomplete")
 
     def test_artifact_inspection_preserves_redacted_unexpected_error_diagnostics(self):
         class Api:
