@@ -1395,7 +1395,8 @@ def _inspect_repo(
                         and suffix not in artifact_integrity.WEIGHT_SUFFIXES
                     ):
                         source_git_blob_sha1 = normalized_etag.lower()
-                has_source_digest = bool(source_sha256 or git_sha1_allowed or source_git_blob_sha1)
+                        git_sha1_allowed = True
+                has_source_digest = bool(source_sha256 or git_sha1_allowed)
             if (isinstance(size, int) and not isinstance(size, bool) and size > 0
                     and safe_name and has_source_digest):
                 total += size
