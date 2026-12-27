@@ -87,6 +87,22 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
         raise
 
 
+def _diagnostic_log_tail(path: Path, *, max_bytes: int = 8192, max_chars: int = 4000) -> str:
+    """Return a bounded, credential-redacted tail for the installation UI."""
+    try:
+        if path.is_symlink() or not path.is_file():
+            return ""
+        with path.open("rb") as handle:
+            handle.seek(max(0, path.stat().st_size - max_bytes))
+            value = handle.read(max_bytes).decode("utf-8", "replace")
+    except OSError:
+        return ""
+    value = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", value)
+    value = re.sub(r"hf_[A-Za-z0-9]{10,}", "[redacted]", value)
+    lines = [line.rstrip() for line in value.splitlines() if line.strip()]
+    return "\n".join(lines[-24:])[-max_chars:]
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -499,6 +515,7 @@ class VoiceInstallManager:
 
     def _finish_unprepared(self, state_path: Path, reason: str, message: str) -> dict[str, Any]:
         state = _read_json(state_path)
+        log_tail = _diagnostic_log_tail(state_path.with_suffix(".prepare.log"))
         receipt_path = self.registry_root / (str(state.get("model_id") or "") + ".json")
         if receipt_path.is_file():
             try:
@@ -517,6 +534,7 @@ class VoiceInstallManager:
             "stage_progress": None, "progress_indeterminate": False,
             "overall_progress": max(float(state.get("overall_progress") or 35), 35.0),
             "preparation_reason": reason, "stage_message": message,
+            "preparation_log_tail": log_tail,
             "activated": False, "can_prepare": str(state.get("model_id") or "") in SUPPORTED_ADAPTERS,
             "updated_at": _now(),
         })
