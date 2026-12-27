@@ -795,6 +795,11 @@
       if(state.windowLayout.maximized===key)state.windowLayout.maximized=null;
     }
     applyEngineWindowLayout();
+    if(action==="minimize"){
+      requestAnimationFrame(()=>document.querySelector('[data-engine-window-restore="'+key+'"]')?.focus());
+    }else if(action==="restore"){
+      requestAnimationFrame(()=>document.querySelector('[data-engine-window="'+key+'"] [data-engine-window-action="maximize"]')?.focus());
+    }
   }
 
   function renderAll() {
@@ -880,7 +885,6 @@
     if(!name){if(input)input.focus();setText("engineStartFeedback","Informe um nome para o novo rascunho.");return;}
     const draft=createEngineDraft(name);
     if(draft&&input)input.value="";
-    if(draft)setText("engineStartFeedback",draft.persisted?"Rascunho criado e salvo neste navegador.":"Rascunho iniciado nesta sessão; o navegador bloqueou o armazenamento local.");
   });
   const backToStart=$("engineBackToStart");
   if(backToStart)backToStart.addEventListener("click",returnToEngineStart);
