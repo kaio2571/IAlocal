@@ -523,7 +523,7 @@ class CompatibilityTests(unittest.TestCase):
             )
 
     def test_compatible_report_rejects_unpassed_checks(self):
-        with self.assertRaisesRegex(contracts.ContractError, "unpassed_checks"):
+        with self.assertRaisesRegex(contracts.ContractError, "requires_passed_checks"):
             contracts.CompatibilityReport(
                 report_id="compat-001",
                 status="compatible",
