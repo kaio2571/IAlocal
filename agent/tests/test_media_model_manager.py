@@ -186,7 +186,14 @@ class MediaManifestTests(unittest.TestCase):
                     )],
                 )
 
-        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
+        hub = SimpleNamespace(
+            HfApi=Api,
+            hf_hub_url=lambda **kwargs: "https://huggingface.co/org/weights/resolve/revision-weight/weights.safetensors",
+            get_hf_file_metadata=lambda url, token=None: SimpleNamespace(
+                size=128 * 1024 * 1024, etag=None, commit_hash="revision-weight"
+            ),
+        )
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
             result = media._inspect_repo("org/weights", None)
         self.assertFalse(result["ok"])
         self.assertEqual(result["error"], "huggingface_metadata_incomplete")
@@ -299,7 +306,7 @@ class MediaManifestTests(unittest.TestCase):
             agent_dir = Path(__file__).resolve().parents[1]
             python = root / "Environments" / "MediaDownloader" / "bin" / "python"
             python.parent.mkdir(parents=True)
-            python.write_text("#!/bin/sh\\n", encoding="utf-8")
+            python.write_text("#!/bin/sh\n", encoding="utf-8")
             python.chmod(0o700)
             manager = media.MediaDownloadManager(root, agent_dir)
             payload = {
@@ -308,7 +315,7 @@ class MediaManifestTests(unittest.TestCase):
                 "diagnostic": "source integrity metadata incomplete: 1 selected file lacks SHA-256",
             }
             with mock.patch.object(media.subprocess, "run", return_value=SimpleNamespace(
-                stdout=json.dumps(payload) + "\\n", returncode=1,
+                stdout=json.dumps(payload) + "\n", returncode=1,
             )):
                 with self.assertRaisesRegex(
                     RuntimeError,
@@ -329,7 +336,12 @@ class MediaManifestTests(unittest.TestCase):
                     ],
                 )
 
-        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
+        hub = SimpleNamespace(
+            HfApi=Api,
+            hf_hub_url=lambda **kwargs: "https://huggingface.co/org/model/resolve/revision-unsafe/file",
+            get_hf_file_metadata=lambda url, token=None: SimpleNamespace(size=None, etag=None, commit_hash=None),
+        )
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
             result = media._inspect_repo("org/model", None)
         self.assertFalse(result["ok"])
         self.assertEqual(result["error"], "huggingface_metadata_incomplete")
