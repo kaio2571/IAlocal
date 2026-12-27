@@ -280,7 +280,7 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
             "elapsed_seconds": round(total_elapsed, 3),
             "status": "passed" if (
                 successful_runs == steps
-                and actual_agent_count == 5
+                and actual_agent_count == expected_profile_count
                 and faults_injected == expected_faults
                 and faults_recovered == expected_faults
                 and not failures
@@ -290,7 +290,7 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
                 "Runs the internal specialist execution helper used by the shared team orchestrator.",
                 "Uses deterministic fake model responses; it does not benchmark Qwen/Ollama semantic quality or GPU inference.",
                 "One malformed first response is injected in each 100-step block to verify bounded protocol recovery.",
-                "Each checkpoint verifies internal execution counts, private storage, disabled private memory and approved shared-system tools.",
+                "Each checkpoint verifies internal execution counts, private storage, disabled private memory and each role's exact allowlisted tools.",
                 "The benchmark never edits application source code or changes user profiles.",
             ],
         }
