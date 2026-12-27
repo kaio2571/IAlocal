@@ -190,7 +190,7 @@ class DatasetNormalizationTests(unittest.TestCase):
                 {"role": "assistant", "content": "\ud800"},
             ]
         })
-        with self.assertRaisesRegex(model_studio.ModelStudioError, "chatml_content_invalid_unicode"):
+        with self.assertRaisesRegex(model_studio.ModelStudioError, "dataset_content_invalid_unicode"):
             model_studio.normalize_jsonl(malformed_unicode)
 
     def test_rejects_invalid_json_and_empty_dataset(self):
