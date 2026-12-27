@@ -66,9 +66,22 @@ assert.match(app, /if\(page==="agents"\)\{setupAgentsPage\(\);return;\}/, "Agent
 
 assert.ok(app.includes('codehub: "workflow"'), "CodeHub should use the balanced workflow glyph in the shared sidebar");
 assert.ok(app.includes('workflow: \'<rect x="3"'), "the CodeHub workflow glyph must be bundled locally");
+const navIconRendererStart = app.indexOf("function renderNavigationIcon(link)");
+const navIconRendererEnd = app.indexOf("function renderNavigationIcons", navIconRendererStart + 1);
+assert.ok(navIconRendererStart >= 0 && navIconRendererEnd > navIconRendererStart, "shared single-link navigation icon renderer must exist");
+const navIconRenderer = app.slice(navIconRendererStart, navIconRendererEnd);
+assert.ok(navIconRenderer.includes("NAV_ICONS[link.dataset.pageLink]"), "single-link renderer must use the canonical navigation icon map");
+assert.ok(navIconRenderer.includes('lucideSvg(name, "lucide-icon")'), "single-link renderer must use the bundled Lucide SVG path");
+const codehubNavigationStart = app.indexOf("function setupCodehubNavigation(){");
+const codehubNavigationEnd = app.indexOf("function setupEngineNavigation", codehubNavigationStart + 1);
+assert.ok(codehubNavigationStart >= 0 && codehubNavigationEnd > codehubNavigationStart, "CodeHub navigation setup must be isolated for regression checks");
+const codehubNavigation = app.slice(codehubNavigationStart, codehubNavigationEnd);
+const codehubInsertionIndex = codehubNavigation.indexOf('agents.insertAdjacentElement("afterend",link);');
+const codehubIconRenderIndex = codehubNavigation.indexOf("renderNavigationIcon(link);");
+assert.ok(codehubInsertionIndex >= 0 && codehubIconRenderIndex > codehubInsertionIndex, "the dynamically inserted CodeHub item must render through the shared single-link helper");
 const codehubPage = fs.readFileSync(path.join(root, "pages", "codehub.html"), "utf8");
 assert.match(codehubPage, /data-page-link="codehub"[^>]*title="Codehub"/, "the CodeHub page must expose its own navigation item");
-assert.ok(codehubPage.includes("../assets/app.js?v=codehub-foundation-0.1.1&engineNav=0.1.0"), "the CodeHub page must bust the shared script cache after an icon change");
+assert.ok(codehubPage.includes("../assets/app.js?v=codehub-foundation-0.1.2&engineNav=0.1.0"), "the CodeHub page must bust the shared script cache after an icon change");
 
 let sharedAppVersion = null;
 for (const file of pages) {
@@ -85,5 +98,6 @@ for (const file of pages) {
   if (sharedAppVersion === null) sharedAppVersion = scriptMatch[1];
   assert.equal(scriptMatch[1], sharedAppVersion, file + " must use the same application asset version");
 }
+assert.equal(sharedAppVersion, "nanbeige43-catalog-0.1.1", "the shared application cache must be invalidated after the navigation renderer changes");
 
 console.log("Sidebar hover and responsive navigation tests passed.");

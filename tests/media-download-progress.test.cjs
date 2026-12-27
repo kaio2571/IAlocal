@@ -22,17 +22,38 @@ assert.ok((downloadSvg.match(/<path\b/g) || []).length >= 3,
   "download icon must contain the tray, arrow and vertical stem paths");
 
 const downloadIconNode = {dataset:{lucide:"download"},innerHTML:""};
+const codehubIconNode = {innerHTML:""};
+const codehubLink = {
+  dataset:{pageLink:"codehub"},
+  querySelector(selector){return selector === ".nav-icon" ? codehubIconNode : null;}
+};
 const iconDocument = {querySelectorAll(selector) {
-  return selector === "[data-lucide]" ? [downloadIconNode] : [];
+  if (selector === "[data-page-link]") return [codehubLink];
+  if (selector === "[data-lucide]") return [downloadIconNode];
+  return [];
 }};
+const navMapStart = app.indexOf("const NAV_ICONS = {");
+const navMapEnd = app.indexOf("\n};", navMapStart);
+assert.ok(navMapStart >= 0 && navMapEnd > navMapStart, "shared navigation icon map must be available");
+const navIcons = new Function(app.slice(navMapStart, navMapEnd + 3) + "; return NAV_ICONS;")();
+const helperStart = app.indexOf("function renderNavigationIcon(link)");
 const renderStart = app.indexOf("function renderNavigationIcons()");
 const renderEnd = app.indexOf("\nfunction setSidebarToggleIcon", renderStart);
-assert.ok(renderStart >= 0 && renderEnd > renderStart, "data-lucide renderer must be available");
-const renderIcons = new Function("document","lucideSvg",
-  app.slice(renderStart, renderEnd) + "; return renderNavigationIcons;") (iconDocument, iconApi.lucideSvg);
-renderIcons();
+assert.ok(helperStart >= 0 && renderStart > helperStart && renderEnd > renderStart,
+  "single-link and page-wide navigation icon renderers must be available");
+const renderIcons = new Function("document","lucideSvg","NAV_ICONS",
+  app.slice(helperStart, renderEnd) + "; return {renderNavigationIcon,renderNavigationIcons};")(
+    iconDocument, iconApi.lucideSvg, navIcons
+  );
+renderIcons.renderNavigationIcons();
 assert.equal(downloadIconNode.innerHTML, iconApi.lucideSvg("download", "lucide-icon"),
   "data-lucide=download must render the registered SVG through the shared renderer");
+assert.equal(codehubIconNode.innerHTML, iconApi.lucideSvg("workflow", "lucide-icon"),
+  "the dynamically inserted CodeHub link must use the canonical Lucide workflow glyph");
+codehubIconNode.innerHTML = "";
+renderIcons.renderNavigationIcon(codehubLink);
+assert.equal(codehubIconNode.innerHTML, iconApi.lucideSvg("workflow", "lucide-icon"),
+  "the single-link renderer must be independently callable for the inserted CodeHub navigation item");
 
 
 const start = app.indexOf("function mediaDownloadProgressModel(data={}){");
@@ -160,7 +181,7 @@ assert.match(css, /@media\(max-width:780px\)[\s\S]*?\.store-download-center\s*\{
   "overlay must expand to a usable width on narrow viewports");
 assert.match(store, /app\.css\?v=store-download-history-responsive-0\.1\.0/,
   "Store must request the updated stylesheet instead of a cached version");
-assert.match(store, /app\.js\?v=nanbeige43-catalog-0\.1\.0/,
+assert.match(store, /app\.js\?v=nanbeige43-catalog-0\.1\.1/,
   "Store must request the updated shared interaction script instead of a cached version");
 
 class FakeClassList {
