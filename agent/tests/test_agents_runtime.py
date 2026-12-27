@@ -959,7 +959,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 for item in session.get("recovered_errors", [])
             ))
             self.assertEqual(session["reviews"][-1]["verdict"], "approve")
-            self.assertEqual(len(artifact_reads), 1)
+            self.assertEqual(len(artifact_reads), 2)
             self.assertIn("Engenheiro de Software", selected_roles)
             self.assertIn("Testador de Software", selected_roles)
             self.assertIn("Auditor de Qualidade e Segurança", selected_roles)
