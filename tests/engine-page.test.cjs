@@ -259,4 +259,8 @@ assert.match(runtime, /if\(!state\.workspace\)paths\.splice\(3,0,\["models","\/v
 assert.match(runtime, /Dados locais atualizados/, "workspace freshness does not claim a fresh full inventory");
 assert.match(runtime, /if\(\(key==="attention"\|\|key==="mlp"\).*state\.graphDetailsExpanded=true/s, "tree selection reveals a selected internal graph operation");
 
+assert.match(runtime, /data-provenance="\\+source\\+"/, "graph nodes identify profile-backed versus conceptual provenance");
+assert.match(runtime, /data-measured="false"/, "no graph node is represented as an observed runtime measurement");
+assert.match(runtime, /PERFIL · NÃO MEDIDO/, "profile-backed graph nodes are explicitly marked as not measured");
+assert.match(runtime, /FLUXO · CONCEITUAL/, "conceptual graph nodes are explicitly marked as conceptual");
 console.log("IA Engine page contracts: PASS");
