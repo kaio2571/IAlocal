@@ -1,0 +1,101 @@
+name: Qwen3-TTS 0.6B CPU voice-clone evaluation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "agent/tests/kokoro_install_smoke.py"
+      - "agent/tests/qwen3_tts_cpu_smoke.py"
+      - ".github/workflows/qwen3-tts-cpu-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qwen3-tts-cpu:
+    name: Compare Kokoro pf_dora with Qwen3-TTS 0.6B Base
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout IAlocal
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install native Kokoro build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake git pkg-config libespeak-ng-dev
+          cmake --version
+          c++ --version
+          pkg-config --modversion espeak-ng
+
+      - name: Generate Kokoro pf_dora baseline and cloned-speaker reference
+        run: |
+          python agent/tests/kokoro_install_smoke.py \
+            --output-wav "$RUNNER_TEMP/kokoro-pf-dora-comparison.wav" \
+            --reference-wav "$RUNNER_TEMP/kokoro-pf-dora-reference.wav" \
+            | tee "$RUNNER_TEMP/kokoro-report.json"
+
+      - name: Install pinned CPU-only PyTorch
+        run: |
+          python -m pip install --disable-pip-version-check \
+            --index-url https://download.pytorch.org/whl/cpu \
+            --extra-index-url https://pypi.org/simple \
+            "torch==2.9.1+cpu" "torchaudio==2.9.1+cpu"
+          python - <<'PY'
+          import torch
+          print("PyTorch:", torch.__version__)
+          print("CUDA available:", torch.cuda.is_available())
+          assert not torch.cuda.is_available(), "CPU-only experiment unexpectedly exposes CUDA"
+          PY
+
+      - name: Install pinned Qwen3-TTS source and inference dependencies
+        run: |
+          python -m pip install --disable-pip-version-check --no-deps \
+            "git+https://github.com/QwenLM/Qwen3-TTS.git@022e286b98fbec7e1e916cb940cdf532cd9f488e"
+          python -m pip install --disable-pip-version-check \
+            "transformers==4.57.3" \
+            "accelerate==1.12.0" \
+            "numpy<2" \
+            "librosa>=0.11" \
+            "soundfile>=0.13" \
+            "einops>=0.8" \
+            "huggingface_hub>=0.34,<1" \
+            "safetensors"
+          python - <<'PY'
+          import torch, transformers, librosa, soundfile, qwen_tts
+          print("torch:", torch.__version__)
+          print("transformers:", transformers.__version__)
+          print("Qwen3-TTS import:", qwen_tts.__file__)
+          print("librosa:", librosa.__version__)
+          print("soundfile:", soundfile.__version__)
+          PY
+
+      - name: Download, load and synthesize with Qwen3-TTS 0.6B Base on CPU
+        run: |
+          python agent/tests/qwen3_tts_cpu_smoke.py \
+            --reference-wav "$RUNNER_TEMP/kokoro-pf-dora-reference.wav" \
+            --output-wav "$RUNNER_TEMP/qwen3-tts-06b-ptbr.wav" \
+            --cache-dir "$RUNNER_TEMP/qwen3-tts-cache" \
+            | tee "$RUNNER_TEMP/qwen3-tts-report.json"
+
+      - name: Upload side-by-side listening samples and metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwen3-tts-06b-cpu-comparison
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/kokoro-pf-dora-comparison.wav
+            ${{ runner.temp }}/kokoro-pf-dora-reference.wav
+            ${{ runner.temp }}/qwen3-tts-06b-ptbr.wav
+            ${{ runner.temp }}/kokoro-report.json
+            ${{ runner.temp }}/qwen3-tts-report.json
