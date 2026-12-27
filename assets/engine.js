@@ -23,6 +23,11 @@
     {id:4,label:"Avaliar",available:false},
     {id:5,label:"Exportar",available:false}
   ];
+  const ENGINE_GENERIC_NODES=[
+    ["input","Entrada"],["tokenizer","Tokenização"],["prefill","Pré-processamento"],
+    ["transformer","Blocos Transformer"],["attention","Atenção"],["mlp","MLP"],
+    ["decode","Decodificação"],["output","Saída"]
+  ];
   const architectureDimensionLabels={
     block_count:"Blocos Transformer",
     expert_count:"Total de experts",
@@ -96,9 +101,10 @@
   function modelInventoryRows(model){
     if(!model)return [unavailableProperty("Modelo","O Agent não reportou os metadados deste modelo.")];
     const rows=[
+      {label:"Nome",value:model.name,source:"reported"},
       {label:"Backend",value:model.backend||model.provider,source:model.backend||model.provider?"reported":"unavailable"},
       {label:"Família",value:model.family||model.architecture,source:model.family||model.architecture?"reported":"unavailable"},
-      {label:"Disponibilidade",value:model.ready===true?"Disponível no inventário":model.ready===false?"Não pronto":"Não informada",source:typeof model.ready==="boolean"?"reported":"unavailable",hint:"Disponibilidade não significa que o modelo esteja carregado."},
+      {label:"Disponibilidade",value:model.ready===true?"Disponível no inventário":model.ready===false?"Não pronto":"Indisponível",source:typeof model.ready==="boolean"?"reported":"unavailable",hint:"Disponibilidade não significa que o modelo esteja carregado."},
       {label:"Tamanho em disco",value:Number(model.size_bytes)>0?formatBytes(model.size_bytes):null,source:Number(model.size_bytes)>0?"reported":"unavailable"},
       {label:"Tamanho de parâmetros",value:model.parameter_size||null,source:model.parameter_size?"reported":"unavailable"},
       {label:"Quantização",value:model.quantization||null,source:model.quantization?"reported":"unavailable"}
@@ -167,8 +173,36 @@
     }
     return rows;
   }
-  function executionRows(){
-    return [unavailableProperty("Estado desta etapa","O Agent não informa execução ou estado por nó/camada.")];
+  function executionRows(model){
+    if(!model)return [unavailableProperty("Execução","Selecione um modelo para consultar o backend reportado.")];
+    return [
+      {label:"Backend declarado",value:model.backend||model.provider,source:model.backend||model.provider?"reported":"unavailable"},
+      {label:"Disponibilidade",value:model.ready===true?"Disponível":model.ready===false?"Indisponível":"Não informada",source:typeof model.ready==="boolean"?"reported":"unavailable",hint:"Não indica que exista uma sessão ou inferência ativa."},
+      unavailableProperty("Estado deste nó","O Workbench não recebe estado de execução por nó ou por camada.")
+    ];
+  }
+  function resourceRows(){
+    const telemetry=normalizeGpus(state.resources&&state.resources.gpu);
+    const gpu=telemetry[0]||{};
+    const memory=getGpuMemory(gpu);
+    const busy=percent(gpu.gpu_busy_percent??gpu.utilization_percent);
+    const rows=[
+      unavailableProperty("VRAM atribuída a este nó","O Resource Manager atual reporta memória global da GPU, não alocação por camada."),
+      unavailableProperty("Latência desta operação","Não há trace de kernel ou temporização por nó conectado ao Workbench.")
+    ];
+    rows.push({
+      label:"VRAM global da GPU",
+      value:memory.total?formatBytes(memory.used)+" / "+formatBytes(memory.total):"Não disponível",
+      source:memory.total?"global":"unavailable",
+      hint:"Contexto do dispositivo; não é atribuído a este nó."
+    });
+    rows.push({
+      label:"Atividade global da GPU",
+      value:busy===null?"Não disponível":busy+"%",
+      source:busy===null?"unavailable":"global",
+      hint:"Amostra global do dispositivo."
+    });
+    return rows;
   }
   function workspaceNodeProfile(key){
     if(graphNodeProfiles[key])return graphNodeProfiles[key];
@@ -267,10 +301,368 @@
     if(advanced&&query&&!advanced.hidden)visible++;
     if(noResults)noResults.hidden=!query||visible>0;
   }
+  function setPropertiesPanelOpen(open){
+    const panel=$("enginePropertiesPanel");
+    if(!panel)return;
+    panel.hidden=false;panel.inert=false;
+    panel.setAttribute("aria-hidden","false");
+    panel.classList.toggle("is-open",!!open);
+  }
+  function assetTelemetryTooltip(model) {
+    const bytes=Number.isSafeInteger(model.model_vram_bytes)&&model.model_vram_bytes>=0?formatBytes(model.model_vram_bytes):"não atribuída pelo Resource Manager";
+    return {text:"Camada(s): não atribuída pelo runtime · VRAM: "+bytes,available:Number.isSafeInteger(model.model_vram_bytes)&&model.model_vram_bytes>=0};
+  }
+  function renderOperationalContext() {
+    const models=Array.isArray(state.models&&state.models.models)?state.models.models:[];
+    const rows=runtimeRows();
+    const known=rows.some(row=>row.known);
+    const active=rows.filter(row=>row.online).length;
+    const telemetryGpus=normalizeGpus(state.resources&&state.resources.gpu);
+    const hardwareGpus=state.hardware&&state.hardware.hardware&&Array.isArray(state.hardware.hardware.gpus)?state.hardware.hardware.gpus:[];
+    const gpus=hardwareGpus.length?hardwareGpus.map((gpu,index)=>({...gpu,...(telemetryGpus[index]||{})})):telemetryGpus;
+    setText("engineContextAgent",state.health?"Conectado":"Indisponível");
+    setText("engineContextModels",state.models?models.length+" no inventário":"Indisponível");
+    setText("engineContextRuntimes",known?active+" / "+rows.length+" ativos":"Indisponível");
+    setText("engineContextDevice",gpus.length?getGpuLabel(gpus[0]):"Não identificado");
+    setText("engineContextSession","Sem telemetria de sessão");
+  }
+  const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+  const formatBytes = value => {
+    if(value===null||value===undefined||value==="")return "—";
+    const amount=Number(value);
+    if(!Number.isFinite(amount)||amount<0)return "—";
+    if(amount===0)return "0 B";
+    const units=["B","KiB","MiB","GiB","TiB"];let n=amount,index=0;
+    while(n>=1024&&index<units.length-1){n/=1024;index++;}
+    return n.toFixed(index>=3?2:1)+" "+units[index];
+  };
+  const percent = value => {
+    if(value===null||value===undefined||value==="")return null;
+    const number=Number(value);
+    return Number.isFinite(number)&&number>=0&&number<=100?Math.round(number):null;
+  };
+  const setText = (id,value) => {const node=$(id);if(node)node.textContent=String(value??"—");};
+  const setHtml = (id,value) => {const node=$(id);if(node)node.innerHTML=value;};
+  async function get(path, timeoutMs=9000) {
+    const controller=new AbortController();
+    const timer=window.setTimeout(()=>controller.abort(),timeoutMs);
+    try {
+      const response=await fetch(API+path,{
+        method:"GET",mode:"cors",credentials:"omit",cache:"no-store",signal:controller.signal,
+        headers:CLIENT_HEADER,targetAddressSpace:"loopback"
+      });
+      let data={};
+      try{data=await response.json();}catch{}
+      if(!response.ok)throw new Error(String(data.error||("HTTP "+response.status)));
+      return data;
+    } finally {window.clearTimeout(timer);}
+  }
+  async function read(path) {
+    try{return {ok:true,data:await get(path)};}
+    catch(error){return {ok:false,error:error instanceof Error?error.message:"Falha de comunicação"};}
+  }
+  function statePill(label,status) {
+    const cls=status==="ok"?"ok":status==="error"?"error":status==="neutral"?"neutral":"pending";
+    return '<span class="engine-state-pill '+cls+'">'+escapeHtml(label)+'</span>';
+  }
+  function resourceLine(label,value,detail) {
+    const p=percent(value);
+    return '<div class="engine-resource-line"><div class="engine-resource-top"><span>'+escapeHtml(label)+'</span><b>'+(p===null?"—":p+"%")+'</b></div><div class="engine-progress"><span style="width:'+(p===null?0:p)+'%"></span></div><small class="engine-runtime-detail">'+escapeHtml(detail||"Métrica indisponível")+'</small></div>';
+  }
+  function normalizeGpus(gpu) {
+    if(Array.isArray(gpu))return gpu;
+    if(gpu&&typeof gpu==="object")return [gpu];
+    return [];
+  }
+  function getGpuLabel(gpu) {
+    return String(gpu.name||gpu.product_name||gpu.device||gpu.vendor||"GPU detectada");
+  }
+  function getGpuMemory(gpu) {
+    const totalValue=Number(gpu.vram_total_bytes??gpu.vram_bytes??gpu.memory_total_bytes??gpu.memory_total??0);
+    const total=Number.isFinite(totalValue)&&totalValue>0?totalValue:0;
+    const usedRaw=gpu.vram_used_bytes??gpu.memory_used_bytes??gpu.memory_used;
+    const usedValue=usedRaw===undefined||usedRaw===null?null:Number(usedRaw);
+    const usedKnown=usedValue!==null&&Number.isFinite(usedValue)&&usedValue>=0;
+    const used=usedKnown?usedValue:0;
+    const reportedFree=gpu.vram_free_bytes??gpu.memory_free_bytes;
+    const reportedFreeValue=reportedFree===undefined||reportedFree===null?null:Number(reportedFree);
+    const free=reportedFreeValue!==null&&Number.isFinite(reportedFreeValue)&&reportedFreeValue>=0
+      ?reportedFreeValue:(total>0&&usedKnown?Math.max(0,total-used):null);
+    return {total,used,usedKnown,free};
+  }
+  function getEngineCapacitySnapshot() {
+    const resources=state.resources||{},memory=resources.memory||{};
+    const telemetryGpus=normalizeGpus(resources.gpu);
+    const hardwareGpus=state.hardware&&state.hardware.hardware&&Array.isArray(state.hardware.hardware.gpus)?state.hardware.hardware.gpus:[];
+    const devices=hardwareGpus.length?hardwareGpus.map((gpu,index)=>({...gpu,...(telemetryGpus[index]||{})})):telemetryGpus;
+    const candidates=devices.map(device=>({device,memory:getGpuMemory(device)}))
+      .filter(item=>item.memory.total>0)
+      .sort((a,b)=>(b.memory.free??-1)-(a.memory.free??-1));
+    const rawRam=memory.available_bytes;
+    const ramAvailable=rawRam!==undefined&&rawRam!==null&&Number.isFinite(Number(rawRam))?Math.max(0,Number(rawRam)):null;
+    const rawRamTotal=memory.total_bytes;
+    const ramTotal=rawRamTotal!==undefined&&rawRamTotal!==null&&Number.isFinite(Number(rawRamTotal))?Math.max(0,Number(rawRamTotal)):null;
+    return {gpu:candidates[0]||null,ramAvailable,ramTotal};
+  }
+  function estimateModelCapacity(model) {
+    const bytes=Number(model&&model.size_bytes);
+    const snapshot=getEngineCapacitySnapshot();
+    if(!Number.isFinite(bytes)||bytes<=0)return {label:"Indisponível",tone:"unknown"};
+    const gpu=snapshot.gpu,ram=snapshot.ramAvailable;
+    const vramFree=gpu?gpu.memory.free:null;
+    if(!gpu||vramFree===null)return {label:"Indisponível",tone:"unknown",detail:"VRAM livre não reportada."};
+    if(bytes<=vramFree)return {label:"Cabe na VRAM",tone:"fits"};
+    if(ram!==null&&bytes<=vramFree+ram)return {label:"VRAM + RAM",tone:"partial"};
+    if(ram!==null)return {label:"Não cabe",tone:"blocked"};
+    return {label:"Indisponível",tone:"unknown"};
+  }
+  function modelAvailabilityDetail(model) {
+    const supplied=[model&&model.availability_detail,model&&model.detail,model&&model.reason,model&&model.status_detail]
+      .find(value=>typeof value==="string"&&value.trim());
+    if(supplied)return supplied.trim();
+    const path=model&&model.execution_path&&model.execution_path.status;
+    if(path==="no_compatible_backend")return "Nenhum backend compatível foi confirmado para esta arquitetura.";
+    if(path==="candidate_requires_validation")return "Existe um backend candidato, mas ele ainda exige validação para este modelo.";
+    if(path==="task_not_declared")return "O inventário não declarou suporte à tarefa esperada.";
+    return "O Agent marcou este modelo como não pronto, mas não informou o motivo específico.";
+  }
+  function isEnginePackageModel(model) {
+    return !!model&&(model.backend==="agent-pack"||String(model.name||"").startsWith("ialocal-pack:")||typeof model.pack_id==="string");
+  }
+  function enginePackageMissingComponents(model) {
+    const detail=modelAvailabilityDetail(model);
+    const missing=detail.match(/^Faltam\s*:\s*(.+)$/i);
+    return missing?missing[1].split(/\s*,\s*/).map(value=>value.trim()).filter(Boolean):[];
+  }
+  function renderEngineStartResourceSummary(models,packages) {
+    const target=$("engineStartResourceSummary");
+    if(!target)return;
+    const snapshot=getEngineCapacitySnapshot();
+    const memory=state.resources&&state.resources.memory?state.resources.memory:{};
+    const gpu=snapshot.gpu;
+    const gpuMemory=gpu?gpu.memory:null;
+    const vramKnown=!!(gpuMemory&&gpuMemory.total>0&&gpuMemory.free!==null&&gpuMemory.free<=gpuMemory.total);
+    const vramValue=vramKnown?formatBytes(gpuMemory.free)+" / "+formatBytes(gpuMemory.total):"Indisponível";
+    const vramDetail=gpu?getGpuLabel(gpu.device):"GPU/VRAM não reportada";
+    const ramKnown=snapshot.ramAvailable!==null&&snapshot.ramTotal!==null&&snapshot.ramTotal>0&&snapshot.ramAvailable<=snapshot.ramTotal;
+    const ramValue=ramKnown?formatBytes(snapshot.ramAvailable)+" / "+formatBytes(snapshot.ramTotal):"Indisponível";
+    let ramUsage=percent(memory.usage_percent);
+    if(ramUsage===null&&ramKnown)ramUsage=Math.round((1-snapshot.ramAvailable/snapshot.ramTotal)*100);
+    if(ramUsage!==null)ramUsage=Math.max(0,Math.min(100,ramUsage));
+    const ramMeter=ramUsage===null
+      ?'<div class="engine-start-ram-meter is-unknown" aria-hidden="true"><span></span></div><small>Uso de RAM: Indisponível</small>'
+      :'<div class="engine-start-ram-meter" role="progressbar" aria-label="Uso de RAM" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+ramUsage+'"><span style="width:'+ramUsage+'%"></span></div><small>Uso de RAM: '+ramUsage+'%</small>';
+    const ready=models.filter(model=>model&&model.ready===true).length;
+    const incompletePackages=packages.filter(model=>model&&model.ready!==true&&enginePackageMissingComponents(model).length>0).length;
+    const modelValue=state.models?ready+" / "+models.length:"Indisponível";
+    const inventoryDetail=state.models
+      ?packages.length+" pacote(s) · "+incompletePackages+" incompleto(s)"
+      :"Inventário de modelos e pacotes indisponível";
+    target.innerHTML=
+      '<div class="engine-start-resource-metric"><span>VRAM livre / total</span><strong>'+escapeHtml(vramValue)+'</strong><small>'+escapeHtml(vramDetail)+'</small></div>'+
+      '<div class="engine-start-resource-metric"><span>RAM disponível / total</span><strong>'+escapeHtml(ramValue)+'</strong>'+ramMeter+'</div>'+
+      '<div class="engine-start-resource-metric"><span>Modelos prontos</span><strong>'+escapeHtml(modelValue)+'</strong><small>'+escapeHtml(inventoryDetail)+'</small></div>';
+    const note=$("engineStartPreflightNote");
+    if(note)note.textContent="Estimativa inicial por tamanho do artefato e memória livre observada. KV cache, contexto, buffers e overhead não estão incluídos; a estimativa não garante carregamento.";
+  }
+  function renderResources() {
+    const item=state.resources;
+    if(!item){
+      setHtml("engineResourceSummary",'<div class="engine-empty">Telemetria indisponível. Verifique a conexão do Agent.</div>');
+      setHtml("engineResourcesDetail",'<div class="engine-empty">Nenhuma telemetria recebida.</div>');
+      setText("engineMemoryAvailable","—");setText("engineMemoryFoot","RAM não consultada");
+      return;
+    }
+    const cpu=item.cpu||{},memory=item.memory||{},telemetryGpus=normalizeGpus(item.gpu);
+    const hardwareGpus=state.hardware&&state.hardware.hardware&&Array.isArray(state.hardware.hardware.gpus)?state.hardware.hardware.gpus:[];
+    const gpus=hardwareGpus.length?hardwareGpus.map((gpu,index)=>({...gpu,...(telemetryGpus[index]||{})})):telemetryGpus;
+    const memTotal=Number(memory.total_bytes||0),memUsed=Number(memory.used_bytes||0),memAvailable=Number(memory.available_bytes||0);
+    const memPercent=percent(memory.usage_percent);
+    const cpuPercent=percent(cpu.usage_percent);
+    const gpu=gpus[0]||{},gpuMem=getGpuMemory(gpu);
+    setText("engineMemoryAvailable",memory.available_bytes!==null&&memory.available_bytes!==undefined?formatBytes(memAvailable):"—");
+    setText("engineMemoryFoot",memory.total_bytes!==null&&memory.total_bytes!==undefined?"Disponível de "+formatBytes(memTotal):"RAM não reportada");
+    setHtml("engineResourceSummary",
+      resourceLine("CPU",cpuPercent,cpu.name||"Utilização não reportada")+
+      resourceLine("RAM",memPercent,memAvailable?formatBytes(memAvailable)+" disponíveis":"Disponibilidade não reportada")+
+      resourceLine("GPU",percent(gpu.gpu_busy_percent??gpu.utilization_percent),gpus.length?getGpuLabel(gpu):"GPU não detectada")
+    );
+    const cards=[];
+    cards.push('<article class="engine-resource-card"><h3>CPU</h3><div class="engine-resource-value">'+(cpuPercent===null?"—":cpuPercent+"%")+'</div><div class="engine-resource-sub">'+escapeHtml(cpu.name||"Processador não identificado")+' · '+escapeHtml(cpu.logical_threads??"—")+' threads lógicas</div></article>');
+    cards.push('<article class="engine-resource-card"><h3>Memória RAM</h3><div class="engine-resource-value">'+(memPercent===null?"—":memPercent+"%")+'</div><div class="engine-resource-sub">'+formatBytes(memUsed)+' usados · '+formatBytes(memAvailable)+' disponíveis · '+formatBytes(memTotal)+' totais</div></article>');
+    if(gpus.length){
+      for(const item of gpus){
+        const mem=getGpuMemory(item),busy=percent(item.gpu_busy_percent??item.utilization_percent);
+        cards.push('<article class="engine-resource-card"><h3>'+escapeHtml(getGpuLabel(item))+'</h3><div class="engine-resource-value">'+(busy===null?"—":busy+"%")+'</div><div class="engine-resource-sub">Atividade reportada · '+(mem.total?formatBytes(mem.used)+" / "+formatBytes(mem.total)+" VRAM":"VRAM não reportada")+'</div></article>');
+      }
+    } else cards.push('<article class="engine-resource-card"><h3>GPU</h3><div class="engine-resource-value">Não detectada</div><div class="engine-resource-sub">O Agent não reportou um acelerador nesta consulta.</div></article>');
+    setHtml("engineResourcesDetail",cards.join(""));
+    setText("engineResourceTimestamp",item.generated_at?new Date(item.generated_at).toLocaleTimeString():"Horário não informado");
+  }
+  function runtimeRows() {
+    const models=state.models||{};
+    const exp=state.experimental||{};
+    const llama=state.llama||{};
+    const rows=[
+      {name:"Ollama",detail:"Runtime principal de modelos locais",online:models.online===true,known:!!state.models},
+      {name:"llama.cpp",detail:"Executor GGUF gerenciado",online:models.llama_cpp_online===true||llama.running===true||llama.state==="running",known:!!state.models||!!state.llama},
+      {name:"RustingStrata",detail:"Runtime experimental / GGUF",online:models.rustingstrata_online===true||exp.running===true||exp.state==="running",known:!!state.models||!!state.experimental}
+    ];
+    return rows;
+  }
+  function renderRuntimes() {
+    const rows=runtimeRows();
+    const online=rows.filter(row=>row.online).length;
+    setText("engineRuntimeCount",state.models||state.llama||state.experimental?online+" / 3":"—");
+    setText("engineRuntimeFoot","Executores observados como ativos");
+    const markup=rows.map(row=>{
+      const status=!row.known?"pending":row.online?"ok":"pending";
+      const label=!row.known?"Sem diagnóstico":row.online?"Disponível":"Não ativo";
+      return '<div class="engine-runtime-row"><div><div class="engine-runtime-name">'+escapeHtml(row.name)+'</div><div class="engine-runtime-detail">'+escapeHtml(row.detail)+'</div></div><span class="engine-state-pill '+status+'"><i class="engine-status-dot '+(row.online?"ok":"pending")+'"></i>'+label+'</span></div>';
+    }).join("");
+    setHtml("engineRuntimeSummary",markup);
+    setHtml("engineRuntimesList",rows.map(row=>{
+      const status=!row.known?"pending":row.online?"ok":"pending";
+      return '<article class="engine-runtime-card"><div class="engine-runtime-head"><h3>'+escapeHtml(row.name)+'</h3>'+statePill(!row.known?"Sem diagnóstico":row.online?"Disponível":"Não ativo",status)+'</div><p>'+escapeHtml(row.detail)+'</p><p>Estado observado por endpoints existentes. O painel não inicia nem encerra processos.</p></article>';
+    }).join(""));
+  }
+  function renderModels() {
+    const payload=state.models;
+    if(!payload){
+      setText("engineModelCount","—");setText("engineModelFoot","Inventário indisponível");
+      setText("engineModelsStatus","Falha na consulta");
+      setHtml("engineModelsList",'<div class="engine-empty">Não foi possível consultar /v1/chat/models. '+escapeHtml(state.modelsError||"")+'</div>');
+      return;
+    }
+    const models=Array.isArray(payload.models)?payload.models:[];
+    const ready=models.filter(item=>item&&item.ready===true);
+    setText("engineModelCount",ready.length+" / "+models.length);
+    setText("engineModelFoot",payload.online?"Ollama conectado":"Ollama indisponível ou parcialmente acessível");
+    setText("engineModelsStatus",models.length+" modelos no inventário");
+    if(!models.length){
+      setHtml("engineModelsList",'<div class="engine-empty">Nenhum modelo foi reportado pelo inventário do Chat.</div>');
+      return;
+    }
+    setHtml("engineModelsList",models.map(model=>{
+      const name=String(model.name||"Modelo sem nome");
+      const backend=String(model.backend||model.provider||"Executor não informado");
+      const family=String(model.family||model.architecture||"Família não informada");
+      const readyState=model.ready===true;
+      return '<article class="engine-model-card"><div class="engine-runtime-head"><h3>'+escapeHtml(name)+'</h3>'+statePill(readyState?"Disponível":"Não pronto",readyState?"ok":"pending")+'</div><p>'+escapeHtml(backend)+' · '+escapeHtml(family)+'</p><div class="engine-model-meta"><span class="engine-tag">'+escapeHtml(model.parameter_size||model.quantization||"Metadados parciais")+'</span><span class="engine-tag">'+escapeHtml(model.size_bytes?formatBytes(model.size_bytes):"Tamanho não informado")+'</span></div></article>';
+    }).join(""));
+  }
+  function renderCapabilities() {
+    const caps=state.models&&state.models.capabilities?state.models.capabilities:{};
+    const contextItems=[
+      ["Memória conversacional","conversation_memory","Persistência e recuperação de contexto por conversa."],
+      ["Anexos e Deep Inspection","chat_deep_inspection","Extração e preparação de documentos anexados."],
+      ["RAG de projeto","project_rag","Recuperação de código e documentação via CodeHub."],
+      ["Resolução de arquitetura","architecture_resolver","Detecção de arquitetura e metadados de modelo."]
+    ];
+    const orchestrationItems=[
+      ["Pacotes multimodelo","multi_model_agent_packs","Execução cooperativa de especialistas."],
+      ["Chat com streaming","chat_stream","Entrega progressiva de resultados."],
+      ["Edição de artefatos","chat_artifact_edits","Fluxo de edição e validação de artefatos."],
+      ["Ferramentas CodeHub","codehub_tools","Ferramentas de projeto sujeitas a grants e aprovação."]
+    ];
+    const capState=(key)=>{
+      if(typeof caps[key]==="boolean")return caps[key];
+      if(key==="conversation_memory"||key==="project_rag"||key==="codehub_tools")return null;
+      return null;
+    };
+    const card=(item)=>{
+      const status=capState(item[1]);
+      return '<article class="engine-capability"><strong>'+escapeHtml(item[0])+'</strong><p>'+escapeHtml(item[2])+'</p><div class="engine-model-meta">'+statePill(status===true?"Ativo":status===false?"Inativo":"Sem telemetria",status===true?"ok":status===false?"neutral":"pending")+'</div></article>';
+    };
+    setHtml("engineContextList",contextItems.map(card).join(""));
+    setHtml("engineOrchestrationList",orchestrationItems.map(card).join(""));
+    const subsystems=[
+      ["Model Intelligence",!!state.models,"Catálogo e capacidades de modelos."],
+      ["Resource Manager",!!state.resources,"Telemetria de recursos do sistema."],
+      ["Context Engine",!!state.models,"Memória, RAG e anexos."],
+      ["Execution Orchestrator",caps.multi_model_agent_packs===true,"Pacotes de agentes e execução coordenada."],
+      ["Training & Adaptation",false,"Treinamento LoRA/QLoRA e adaptação de pesos ainda não implementados."]
+    ];
+    setHtml("engineSubsystems",subsystems.map(item=>'<article class="engine-subsystem"><strong>'+escapeHtml(item[0])+'</strong><small>'+escapeHtml(item[2])+'</small><div class="engine-model-meta">'+statePill(item[1]?(item[0]==="Model Studio"?"Planejado":"Ativo"):"Inativo",item[1]?"ok":"neutral")+'</div></article>').join(""));
+  }
+  function renderMetrics() {
+    const item=state.resources||{},cpu=item.cpu||{},memory=item.memory||{},telemetryGpus=normalizeGpus(item.gpu);
+    const hardwareGpus=state.hardware&&state.hardware.hardware&&Array.isArray(state.hardware.hardware.gpus)?state.hardware.hardware.gpus:[];
+    const gpus=hardwareGpus.length?hardwareGpus.map((gpu,index)=>({...gpu,...(telemetryGpus[index]||{})})):telemetryGpus;
+    const gpu=gpus[0]||{},gpuMem=getGpuMemory(gpu);
+    const cards=[
+      ["Uso de CPU",percent(cpu.usage_percent)===null?"—":percent(cpu.usage_percent)+"%",cpu.name||"Nome não reportado"],
+      ["RAM disponível",formatBytes(memory.available_bytes),formatBytes(memory.total_bytes)+" totais"],
+      ["Atividade da GPU",percent(gpu.gpu_busy_percent??gpu.utilization_percent)===null?"—":percent(gpu.gpu_busy_percent??gpu.utilization_percent)+"%",getGpuLabel(gpu)],
+      ["VRAM reportada",gpuMem.total?formatBytes(gpuMem.used)+" / "+formatBytes(gpuMem.total):"—","Uso de memória da GPU, não atividade computacional"]
+    ];
+    setHtml("engineMetricsDetail",cards.map(card=>'<article class="engine-resource-card"><h3>'+escapeHtml(card[0])+'</h3><div class="engine-resource-value">'+escapeHtml(card[1])+'</div><div class="engine-resource-sub">'+escapeHtml(card[2])+'</div></article>').join(""));
+  }
+
+  function renderEngineStructureTree(){
+    const target=$("engineAssetTree");
+    if(!target)return;
+    const workspace=state.workspace;
+    if(!workspace){target.innerHTML='<div class="engine-empty">Selecione um modelo ou rascunho.</div>';return;}
+    if(workspace.kind==="draft"){
+      const outline=workspace.draft&&Array.isArray(workspace.draft.conceptual_outline)?workspace.draft.conceptual_outline:[];
+      const items=outline.length?outline.map((item,index)=>({key:"draft-stage-"+index,label:String(item.stage||("Etapa "+(index+1))),detail:String(item.detail||"Etapa conceitual")})):[{key:"draft-root",label:"Rascunho vazio",detail:"Nenhuma operação adicionada"}];
+      target.innerHTML='<p class="engine-tree-note">Mapa conceitual local. Não representa operações executáveis.</p><div class="engine-tree-group"><strong>ETAPAS CONCEITUAIS</strong>'+
+        items.map(item=>'<button type="button" class="engine-tree-item" data-engine-node="'+item.key+'" aria-pressed="false"><span class="engine-tree-marker" aria-hidden="true"></span><span><strong>'+escapeHtml(item.label)+'</strong><small>'+escapeHtml(item.detail)+'</small></span></button>').join("")+'</div>';
+      return;
+    }
+    target.innerHTML='<p class="engine-tree-note">Esquema genérico. A estrutura real do modelo não foi fornecida pelo Agent.</p><div class="engine-tree-group"><strong>FLUXO DE INFERÊNCIA</strong>'+
+      ENGINE_GENERIC_NODES.map(([key,label],index)=>'<button type="button" class="engine-tree-item" data-engine-node="'+key+'" aria-pressed="false"><span class="engine-tree-index">'+String(index+1).padStart(2,"0")+'</span><span><strong>'+label+'</strong></span></button>').join("")+'</div>';
+  }
+  function renderAssetBrowser(){renderEngineStructureTree();}
+  function renderWorkspaceResources(){
+    const resources=state.resources||{},cpu=resources.cpu||{},memory=resources.memory||{};
+    const telemetryGpus=normalizeGpus(resources.gpu);
+    const hardwareGpus=state.hardware&&state.hardware.hardware&&Array.isArray(state.hardware.hardware.gpus)?state.hardware.hardware.gpus:[];
+    const gpus=hardwareGpus.length?hardwareGpus.map((gpu,index)=>({...gpu,...(telemetryGpus[index]||{})})):telemetryGpus;
+    const gpu=gpus[0]||{},gpuMemory=getGpuMemory(gpu);
+    const gpuBusy=percent(gpu.gpu_busy_percent??gpu.utilization_percent),cpuBusy=percent(cpu.usage_percent);
+    const totalBytes=Number(memory.total_bytes),usedBytes=Number(memory.used_bytes);
+    const ramKnown=memory.total_bytes!==null&&memory.total_bytes!==undefined&&memory.used_bytes!==null&&memory.used_bytes!==undefined&&Number.isFinite(totalBytes)&&totalBytes>0&&Number.isFinite(usedBytes)&&usedBytes>=0;
+    setText("engineInspectorVRAM",gpuMemory.total>0?formatBytes(gpuMemory.used)+" / "+formatBytes(gpuMemory.total):"Indisponível");
+    setText("engineInspectorVRAMFoot",gpuMemory.total>0?getGpuLabel(gpu):"VRAM não reportada pelo Agent");
+    setText("engineInspectorRAM",ramKnown?formatBytes(usedBytes)+" / "+formatBytes(totalBytes):"Indisponível");
+    setText("engineInspectorRAMFoot",ramKnown&&memory.available_bytes!==undefined&&memory.available_bytes!==null?"Disponível "+formatBytes(memory.available_bytes):"RAM não reportada pelo Agent");
+    setText("engineInspectorGPU",gpuBusy===null?"Indisponível":gpuBusy+"%");
+    setText("engineWorkspaceGPUFoot",gpus.length?getGpuLabel(gpu):"GPU não reportada pelo Agent");
+    setText("engineInspectorCPU",cpuBusy===null?"Indisponível":cpuBusy+"%");
+    setText("engineWorkspaceCPUFoot",cpu.name||"CPU não identificada pelo Agent");
+  }
+  function renderInspector(){renderWorkspaceResources();}
   function selectEngineNode(key){
     if(!workspaceNodeProfile(key))return;
     state.selectedNode=key;
-    function renderConnection() {  function renderConnection() {
+    document.querySelectorAll("[data-engine-node]").forEach(node=>{
+      const selected=node.dataset.engineNode===key;
+      node.classList.toggle("selected",selected);
+      node.setAttribute("aria-pressed",String(selected));
+    });
+    renderNodeProperties(key);
+  }
+  document.addEventListener("click",event=>{
+    const node=event.target.closest("[data-engine-node]");
+    if(node)selectEngineNode(node.dataset.engineNode);
+  });
+  const propertiesModelSelect=$("enginePropertiesModelSelect");
+  if(propertiesModelSelect)propertiesModelSelect.addEventListener("change",()=>{
+    state.inspectedModelName=propertiesModelSelect.value||"";
+    if(state.selectedNode)renderNodeProperties(state.selectedNode);
+  });
+  const propertiesSearch=$("enginePropertiesSearch");
+  if(propertiesSearch)propertiesSearch.addEventListener("input",applyNodePropertySearch);
+  const allPropertiesButton=$("engineAllPropertiesButton");
+  if(allPropertiesButton)allPropertiesButton.addEventListener("click",()=>{
+    applyWorkspaceMode("advanced",true);
+    const disclosure=$("enginePropertiesAdvanced");
+    if(disclosure)disclosure.open=true;
+    document.querySelectorAll("#enginePropertiesGroups [data-engine-advanced]").forEach(group=>{group.hidden=false;group.open=true;});
+  });
+  function renderConnection() {
     const node=$("engineConnection"),text=$("engineConnectionText");
     if(!node||!text)return;
     const ok=!!state.health;
@@ -343,7 +735,7 @@
       '<button type="button" class="engine-graph-draft-stage" data-engine-node="draft-stage-'+index+'" aria-pressed="false"><span>'+String(index+1).padStart(2,"0")+'</span><strong>'+escapeHtml(item.stage)+'</strong><small>'+escapeHtml(item.detail||"Etapa conceitual")+'</small></button>'
     ).join("")+'</div><div class="engine-graph-draft-template-note"><strong>Rascunho conceitual, não executável.</strong><span>Não contém pesos, operações compiladas ou configuração de runtime.</span></div>';
   }
-  function readEngineDrafts(){  function readEngineDrafts(){
+  function readEngineDrafts(){
     let stored=[];
     try{
       const value=JSON.parse(window.localStorage.getItem(ENGINE_DRAFT_STORAGE_KEY)||"[]");
@@ -483,8 +875,7 @@
     document.body.classList.toggle("engine-workspace-active",visible);
   }
   function openEngineWorkspace(workspace){
-    state.workspace=workspace;
-    state.selectedNode=null;
+    state.workspace=workspace;state.selectedNode=null;
     state.inspectedModelName=workspace.kind==="model"?workspace.name:"";
     state.propertiesSearch="";
     const name=workspace.name||"Indisponível";
@@ -500,9 +891,9 @@
     setText("engineGraphTitle",workspace.kind==="draft"?(hasOutline?"Mapa conceitual":"Rascunho vazio"):"Grafo de inferência");
     setText("engineGraphState",workspace.kind==="draft"?"Não executável":"Esquema genérico");
     if(workspace.kind==="draft")renderEngineDraftBlueprint(draft||{name:name});
-    renderEngineWorkspaceSteps();applyWorkspaceMode(state.workspaceMode,false);renderInspectedModelOptions();
-    renderEngineStructureTree();configureWorkspacePanels();setEngineWorkspaceVisible(true);
-    activateTab("overview");activateWorkspaceBottomTab("resources");
+    renderEngineWorkspaceSteps();applyWorkspaceMode(state.workspaceMode,false);
+    renderInspectedModelOptions();renderEngineStructureTree();configureWorkspacePanels();
+    setEngineWorkspaceVisible(true);activateTab("overview");activateWorkspaceBottomTab("resources");
     selectEngineNode(workspace.kind==="draft"?(hasOutline?"draft-stage-0":"draft-root"):"input");
   }
   function returnToEngineStart(){
@@ -583,7 +974,7 @@
   }
   function renderAll(){
     renderConnection();renderResources();renderRuntimes();renderModels();renderEngineStartScreen();renderCapabilities();renderMetrics();renderAssetBrowser();renderInspector();renderOperationalContext();
-    if(state.selectedNode&&workspaceNodeProfile(state.selectedNode))renderNodeProperties(state.selectedNode);
+    if(state.selectedNode&&workspaceNodeProfile(state.selectedNode))selectEngineNode(state.selectedNode);
     renderEngineWorkspaceSteps();applyWorkspaceMode(state.workspaceMode,false);
     const notice=$("engineNotice"),ok=!!state.health;
     if(notice){notice.dataset.state=ok?"ok":"error";notice.textContent=ok?"Conexão com o Agent verificada. Os dados são consultados diretamente dos endpoints locais existentes.":"Não foi possível confirmar o Agent. Algumas áreas podem estar indisponíveis; nenhum valor será estimado.";}
@@ -591,7 +982,7 @@
     setText("engineLastUpdated",stamp);
     setText("engineActivity","Última consulta: "+stamp+". Inspeção somente leitura; nenhuma ação de execução é simulada.");
   }
-  async function refreshAll() {  async function refreshAll() {
+  async function refreshAll() {
     const button=state.workspace?$("engineWorkspaceRefresh"):$("engineRefresh"),notice=$("engineNotice");
     if(button){button.disabled=true;button.textContent="Consultando…";}
     if(notice){notice.dataset.state="loading";notice.textContent="Consultando saúde, inventário, runtimes e recursos…";}
@@ -642,10 +1033,8 @@
   window.addEventListener("resize",()=>{
     if(!state.workspace)return;
     const narrow=window.matchMedia&&window.matchMedia("(max-width:760px)").matches;
-    if(!narrow){
-      const structure=$("engineStructureDisclosure"),details=$("engineDetailsDisclosure");
-      if(structure)structure.open=true;if(details)details.open=true;
-    }
+    const structure=$("engineStructureDisclosure"),details=$("engineDetailsDisclosure");
+    if(structure)structure.open=!narrow;if(details)details.open=!narrow;
   });
   const workspaceModeButton=$("engineWorkspaceModeToggle");
   if(workspaceModeButton)workspaceModeButton.addEventListener("click",()=>applyWorkspaceMode(state.workspaceMode==="simple"?"advanced":"simple",true));
@@ -653,11 +1042,10 @@
   if(workspaceBottomTabs)workspaceBottomTabs.addEventListener("click",event=>{
     const button=event.target.closest("[data-engine-workspace-tab]");
     if(button)activateWorkspaceBottomTab(button.dataset.engineWorkspaceTab);
-    if(event.target.closest('[data-engine-open-tab="studio"]'))activateTab("studio");
   });
   const workspaceRefresh=$("engineWorkspaceRefresh");
   if(workspaceRefresh)workspaceRefresh.addEventListener("click",()=>void refreshAll());
-    const startSearch=$("engineStartModelSearch");
+  const startSearch=$("engineStartModelSearch");
   if(startSearch)startSearch.addEventListener("input",()=>renderEngineStartScreen());
   const startFilters=$("engineStartFilterGroup");
   if(startFilters)startFilters.addEventListener("click",event=>{

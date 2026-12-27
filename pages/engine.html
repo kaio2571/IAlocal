@@ -223,11 +223,7 @@
             </div>
             <p id="enginePropertiesDescription" class="engine-properties-description">Metadados reportados pelo Agent e descrição estrutural.</p>
             <label class="engine-properties-search" for="enginePropertiesSearch"><span aria-hidden="true">⌕</span><input id="enginePropertiesSearch" type="search" placeholder="Pesquisar propriedades..." autocomplete="off"></label>
-            <div class="engine-properties-model-context">
-              <label for="enginePropertiesModelSelect">Modelo para inspeção</label>
-              <select id="enginePropertiesModelSelect" disabled><option value="">Inventário ainda não consultado</option></select>
-              <small id="enginePropertiesModelHint">Consultar um modelo não carrega pesos nem altera o runtime.</small>
-            </div>
+            <select id="enginePropertiesModelSelect" aria-hidden="true" tabindex="-1" hidden disabled><option value="">Indisponível</option></select><small id="enginePropertiesModelHint" hidden>Consultar outro modelo não carrega pesos nem altera o runtime.</small>
             <div id="enginePropertiesGroups" class="engine-properties-groups"><div class="engine-empty">Selecione um elemento do grafo.</div></div>
             <p id="enginePropertiesNoResults" class="engine-properties-no-results" hidden>Nenhuma propriedade corresponde à pesquisa.</p>
             <details id="enginePropertiesAdvanced" class="engine-properties-advanced"><summary>Detalhes da Engine</summary><div id="enginePropertiesAdvancedContent" class="engine-properties-advanced-content"></div></details>
