@@ -5381,6 +5381,14 @@ class _TeamOrchestrator:
                 attempts = 2
                 for attempt in range(attempts):
                     attempt_task_input = task_input
+                    if attempt and profile.get("preset_id") == "testador-software":
+                        attempt_task_input += (
+                            "\\n\\nRECUPERAÇÃO OBRIGATÓRIA DO TESTADOR: sua execução anterior não apresentou "
+                            "evidência completa. Use artifact_inspect, leia o artefato integralmente com artifact_read "
+                            "e execute artifact_runtime_test em Chromium. Para aplicativos interativos genéricos, "
+                            "crie casos declarativos com interação e asserção observável. Não declare aprovado sem "
+                            "relatório runtime com status passed e hash correspondente ao arquivo atual."
+                        )
                     if attempt and html_artifact:
                         attempt_task_input += (
                             "\n\nRECUPERAÇÃO OBRIGATÓRIA DO ARTEFATO: a tentativa anterior não entregou um "
@@ -5423,6 +5431,87 @@ class _TeamOrchestrator:
                         record_agent_run(profile["id"], result.get("run"))
                         if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
                             raise AgentWorkspaceError("agent_html_artifact_incomplete", 502)
+
+                        if profile.get("preset_id") == "testador-software" and html_artifact_requested:
+                            tester_run = result.get("run") if isinstance(result.get("run"), dict) else {}
+                            tool_records = tester_run.get("tools_used", [])
+                            tool_records = tool_records if isinstance(tool_records, list) else []
+                            inspect_calls = [
+                                item for item in tool_records
+                                if isinstance(item, dict) and item.get("tool") == "artifact_inspect"
+                            ]
+                            runtime_calls = [
+                                item for item in tool_records
+                                if isinstance(item, dict) and item.get("tool") == "artifact_runtime_test"
+                            ]
+                            latest_scan = inspect_team_artifacts({})
+                            if not inspect_calls or latest_scan.get("status") != "ok" or not latest_scan.get("full_scan"):
+                                raise AgentWorkspaceError(
+                                    "agent_team_tester_artifact_inspection_missing", 502,
+                                    diagnostics={"inspection_status": latest_scan.get("status")},
+                                )
+                            tester_coverage = measure_artifact_audit_coverage(tester_run, latest_scan)
+                            if not tester_coverage.get("full_semantic_read_coverage"):
+                                raise AgentWorkspaceError(
+                                    "agent_team_tester_artifact_read_incomplete", 502,
+                                    diagnostics={"coverage": tester_coverage},
+                                )
+                            runtime_required = artifact_runtime_verifier.runtime_verification_required(
+                                [
+                                    {"filename": item.get("filename", ""), "content": item.get("content", "")}
+                                    for item in session_artifact_records({})
+                                ],
+                                [{"role": "user", "content": original_message}],
+                            )
+                            if runtime_required and not runtime_calls:
+                                raise AgentWorkspaceError(
+                                    "agent_team_tester_runtime_test_missing", 502,
+                                    diagnostics={"required": True, "reason": "artifact_runtime_test_not_called"},
+                                )
+                            runtime_report = session.get("artifact_runtime_validation")
+                            current_files = [
+                                {"filename": item.get("filename", ""), "content": item.get("content", "")}
+                                for item in session_artifact_records({})
+                            ]
+                            current_digest = artifact_runtime_verifier._files_digest(current_files)
+                            if runtime_required and (
+                                not isinstance(runtime_report, dict)
+                                or runtime_report.get("files_sha256") != current_digest
+                            ):
+                                raise AgentWorkspaceError(
+                                    "agent_team_tester_runtime_evidence_missing_or_stale", 502,
+                                    diagnostics={"required": True, "expected_sha256": current_digest},
+                                )
+                            if isinstance(runtime_report, dict):
+                                runtime_status = str(runtime_report.get("status") or "unavailable")
+                                runtime_checks = runtime_report.get("checks") if isinstance(runtime_report.get("checks"), dict) else {}
+                                runtime_findings = runtime_report.get("findings") if isinstance(runtime_report.get("findings"), list) else []
+                                evidence_text = (
+                                    "\n\nEVIDÊNCIA OBJETIVA DO TESTADOR\n"
+                                    + "Chromium: " + runtime_status + "\n"
+                                    + "Checks: " + json.dumps(runtime_checks, ensure_ascii=False)[:2600] + "\n"
+                                    + "Achados: " + json.dumps(runtime_findings, ensure_ascii=False)[:1800]
+                                )
+                                tester_run["output"] = (
+                                    str(tester_run.get("output") or "")[:16000] + evidence_text
+                                )[:MAX_AGENT_MESSAGE_CHARS]
+                                if runtime_required and runtime_status != "passed":
+                                    code = (
+                                        "agent_team_tester_runtime_unavailable"
+                                        if runtime_status == "unavailable" else
+                                        "agent_team_tester_runtime_validation_failed"
+                                    )
+                                    session["errors"].append({
+                                        "agent_id": profile["id"],
+                                        "error": code,
+                                        "phase": "tester_runtime_validation",
+                                        "runtime_status": runtime_status,
+                                        "checks": runtime_checks,
+                                        "findings": runtime_findings[:12],
+                                        "files_sha256": current_digest,
+                                    })
+                                    persist_progress()
+
                         if attempt:
                             result["run"].setdefault("metrics", {})["team_recovery_attempts"] = attempt
                         return profile["id"], result, "", {}
@@ -5436,10 +5525,23 @@ class _TeamOrchestrator:
                                 "agent_model_invalid_output",
                             }
                         )
+                        tester_evidence_error = (
+                            profile.get("preset_id") == "testador-software"
+                            and str(getattr(exc, "code", "") or "") in {
+                                "agent_team_tester_artifact_inspection_missing",
+                                "agent_team_tester_artifact_read_incomplete",
+                                "agent_team_tester_runtime_test_missing",
+                                "agent_team_tester_runtime_evidence_missing_or_stale",
+                            }
+                        )
                         if (
                             attempt == 0
                             and attempts > 1
-                            and (self._is_retryable_team_inference_error(exc) or artifact_recovery_error)
+                            and (
+                                self._is_retryable_team_inference_error(exc)
+                                or artifact_recovery_error
+                                or tester_evidence_error
+                            )
                         ):
                             retry_error = self._format_exception_diagnostic(exc)
 
@@ -5459,6 +5561,9 @@ class _TeamOrchestrator:
                                         "A primeira geração do artefato ficou incompleta. O Engenheiro terá uma "
                                         "única tentativa adicional para entregar o HTML integral."
                                         if html_artifact and artifact_recovery_error else
+                                        "O Testador não entregou inspeção, leitura integral ou execução Chromium verificável. "
+                                        "Ele terá uma única tentativa adicional para produzir as evidências ausentes."
+                                        if tester_evidence_error else
                                         "Falha transitória detectada. Este papel terá uma única tentativa adicional "
                                         "com a mesma atribuição e os mesmos critérios."
                                     ),
