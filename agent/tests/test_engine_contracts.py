@@ -931,11 +931,11 @@ class RevisedArchitectureContractTests(unittest.TestCase):
         class InMemoryLeaseCoordinator:
             def reserve(self, profile, *, owner_id, ttl_seconds):
                 return None
-            def renew(self, reservation_id, *, ttl_seconds):
+            def renew(self, grant, *, ttl_seconds):
                 return None
             def get_reservation(self, reservation_id):
                 return None
-            def release(self, reservation_id):
+            def release(self, grant):
                 return None
 
         coordinator = InMemoryLeaseCoordinator()
