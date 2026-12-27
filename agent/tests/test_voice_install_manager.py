@@ -88,6 +88,38 @@ class VoiceManifestArtifactTests(unittest.TestCase):
             self.manager._resolve_model_artifact(model_dir, "linked.onnx", "test_artifact_missing")
 
 
+    def test_qwen3_tts_download_remains_unprepared_and_cannot_be_activated(self):
+        model_id = "qwen3-tts-0-6b"
+        job_id = "f" * 32
+        state_path = self.root / "Catalog" / "media-downloads" / (job_id + ".json")
+        target = self.root / "Models" / "Downloads" / "TTS" / model_id
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.manager.registry_root.mkdir(parents=True, exist_ok=True)
+        voice._write_json(state_path, {
+            "job_id": job_id, "category": "tts", "model_id": model_id,
+            "model": media_model_manager.MEDIA_MODELS["tts"][model_id]["name"],
+            "status": "completed", "target": str(target),
+            "overall_progress": 100.0, "activated": False,
+        })
+        receipt_path = self.manager.registry_root / (model_id + ".json")
+        voice._write_json(receipt_path, {
+            "schema_version": 1, "status": "downloaded",
+            "category": "tts", "model_id": model_id,
+            "path": str(target), "activated": False,
+        })
+
+        result = self.manager.start_prepare(state_path)
+
+        self.assertEqual(result["status"], "downloaded_unprepared")
+        self.assertEqual(result["preparation_reason"], "voice_runtime_adapter_not_verified")
+        self.assertFalse(result["can_prepare"])
+        self.assertFalse(result["activated"])
+        receipt = voice._read_json(receipt_path)
+        self.assertEqual(receipt["status"], "downloaded_unprepared")
+        self.assertFalse(receipt["activated"])
+        self.assertNotIn(model_id, voice.SUPPORTED_ADAPTERS)
+
+
 class KokoroBuildEvidenceTests(unittest.TestCase):
     def test_vulkan_compile_failure_records_cpu_as_the_compiled_backend(self):
         with tempfile.TemporaryDirectory() as temporary:

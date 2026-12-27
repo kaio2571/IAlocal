@@ -5,16 +5,15 @@
 
 ## Supported automatic installations
 
-Only adapters present in `voice_install_manager.SUPPORTED_ADAPTERS` may be downloaded as an automatic voice installation.
+The Agent downloads only TTS models with an explicit, fixed artifact manifest in `MEDIA_MODELS`. Runtime preparation and activation are a separate permission: only IDs in `voice_install_manager.SUPPORTED_ADAPTERS` can enter that lifecycle. A model marked `download_only` can be transferred and integrity-verified, but remains `downloaded_unprepared` and cannot be activated.
 
 | Model ID | Engine | Downloaded artifacts | Runtime preparation | Execution backend |
 |---|---|---|---|---|
 | `piper-cadu-medium` | Piper | Cadu pt-BR ONNX + JSON | Isolated Python venv, pinned Piper/ONNX Runtime, offline ONNX optimization and benchmark | CPUExecutionProvider |
 | `kokoro-82m` | kokoro.cpp | Q8 GGUF + pf_dora voice pack | Pinned upstream commit and submodules, CMake Release build, CTest and backend benchmark | CPU or Vulkan only when build and runtime selection verify it |
+| `qwen3-tts-0-6b` | Qwen3-TTS Base | Safetensors + tokenizer + 12 Hz speech tokenizer (~2.34 GiB) | Download and source-integrity verification only; state remains `downloaded_unprepared` | None; no runtime adapter or activation |
 
-Other TTS entries remain informational catalog references. Their automatic download action is disabled until a compatible runtime adapter, dependencies, license review, smoke test and benchmark are implemented. The Agent enforces this rule at the API boundary; hiding a button is not the security or correctness control.
-
-A Loja de modelos também lista o `Qwen3-TTS 0.6B Base` (`Qwen/Qwen3-TTS-12Hz-0.6B-Base`) como referência informativa de TTS, com licença Apache-2.0, arquitetura, finalidade em português, fonte oficial e requisitos estimados. Ele não faz parte de `MEDIA_MODELS` nem de `SUPPORTED_ADAPTERS`: o Agent ainda não possui adaptador gerenciado de download, preparação e execução Qwen3-TTS; por isso, a ação de download permanece desabilitada. O ciclo ativo de Piper/Kokoro não é alterado.
+Os modelos sem manifesto continuam informativos e não podem ser baixados pelo Agent. O `Qwen3-TTS 0.6B Base` é uma exceção deliberada de **download-only**: seu manifesto fixa o repositório oficial e seleciona apenas configuração, tokenizer, pesos Base e speech tokenizer necessários para o snapshot. Após a transferência e verificação, o estado permanece `downloaded_unprepared`, com `can_prepare=false`; ele não entra em `SUPPORTED_ADAPTERS`, não instala dependências de inferência, não cria executor e não substitui nem ativa o Kokoro. O adaptador de runtime será uma implementação separada, sujeita a testes de síntese e benchmark no hardware alvo.
 
 ## Lifecycle
 

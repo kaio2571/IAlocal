@@ -121,11 +121,11 @@ const mediaCatalog = new Function(mediaSource)();
 assert.deepEqual(mediaCatalog.tts.map(item => item.brand),
   ["piper", "piper", "piper", "kokoro", "kokoro", "kokoro", "qwen-tts"],
   "the visible TTS catalog must use the curated Piper, Kokoro and Qwen TTS marks");
-assert.ok(mediaCatalog.tts.filter(item => item.brand !== "qwen-tts").every(item => Boolean(item.downloadId)),
-  "the six managed TTS cards must point to Agent-managed download packages");
+assert.ok(mediaCatalog.tts.every(item => Boolean(item.downloadId)),
+  "every displayed TTS card must point to an Agent-managed download package");
 const qwenTtsEntry = mediaCatalog.tts.find(item => item.name === "Qwen3-TTS 0.6B Base");
-assert.ok(qwenTtsEntry && !qwenTtsEntry.downloadId && qwenTtsEntry.downloadDisabledReason,
-  "Qwen3-TTS must appear as an informational catalog entry without a fake download action");
+assert.ok(qwenTtsEntry && qwenTtsEntry.downloadId === "qwen3-tts-0-6b" && !qwenTtsEntry.downloadDisabledReason,
+  "Qwen3-TTS must expose its real Agent-managed download action");
 assert.deepEqual(mediaCatalog.image.filter(item => item.brand === "bfl").map(item => item.name),
   ["FLUX.1 Schnell", "FLUX.1 Dev"], "BFL mark must remain exclusive to FLUX cards");
 

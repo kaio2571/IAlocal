@@ -139,9 +139,26 @@ MEDIA_MODELS: dict[str, dict[str, dict[str, Any]]] = {
             "note": "Repositório de pesos publicado por terceiro para o projeto; confirme a proveniência de cada componente.",
         },
         "qwen3-tts-0-6b": {
-            "name": "Qwen3-TTS 0.6B", "repo_id": "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
-            "license": "Apache-2.0", "source": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base",
-            "note": "Checkpoint oficial Base 0.6B; outros modos/variantes são repositórios separados.",
+            "name": "Qwen3-TTS 0.6B Base", "repo_id": "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
+            "model_file": "model.safetensors",
+            "speech_tokenizer_file": "speech_tokenizer/model.safetensors",
+            "allow_patterns": [
+                "config.json",
+                "generation_config.json",
+                "merges.txt",
+                "model.safetensors",
+                "preprocessor_config.json",
+                "tokenizer_config.json",
+                "vocab.json",
+                "speech_tokenizer/config.json",
+                "speech_tokenizer/configuration.json",
+                "speech_tokenizer/model.safetensors",
+                "speech_tokenizer/preprocessor_config.json",
+            ],
+            "download_only": True,
+            "license": "Apache-2.0",
+            "source": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base",
+            "note": "Snapshot oficial seletivo (~2,34 GiB): pesos Base, configuração/tokenizer e speech tokenizer 12 Hz. O Agent verifica os arquivos e registra o modelo como downloaded_unprepared; não instala, executa nem ativa o runtime Qwen3-TTS.",
         },
         "cosyvoice3-0-5b": {
             "name": "CosyVoice 3", "repo_id": "FunAudioLLM/Fun-CosyVoice3-0.5B-2512",
@@ -715,7 +732,7 @@ class MediaDownloadManager:
 
     def _start_unlocked(self, category: str, model_id: str, token: str = "") -> dict[str, Any]:
         definition = self._definition(category, model_id)
-        if category == "tts":
+        if category == "tts" and definition.get("download_only") is not True:
             try:
                 from voice_install_manager import SUPPORTED_ADAPTERS
             except ImportError:
