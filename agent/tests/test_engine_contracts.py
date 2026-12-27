@@ -462,6 +462,23 @@ class CoreRecordTests(unittest.TestCase):
         )
         self.assertEqual(report.decision, contracts.EvaluationDecision.PROMOTE)
 
+    def test_evaluation_metric_infers_legacy_decision_role_from_direction(self):
+        higher = contracts.EvaluationMetric("accuracy", 0.9, "higher_is_better", 10)
+        informational = contracts.EvaluationMetric("latency_note", 1.0, "informational", 10)
+        self.assertEqual(higher.decision_role, "objective")
+        self.assertEqual(informational.decision_role, "informational")
+
+    def test_schema_keeps_new_evaluation_fields_optional_for_historical_nonpromotion_records(self):
+        schema_path = Path(__file__).resolve().parents[1] / "engine-contracts-v1.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        metric_required = set(schema["$defs"]["EvaluationMetric"]["required"])
+        report_required = set(schema["$defs"]["EvaluationReport"]["required"])
+        self.assertNotIn("decision_role", metric_required)
+        self.assertNotIn("suite_sha256", report_required)
+        promote = schema["$defs"]["EvaluationReport"]["allOf"][0]["then"]
+        self.assertIn("suite_sha256", promote["required"])
+        self.assertIn("run_seeds", promote["required"])
+
     def test_evaluation_confidence_interval_must_enclose_paired_delta(self):
         with self.assertRaisesRegex(contracts.ContractError, "confidence_interval_invalid"):
             contracts.EvaluationMetric(
