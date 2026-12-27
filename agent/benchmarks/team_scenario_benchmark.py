@@ -118,7 +118,7 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
         profiles = workspace.list_agents()["agents"]
         by_preset = {item["preset_id"]: item for item in profiles}
         if set(by_preset) != set(agents_runtime.PREDEFINED_AGENT_PRESET_IDS):
-            raise RuntimeError("team_benchmark_requires_five_internal_roles")
+            raise RuntimeError("team_benchmark_requires_all_predefined_roles")
 
         model = {"name": "benchmark-qwen:latest", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}
 
@@ -189,6 +189,74 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
                     "metrics": {"eval_count": 20},
                 }
 
+
+            if identity == "Testador de Software":
+                inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
+                if latest.startswith(inspect_prefix):
+                    inspection = json.loads(latest[len(inspect_prefix):])
+                    artifacts = inspection.get("artifacts", [])
+                    if artifacts:
+                        artifact = artifacts[0]
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_read",
+                                "arguments": {
+                                    "artifact_id": artifact["artifact_id"],
+                                    "offset": 0,
+                                    "length": min(3000, int(artifact["characters_scanned"])),
+                                },
+                            }),
+                            "metrics": {"eval_count": 8},
+                        }
+                    return {
+                        "content": json.dumps({
+                            "action": "final",
+                            "content": "Nenhum artefato persistido. Revisão estática do código e casos de teste registrados; execução real não realizada.",
+                        }),
+                        "metrics": {"eval_count": 16},
+                    }
+                if latest.startswith(read_prefix):
+                    read_result = json.loads(latest[len(read_prefix):])
+                    next_offset = read_result.get("next_offset")
+                    if next_offset is not None:
+                        remaining = int(read_result["total_characters"]) - int(next_offset)
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_read",
+                                "arguments": {
+                                    "artifact_id": read_result["artifact_id"],
+                                    "offset": int(next_offset),
+                                    "length": min(3000, remaining),
+                                },
+                            }),
+                            "metrics": {"eval_count": 8},
+                        }
+                    return {
+                        "content": json.dumps({
+                            "action": "final",
+                            "content": "Leitura integral do artefato concluída. Estrutura revisada estaticamente; casos positivos, negativos e de limite registrados. Testes em navegador não foram executados.",
+                        }),
+                        "metrics": {"eval_count": 18},
+                    }
+                if "<!doctype html" in latest.casefold():
+                    return {
+                        "content": json.dumps({
+                            "action": "tool",
+                            "tool": "artifact_inspect",
+                            "arguments": {},
+                        }),
+                        "metrics": {"eval_count": 8},
+                    }
+                return {
+                    "content": json.dumps({
+                        "action": "final",
+                        "content": "Implementação revisada estaticamente; casos positivos, negativos e de limite registrados. Execução real não realizada.",
+                    }),
+                    "metrics": {"eval_count": 16},
+                }
 
             if identity == "Auditor de Qualidade e Segurança" and latest.startswith("RESULTADO DA FERRAMENTA artifact_inspect: "):
                 inspection = json.loads(latest.split(": ", 1)[1])
@@ -343,17 +411,26 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
                     raise AssertionError(
                         f"unexpected_session_status:{session.get('status')}:{json.dumps(diagnostics, ensure_ascii=False)[:2400]}"
                     )
-                minimum_specialists = 1 if session.get("plan_source") == "policy_direct_engineer" else 2
+                minimum_specialists = 2 if session.get("plan_source") == "policy_direct_engineer" else 2
                 if len(session.get("participants", [])) < minimum_specialists:
-                    raise AssertionError("too_few_specialist_participants")
+                    raise AssertionError("software_workflow_requires_engineer_and_tester")
                 if not session.get("reviews") or session["reviews"][0].get("status") != "completed":
                     raise AssertionError("peer_review_missing")
                 if "Síntese consolidada" not in session.get("final_output", ""):
                     raise AssertionError("coordinator_synthesis_missing")
                 if step % 20 == 2 and session.get("plan_source") != "fallback_specialty_policy":
                     raise AssertionError("invalid_planner_fault_not_recovered")
-                if message_kind in {"html", "software"} and session.get("plan_source") != "policy_direct_engineer":
-                    raise AssertionError("simple_software_request_not_routed_directly")
+                if message_kind in {"html", "software"}:
+                    if session.get("plan_source") != "policy_direct_engineer":
+                        raise AssertionError("simple_software_request_not_routed_directly")
+                    participant_names = [
+                        item.get("name") for item in session.get("participants", [])
+                        if isinstance(item, dict)
+                    ]
+                    if "Engenheiro de Software" not in participant_names or "Testador de Software" not in participant_names:
+                        raise AssertionError("software_workflow_missing_engineer_or_tester")
+                    if participant_names.index("Engenheiro de Software") >= participant_names.index("Testador de Software"):
+                        raise AssertionError("tester_started_before_engineer")
 
                 if message_kind == "html":
                     artifacts = session.get("artifacts", [])
