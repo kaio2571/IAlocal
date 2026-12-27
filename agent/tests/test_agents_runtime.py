@@ -694,7 +694,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             tester_reads = []
             tester_expected_artifact_ids = []
             tester_runtime_reports = []
+            tester_runtime_statuses = []
             selected_roles = []
+            browser_verifier_calls = 0
 
             def identity_from(system):
                 return next(
@@ -709,6 +711,9 @@ class AgentWorkspaceTests(unittest.TestCase):
                 identity = identity_from(system)
                 selected_roles.append(identity)
                 if identity == "Engenheiro de Software":
+                    if "RODADA DE REVISÃO DE ENGENHARIA" in latest:
+                        self.assertIn("ACHADOS BLOQUEADORES DO AUDITOR", latest)
+                        return {"content": html_document, "metrics": {"eval_count": 190}}
                     self.assertIn("IMPLEMENTAÇÃO OBRIGATÓRIA", latest)
                     self.assertIn("calculadora", latest.casefold())
                     self.assertIn("uma calculadora deve realizar cálculos", latest)
@@ -734,8 +739,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                         }
                     if latest.startswith(runtime_prefix):
                         runtime_result = json.loads(latest[len(runtime_prefix):])
-                        self.assertEqual(runtime_result["status"], "passed")
-                        self.assertEqual(runtime_result["checks"]["calculator_addition_7_plus_8"], "passed")
+                        tester_runtime_statuses.append(runtime_result["status"])
                         tester_runtime_reports.append(runtime_result)
                         # Deliberately corrupt the copied UUID. The single-artifact
                         # session resolver must read the canonical file and verify SHA-256.
@@ -834,18 +838,31 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             try:
                 def fake_browser_verifier(files, **kwargs):
+                    nonlocal browser_verifier_calls
+                    browser_verifier_calls += 1
+                    checks = {
+                        "calculator_addition_7_plus_8": "passed",
+                        "calculator_subtraction_9_minus_4": "passed",
+                        "calculator_multiplication_6_times_7": "passed",
+                        "calculator_division_8_by_2": "passed",
+                        "calculator_division_by_zero": "passed",
+                    }
+                    findings = []
+                    status = "passed"
+                    if browser_verifier_calls == 1:
+                        status = "failed"
+                        checks["calculator_addition_7_plus_8"] = "failed"
+                        findings = [{
+                            "severity": "error",
+                            "code": "calculator_addition_7_plus_8_failed",
+                            "detail": "Esperado 15, obtido 85.",
+                        }]
                     return {
-                        "status": "passed",
+                        "status": status,
                         "required": True,
                         "engine": "chromium",
-                        "checks": {
-                            "calculator_addition_7_plus_8": "passed",
-                            "calculator_subtraction_9_minus_4": "passed",
-                            "calculator_multiplication_6_times_7": "passed",
-                            "calculator_division_8_by_2": "passed",
-                            "calculator_division_by_zero": "passed",
-                        },
-                        "findings": [],
+                        "checks": checks,
+                        "findings": findings,
                         "files_sha256": agents_runtime.artifact_runtime_verifier._files_digest(files),
                         "test_case_count": 0,
                         "duration_ms": 34.2,
@@ -929,11 +946,19 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(len(tester_reads), 1)
             self.assertEqual(len(tester_expected_artifact_ids), 1)
             self.assertEqual(len(tester_runtime_reports), 1)
+            self.assertEqual(tester_runtime_statuses, ["failed"])
+            self.assertEqual(browser_verifier_calls, 2)
             self.assertEqual(session["artifact_runtime_validation"]["status"], "passed")
             self.assertEqual(
                 session["artifact_runtime_validation"]["checks"]["calculator_division_by_zero"],
                 "passed",
             )
+            self.assertEqual(session["status"], "completed")
+            self.assertTrue(any(
+                item.get("recovery") == "engineer_revision_and_chromium_retest_passed"
+                for item in session.get("recovered_errors", [])
+            ))
+            self.assertEqual(session["reviews"][-1]["verdict"], "approve")
             self.assertEqual(len(artifact_reads), 1)
             self.assertIn("Engenheiro de Software", selected_roles)
             self.assertIn("Testador de Software", selected_roles)
