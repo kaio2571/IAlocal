@@ -19,6 +19,18 @@ assert.match(page, /<body data-page="codehub">/i, "Codehub page routing key is m
 assert.match(page, /assets\/codehub\.css/i, "Codehub stylesheet is not referenced");
 assert.match(page, /assets\/codehub\.js/i, "Codehub controller is not referenced");
 assert.ok(page.indexOf("assets/codehub.js") < page.indexOf("assets/app.js"), "Codehub controller must load before app initialization");
+assert.ok(page.includes("../assets/app.js?v=codehub-foundation-0.1.2&engineNav=0.1.0"), "CodeHub must load the cache-busted shared navigation renderer");
+const navRendererStart = app.indexOf("function renderNavigationIcon(link)");
+const navRendererEnd = app.indexOf("function renderNavigationIcons", navRendererStart + 1);
+assert.ok(navRendererStart >= 0 && navRendererEnd > navRendererStart, "shared navigation must expose a reusable single-link icon renderer");
+assert.ok(app.slice(navRendererStart, navRendererEnd).includes("NAV_ICONS[link.dataset.pageLink]"), "CodeHub icon rendering must resolve through the shared navigation map");
+const codehubNavStart = app.indexOf("function setupCodehubNavigation(){");
+const codehubNavEnd = app.indexOf("function setupEngineNavigation", codehubNavStart + 1);
+assert.ok(codehubNavStart >= 0 && codehubNavEnd > codehubNavStart, "CodeHub navigation setup must exist");
+const codehubNav = app.slice(codehubNavStart, codehubNavEnd);
+const insertionIndex = codehubNav.indexOf('agents.insertAdjacentElement("afterend",link);');
+const iconRenderIndex = codehubNav.indexOf("renderNavigationIcon(link);");
+assert.ok(insertionIndex >= 0 && iconRenderIndex > insertionIndex, "the dynamically inserted CodeHub item must receive the canonical Lucide icon");
 
 const ids = [...page.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
 assert.equal(new Set(ids).size, ids.length, "Codehub page contains duplicate IDs");
