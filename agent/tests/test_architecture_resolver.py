@@ -18,6 +18,10 @@ class ArchitectureResolverTests(unittest.TestCase):
                     "qwen3_5.attention.head_count": 16,
                     "qwen3_5.attention.head_count_kv": 4,
                     "qwen3_5.embedding_length": 2560,
+                    "qwen3_5.feed_forward_length": 9728,
+                    "qwen3_5.attention.key_length": 256,
+                    "qwen3_5.vocab_size": 151936,
+                    "qwen3_5.context_length": 32768,
                 },
             },
             model_details={"family": "qwen3_5"},
@@ -26,6 +30,13 @@ class ArchitectureResolverTests(unittest.TestCase):
         self.assertEqual(profile["architecture_family"], resolver.FAMILY_LINEAR)
         self.assertEqual(profile["confidence"], "high")
         self.assertEqual(profile["dimensions"]["block_count"], 32)
+        self.assertEqual(profile["dimensions"]["embedding_length"], 2560)
+        self.assertEqual(profile["dimensions"]["feed_forward_length"], 9728)
+        self.assertEqual(profile["dimensions"]["attention_heads"], 16)
+        self.assertEqual(profile["dimensions"]["kv_heads"], 4)
+        self.assertEqual(profile["dimensions"]["attention_head_dimension"], 256)
+        self.assertEqual(profile["dimensions"]["vocabulary_size"], 151936)
+        self.assertEqual(profile["dimensions"]["context_length"], 32768)
         self.assertEqual(profile["dimensions"]["full_attention_layers"], 8)
         self.assertEqual(profile["dimensions"]["linear_attention_layers"], 24)
         self.assertTrue(profile["traits"]["linear_attention"])
