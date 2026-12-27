@@ -737,7 +737,7 @@
         '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="13"></rect>'+
         '<text class="engine-svg-node-title" x="'+(x+17)+'" y="'+(y+(h<90?25:31))+'">'+escapeHtml(title)+'</text>'+
         '<text class="engine-svg-node-detail" x="'+(x+17)+'" y="'+(y+(h<90?48:59))+'">'+escapeHtml(detail)+'</text>'+
-        (meta?'<text class="engine-svg-node-meta" x="'+(x+17)+'" y="'+(y+(h<90?62:76))+'">'+escapeHtml(meta)+'</text>':"")+
+        (meta?'<text class="engine-svg-node-meta" x="'+(x+17)+'" y="'+(y+(h<90?56:70))+'">'+escapeHtml(meta)+'</text>':"")+
         '<text class="engine-svg-node-provenance" x="'+(x+w-15)+'" y="'+(y+h-9)+'" text-anchor="end">'+provenance+'</text></g>';
     };
     const edge=(path,kind)=>'<path class="engine-svg-edge'+(kind==="loop"?" is-loop":"")+'" d="'+path+'" marker-end="url(#'+(kind==="loop"?"engineGraphLoopArrow":"engineGraphArrow") +')">'+(kind==="loop"?'<title>Loop conceitual de KV cache no decode; sem medição por camada neste modo.</title>':"")+'</path>';
