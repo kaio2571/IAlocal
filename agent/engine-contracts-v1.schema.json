@@ -719,6 +719,39 @@
           "if": {
             "properties": {
               "method": {
+                "enum": [
+                  "lora",
+                  "qlora",
+                  "dora",
+                  "adalora"
+                ]
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "rank": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "alpha": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "rank",
+              "alpha"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
                 "const": "qlora"
               }
             },
@@ -734,7 +767,10 @@
                   "fp4"
                 ]
               }
-            }
+            },
+            "required": [
+              "quantization"
+            ]
           }
         }
       ]
@@ -829,7 +865,8 @@
             "structural",
             "runtime",
             "composition"
-          ]
+          ],
+          "default": "structural"
         }
       }
     },
