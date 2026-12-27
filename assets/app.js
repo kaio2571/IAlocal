@@ -9692,7 +9692,7 @@ async function startDownload(item,category,button){
    headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
    body:JSON.stringify({category,model_id:item.downloadId,hf_token:token})});
   let data={};try{data=await response.json();}catch{}
-  if(!response.ok)throw new Error(errorMessage(data.error||("HTTP "+response.status))+(data.message?"\\nDiagnóstico: "+String(data.message).slice(0,400):""));
+  if(!response.ok)throw new Error(errorMessage(data.error||("HTTP "+response.status))+(data.message?"\nDiagnóstico: "+String(data.message).slice(0,400):""));
   if(data.already_downloaded){
    if(category==="tts")applyCatalogInstallState(item.downloadId,{...data,category,status:"downloaded"});
    button.textContent="Baixado";button.disabled=true;
