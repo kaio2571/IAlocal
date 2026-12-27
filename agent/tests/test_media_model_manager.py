@@ -231,7 +231,7 @@ class MediaManifestTests(unittest.TestCase):
             return url
 
         def get_hf_file_metadata(url, token=None):
-            filename = url.rsplit("/", 1)[-1]
+            filename = url.split("/resolve/" + revision + "/", 1)[1]
             return SimpleNamespace(
                 size=sizes[filename],
                 etag='"' + digests[filename] + '"',
