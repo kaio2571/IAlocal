@@ -158,6 +158,7 @@ assert.match(runtime, /usedKnown/, "preflight must not infer full free VRAM when
 assert.match(runtime, /VRAM livre não reportada/, "preflight must mark incomplete GPU memory telemetry as unknown");
 assert.match(runtime, /<button type="button" class="engine-start-model"/, "full-card inspection control must use native button semantics");
 assert.match(runtime, /class="engine-start-model-family"/, "model family details must use phrasing-only markup inside the card button");
+assert.match(runtime, /read\("\/v1\/hardware"\)/, "periodic preflight updates must refresh the hardware memory snapshot");
 assert.match(runtime, /function estimateModelCapacity\(/, "model cards must compare artifact size with observed free memory");
 assert.match(runtime, /KV cache, contexto, buffers e overhead não estão incluídos/, "capacity estimate must explain its limits");
 assert.match(runtime, /function modelAvailabilityDetail\(/, "non-ready inventory cards must explain supplied backend availability details");
