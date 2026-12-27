@@ -77,20 +77,44 @@ def _files_digest(files: list[dict[str, str]]) -> str:
 def runtime_verification_required(
     files: list[dict[str, str]], messages: list[dict[str, Any]] | None = None
 ) -> bool:
-    """Require Chromium for HTML that contains executable or interactive behavior."""
-    for item in files if isinstance(files, list) else []:
-        if not isinstance(item, dict):
-            continue
-        filename = str(item.get("filename") or "").lower()
-        content = item.get("content")
-        if not filename.endswith((".html", ".htm")) or not isinstance(content, str):
-            continue
+    """Require Chromium for interactive HTML and explicitly requested interactive apps."""
+    html_files = [
+        item for item in files if isinstance(item, dict)
+        and str(item.get("filename") or "").lower().endswith((".html", ".htm"))
+        and isinstance(item.get("content"), str)
+    ] if isinstance(files, list) else []
+    if not html_files:
+        return False
+
+    for item in html_files:
+        content = item["content"]
         if re.search(
             r"<\s*(?:script|button|input|textarea|select|form|canvas)\b"
             r"|\bon[a-z][a-z0-9_-]*\s*=",
             content,
             re.IGNORECASE,
         ):
+            return True
+
+    action = (
+        r"(?:crie|criar|gere|gerar|faça|fazer|implemente|implementar|"
+        r"construa|construir|desenvolva|desenvolver|build|create|make|implement)"
+    )
+    interactive_subject = (
+        r"(?:calculadora|calculator|jogo|game|contador|counter|clicker|"
+        r"conversor|converter|cron[oô]metro|timer|formul[aá]rio|"
+        r"quadro interativo|painel interativo|interface interativa|aplicativo interativo)"
+    )
+    for message in messages or []:
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        content = message.get("content")
+        if not isinstance(content, str):
+            continue
+        normalized = _normalize_text(content)
+        if re.search(action, normalized) and re.search(interactive_subject, normalized):
+            return True
+        if re.search(action, normalized) and re.search(r"interativ[oa]|interactive", normalized):
             return True
     return False
 
