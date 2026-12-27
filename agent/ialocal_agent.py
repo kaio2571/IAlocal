@@ -6255,7 +6255,7 @@ class AgentHandler(BaseHTTPRequestHandler):
 
         if route == "/v1/agents/team/run":
             try:
-                if "message" not in payload or set(payload) - {
+                if not isinstance(payload.get("message"), str) or set(payload) - {
                     "message", "conversation_id", "model", "think", "attachments", "new_conversation",
                 }:
                     raise agents_runtime.AgentWorkspaceError("agent_team_request_invalid", 400)
