@@ -118,4 +118,32 @@ assert.match(styles, /max-width:calc\(100vw - 32px\)/, "properties drawer must s
 assert.match(styles, /\.engine-properties-groups\{[^}]*overflow:visible/, "property groups must expand naturally inside the drawer scroll area");
 assert.match(styles, /\.engine-properties-panel \.engine-property-value>strong\{font-size:12px/, "property values must remain readable at the larger inspector size");
 
+
+assert.match(page, /id="engineStartScreen"/, "IA Engine must open with a model-or-new-architecture start screen");
+assert.match(page, /id="engineStartModelList"/, "start screen must list models from the connected inventory");
+assert.match(page, /id="engineNewArchitectureForm"/, "start screen must expose the blank architecture draft flow");
+assert.match(page, /id="engineGraphDraft"/, "blank architecture drafts must open an empty graph canvas");
+assert.match(page, /id="engineWindowDock"/, "minimized panels must remain restorable from a window dock");
+assert.match(page, /id="engineWindowBackdrop"/, "maximized windows must have a dismissible backdrop");
+for (const windowName of ["assets", "inspector", "console", "profiler"]) {
+  assert.ok(page.includes('data-engine-window="' + windowName + '"'), "missing window panel: " + windowName);
+  assert.ok(page.includes('data-engine-window-action="minimize" data-engine-window="' + windowName + '"'), "missing minimize control: " + windowName);
+  assert.ok(page.includes('data-engine-window-action="maximize" data-engine-window="' + windowName + '"'), "missing maximize control: " + windowName);
+}
+assert.match(runtime, /function handleEngineWindowAction/, "Workbench windows must support minimize, maximize, and restore actions");
+assert.match(runtime, /event\.key==="Tab"&&state\.windowLayout&&state\.windowLayout\.maximized/, "maximized windows must keep keyboard focus inside the active window");
+assert.match(runtime, /function applyEngineWindowLayout/, "window states must be reflected in the Workbench layout");
+assert.match(runtime, /data-engine-window-restore/, "minimized panels must be restorable from the dock");
+assert.match(runtime, /sessionStorage\.getItem\("ialocal\.engine\.window-layout\.v1"\)/, "window layout must survive reloads within the session");
+assert.match(runtime, /function openEngineWorkspace/, "model and draft selection must enter the Workbench");
+assert.match(runtime, /function returnToEngineStart/, "users must be able to return to model selection");
+assert.match(runtime, /ialocal\.engine\.architecture-drafts\.v1/, "blank architecture drafts must have a local persistence namespace");
+assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "new architecture drafts must start with an empty graph");
+assert.match(runtime, /não foi carregado nem alterou o runtime ativo/i, "choosing an existing model must not falsely imply runtime activation");
+assert.match(runtime, /não está registrado no Agent nem é executável/i, "local architecture drafts must be clearly distinguished from executable models");
+assert.match(styles, /\.engine-window\.is-maximized\{position:fixed!important/, "Workbench panels must be able to maximize into the available workspace");
+assert.match(styles, /\.engine-window\.is-minimized\{display:none!important/, "minimized Workbench panels must leave the main grid");
+assert.match(styles, /\.engine-window-dock/, "minimized panels must have a visible restore dock");
+assert.match(styles, /\.engine-start-layout/, "the start screen must use a responsive two-path layout");
+
 console.log("IA Engine page contracts: PASS");
