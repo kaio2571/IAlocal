@@ -112,6 +112,101 @@ class ProjectRagIntegrationTests(unittest.TestCase):
         self.assertEqual(len(selected["content_sha256"]), 64)
         self.assertTrue(selected["blob_oid"])
 
+    def test_portuguese_query_terms_expand_with_lower_weight_translations(self):
+        terms = project_rag._query_terms("controle da ventoinha")
+        self.assertEqual(terms["ventoinha"], 1.0)
+        self.assertEqual(terms["fan"], project_rag._EXPANSION_WEIGHT)
+
+        gpu_phrase = project_rag._query_terms("temperatura da placa de vídeo")
+        self.assertEqual(gpu_phrase["gpu"], project_rag._EXPANSION_WEIGHT)
+        video_only = project_rag._query_terms("geração de vídeo")
+        self.assertNotIn("gpu", video_only)
+
+    def test_portuguese_fan_query_ranks_english_code_symbols(self):
+        rows = []
+        documents = [
+            ("agent/fan.py", "def set_fan_speed(gpu): pass"),
+            ("docs/notas.md", "lista de compras para o fim de semana"),
+        ]
+        for index, (path, source) in enumerate(documents):
+            chunks = project_rag._chunks(path, "blob-" + str(index), source.encode("utf-8"))
+            for chunk in chunks:
+                rows.append({**chunk, "chunk_id": str(index)})
+
+        ranked = project_rag.ProjectRagIndex._rank(rows, "controle da ventoinha", 2)
+        self.assertTrue(ranked)
+        self.assertEqual(ranked[0]["path"], "agent/fan.py")
+
+    def test_retrieval_preserves_public_limit_and_keeps_bounded_context_pool(self):
+        result = self.index.retrieve(
+            self.project_id,
+            worktree_id=None,
+            query="Adaptive Memory Controller",
+            limit=2,
+        )
+        self.assertEqual(result["result_limit"], 2)
+        self.assertLessEqual(len(result["results"]), 2)
+        self.assertLessEqual(len(result["context_candidates"]), 6)
+        self.assertGreaterEqual(len(result["context_candidates"]), len(result["results"]))
+
+    def test_context_budget_selects_fitting_evidence_before_litm_reordering(self):
+        base = {
+            "project_name": "IAlocal",
+            "branch": "main",
+            "head": "a" * 40,
+            "retriever": "bm25_codebase",
+            "results": [],
+            "context_candidates": [],
+            "result_limit": 3,
+        }
+        empty = project_rag.format_project_context(base)
+        header = empty.split("\\n[NENHUMA EVIDÊNCIA", 1)[0]
+        footer = "\\n[FIM DAS EVIDÊNCIAS RAG]\\n"
+        reserve = (
+            "\\n[ORÇAMENTO DE CONTEXTO: 999999 trechos excedentes foram omitidos "
+            "para respeitar o limite.]\\n"
+        )
+
+        def candidate(path, content, index):
+            return {
+                "candidate_id": str(index),
+                "path": path,
+                "line_start": 1,
+                "line_end": 1,
+                "blob_oid": "a" * 40,
+                "content_sha256": "b" * 64,
+                "content": content,
+            }
+
+        items = [
+            candidate("oversized.py", "L" * 700, 0),
+            candidate("small1.py", "evidence-one", 1),
+            candidate("small2.py", "evidence-two", 2),
+            candidate("small3.py", "evidence-three", 3),
+        ]
+        small_block = (
+            "\\n[FONTE: small1.py:1-1 | blob " + "a" * 40 + " | sha256 "
+            + "b" * 64 + "]\\n" + "evidence-one" + "\\n"
+        )
+        budget = len(header) + len(footer) + len(reserve) + (3 * len(small_block)) + 1
+        result = {
+            **base,
+            "results": items[:3],
+            "context_candidates": items,
+        }
+        with mock.patch.object(project_rag, "MAX_CONTEXT_CHARS", budget):
+            rendered = project_rag.format_project_context(result)
+
+        self.assertLessEqual(len(rendered), budget)
+        self.assertNotIn("oversized.py", rendered)
+        self.assertIn("1 trechos excedentes", rendered)
+        positions = [
+            rendered.index("small1.py"),
+            rendered.index("small3.py"),
+            rendered.index("small2.py"),
+        ]
+        self.assertEqual(positions, sorted(positions))
+
     def test_index_cache_tracks_head_and_rebuilds_after_commit(self):
         first = self.index.retrieve(
             self.project_id, worktree_id=None, query="Project Knowledge Index"
