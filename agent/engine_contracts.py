@@ -741,6 +741,8 @@ class SecurityPolicy:
     max_ram_bytes: int = 1
     max_vram_bytes: int = 0
     max_cpu_threads: int = 1
+    max_disk_bytes: int = 0
+    max_processes: int = 1
     timeout_seconds: int = 60
     allow_subprocess: bool = False
     cancellation_policy: str = "cooperative"
@@ -758,6 +760,8 @@ class SecurityPolicy:
         _positive_integer(self.max_ram_bytes, "security_max_ram_bytes")
         _non_negative_integer(self.max_vram_bytes, "security_max_vram_bytes")
         _positive_integer(self.max_cpu_threads, "security_max_cpu_threads")
+        _non_negative_integer(self.max_disk_bytes, "security_max_disk_bytes")
+        _positive_integer(self.max_processes, "security_max_processes")
         _positive_integer(self.timeout_seconds, "security_timeout_seconds")
         if not isinstance(self.allow_subprocess, bool):
             raise ContractError("engine_invalid_security_allow_subprocess")
@@ -1093,9 +1097,11 @@ class ExecutionEnvironmentSnapshot:
     architecture: str
     precision: str
     determinism: str
+    kernel_version: str
     captured_at: str
     framework_versions: Mapping[str, str] = field(default_factory=dict)
     runtime_versions: Mapping[str, str] = field(default_factory=dict)
+    compiler_versions: Mapping[str, str] = field(default_factory=dict)
     driver_versions: Mapping[str, str] = field(default_factory=dict)
     device_fingerprints: tuple[str, ...] = ()
     deterministic_settings: Mapping[str, bool] = field(default_factory=dict)
@@ -1104,13 +1110,13 @@ class ExecutionEnvironmentSnapshot:
 
     def __post_init__(self) -> None:
         _identifier(self.snapshot_id, "environment_snapshot_id")
-        for name in ("python_version", "os_name", "os_version", "architecture", "precision"):
+        for name in ("python_version", "os_name", "os_version", "architecture", "precision", "kernel_version"):
             if not isinstance(getattr(self, name), str) or not getattr(self, name).strip():
                 raise ContractError("engine_environment_" + name + "_required")
         if self.determinism not in {"strict", "best_effort", "nondeterministic"}:
             raise ContractError("engine_invalid_environment_determinism")
         _iso_timestamp(self.captured_at, "environment_captured_at")
-        for name in ("framework_versions", "runtime_versions", "driver_versions"):
+        for name in ("framework_versions", "runtime_versions", "compiler_versions", "driver_versions"):
             mapping = getattr(self, name)
             if not isinstance(mapping, Mapping):
                 raise ContractError("engine_environment_" + name + "_must_be_object")
@@ -1147,8 +1153,10 @@ class ExecutionEnvironmentSnapshot:
             "architecture": self.architecture,
             "precision": self.precision,
             "determinism": self.determinism,
+            "kernel_version": self.kernel_version,
             "framework_versions": _plain_json(self.framework_versions),
             "runtime_versions": _plain_json(self.runtime_versions),
+            "compiler_versions": _plain_json(self.compiler_versions),
             "driver_versions": _plain_json(self.driver_versions),
             "device_fingerprints": list(self.device_fingerprints),
             "deterministic_settings": _plain_json(self.deterministic_settings),
@@ -1855,6 +1863,25 @@ class ResourceCoordinator(Protocol):
     def release(self, reservation_id: str) -> None: ...
 
 
+@runtime_checkable
+class ResourceLeaseCoordinator(Protocol):
+    """Enforced, expiring resource leases issued by the shared admission ledger."""
+
+    def reserve(
+        self,
+        profile: ResourceProfile,
+        *,
+        owner_id: str,
+        ttl_seconds: int,
+    ) -> ResourceReservation: ...
+
+    def renew(self, reservation_id: str, *, ttl_seconds: int) -> ResourceReservation: ...
+
+    def get_reservation(self, reservation_id: str) -> ResourceReservation | None: ...
+
+    def release(self, reservation_id: str) -> ResourceReservation: ...
+
+
 __all__ = [
     "ENGINE_CONTRACT_API", "AdapterManifest", "AdapterMethod", "ArchitectureManifest", "ArtifactRef", "ArtifactStore",
     "AssetDescriptor", "AssetKind", "AssetRevisionRecord", "AssetRevisionRef", "AvailabilityState", "CancellationToken",
@@ -1867,7 +1894,7 @@ __all__ = [
     "JobSnapshot", "JobState", "LifecycleSnapshot", "ModelIdentity", "ModelManifest", "ProviderDescriptor",
     "ProviderJobContext", "ProviderKind", "ProviderPreflight", "ProviderReadiness", "ProviderTrust",
     "ProvenanceEdge", "ReservationState", "ResourceConfidence", "ResourceCoordinator", "ResourceProfile",
-    "ResourceReservation", "SampleKind", "SecurityPolicy", "TelemetrySample", "ToolContract",
+    "ResourceLeaseCoordinator", "ResourceReservation", "SampleKind", "SecurityPolicy", "TelemetrySample", "ToolContract",
     "TrainingCheckpointManifest", "TrainingPlan", "TrainingProvider", "TrainingRecipe", "ValidationState",
     "WorkerManifest", "WorkflowManifest", "compare_base_models", "validate_job_transition",
     "validate_lifecycle_transition", "validate_reservation_transition",
