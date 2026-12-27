@@ -756,7 +756,6 @@
     state.graphView.x=Math.max(0,Math.min(bounds.width-width,Number(state.graphView.x)||0));
     state.graphView.y=Math.max(0,Math.min(bounds.height-height,Number(state.graphView.y)||0));
     svg.setAttribute("viewBox",state.graphView.x+" "+state.graphView.y+" "+width+" "+height);
-    svg.setAttribute("viewBox",state.graphView.x+" "+state.graphView.y+" "+width+" "+height);
     const label=$("engineGraphZoomReset");if(label)label.textContent=Math.round(scale*100)+"%";
   }
   function applyEngineGraphZoom(factor){
@@ -1248,7 +1247,10 @@
     state.lastUpdated=Date.now();
     recordResourceHistory();
     renderAll();
-    if(state.workspace)void inspectSelectedModelArchitecture();
+    if(state.workspace&&state.workspace.kind==="model"){
+      state.architectureInspectedName="";
+      void inspectSelectedModelArchitecture();
+    }
     if(button){button.disabled=false;button.innerHTML=state.workspace?'<span aria-hidden="true">↻</span> Atualizar':'<span aria-hidden="true">↻</span> Atualizar dados';}
   }
   async function refreshResources() {
