@@ -9,8 +9,10 @@ import os
 import platform
 import re
 import shutil
+import signal
 import statistics
 import subprocess
+import threading
 import sys
 import tempfile
 import time
@@ -18,6 +20,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from media_model_manager import _job_state_lock, _update_job_state
 
 
 KOKORO_REPOSITORY = "https://github.com/simonfxr/kokoro.cpp.git"
@@ -165,8 +169,7 @@ def _set_stage(
     state_path: Path, stage: str, overall: float,
     *, stage_progress: float | None = None, message: str = "",
 ) -> None:
-    state = _read_json(state_path)
-    state.update({
+    _update_job_state(state_path, {
         "stage": stage,
         "stage_label": STAGE_LABELS.get(stage, stage),
         "stage_progress": None if stage_progress is None else max(0.0, min(100.0, stage_progress)),
@@ -175,22 +178,72 @@ def _set_stage(
         "stage_message": message,
         "updated_at": _now(),
     })
-    _write_json(state_path, state)
 
 
 def _complete_stage(state_path: Path, stage: str, overall: float, message: str = "") -> None:
-    state = _read_json(state_path)
-    completed = list(state.get("completed_stages") or [])
-    if stage not in completed:
-        completed.append(stage)
-    state.update({
-        "completed_stages": completed, "stage": stage,
-        "stage_label": STAGE_LABELS.get(stage, stage),
-        "stage_progress": 100.0, "progress_indeterminate": False,
-        "overall_progress": round(overall, 1), "stage_message": message,
-        "updated_at": _now(),
-    })
-    _write_json(state_path, state)
+    # Completion and concurrent parent PID updates share the same state-file lock.
+    with _job_state_lock(state_path):
+        state = _read_json(state_path)
+        completed = list(state.get("completed_stages") or [])
+        if stage not in completed:
+            completed.append(stage)
+        state.update({
+            "completed_stages": completed, "stage": stage,
+            "stage_label": STAGE_LABELS.get(stage, stage),
+            "stage_progress": 100.0, "progress_indeterminate": False,
+            "overall_progress": round(overall, 1), "stage_message": message,
+            "updated_at": _now(),
+        })
+        _write_json(state_path, state)
+
+
+def _watch_prepare_process(process: subprocess.Popen[Any], state_path: Path) -> None:
+    """Preserve a useful preparation result when the compiler/worker is killed externally."""
+    try:
+        return_code = process.wait()
+    except Exception:
+        return
+    if return_code < 0:
+        signal_number = -return_code
+        try:
+            signal_name = signal.Signals(signal_number).name
+        except ValueError:
+            signal_name = "SIG" + str(signal_number)
+        reason = "voice_prepare_terminated_by_signal"
+        message = "A preparação foi encerrada pelo sistema (" + signal_name + "). Os pesos baixados foram preservados."
+    elif return_code == 0:
+        signal_name = ""
+        reason = "voice_prepare_worker_exit_without_receipt"
+        message = "O processo de preparação terminou sem registrar um recibo pronto. Os pesos baixados foram preservados."
+    else:
+        signal_name = ""
+        reason = "voice_prepare_worker_exit_nonzero"
+        message = "O processo de preparação terminou com código " + str(return_code) + ". Os pesos baixados foram preservados."
+    try:
+        updates = {
+            "status": "downloaded_unprepared",
+            "stage": "unprepared",
+            "stage_label": STAGE_LABELS["unprepared"],
+            "stage_message": message,
+            "preparation_reason": reason,
+            "preparation_exit_code": return_code,
+            "activated": False,
+            "progress_indeterminate": False,
+            "updated_at": _now(),
+        }
+        if signal_name:
+            updates["preparation_termination_signal"] = signal_name
+        _, updated = _update_job_state(state_path, updates, expected_status="preparing")
+        if not updated:
+            # The status endpoint may have reconciled a dead worker before this
+            # supervisor thread ran. Enrich only that generic recovery state.
+            _update_job_state(
+                state_path, updates,
+                expected_status="downloaded_unprepared",
+                expected_fields={"preparation_reason": "voice_prepare_process_ended"},
+            )
+    except (OSError, RuntimeError):
+        pass
 
 
 class VoiceInstallManager:
@@ -277,18 +330,27 @@ class VoiceInstallManager:
                     start_new_session=True, close_fds=True,
                 )
         except OSError:
-            state.update({
+            state, _ = _update_job_state(state_path, {
                 "status": "downloaded_unprepared", "stage": "unprepared",
                 "stage_label": STAGE_LABELS["unprepared"],
                 "preparation_reason": "voice_prepare_start_failed",
                 "stage_message": "Não foi possível iniciar a preparação. Os arquivos baixados foram preservados.",
                 "activated": False, "updated_at": _now(),
-            })
-            _write_json(state_path, state)
+            }, expected_status="preparing")
             return state
-        state["prepare_pid"] = process.pid
-        state["updated_at"] = _now()
-        _write_json(state_path, state)
+        # The preparation worker can publish a stage before Popen returns. Add its
+        # PID atomically so that stage/progress updates are never rolled back.
+        state, _ = _update_job_state(state_path, {
+            "prepare_pid": process.pid,
+            "updated_at": _now(),
+        }, expected_status="preparing")
+        if callable(getattr(process, "wait", None)):
+            threading.Thread(
+                target=_watch_prepare_process,
+                args=(process, state_path),
+                name="ialocal-voice-prepare-watch-" + str(state.get("job_id") or model_id)[:8],
+                daemon=True,
+            ).start()
         return state
 
     def start_prepare_existing(self, model_id: str) -> dict[str, Any]:
