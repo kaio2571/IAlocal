@@ -32,12 +32,12 @@ assert.doesNotMatch(runtime, /method:"POST"|method:"DELETE"|\/start|\/stop|\/app
 assert.match(runtime, /targetAddressSpace:"loopback"/);
 assert.match(page, /Origem e licença são metadados declarados pelo usuário/);
 assert.match(studio, /method: "POST"/);
-assert.match(studio, /\\/v1\\/engine\\/model-studio\\/datasets/);
+assert.ok(studio.includes("/v1/engine/model-studio/datasets"), "studio import must target the dataset endpoint");
 assert.match(studio, /targetAddressSpace: "loopback"/);
 assert.match(studio, /MAX_FILE_BYTES = 16 \\* 1024 \\* 1024/);
 assert.doesNotMatch(studio, /\\/start|\\/stop|\\/train/);
 assert.match(agent, /import model_studio/);
-assert.match(agent, /model_studio\\.register_routes/);
+assert.ok(agent.includes("model_studio.register_routes"), "Agent must register Model Studio routes");
 for (const endpoint of ["/v1/engine/model-studio/status", "/v1/engine/model-studio/datasets"]) {
   assert.ok(agent.includes(endpoint), "missing Model Studio endpoint allowlist: " + endpoint);
 }
