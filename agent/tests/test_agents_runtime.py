@@ -424,6 +424,8 @@ class AgentWorkspaceTests(unittest.TestCase):
             by_preset = {item["preset_id"]: item for item in profiles}
             selected_models = []
             tester_reads = []
+            tester_runtime_reports = []
+            auditor_reads = []
             selected_roles = []
             html_document = (
                 "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'>"
@@ -449,17 +451,37 @@ class AgentWorkspaceTests(unittest.TestCase):
                     return {"content": html_document, "metrics": {"eval_count": 120}}
                 if identity == "Testador de Software":
                     inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                    runtime_prefix = "RESULTADO DA FERRAMENTA artifact_runtime_test: "
                     read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
                     if latest.startswith(inspect_prefix):
                         inspection = json.loads(latest[len(inspect_prefix):])
                         self.assertEqual(inspection["artifact_count"], 1)
-                        artifact_id = inspection["artifacts"][0]["artifact_id"]
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_runtime_test",
+                                "arguments": {
+                                    "test_cases": [{
+                                        "name": "click increments score",
+                                        "steps": [
+                                            {"action": "click", "selector": "#clicker"},
+                                            {"action": "expect_text", "selector": "#score", "expected": "1"},
+                                        ],
+                                    }],
+                                },
+                            }),
+                            "metrics": {},
+                        }
+                    if latest.startswith(runtime_prefix):
+                        runtime_result = json.loads(latest[len(runtime_prefix):])
+                        self.assertEqual(runtime_result["status"], "passed")
+                        self.assertEqual(runtime_result["checks"]["behavior_01_click_increments_score"], "passed")
+                        tester_runtime_reports.append(runtime_result)
                         return {
                             "content": json.dumps({
                                 "action": "tool",
                                 "tool": "artifact_read",
                                 "arguments": {
-                                    "artifact_id": artifact_id,
                                     "offset": 0,
                                     "length": 3000,
                                 },
@@ -476,7 +498,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                                 "action": "final",
                                 "content": (
                                     "Análise estática concluída. Casos positivos, negativos e de limite definidos; "
-                                    "execução no navegador não realizada."
+                                    "clique executado em Chromium; placar atualizado corretamente."
                                 ),
                             }),
                             "metrics": {},
@@ -491,14 +513,38 @@ class AgentWorkspaceTests(unittest.TestCase):
                         "metrics": {},
                     }
                 if identity == "Auditor de Qualidade e Segurança":
-                    audit = {
-                        "verdict": "approve",
-                        "summary": "HTML autocontido, interação principal implementada e sem achados bloqueadores.",
-                        "findings": [],
-                        "must_fix": [],
-                    }
+                    inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                    read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
+                    if latest.startswith(inspect_prefix):
+                        inspected = json.loads(latest[len(inspect_prefix):])
+                        artifact_id = inspected["artifacts"][0]["artifact_id"]
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_read",
+                                "arguments": {"artifact_id": artifact_id, "offset": 0, "length": 3000},
+                            }),
+                            "metrics": {},
+                        }
+                    if latest.startswith(read_prefix):
+                        read_result = json.loads(latest[len(read_prefix):])
+                        self.assertTrue(read_result["complete"])
+                        self.assertIn("Click Game", read_result["content"])
+                        auditor_reads.append(read_result)
+                        audit = {
+                            "verdict": "approve",
+                            "summary": "Artefato integral lido; Chromium confirmou a interação de clique e atualização do placar.",
+                            "findings": [],
+                            "must_fix": [],
+                        }
+                        return {
+                            "content": json.dumps({"action": "final", "content": json.dumps(audit, ensure_ascii=False)}),
+                            "metrics": {},
+                        }
                     return {
-                        "content": json.dumps({"action": "final", "content": json.dumps(audit, ensure_ascii=False)}),
+                        "content": json.dumps({
+                            "action": "tool", "tool": "artifact_inspect", "arguments": {},
+                        }),
                         "metrics": {},
                     }
                 if identity == "Coordenador" and "SÍNTESE FINAL DA EQUIPE" in latest:
@@ -508,16 +554,33 @@ class AgentWorkspaceTests(unittest.TestCase):
                     }
                 raise AssertionError("Unexpected role or call: " + identity + " / " + latest[:80])
 
-            result = workspace.run_team(
-                "me gere um html de um jogo de click",
-                available_models=[
-                    {"name": "llama3.2:3b", "ready": True, "size_bytes": 2 * 1024**3},
-                    {"name": "qwen3.5:9b", "ready": True, "size_bytes": 6 * 1024**3},
-                    {"name": "qwen3-coder-next:latest", "ready": True, "size_bytes": 148 * 1024**3},
-                ],
-                generate=fake_generate,
-                resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
-            )
+            def fake_browser_verifier(files, **kwargs):
+                return {
+                    "status": "passed",
+                    "required": True,
+                    "engine": "chromium",
+                    "checks": {"behavior_01_click_increments_score": "passed"},
+                    "findings": [],
+                    "files_sha256": agents_runtime.artifact_runtime_verifier._files_digest(files),
+                    "test_case_count": len(kwargs.get("test_cases") or []),
+                    "duration_ms": 12.5,
+                }
+
+            with patch.object(
+                agents_runtime.artifact_runtime_verifier,
+                "verify_artifact_bundle",
+                side_effect=fake_browser_verifier,
+            ):
+                result = workspace.run_team(
+                    "me gere um html de um jogo de click",
+                    available_models=[
+                        {"name": "llama3.2:3b", "ready": True, "size_bytes": 2 * 1024**3},
+                        {"name": "qwen3.5:9b", "ready": True, "size_bytes": 6 * 1024**3},
+                        {"name": "qwen3-coder-next:latest", "ready": True, "size_bytes": 148 * 1024**3},
+                    ],
+                    generate=fake_generate,
+                    resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
+                )
             session = result["session"]
             self.assertTrue(result["success"])
             self.assertEqual(session["plan_source"], "policy_direct_engineer")
@@ -531,6 +594,14 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(participants[1]["depends_on"], [participants[0]["agent_id"]])
             self.assertIn("casos positivos", participants[1]["output"].casefold())
             self.assertEqual(len(tester_reads), 1)
+            self.assertEqual(len(tester_runtime_reports), 1)
+            self.assertEqual(session["artifact_runtime_validation"]["status"], "passed")
+            self.assertTrue(
+                all(item["validation"]["runtime"]["status"] == "passed" for item in session["artifacts"])
+            )
+            self.assertEqual(session["status"], "completed")
+            self.assertEqual(session["reviews"][-1]["verdict"], "approve")
+            self.assertEqual(len(auditor_reads), 1)
             self.assertLess(
                 selected_roles.index("Engenheiro de Software"),
                 selected_roles.index("Testador de Software"),
@@ -538,7 +609,12 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(all(model == "qwen3.5:9b" for model in selected_models))
             self.assertTrue(all(model == "qwen3.5:9b" for model in selected_models))
             self.assertEqual(len(session["artifacts"]), 1)
-            self.assertIn("addEventListener", session["artifacts"][0]["content"])
+            simple_artifact = session["artifacts"][0]
+            self.assertEqual(
+                session["artifact_runtime_validation"]["artifact_hashes"][simple_artifact["artifact_id"]],
+                simple_artifact["sha256"],
+            )
+            self.assertIn("addEventListener", simple_artifact["content"])
 
     def test_software_plan_repair_adds_engineer_when_coordinator_omits_implementation(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -622,7 +698,11 @@ class AgentWorkspaceTests(unittest.TestCase):
             artifact_reads = []
             tester_reads = []
             tester_expected_artifact_ids = []
+            tester_runtime_reports = []
+            tester_runtime_statuses = []
             selected_roles = []
+            browser_verifier_calls = 0
+            browser_verifier_hashes = []
 
             def identity_from(system):
                 return next(
@@ -637,22 +717,42 @@ class AgentWorkspaceTests(unittest.TestCase):
                 identity = identity_from(system)
                 selected_roles.append(identity)
                 if identity == "Engenheiro de Software":
+                    if "RODADA DE REVISÃO DE ENGENHARIA" in latest:
+                        self.assertIn("ACHADOS BLOQUEADORES DO AUDITOR", latest)
+                        return {"content": html_document, "metrics": {"eval_count": 190}}
                     self.assertIn("IMPLEMENTAÇÃO OBRIGATÓRIA", latest)
                     self.assertIn("calculadora", latest.casefold())
                     self.assertIn("uma calculadora deve realizar cálculos", latest)
                     self.assertIn("não transforme a solicitação em página de vendas", latest.casefold())
                     self.assertNotIn("com a página de vendas completa", latest.casefold())
-                    return {"content": html_document, "metrics": {"eval_count": 180}}
+                    broken_html_document = html_document.replace(
+                        "display.textContent=reset||display.textContent==='0'?token:display.textContent+token;",
+                        "display.textContent=display.textContent==='0'?token:display.textContent+token;",
+                    )
+                    return {"content": broken_html_document, "metrics": {"eval_count": 180}}
                 if identity == "Testador de Software":
                     inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                    runtime_prefix = "RESULTADO DA FERRAMENTA artifact_runtime_test: "
                     read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
                     if latest.startswith(inspect_prefix):
                         inspected = json.loads(latest[len(inspect_prefix):])
                         self.assertEqual(inspected["artifact_count"], 1)
                         artifact_id = inspected["artifacts"][0]["artifact_id"]
                         tester_expected_artifact_ids.append(artifact_id)
-                        # Simulate a small model corrupting the copied UUID. A single-file
-                        # session must still resolve safely within its own artifact scope.
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_runtime_test",
+                                "arguments": {"test_cases": []},
+                            }),
+                            "metrics": {},
+                        }
+                    if latest.startswith(runtime_prefix):
+                        runtime_result = json.loads(latest[len(runtime_prefix):])
+                        tester_runtime_statuses.append(runtime_result["status"])
+                        tester_runtime_reports.append(runtime_result)
+                        # Deliberately corrupt the copied UUID. The single-artifact
+                        # session resolver must read the canonical file and verify SHA-256.
                         return {
                             "content": json.dumps({
                                 "action": "tool",
@@ -675,8 +775,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                             "content": json.dumps({
                                 "action": "final",
                                 "content": (
-                                    "Análise estática concluída. Requisitos mapeados para casos positivos, "
-                                    "negativos e de limite; a execução em navegador não foi realizada."
+                                    "Análise estática concluída. O Chromium detectou falha na soma; a correção e o reteste estão pendentes."
                                 ),
                             }),
                             "metrics": {},
@@ -747,21 +846,62 @@ class AgentWorkspaceTests(unittest.TestCase):
                 raise AssertionError("Unexpected team role/call: " + identity + " / " + latest[:100])
 
             try:
-                result = workspace.run_team(
-                    message,
-                    available_models=[{
-                        "name": "qwen3.5:4b",
-                        "ready": True,
-                        "size_bytes": 3_100_000_000,
-                        "backend": "ollama",
-                    }],
-                    generate=fake_generate,
-                    resource_snapshot={
-                        "cpu": {"logical_threads": 12},
-                        "memory": {"available_bytes": 15 * 1024**3},
-                        "gpus": [],
-                    },
-                )
+                def fake_browser_verifier(files, **kwargs):
+                    nonlocal browser_verifier_calls
+                    browser_verifier_calls += 1
+                    digest = agents_runtime.artifact_runtime_verifier._files_digest(files)
+                    browser_verifier_hashes.append(digest)
+                    broken_state_logic = any(
+                        "display.textContent=display.textContent==='0'?token:display.textContent+token;"
+                        in item.get("content", "")
+                        for item in files
+                    )
+                    checks = {
+                        "calculator_addition_7_plus_8": "failed" if broken_state_logic else "passed",
+                        "calculator_subtraction_9_minus_4": "passed",
+                        "calculator_multiplication_6_times_7": "passed",
+                        "calculator_division_8_by_2": "passed",
+                        "calculator_division_by_zero": "passed",
+                    }
+                    findings = []
+                    status = "failed" if broken_state_logic else "passed"
+                    if broken_state_logic:
+                        findings = [{
+                            "severity": "error",
+                            "code": "calculator_addition_7_plus_8_failed",
+                            "detail": "Esperado 15, obtido 85 após concatenação do segundo operando.",
+                        }]
+                    return {
+                        "status": status,
+                        "required": True,
+                        "engine": "chromium",
+                        "checks": checks,
+                        "findings": findings,
+                        "files_sha256": agents_runtime.artifact_runtime_verifier._files_digest(files),
+                        "test_case_count": 0,
+                        "duration_ms": 34.2,
+                    }
+
+                with patch.object(
+                    agents_runtime.artifact_runtime_verifier,
+                    "verify_artifact_bundle",
+                    side_effect=fake_browser_verifier,
+                ):
+                    result = workspace.run_team(
+                        message,
+                        available_models=[{
+                            "name": "qwen3.5:4b",
+                            "ready": True,
+                            "size_bytes": 3_100_000_000,
+                            "backend": "ollama",
+                        }],
+                        generate=fake_generate,
+                        resource_snapshot={
+                            "cpu": {"logical_threads": 12},
+                            "memory": {"available_bytes": 15 * 1024**3},
+                            "gpus": [],
+                        },
+                    )
             except agents_runtime.AgentWorkspaceError as exc:
                 session_id = (exc.diagnostics or {}).get("session_id")
                 saved_session = (
@@ -805,21 +945,77 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             self.assertEqual(
                 set(tester_profile["tools"]),
-                {"artifact_inspect", "artifact_read"},
+                {"artifact_inspect", "artifact_read", "artifact_runtime_test"},
             )
-            self.assertIn("casos positivos", session["participants"][1]["output"])
-            self.assertEqual(session["status"], "completed")
+            self.assertIn("Chromium: failed", session["participants"][1]["output"])
+            self.assertIn("calculator_addition_7_plus_8", session["participants"][1]["output"])
+            self.assertEqual(
+                session["status"], "completed",
+                json.dumps({
+                    "errors": session.get("errors", []),
+                    "recovered_errors": session.get("recovered_errors", []),
+                    "participants": [
+                        {"name": item.get("name"), "status": item.get("status"), "error": item.get("error"),
+                         "error_details": item.get("error_details")}
+                        for item in session.get("participants", [])
+                    ],
+                    "runtime": session.get("artifact_runtime_validation"),
+                    "reviews": [
+                        {"verdict": item.get("verdict"), "status": item.get("status"),
+                         "must_fix": item.get("must_fix"), "artifact_coverage": item.get("artifact_coverage")}
+                        for item in session.get("reviews", [])
+                    ],
+                    "finalization_mode": session.get("finalization_mode"),
+                }, ensure_ascii=False),
+            )
             self.assertEqual(len(session["artifacts"]), 1)
             artifact = session["artifacts"][0]
             self.assertEqual(artifact["filename"], "index.html")
             self.assertEqual(artifact["content"], html_document)
             self.assertIn(artifact["validation"]["status"], {"passed", "passed_with_warnings"})
+            self.assertEqual(artifact["static_validation_sha256"], artifact["sha256"])
+            self.assertEqual(artifact["validation"]["runtime"]["status"], "passed")
+            self.assertFalse(any(
+                item.get("phase") == "tester_runtime_validation"
+                for item in session.get("errors", [])
+            ))
+            self.assertFalse(any(
+                item.get("code") in {
+                    "artifact_browser_verification_failed",
+                    "artifact_browser_verification_unavailable",
+                }
+                for item in artifact["validation"].get("findings", [])
+            ))
             self.assertEqual(session["reviews"][-1]["status"], "completed")
             self.assertEqual(session["reviews"][-1]["verdict"], "approve")
             self.assertTrue(session["reviews"][-1]["artifact_coverage"]["full_semantic_read_coverage"])
             self.assertEqual(len(tester_reads), 1)
             self.assertEqual(len(tester_expected_artifact_ids), 1)
-            self.assertEqual(len(artifact_reads), 1)
+            self.assertEqual(len(tester_runtime_reports), 1)
+            self.assertEqual(tester_runtime_statuses, ["failed"])
+            self.assertEqual(browser_verifier_calls, 2)
+            self.assertEqual(len(browser_verifier_hashes), 2)
+            self.assertNotEqual(browser_verifier_hashes[0], browser_verifier_hashes[1])
+            self.assertEqual(
+                session["artifact_runtime_validation"]["files_sha256"],
+                browser_verifier_hashes[1],
+            )
+            self.assertEqual(session["artifact_runtime_validation"]["status"], "passed")
+            self.assertEqual(
+                session["artifact_runtime_validation"]["artifact_hashes"][artifact["artifact_id"]],
+                artifact["sha256"],
+            )
+            self.assertEqual(
+                session["artifact_runtime_validation"]["checks"]["calculator_division_by_zero"],
+                "passed",
+            )
+            self.assertEqual(session["status"], "completed")
+            self.assertTrue(any(
+                item.get("recovery") == "engineer_revision_and_chromium_retest_passed"
+                for item in session.get("recovered_errors", [])
+            ))
+            self.assertEqual(session["reviews"][-1]["verdict"], "approve")
+            self.assertEqual(len(artifact_reads), 2)
             self.assertIn("Engenheiro de Software", selected_roles)
             self.assertIn("Testador de Software", selected_roles)
             self.assertIn("Auditor de Qualidade e Segurança", selected_roles)
@@ -2030,6 +2226,47 @@ class AgentWorkspaceTests(unittest.TestCase):
                         "content": json.dumps(payload, ensure_ascii=False),
                         "metrics": {"eval_count": 24, "eval_duration_ns": 2_000_000_000},
                     }
+                if identity in {"Testador de Software", "Auditor de Qualidade e Segurança"}:
+                    inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                    read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
+                    if latest.startswith(inspect_prefix):
+                        inspected = json.loads(latest[len(inspect_prefix):])
+                        self.assertEqual(inspected["artifact_count"], 1)
+                        artifact_id = inspected["artifacts"][0]["artifact_id"]
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_read",
+                                "arguments": {"artifact_id": artifact_id, "offset": 0, "length": 3000},
+                            }),
+                            "metrics": {"eval_count": 8},
+                        }
+                    if latest.startswith(read_prefix):
+                        read_result = json.loads(latest[len(read_prefix):])
+                        self.assertTrue(read_result["complete"])
+                        self.assertIn("Entrega concluída", read_result["content"])
+                        answer = (
+                            "Leitura integral e validação estática concluídas. A página é estática, sem scripts ou controles interativos; teste Chromium dinâmico não exigido."
+                            if identity == "Testador de Software"
+                            else json.dumps({
+                                "verdict": "approve",
+                                "summary": "O HTML integral foi lido; a página estática contém o conteúdo solicitado e não exige execução funcional.",
+                                "findings": [],
+                                "must_fix": [],
+                            }, ensure_ascii=False)
+                        )
+                        return {
+                            "content": json.dumps({"action": "final", "content": answer}, ensure_ascii=False),
+                            "metrics": {"eval_count": 12},
+                        }
+                    return {
+                        "content": json.dumps({
+                            "action": "tool",
+                            "tool": "artifact_inspect",
+                            "arguments": {},
+                        }),
+                        "metrics": {"eval_count": 8},
+                    }
                 if "REVISÃO CRUZADA DA EQUIPE" in latest:
                     answer = json.dumps({
                         "verdict": "approve",
@@ -2120,6 +2357,8 @@ class AgentWorkspaceTests(unittest.TestCase):
             coordinator_options = []
             synthesis_attempts = []
             audit_attempts = []
+            tester_runtime_calls = []
+            auditor_reads = []
 
             def fake_generate(model, messages, **kwargs):
                 system = messages[0]["content"]
@@ -2148,11 +2387,129 @@ class AgentWorkspaceTests(unittest.TestCase):
                         "HTML da página de vendas"
                         if len(engineer_inputs) == 1
                         else (
-                            "<!doctype html><html lang='pt-BR'><head><title>Jogo</title></head>"
-                            "<body><canvas id='snake'></canvas><p>Instruções revisadas e controles descritos.</p>"
-                            "<script>/* jogo funcional com instruções */</script></body></html>"
+                            "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'><title>Jogo da cobrinha</title></head>"
+                            "<body><main><h1>Jogo da cobrinha</h1><canvas id='snake'></canvas>"
+                            "<output id='score'>0</output><button id='move' type='button'>Avançar</button>"
+                            "<p id='status'>Pronto</p>"
+                            + ("<p id='instructions'>Use as setas para mover a cobrinha e colete pontos.</p>"
+                               if len(engineer_inputs) >= 3 else "")
+                            + "<script>let score=0;document.getElementById('move').addEventListener('click',()=>{"
+                            "score+=1;document.getElementById('score').textContent=String(score);"
+                            "document.getElementById('status').textContent='Jogando';});</script>"
+                            "</main></body></html>"
                         )
                     )
+                elif identity == "Testador de Software":
+                    inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                    runtime_prefix = "RESULTADO DA FERRAMENTA artifact_runtime_test: "
+                    read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
+                    if latest.startswith(inspect_prefix):
+                        inspection = json.loads(latest[len(inspect_prefix):])
+                        self.assertEqual(inspection["artifact_count"], 1)
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_runtime_test",
+                                "arguments": {
+                                    "test_cases": [
+                                        {
+                                            "name": "snake advances",
+                                            "steps": [
+                                                {"action": "click", "selector": "#move"},
+                                                {"action": "expect_text", "selector": "#score", "expected": "1"},
+                                            ],
+                                        },
+                                        {
+                                            "name": "snake advances twice",
+                                            "steps": [
+                                                {"action": "click", "selector": "#move"},
+                                                {"action": "expect_text", "selector": "#score", "expected": "2"},
+                                            ],
+                                        },
+                                    ],
+                                },
+                            }),
+                            "metrics": {},
+                        }
+                    if latest.startswith(runtime_prefix):
+                        runtime_result = json.loads(latest[len(runtime_prefix):])
+                        tester_runtime_calls.append(runtime_result)
+                        self.assertEqual(runtime_result["status"], "passed")
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_read",
+                                "arguments": {"offset": 0, "length": 3000},
+                            }),
+                            "metrics": {},
+                        }
+                    if latest.startswith(read_prefix):
+                        read_result = json.loads(latest[len(read_prefix):])
+                        self.assertTrue(read_result["complete"])
+                        self.assertIn("Jogo da cobrinha", read_result["content"])
+                        return {
+                            "content": json.dumps({
+                                "action": "final",
+                                "content": "Dois testes de interação executados em Chromium e aprovados; controles e placar verificados.",
+                            }),
+                            "metrics": {},
+                        }
+                    return {
+                        "content": json.dumps({
+                            "action": "tool", "tool": "artifact_inspect", "arguments": {},
+                        }),
+                        "metrics": {},
+                    }
+                elif identity == "Auditor de Qualidade e Segurança":
+                    inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                    read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
+                    if latest.startswith(inspect_prefix):
+                        inspection = json.loads(latest[len(inspect_prefix):])
+                        self.assertEqual(inspection["artifact_count"], 1)
+                        artifact_id = inspection["artifacts"][0]["artifact_id"]
+                        return {
+                            "content": json.dumps({
+                                "action": "tool", "tool": "artifact_read",
+                                "arguments": {"artifact_id": artifact_id, "offset": 0, "length": 3000},
+                            }),
+                            "metrics": {},
+                        }
+                    if latest.startswith(read_prefix):
+                        read_result = json.loads(latest[len(read_prefix):])
+                        self.assertTrue(read_result["complete"])
+                        self.assertIn("Jogo da cobrinha", read_result["content"])
+                        auditor_reads.append(read_result)
+                        if len(audit_attempts) == 1:
+                            answer = json.dumps({
+                                "verdict": "revise",
+                                "summary": "A interface precisa apresentar instruções claras para os controles.",
+                                "findings": [{
+                                    "severity": "medium",
+                                    "title": "Instruções do jogo",
+                                    "evidence": "A primeira revisão não apresenta instruções visíveis.",
+                                    "recommendation": "Adicionar instruções de controle ao HTML.",
+                                }],
+                                "must_fix": ["Adicionar instruções visíveis de controle no HTML."],
+                            }, ensure_ascii=False)
+                        else:
+                            answer = json.dumps({
+                                "verdict": "approve",
+                                "summary": "A interface, os controles e o placar foram lidos; a evidência Chromium da revisão atual passou.",
+                                "findings": [],
+                                "must_fix": [],
+                            }, ensure_ascii=False)
+                        return {
+                            "content": json.dumps({"action": "final", "content": answer}, ensure_ascii=False),
+                            "metrics": {},
+                        }
+                    if "REVISÃO CRUZADA DA EQUIPE" in latest:
+                        audit_attempts.append(1)
+                    return {
+                        "content": json.dumps({
+                            "action": "tool", "tool": "artifact_inspect", "arguments": {},
+                        }),
+                        "metrics": {},
+                    }
                 elif "REVISÃO CRUZADA DA EQUIPE" in latest:
                     audit_attempts.append(1)
                     if len(audit_attempts) == 1:
@@ -2186,12 +2543,37 @@ class AgentWorkspaceTests(unittest.TestCase):
                     "metrics": {},
                 }
 
-            result = workspace.run_team(
-                "Me faça um HTML de um jogo da cobrinha com placar online, autenticação e sincronização via API.",
-                available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
-                generate=fake_generate,
-                resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
-            )
+            browser_calls = 0
+
+            def fake_browser_verifier(files, **kwargs):
+                nonlocal browser_calls
+                browser_calls += 1
+                self.assertEqual(len(kwargs.get("test_cases") or []), 2)
+                return {
+                    "status": "passed",
+                    "required": True,
+                    "engine": "chromium",
+                    "checks": {
+                        "behavior_01_snake_advances": "passed",
+                        "behavior_02_snake_advances_twice": "passed",
+                    },
+                    "findings": [],
+                    "files_sha256": agents_runtime.artifact_runtime_verifier._files_digest(files),
+                    "test_case_count": 2,
+                    "duration_ms": 21.0,
+                }
+
+            with patch.object(
+                agents_runtime.artifact_runtime_verifier,
+                "verify_artifact_bundle",
+                side_effect=fake_browser_verifier,
+            ):
+                result = workspace.run_team(
+                    "Me faça um jogo da cobrinha offline em HTML, com controles e placar local.",
+                    available_models=[{"name": "qwen3:4b", "ready": True, "size_bytes": 2 * 1024**3, "backend": "ollama"}],
+                    generate=fake_generate,
+                    resource_snapshot={"cpu": {"logical_threads": 12}, "memory": {"available_bytes": 16 * 1024**3}, "gpus": []},
+                )
             session = result["session"]
             participant_names = [item["name"] for item in session["participants"]]
             self.assertTrue(result["success"])
@@ -2207,6 +2589,11 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertIn("ACHADOS BLOQUEADORES DO AUDITOR", engineer_inputs[2])
             self.assertEqual(len(audit_attempts), 2)
             self.assertEqual(session["reviews"][0]["verdict"], "approve")
+            self.assertEqual(session["reviews"][-1]["verdict"], "approve")
+            self.assertEqual(session["artifact_runtime_validation"]["status"], "passed")
+            self.assertEqual(browser_calls, 2)
+            self.assertEqual(len(tester_runtime_calls), 1)
+            self.assertEqual(len(auditor_reads), 2)
             self.assertFalse(any(
                 item.get("error") == "agent_team_audit_requires_changes"
                 for item in session["errors"]
@@ -2218,11 +2605,13 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(coordinator_options[0]["num_predict"], 512)
             self.assertEqual(coordinator_options[1]["num_predict"], 512)
             self.assertIn("index.html", session["final_output"])
-            self.assertIn("execução funcional no navegador não foi comprovada", session["final_output"])
+            self.assertNotIn("execução funcional no navegador não foi comprovada", session["final_output"])
+            self.assertIn("Testes funcionais executados em Chromium e aprovados", session["final_output"])
+            self.assertEqual(session["artifact_runtime_validation"]["checks"]["behavior_01_snake_advances"], "passed")
             self.assertIn("Detalhes da geração", session["final_output"])
             self.assertEqual(len(session["artifacts"]), 1)
             self.assertIn("<!doctype html>", session["artifacts"][0]["content"])
-            self.assertIn("jogo funcional", session["artifacts"][0]["content"])
+            self.assertIn("Jogo da cobrinha", session["artifacts"][0]["content"])
             self.assertEqual(session["artifacts"][0]["validation"]["status"], "passed")
             self.assertEqual(session["messages"][-1]["stage"], "final_fallback")
             saved = workspace.get_team_session(session["id"])["session"]
@@ -2378,6 +2767,54 @@ class AgentWorkspaceTests(unittest.TestCase):
                 )
                 if identity == "Engenheiro de Software":
                     answer = html_document
+                elif identity in {"Testador de Software", "Auditor de Qualidade e Segurança"}:
+                    inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                    read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
+                    if latest.startswith(inspect_prefix):
+                        inspected = json.loads(latest[len(inspect_prefix):])
+                        self.assertEqual(inspected["artifact_count"], 1)
+                        artifact_id = inspected["artifacts"][0]["artifact_id"]
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_read",
+                                "arguments": {"artifact_id": artifact_id, "offset": 0, "length": 3000},
+                            }),
+                            "metrics": {},
+                        }
+                    if latest.startswith(read_prefix):
+                        read_result = json.loads(latest[len(read_prefix):])
+                        self.assertTrue(read_result["complete"])
+                        self.assertIn("Conheça o produto", read_result["content"])
+                        if identity == "Testador de Software":
+                            answer = (
+                                "Leitura integral e análise estática concluídas. "
+                                "Página sem scripts ou controles; teste dinâmico não requerido."
+                            )
+                        else:
+                            answer = json.dumps({
+                                "verdict": "approve",
+                                "summary": "O HTML integral foi lido; página estática aprovada.",
+                                "findings": [{
+                                    "severity": "low",
+                                    "title": "Dados comerciais",
+                                    "evidence": "Placeholders comerciais mantidos.",
+                                    "recommendation": "Preencher antes da publicação.",
+                                }],
+                                "must_fix": [],
+                            }, ensure_ascii=False)
+                        return {
+                            "content": json.dumps({"action": "final", "content": answer}, ensure_ascii=False),
+                            "metrics": {},
+                        }
+                    return {
+                        "content": json.dumps({
+                            "action": "tool",
+                            "tool": "artifact_inspect",
+                            "arguments": {},
+                        }),
+                        "metrics": {},
+                    }
                 elif "REVISÃO CRUZADA DA EQUIPE" in latest:
                     answer = json.dumps({
                         "verdict": "approve",

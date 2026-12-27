@@ -24,6 +24,7 @@ from typing import Any, Callable
 
 import adaptive_token_manager
 import artifact_validator
+import artifact_runtime_verifier
 import artifact_workspace
 import chat_context_budget
 import generation_guard
@@ -31,7 +32,7 @@ import generation_guard
 SCHEMA_VERSION = 1
 AGENT_ID_RE = re.compile(r"^[a-f0-9]{32}$")
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$")
-SAFE_TOOLS = frozenset({"system_status", "model_inventory", "memory_search", "remember", "project_list", "project_status", "project_search", "artifact_inspect", "artifact_read"})
+SAFE_TOOLS = frozenset({"system_status", "model_inventory", "memory_search", "remember", "project_list", "project_status", "project_search", "artifact_inspect", "artifact_read", "artifact_runtime_test"})
 MAX_PROFILE_BYTES = 64 * 1024
 MAX_MEMORY_BYTES = 512 * 1024
 MAX_RUN_BYTES = 512 * 1024
@@ -131,23 +132,25 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
             "os relatórios das dependências como evidência primária. Transforme cada critério de aceitação em casos "
             "positivos, negativos, de limite e de regressão; associe cada caso ao requisito correspondente e indique "
             "pré-condições, entrada, resultado esperado e evidência disponível. Para artefatos da sessão, use "
-            "artifact_inspect para localizar o conteúdo e artifact_read em blocos sucessivos até concluir a leitura "
-            "integral; confira os avisos e hashes retornados. Para artifact_read, use arguments com offset e length "
-            "(no máximo 3000); quando houver um único artefato na sessão, artifact_id pode ser omitido porque o runtime "
-            "resolve o único artefato. Quando houver mais de um, copie exatamente o artifact_id retornado por "
-            "artifact_inspect. Não invente nem reconstrua identificadores. Faça análise estática e revisão lógica do código. "
-            "Não possui shell, navegador de execução ou ambiente para executar código arbitrário: jamais afirme que "
-            "executou testes, abriu o aplicativo, clicou em controles ou mediu desempenho sem evidência de uma "
-            "ferramenta real. Classifique explicitamente cada verificação como executada, análise estática ou não "
-            "executada. Registre defeitos com severidade, reprodução lógica, impacto e correção sugerida. Se faltar "
-            "implementação ou evidência essencial, declare bloqueado; não aprove por cortesia."
+            "Inspecione o artefato com artifact_inspect e leia seu conteúdo integral com artifact_read. "
+            "Depois, para qualquer HTML interativo, execute obrigatoriamente artifact_runtime_test: ele abre o "
+            "artefato real em Chromium isolado, bloqueia rede externa e executa os testes determinísticos do domínio "
+            "quando disponíveis. Para outras interfaces HTML interativas, derive de 2 a 5 casos declarativos a partir do "
+            "HTML lido: cada caso precisa realizar pelo menos uma interação e verificar o resultado observável. Use "
+            "seletores CSS estáveis que existam no código; prefira IDs, data-testid, labels ou atributos acessíveis. "
+            "Não invente seletores nem declare aprovação se não conseguir formular testes válidos. A ferramenta aceita "
+            "somente ações declarativas limitadas, nunca JavaScript ou Python arbitrário. Se a ferramenta informar "
+            "unavailable, failed, checks ausentes ou hash diferente, registre a falha e declare bloqueado. "
+            "Diferencie claramente testes executados em Chromium, análise estática e verificações não executadas. "
+            "Não possui shell nem acesso ao sistema de arquivos geral. Registre defeitos com severidade, reprodução, "
+            "resultado esperado/obtido e correção sugerida. Se faltar evidência, não aprove por cortesia."
         ),
         "model": "auto",
         "temperature": 0.1,
         "context_tokens": 8192,
         "output_tokens": 2048,
         "memory_enabled": False,
-        "tools": ["artifact_inspect", "artifact_read"],
+        "tools": ["artifact_inspect", "artifact_read", "artifact_runtime_test"],
     },
     {
         "preset_id": "auditor-qualidade-seguranca",
@@ -1912,7 +1915,10 @@ class AgentWorkspace:
         required_task = (
             " TESTES OBRIGATÓRIOS: valide a implementação entregue pelo Engenheiro, derive casos positivos, "
             "negativos, de limite e regressão dos critérios de aceitação, registre evidências e classifique cada "
-            "verificação como execução real, análise estática ou não executada. Nunca simule execução."
+            "verificação como execução real, análise estática ou não executada. Nunca simule execução. "
+            "Para HTML interativo, execute artifact_runtime_test em Chromium isolado; para calculadoras e jogos use os testes "
+            "determinísticos integrados, e para outros aplicativos crie casos de interação e asserção. "
+            "A tarefa só pode ser considerada validada quando o relatório runtime estiver passed e corresponder ao hash atual."
         )
         if required_task.strip() not in task:
             tester_assignment["task"] = (task + required_task).strip()
@@ -1924,7 +1930,9 @@ class AgentWorkspace:
             tester_assignment["acceptance_criteria"] = [
                 "Artefato localizado por artifact_inspect e integridade conferida",
                 "Conteúdo integral lido por artifact_read antes de concluir",
-                "Casos positivos, negativos e de limite mapeados ao pedido",
+                "Testes funcionais executados em Chromium isolado quando o HTML for interativo",
+                "Calculadora: soma, subtração, multiplicação, divisão e divisão por zero exercitadas; outros domínios possuem casos de interação e asserção",
+                "Hash do relatório runtime corresponde exatamente ao hash do artefato entregue",
                 "Verificações estáticas separadas de execução em navegador",
                 "Falhas, riscos e limitações registrados com evidências",
             ]
@@ -1935,6 +1943,7 @@ class AgentWorkspace:
             tester_assignment["acceptance_criteria"] = [
                 "Requisitos mapeados para casos positivos, negativos e de limite",
                 "Código/implementação revisado após a entrega do Engenheiro",
+                "Quando houver interface interativa, execução Chromium com casos de ação e asserção observável",
                 "Execução real separada de análise estática e testes não executados",
                 "Defeitos e lacunas de cobertura registrados sem resultados inventados",
             ]
@@ -2357,10 +2366,31 @@ class AgentWorkspace:
             validation_status = str(validation.get("status") or "not_checked")
             validation_label = {
                 "passed": "verificações estruturais/sintáticas aprovadas",
-                "passed_with_warnings": "verificações concluídas com avisos",
-                "failed": "foram encontradas falhas de validação",
-                "not_checked": "validação não concluída",
-            }.get(validation_status, "estado de validação: " + validation_status)
+                "passed_with_warnings": "verificações estruturais concluídas com avisos",
+                "failed": "foram encontradas falhas de validação estrutural",
+                "not_checked": "validação estrutural não concluída",
+            }.get(validation_status, "estado de validação estrutural: " + validation_status)
+            runtime = validation.get("runtime") if isinstance(validation.get("runtime"), dict) else {}
+            artifact_id = str(artifact.get("artifact_id") or "")
+            artifact_sha256 = str(artifact.get("sha256") or "")
+            runtime_hashes = runtime.get("artifact_hashes") if isinstance(runtime.get("artifact_hashes"), dict) else {}
+            runtime_ids = runtime.get("artifact_ids") if isinstance(runtime.get("artifact_ids"), list) else []
+            runtime_evidence_matches = (
+                runtime.get("engine") == "chromium"
+                and runtime.get("required") is True
+                and artifact_id
+                and artifact_id in runtime_ids
+                and runtime_hashes.get(artifact_id) == artifact_sha256
+            )
+            runtime_status = str(runtime.get("status") or "")
+            if runtime_evidence_matches and runtime_status == "passed":
+                runtime_label = " Testes funcionais executados em Chromium e aprovados para o hash atual do arquivo."
+            elif runtime_evidence_matches and runtime_status == "failed":
+                runtime_label = " Testes funcionais executados em Chromium e reprovados; a entrega não foi aprovada."
+            elif runtime_evidence_matches and runtime_status == "unavailable":
+                runtime_label = " Testes funcionais eram obrigatórios, mas o Chromium estava indisponível; execução não comprovada."
+            else:
+                runtime_label = " Execução funcional no navegador não comprovada; a prévia estática não equivale a teste."
             preview_status = str(
                 (workspace_state or {}).get("preview_status") or artifact.get("preview_status") or ""
             )
@@ -2372,7 +2402,7 @@ class AgentWorkspace:
             return (
                 "O arquivo **" + filename + "** foi produzido, salvo e anexado à conversa. "
                 + "Estado registrado: " + validation_label + "."
-                + " A execução funcional no navegador não foi comprovada por essa validação."
+                + runtime_label
                 + preview_label
                 + " A síntese automática não terminou; os relatórios, a auditoria e a causa da falha "
                 "permanecem em **Detalhes da geração**."
@@ -3836,6 +3866,7 @@ class AgentWorkspace:
             "project_status": "project_status: consulta somente leitura o estado Git de um projeto/worktree CodeHub registrado.",
             "artifact_inspect": "artifact_inspect: verifica hashes, estrutura e padrões de risco dos artefatos da sessão; arguments={}.",
             "artifact_read": "artifact_read: lê até 3000 caracteres; informe offset e length inteiros. Em sessão com exatamente um artefato, artifact_id é opcional; com vários, copie o artifact_id de artifact_inspect.",
+            "artifact_runtime_test": "artifact_runtime_test: executa o artefato atual em Chromium isolado, sem rede externa. arguments={test_cases:[{name,steps:[{action,selector,value?,expected?,mode?,attribute?,count?}]}]}. Ações: click, fill, select_option, check, uncheck, press; verificações: expect_text, expect_value, expect_visible, expect_hidden, expect_count, expect_attribute. Cada caso deve interagir e verificar um resultado. Para calculadora e jogo da velha há testes determinísticos embutidos. Não envie código executável; somente passos declarativos.",
         }
         tools_description = "\n".join("- " + tool_lines[item] for item in enabled_tools if item in tool_lines)
         return (
@@ -4580,6 +4611,8 @@ class _TeamOrchestrator:
             "final_output": "",
             "artifacts": [],
             "artifact_workspace": None,
+            "artifact_runtime_validation": None,
+            "artifact_runtime_test_cases": [],
             "errors": [],
             "recovered_errors": [],
         }
@@ -4803,9 +4836,108 @@ class _TeamOrchestrator:
                 "complete": end == len(content),
             }
 
+        def run_team_artifact_tests(arguments: dict[str, Any]) -> dict[str, Any]:
+            if not isinstance(arguments, dict) or set(arguments) - {"test_cases"}:
+                raise AgentWorkspaceError("agent_artifact_runtime_test_arguments_invalid", 400)
+            raw_records = session.get("artifacts") if isinstance(session.get("artifacts"), list) else []
+            records = session_artifact_records({})
+            if not records or len(records) != len(raw_records):
+                raise AgentWorkspaceError("agent_artifact_runtime_test_artifact_invalid", 409)
+
+            files: list[dict[str, str]] = []
+            for item in records:
+                filename = str(item.get("filename") or "")
+                content = item.get("content")
+                expected_hash = str(item.get("sha256") or "")
+                if not filename or not isinstance(content, str):
+                    raise AgentWorkspaceError("agent_artifact_runtime_test_artifact_invalid", 409)
+                digest = hashlib.sha256(content.encode("utf-8", errors="strict")).hexdigest()
+                if not expected_hash or digest != expected_hash:
+                    raise AgentWorkspaceError("agent_artifact_integrity_failed", 409)
+                files.append({"filename": filename, "content": content})
+
+            requested_cases = arguments.get("test_cases", [])
+            normalized_cases, case_error = artifact_runtime_verifier._normalize_runtime_test_cases(
+                requested_cases
+            )
+            if case_error:
+                raise AgentWorkspaceError(
+                    "agent_artifact_runtime_test_cases_invalid", 400,
+                    diagnostics={"reason": case_error},
+                )
+
+            messages = [{"role": "user", "content": original_message}]
+            runtime_report = artifact_runtime_verifier.verify_artifact_bundle(
+                files,
+                messages=messages,
+                timeout_seconds=35,
+                test_cases=normalized_cases,
+                require_behavioral_tests=True,
+            )
+            expected_bundle_hash = artifact_runtime_verifier._files_digest(files)
+            runtime_report = dict(runtime_report)
+            runtime_report["files_sha256"] = expected_bundle_hash
+            runtime_report["artifact_ids"] = [str(item["artifact_id"]) for item in records]
+            runtime_report["artifact_hashes"] = {
+                str(item["artifact_id"]): str(item["sha256"]) for item in records
+            }
+            runtime_report["tested_at"] = _now()
+            runtime_report["session_id"] = session_id
+            session["artifact_runtime_validation"] = runtime_report
+            session["artifact_runtime_test_cases"] = normalized_cases
+
+            for artifact in records:
+                artifact_hash = str(artifact.get("sha256") or "")
+                static_report = artifact.get("static_validation")
+                static_report_hash = artifact.get("static_validation_sha256")
+                if not isinstance(static_report, dict) or static_report_hash != artifact_hash:
+                    current_validation = (
+                        artifact.get("validation")
+                        if isinstance(artifact.get("validation"), dict) else {}
+                    )
+                    # Keep static analysis immutable for this exact file revision.
+                    # A previous Chromium failure belongs to the previous runtime run,
+                    # not to the static validator or to a subsequently repaired hash.
+                    static_report = {
+                        key: value for key, value in current_validation.items()
+                        if key != "runtime"
+                    }
+                    artifact["static_validation"] = static_report
+                    artifact["static_validation_sha256"] = artifact_hash
+                artifact["validation"] = artifact_runtime_verifier.merge_runtime_report(
+                    static_report, runtime_report,
+                )
+
+            session["messages"].append({
+                "stage": "artifact_runtime_test",
+                "from_agent": "Testador de Software",
+                "content": json.dumps({
+                    "status": runtime_report.get("status"),
+                    "required": runtime_report.get("required"),
+                    "engine": runtime_report.get("engine"),
+                    "checks": runtime_report.get("checks", {}),
+                    "findings": runtime_report.get("findings", []),
+                    "files_sha256": expected_bundle_hash,
+                }, ensure_ascii=False)[:6000],
+                "created_at": runtime_report["tested_at"],
+            })
+            persist_progress()
+            return {
+                "status": runtime_report.get("status"),
+                "required": runtime_report.get("required"),
+                "engine": runtime_report.get("engine"),
+                "checks": runtime_report.get("checks", {}),
+                "findings": runtime_report.get("findings", []),
+                "test_case_count": runtime_report.get("test_case_count", len(normalized_cases)),
+                "files_sha256": expected_bundle_hash,
+                "artifact_ids": runtime_report["artifact_ids"],
+                "duration_ms": runtime_report.get("duration_ms"),
+            }
+
         team_tool_handlers = dict(tool_handlers or {})
         team_tool_handlers["artifact_inspect"] = inspect_team_artifacts
         team_tool_handlers["artifact_read"] = read_team_artifact
+        team_tool_handlers["artifact_runtime_test"] = run_team_artifact_tests
 
 
         def measure_artifact_audit_coverage(
@@ -4886,6 +5018,178 @@ class _TeamOrchestrator:
                 "artifacts": entries,
                 "tool_call_limit": MAX_TEAM_AUDIT_TOOL_CALLS,
                 "note": "A varredura determinística cobre todos os bytes; a cobertura semântica exige leitura integral via artifact_read. Hashes precisam coincidir com o artefato persistido.",
+            }
+
+        def team_artifact_runtime_gate() -> dict[str, Any]:
+            raw_records = session.get("artifacts") if isinstance(session.get("artifacts"), list) else []
+            records = session_artifact_records({})
+            if len(records) != len(raw_records):
+                return {
+                    "required": bool(html_artifact_requested),
+                    "status": "blocked",
+                    "reason": "artifact_metadata_invalid",
+                    "checks": {},
+                    "findings": [{"severity": "error", "code": "artifact_metadata_invalid"}],
+                }
+            if html_artifact_requested and not records:
+                return {
+                    "required": True,
+                    "status": "blocked",
+                    "reason": "html_artifact_missing",
+                    "checks": {},
+                    "findings": [{"severity": "error", "code": "html_artifact_missing"}],
+                }
+            if not records:
+                return {
+                    "required": False, "status": "not_required",
+                    "reason": "no_artifacts", "checks": {}, "findings": [],
+                }
+
+            files: list[dict[str, str]] = []
+            for item in records:
+                filename = str(item.get("filename") or "")
+                content = item.get("content")
+                expected = str(item.get("sha256") or "")
+                if not filename or not isinstance(content, str):
+                    return {
+                        "required": bool(html_artifact_requested),
+                        "status": "blocked",
+                        "reason": "artifact_record_invalid",
+                        "checks": {},
+                        "findings": [{"severity": "error", "code": "artifact_record_invalid"}],
+                    }
+                digest = hashlib.sha256(content.encode("utf-8", errors="strict")).hexdigest()
+                if not expected or digest != expected:
+                    return {
+                        "required": bool(html_artifact_requested),
+                        "status": "blocked",
+                        "reason": "artifact_hash_mismatch",
+                        "checks": {},
+                        "findings": [{"severity": "error", "code": "artifact_hash_mismatch"}],
+                    }
+                files.append({"filename": filename, "content": content})
+
+            required = artifact_runtime_verifier.runtime_verification_required(
+                files, [{"role": "user", "content": original_message}],
+            )
+            if not required:
+                return {
+                    "required": False,
+                    "status": "not_required",
+                    "reason": "no_interactive_runtime",
+                    "checks": {},
+                    "findings": [],
+                    "files_sha256": artifact_runtime_verifier._files_digest(files),
+                }
+
+            report = session.get("artifact_runtime_validation")
+            digest = artifact_runtime_verifier._files_digest(files)
+            expected_artifact_ids = [str(item.get("artifact_id") or "") for item in records]
+            expected_artifact_hashes = {
+                str(item.get("artifact_id") or ""): str(item.get("sha256") or "")
+                for item in records
+            }
+            if not isinstance(report, dict):
+                return {
+                    "required": True,
+                    "status": "blocked",
+                    "reason": "runtime_test_evidence_missing",
+                    "checks": {},
+                    "findings": [{"severity": "error", "code": "runtime_test_evidence_missing"}],
+                    "files_sha256": digest,
+                }
+            if (
+                report.get("session_id") != session_id
+                or report.get("required") is not True
+                or report.get("engine") != "chromium"
+                or report.get("files_sha256") != digest
+                or report.get("artifact_ids") != expected_artifact_ids
+                or report.get("artifact_hashes") != expected_artifact_hashes
+            ):
+                return {
+                    "required": True,
+                    "status": "blocked",
+                    "reason": "runtime_test_evidence_stale",
+                    "checks": report.get("checks", {}),
+                    "findings": [{"severity": "error", "code": "runtime_test_evidence_stale"}],
+                    "files_sha256": digest,
+                }
+            checks = report.get("checks") if isinstance(report.get("checks"), dict) else {}
+            behavioural_checks = {
+                key: value for key, value in checks.items()
+                if key.startswith(("calculator_", "tic_tac_toe_", "behavior_"))
+            }
+            all_checks_passed = bool(behavioural_checks) and all(
+                value == "passed" for value in behavioural_checks.values()
+            )
+            status = str(report.get("status") or "unavailable")
+            allowed = status == "passed" and all_checks_passed
+            return {
+                "required": True,
+                "status": "passed" if allowed else (
+                    "failed" if status == "failed" or any(value == "failed" for value in behavioural_checks.values())
+                    else "blocked"
+                ),
+                "reason": "verified" if allowed else str(
+                    report.get("reason") or status or "behavioural_checks_incomplete"
+                ),
+                "checks": checks,
+                "findings": report.get("findings", []) if isinstance(report.get("findings"), list) else [],
+                "files_sha256": digest,
+                "test_case_count": report.get("test_case_count", 0),
+                "duration_ms": report.get("duration_ms"),
+                "engine": report.get("engine", "chromium"),
+            }
+
+        def enforce_team_runtime_audit_payload(
+            payload: dict[str, Any] | None,
+            *,
+            allow_revision: bool,
+        ) -> dict[str, Any] | None:
+            gate = team_artifact_runtime_gate()
+            if not gate.get("required") or gate.get("status") == "passed":
+                return payload
+            findings = gate.get("findings", [])
+            findings = findings if isinstance(findings, list) else []
+            evidence = json.dumps({
+                "status": gate.get("status"),
+                "reason": gate.get("reason"),
+                "checks": gate.get("checks", {}),
+                "findings": findings[:12],
+                "files_sha256": gate.get("files_sha256"),
+            }, ensure_ascii=False)[:2400]
+            if allow_revision and gate.get("status") == "failed":
+                must_fix = [
+                    (
+                        str(item.get("code") or "browser_behavior_test_failed")
+                        + ": " + str(item.get("detail") or item.get("code") or "")
+                    )[:400]
+                    for item in findings if isinstance(item, dict)
+                ] or ["Corrigir os testes funcionais reprovados e repetir a execução Chromium."]
+                return {
+                    "verdict": "revise",
+                    "summary": "Os testes funcionais em Chromium reprovaram. O artefato precisa ser corrigido e testado novamente.",
+                    "findings": [
+                        {
+                            "severity": str(item.get("severity") or "error"),
+                            "title": str(item.get("code") or "Falha de teste funcional"),
+                            "evidence": str(item.get("detail") or item.get("code") or ""),
+                            "recommendation": "Corrigir o comportamento e repetir o teste funcional no mesmo artefato.",
+                        }
+                        for item in findings[:12] if isinstance(item, dict)
+                    ],
+                    "must_fix": must_fix[:12],
+                }
+            return {
+                "verdict": "blocked",
+                "summary": "A entrega não pode ser aprovada: falta evidência funcional válida e atual em Chromium, ou a repetição após a correção continuou reprovada.",
+                "findings": [{
+                    "severity": "error",
+                    "title": "Gate de teste funcional não aprovado",
+                    "evidence": evidence,
+                    "recommendation": "Executar os testes funcionais em Chromium, corrigir as falhas e comprovar o hash atual do artefato.",
+                }],
+                "must_fix": ["Comprovar que os testes funcionais Chromium passaram para o hash atual do artefato."],
             }
 
         def record_artifact_checkpoint(
@@ -5292,6 +5596,14 @@ class _TeamOrchestrator:
                 attempts = 2
                 for attempt in range(attempts):
                     attempt_task_input = task_input
+                    if attempt and profile.get("preset_id") == "testador-software":
+                        attempt_task_input += (
+                            "\\n\\nRECUPERAÇÃO OBRIGATÓRIA DO TESTADOR: sua execução anterior não apresentou "
+                            "evidência completa. Use artifact_inspect, leia o artefato integralmente com artifact_read "
+                            "e execute artifact_runtime_test em Chromium. Para aplicativos interativos genéricos, "
+                            "crie casos declarativos com interação e asserção observável. Não declare aprovado sem "
+                            "relatório runtime com status passed e hash correspondente ao arquivo atual."
+                        )
                     if attempt and html_artifact:
                         attempt_task_input += (
                             "\n\nRECUPERAÇÃO OBRIGATÓRIA DO ARTEFATO: a tentativa anterior não entregou um "
@@ -5334,6 +5646,87 @@ class _TeamOrchestrator:
                         record_agent_run(profile["id"], result.get("run"))
                         if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
                             raise AgentWorkspaceError("agent_html_artifact_incomplete", 502)
+
+                        if profile.get("preset_id") == "testador-software" and html_artifact_requested:
+                            tester_run = result.get("run") if isinstance(result.get("run"), dict) else {}
+                            tool_records = tester_run.get("tools_used", [])
+                            tool_records = tool_records if isinstance(tool_records, list) else []
+                            inspect_calls = [
+                                item for item in tool_records
+                                if isinstance(item, dict) and item.get("tool") == "artifact_inspect"
+                            ]
+                            runtime_calls = [
+                                item for item in tool_records
+                                if isinstance(item, dict) and item.get("tool") == "artifact_runtime_test"
+                            ]
+                            latest_scan = inspect_team_artifacts({})
+                            if not inspect_calls or latest_scan.get("status") != "ok" or not latest_scan.get("full_scan"):
+                                raise AgentWorkspaceError(
+                                    "agent_team_tester_artifact_inspection_missing", 502,
+                                    diagnostics={"inspection_status": latest_scan.get("status")},
+                                )
+                            tester_coverage = measure_artifact_audit_coverage(tester_run, latest_scan)
+                            if not tester_coverage.get("full_semantic_read_coverage"):
+                                raise AgentWorkspaceError(
+                                    "agent_team_tester_artifact_read_incomplete", 502,
+                                    diagnostics={"coverage": tester_coverage},
+                                )
+                            runtime_required = artifact_runtime_verifier.runtime_verification_required(
+                                [
+                                    {"filename": item.get("filename", ""), "content": item.get("content", "")}
+                                    for item in session_artifact_records({})
+                                ],
+                                [{"role": "user", "content": original_message}],
+                            )
+                            if runtime_required and not runtime_calls:
+                                raise AgentWorkspaceError(
+                                    "agent_team_tester_runtime_test_missing", 502,
+                                    diagnostics={"required": True, "reason": "artifact_runtime_test_not_called"},
+                                )
+                            runtime_report = session.get("artifact_runtime_validation")
+                            current_files = [
+                                {"filename": item.get("filename", ""), "content": item.get("content", "")}
+                                for item in session_artifact_records({})
+                            ]
+                            current_digest = artifact_runtime_verifier._files_digest(current_files)
+                            if runtime_required and (
+                                not isinstance(runtime_report, dict)
+                                or runtime_report.get("files_sha256") != current_digest
+                            ):
+                                raise AgentWorkspaceError(
+                                    "agent_team_tester_runtime_evidence_missing_or_stale", 502,
+                                    diagnostics={"required": True, "expected_sha256": current_digest},
+                                )
+                            if isinstance(runtime_report, dict):
+                                runtime_status = str(runtime_report.get("status") or "unavailable")
+                                runtime_checks = runtime_report.get("checks") if isinstance(runtime_report.get("checks"), dict) else {}
+                                runtime_findings = runtime_report.get("findings") if isinstance(runtime_report.get("findings"), list) else []
+                                evidence_text = (
+                                    "\n\nEVIDÊNCIA OBJETIVA DO TESTADOR\n"
+                                    + "Chromium: " + runtime_status + "\n"
+                                    + "Checks: " + json.dumps(runtime_checks, ensure_ascii=False)[:2600] + "\n"
+                                    + "Achados: " + json.dumps(runtime_findings, ensure_ascii=False)[:1800]
+                                )
+                                tester_run["output"] = (
+                                    str(tester_run.get("output") or "")[:16000] + evidence_text
+                                )[:MAX_AGENT_MESSAGE_CHARS]
+                                if runtime_required and runtime_status != "passed":
+                                    code = (
+                                        "agent_team_tester_runtime_unavailable"
+                                        if runtime_status == "unavailable" else
+                                        "agent_team_tester_runtime_validation_failed"
+                                    )
+                                    session["errors"].append({
+                                        "agent_id": profile["id"],
+                                        "error": code,
+                                        "phase": "tester_runtime_validation",
+                                        "runtime_status": runtime_status,
+                                        "checks": runtime_checks,
+                                        "findings": runtime_findings[:12],
+                                        "files_sha256": current_digest,
+                                    })
+                                    persist_progress()
+
                         if attempt:
                             result["run"].setdefault("metrics", {})["team_recovery_attempts"] = attempt
                         return profile["id"], result, "", {}
@@ -5347,10 +5740,23 @@ class _TeamOrchestrator:
                                 "agent_model_invalid_output",
                             }
                         )
+                        tester_evidence_error = (
+                            profile.get("preset_id") == "testador-software"
+                            and str(getattr(exc, "code", "") or "") in {
+                                "agent_team_tester_artifact_inspection_missing",
+                                "agent_team_tester_artifact_read_incomplete",
+                                "agent_team_tester_runtime_test_missing",
+                                "agent_team_tester_runtime_evidence_missing_or_stale",
+                            }
+                        )
                         if (
                             attempt == 0
                             and attempts > 1
-                            and (self._is_retryable_team_inference_error(exc) or artifact_recovery_error)
+                            and (
+                                self._is_retryable_team_inference_error(exc)
+                                or artifact_recovery_error
+                                or tester_evidence_error
+                            )
                         ):
                             retry_error = self._format_exception_diagnostic(exc)
 
@@ -5370,6 +5776,9 @@ class _TeamOrchestrator:
                                         "A primeira geração do artefato ficou incompleta. O Engenheiro terá uma "
                                         "única tentativa adicional para entregar o HTML integral."
                                         if html_artifact and artifact_recovery_error else
+                                        "O Testador não entregou inspeção, leitura integral ou execução Chromium verificável. "
+                                        "Ele terá uma única tentativa adicional para produzir as evidências ausentes."
+                                        if tester_evidence_error else
                                         "Falha transitória detectada. Este papel terá uma única tentativa adicional "
                                         "com a mesma atribuição e os mesmos critérios."
                                     ),
@@ -5684,6 +6093,24 @@ class _TeamOrchestrator:
                              if isinstance(item, dict) and item.get("filename") == "index.html"),
                             {},
                         )
+                        static_validation = dict(validation)
+                        runtime_report = session.get("artifact_runtime_validation")
+                        runtime_validation = dict(static_validation)
+                        expected_bundle_hash = artifact_runtime_verifier._files_digest([
+                            {"filename": "index.html", "content": html_source},
+                        ])
+                        if (
+                            isinstance(runtime_report, dict)
+                            and runtime_report.get("session_id") == session_id
+                            and runtime_report.get("required") is True
+                            and runtime_report.get("engine") == "chromium"
+                            and runtime_report.get("files_sha256") == expected_bundle_hash
+                            and runtime_report.get("artifact_ids") == [artifact_record_id]
+                            and runtime_report.get("artifact_hashes") == {artifact_record_id: artifact_digest}
+                        ):
+                            runtime_validation = artifact_runtime_verifier.merge_runtime_report(
+                                static_validation, runtime_report,
+                            )
                         artifact_record = {
                             **existing_artifact,
                             "artifact_id": artifact_record_id,
@@ -5693,7 +6120,9 @@ class _TeamOrchestrator:
                             "content": html_source,
                             "size_bytes": len(artifact_bytes),
                             "sha256": artifact_digest,
-                            "validation": validation,
+                            "validation": runtime_validation,
+                            "static_validation": static_validation,
+                            "static_validation_sha256": artifact_digest,
                             "source_agent_id": engineer_profile["id"],
                             "source_agent": engineer_profile["name"],
                             "revision": snapshot["revision"] if snapshot is not None else existing_artifact.get("revision", 0),
@@ -5727,8 +6156,13 @@ class _TeamOrchestrator:
                         if isinstance(item, dict)
                         and item.get("filename") == "index.html"
                         and self._is_complete_html_document(str(item.get("content") or ""))
-                        and isinstance(item.get("validation"), dict)
-                        and item["validation"].get("status") in {"passed", "passed_with_warnings"}
+                        # Artifact release is a structural/integrity gate. A functional
+                        # Chromium failure must remain visible to the Auditor and trigger
+                        # the Engineer revision cycle; it must not mark the Engineer or the
+                        # structurally valid HTML as failed before that cycle can run.
+                        and isinstance(item.get("static_validation"), dict)
+                        and item.get("static_validation_sha256") == item.get("sha256")
+                        and item["static_validation"].get("status") in {"passed", "passed_with_warnings"}
                     ),
                     None,
                 )
@@ -5801,6 +6235,7 @@ class _TeamOrchestrator:
                     maximum_chars: int = MAX_TEAM_AUDIT_INPUT_CHARS,
                     compact: bool = False,
                 ) -> str:
+                    nonlocal latest_artifact_scan
                     audit_has_artifacts = bool(session.get("artifacts"))
                     maximum_context = audit_context_window
                     audit_output = audit_output_tokens
@@ -5829,6 +6264,12 @@ class _TeamOrchestrator:
                             maximum_chars=candidate_limit,
                             compact=compact,
                         )
+                        runtime_gate = team_artifact_runtime_gate()
+                        if runtime_gate.get("required"):
+                            packet += (
+                                "\\n\\nEVIDÊNCIA OBRIGATÓRIA DE TESTE FUNCIONAL EM CHROMIUM:\\n"
+                                + json.dumps(runtime_gate, ensure_ascii=False, separators=(",", ":"))[:4200]
+                            )
                         try:
                             _fit_agent_generation_context(
                                 [
@@ -5871,6 +6312,14 @@ class _TeamOrchestrator:
                         "Não aprove com base em relatório textual: retorne verdict=blocked e identifique a ausência "
                         "do entregável como bloqueio."
                         if html_artifact_requested and not audit_has_artifacts else ""
+                    )
+                    + (
+                        " Para HTML interativo, a aprovação só é permitida se a evidência determinística do runtime "
+                        "estiver com status passed, hash idêntico ao artefato atual e todos os checks comportamentais "
+                        "com status passed. Relatório ausente, desatualizado ou indisponível deve resultar em blocked; "
+                        "teste comportamental reprovado deve resultar em revise com must_fix concretos. O texto do "
+                        "Testador não substitui o relatório de execução Chromium."
+                        if html_artifact_requested else ""
                     )
                 )
                 audit_result = None
@@ -5963,6 +6412,16 @@ class _TeamOrchestrator:
                         audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
                         audit_payload = self._parse_team_audit_output(audit_text)
                         if audit_payload is not None:
+                            runtime_gate = team_artifact_runtime_gate()
+                            audit_payload = enforce_team_runtime_audit_payload(
+                                audit_payload, allow_revision=True,
+                            )
+                            if runtime_gate.get("required") and runtime_gate.get("status") != "passed":
+                                audit_text = (
+                                    audit_text[:MAX_TEAM_REPORT_CHARS - 1600]
+                                    + "\\n\\nGATE DETERMINÍSTICO DE RUNTIME: "
+                                    + json.dumps(runtime_gate, ensure_ascii=False)[:1400]
+                                )
                             audit_coverage = measure_artifact_audit_coverage(audit_run, latest_artifact_scan)
                             if (
                                 audit_payload.get("verdict") == "approve"
@@ -6119,6 +6578,8 @@ class _TeamOrchestrator:
                                         "size_bytes": len(artifact_bytes),
                                         "sha256": artifact_digest,
                                         "validation": validation,
+                                        "static_validation": validation,
+                                        "static_validation_sha256": artifact_digest,
                                         "source_agent_id": engineer["id"],
                                         "source_agent": engineer["name"],
                                         "revision": snapshot["revision"] if snapshot is not None else existing_artifact.get("revision", 0),
@@ -6159,6 +6620,92 @@ class _TeamOrchestrator:
                                         "created_at": _now(),
                                     })
                                 persist_progress(record_engineer_revision)
+                                if html_artifact_requested and session.get("artifacts"):
+                                    try:
+                                        retest_report = run_team_artifact_tests({
+                                            "test_cases": session.get("artifact_runtime_test_cases", []),
+                                        })
+                                        retest_gate = team_artifact_runtime_gate()
+                                    except Exception as retest_exc:
+                                        if cancel_event.is_set():
+                                            raise
+                                        retest_detail = self._format_exception_diagnostic(retest_exc)
+                                        current_files = [
+                                            {"filename": item.get("filename", ""), "content": item.get("content", "")}
+                                            for item in session_artifact_records({})
+                                        ]
+                                        current_digest = artifact_runtime_verifier._files_digest(current_files)
+                                        retest_report = {
+                                            "status": "failed",
+                                            "required": True,
+                                            "engine": "chromium",
+                                            "checks": {},
+                                            "findings": [{
+                                                "severity": "error",
+                                                "code": "browser_retest_execution_exception",
+                                                "detail": retest_detail[:320],
+                                            }],
+                                            "files_sha256": current_digest,
+                                            "artifact_ids": [
+                                                str(item.get("artifact_id") or "")
+                                                for item in session_artifact_records({})
+                                            ],
+                                            "artifact_hashes": {
+                                                str(item.get("artifact_id") or ""): str(item.get("sha256") or "")
+                                                for item in session_artifact_records({})
+                                            },
+                                            "tested_at": _now(),
+                                            "session_id": session_id,
+                                        }
+                                        session["artifact_runtime_validation"] = retest_report
+                                        for artifact in session_artifact_records({}):
+                                            static_validation = (
+                                                artifact.get("validation")
+                                                if isinstance(artifact.get("validation"), dict) else {}
+                                            )
+                                            artifact["validation"] = artifact_runtime_verifier.merge_runtime_report(
+                                                static_validation, retest_report,
+                                            )
+                                        retest_gate = team_artifact_runtime_gate()
+
+                                    runtime_errors = [
+                                        item for item in session.get("errors", [])
+                                        if isinstance(item, dict)
+                                        and item.get("phase") == "tester_runtime_validation"
+                                    ]
+                                    if retest_gate.get("status") == "passed":
+                                        if runtime_errors:
+                                            session["errors"] = [
+                                                item for item in session.get("errors", [])
+                                                if not (
+                                                    isinstance(item, dict)
+                                                    and item.get("phase") == "tester_runtime_validation"
+                                                )
+                                            ]
+                                            session.setdefault("recovered_errors", []).extend([
+                                                {
+                                                    **item,
+                                                    "recovered_at": _now(),
+                                                    "recovery": "engineer_revision_and_chromium_retest_passed",
+                                                }
+                                                for item in runtime_errors[-4:]
+                                            ])
+                                    else:
+                                        session["errors"].append({
+                                            "agent_id": audit_profile["id"],
+                                            "error": "agent_team_runtime_retest_not_passed",
+                                            "phase": "tester_runtime_validation",
+                                            "runtime_status": retest_report.get("status"),
+                                            "gate": retest_gate,
+                                        })
+                                    session["messages"].append({
+                                        "stage": "artifact_runtime_retest",
+                                        "from_agent": "IAlocal · gate de qualidade",
+                                        "content": json.dumps(retest_gate, ensure_ascii=False)[:4200],
+                                        "created_at": _now(),
+                                    })
+                                    persist_progress()
+
                             except Exception as revision_exc:
                                 detail = self._format_exception_diagnostic(revision_exc)
                                 engineer_state["status"] = "failed"
@@ -6192,6 +6739,9 @@ class _TeamOrchestrator:
                                     record_agent_run(audit_profile["id"], audit_run)
                                     audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
                                     revised_audit = self._parse_team_audit_output(audit_text)
+                                    revised_audit = enforce_team_runtime_audit_payload(
+                                        revised_audit, allow_revision=False,
+                                    )
                                     revised_coverage = measure_artifact_audit_coverage(
                                         audit_run, latest_artifact_scan
                                     )
@@ -6201,6 +6751,28 @@ class _TeamOrchestrator:
                                         and not revised_coverage.get("full_semantic_read_coverage", True)
                                     ):
                                         revised_audit = None
+                                    if revised_audit is not None and revised_audit.get("verdict") == "approve":
+                                        recovered_audit_errors = [
+                                            item for item in session.get("errors", [])
+                                            if isinstance(item, dict)
+                                            and item.get("error") == "agent_team_audit_requires_changes"
+                                        ]
+                                        if recovered_audit_errors:
+                                            session["errors"] = [
+                                                item for item in session.get("errors", [])
+                                                if not (
+                                                    isinstance(item, dict)
+                                                    and item.get("error") == "agent_team_audit_requires_changes"
+                                                )
+                                            ]
+                                            session.setdefault("recovered_errors", []).extend([
+                                                {
+                                                    **item,
+                                                    "recovered_at": _now(),
+                                                    "recovery": "engineer_revision_and_independent_reaudit_approved",
+                                                }
+                                                for item in recovered_audit_errors[-4:]
+                                            ])
                                     review_record.update({
                                         "artifact_coverage": revised_coverage,
                                         "status": "completed" if revised_audit else "unverified",
@@ -6238,6 +6810,9 @@ class _TeamOrchestrator:
                                     })
                                     persist_progress()
                     audit_payload = self._parse_team_audit_output(audit_text)
+                    audit_payload = enforce_team_runtime_audit_payload(
+                        audit_payload, allow_revision=False,
+                    )
                     latest_coverage = measure_artifact_audit_coverage(audit_run, latest_artifact_scan)
                     if (
                         audit_payload is not None
