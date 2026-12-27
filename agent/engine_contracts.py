@@ -49,6 +49,13 @@ class AssetKind(_ContractEnum):
     TRAINING_RECIPE = "training_recipe"
     EVALUATION_REPORT = "evaluation_report"
     BENCHMARK = "benchmark"
+    MODEL_WEIGHTS = "model_weights"
+    TRAINING_CHECKPOINT = "training_checkpoint"
+    QUANTIZED_MODEL = "quantized_model"
+    MODEL_BUNDLE = "model_bundle"
+    ARCHITECTURE_DEFINITION = "architecture_definition"
+    EXECUTABLE_COMPONENT = "executable_component"
+    EXECUTABLE_SYSTEM = "executable_system"
 
 
 class SampleKind(_ContractEnum):
@@ -137,6 +144,69 @@ class EvaluationDecision(_ContractEnum):
     REJECT = "reject"
     HUMAN_REVIEW = "human_review"
     INCONCLUSIVE = "inconclusive"
+
+
+class EntityCategory(_ContractEnum):
+    """Domain category; unlike AssetKind, this does not imply one lifecycle."""
+    EXECUTABLE_COMPONENT = "executable_component"
+    COMPUTATIONAL_ASSET = "computational_asset"
+    EXECUTABLE_SYSTEM = "executable_system"
+    ARCHITECTURE_DEFINITION = "architecture_definition"
+
+
+class ValidationState(_ContractEnum):
+    DRAFT = "draft"
+    VALIDATING = "validating"
+    VALIDATED = "validated"
+    REJECTED = "rejected"
+
+
+class InstallationState(_ContractEnum):
+    ABSENT = "absent"
+    INSTALLING = "installing"
+    INSTALLED = "installed"
+    UNINSTALLING = "uninstalling"
+    FAILED = "failed"
+
+
+class AvailabilityState(_ContractEnum):
+    ENABLED = "enabled"
+    DISABLED = "disabled"
+    QUARANTINED = "quarantined"
+
+
+class ExecutionLifecycleState(_ContractEnum):
+    STOPPED = "stopped"
+    STARTING = "starting"
+    READY = "ready"
+    RUNNING = "running"
+    STOPPING = "stopping"
+
+
+class HealthState(_ContractEnum):
+    UNKNOWN = "unknown"
+    HEALTHY = "healthy"
+    DEGRADED = "degraded"
+    UNHEALTHY = "unhealthy"
+
+
+class ResourceConfidence(_ContractEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class ReservationState(_ContractEnum):
+    HELD = "held"
+    ACTIVE = "active"
+    RELEASED = "released"
+    EXPIRED = "expired"
+    REVOKED = "revoked"
+
+
+class CheckpointKind(_ContractEnum):
+    WEIGHTS_ONLY = "weights_only"
+    RESUME_TRAINING = "resume_training"
 
 
 def _identifier(value: Any, field_name: str) -> str:
@@ -562,6 +632,714 @@ class HardwareBudget:
             raise ContractError("engine_invalid_inference_policy")
 
 
+
+@dataclass(frozen=True)
+class LifecycleSnapshot:
+    """Independent lifecycle dimensions; no single status string conflates them."""
+
+    validation: ValidationState | str = ValidationState.DRAFT
+    installation: InstallationState | str = InstallationState.ABSENT
+    availability: AvailabilityState | str = AvailabilityState.DISABLED
+    execution: ExecutionLifecycleState | str = ExecutionLifecycleState.STOPPED
+    health: HealthState | str = HealthState.UNKNOWN
+    updated_at: str = ""
+    generation: int = 0
+
+    def __post_init__(self) -> None:
+        for field_name, enum_type in (
+            ("validation", ValidationState),
+            ("installation", InstallationState),
+            ("availability", AvailabilityState),
+            ("execution", ExecutionLifecycleState),
+            ("health", HealthState),
+        ):
+            object.__setattr__(self, field_name, enum_type.parse(getattr(self, field_name), field_name))
+        _iso_timestamp(self.updated_at, "lifecycle_updated_at")
+        _non_negative_integer(self.generation, "lifecycle_generation")
+
+
+_LIFECYCLE_TRANSITIONS = {
+    "validation": {
+        ValidationState.DRAFT: {ValidationState.VALIDATING},
+        ValidationState.VALIDATING: {ValidationState.DRAFT, ValidationState.VALIDATED, ValidationState.REJECTED},
+        ValidationState.VALIDATED: {ValidationState.VALIDATING, ValidationState.REJECTED},
+        ValidationState.REJECTED: {ValidationState.DRAFT},
+    },
+    "installation": {
+        InstallationState.ABSENT: {InstallationState.INSTALLING},
+        InstallationState.INSTALLING: {InstallationState.INSTALLED, InstallationState.FAILED, InstallationState.ABSENT},
+        InstallationState.INSTALLED: {InstallationState.UNINSTALLING, InstallationState.FAILED},
+        InstallationState.UNINSTALLING: {InstallationState.ABSENT, InstallationState.INSTALLED, InstallationState.FAILED},
+        InstallationState.FAILED: {InstallationState.INSTALLING, InstallationState.ABSENT},
+    },
+    "availability": {
+        AvailabilityState.ENABLED: {AvailabilityState.DISABLED, AvailabilityState.QUARANTINED},
+        AvailabilityState.DISABLED: {AvailabilityState.ENABLED, AvailabilityState.QUARANTINED},
+        AvailabilityState.QUARANTINED: {AvailabilityState.DISABLED},
+    },
+    "execution": {
+        ExecutionLifecycleState.STOPPED: {ExecutionLifecycleState.STARTING},
+        ExecutionLifecycleState.STARTING: {ExecutionLifecycleState.READY, ExecutionLifecycleState.STOPPING, ExecutionLifecycleState.STOPPED},
+        ExecutionLifecycleState.READY: {ExecutionLifecycleState.RUNNING, ExecutionLifecycleState.STOPPING},
+        ExecutionLifecycleState.RUNNING: {ExecutionLifecycleState.READY, ExecutionLifecycleState.STOPPING},
+        ExecutionLifecycleState.STOPPING: {ExecutionLifecycleState.STOPPED},
+    },
+}
+
+
+def validate_lifecycle_transition(dimension: str, current: Any, target: Any) -> tuple[Enum, Enum]:
+    """Validate one lifecycle dimension without coupling unrelated dimensions."""
+    enum_by_dimension = {
+        "validation": ValidationState,
+        "installation": InstallationState,
+        "availability": AvailabilityState,
+        "execution": ExecutionLifecycleState,
+        "health": HealthState,
+    }
+    enum_type = enum_by_dimension.get(dimension)
+    if enum_type is None:
+        raise ContractError("engine_invalid_lifecycle_dimension")
+    current_state = enum_type.parse(current, "current_" + dimension)
+    target_state = enum_type.parse(target, "target_" + dimension)
+    if dimension == "health":
+        return current_state, target_state
+    if target_state not in _LIFECYCLE_TRANSITIONS[dimension][current_state]:
+        raise ContractError("engine_invalid_lifecycle_transition:" + dimension)
+    return current_state, target_state
+
+
+
+_RESERVATION_TRANSITIONS = {
+    ReservationState.HELD: {ReservationState.ACTIVE, ReservationState.RELEASED, ReservationState.EXPIRED, ReservationState.REVOKED},
+    ReservationState.ACTIVE: {ReservationState.RELEASED, ReservationState.EXPIRED, ReservationState.REVOKED},
+    ReservationState.RELEASED: set(),
+    ReservationState.EXPIRED: set(),
+    ReservationState.REVOKED: set(),
+}
+
+
+def validate_reservation_transition(current: ReservationState | str, target: ReservationState | str) -> tuple[ReservationState, ReservationState]:
+    current_state = ReservationState.parse(current, "current_reservation_state")
+    target_state = ReservationState.parse(target, "target_reservation_state")
+    if target_state not in _RESERVATION_TRANSITIONS[current_state]:
+        raise ContractError("engine_invalid_reservation_transition")
+    return current_state, target_state
+
+
+@dataclass(frozen=True)
+class SecurityPolicy:
+    """Deny-by-default capabilities and limits; paths are logical scopes, not host paths."""
+
+    policy_id: str
+    revision: str
+    filesystem_read_scopes: tuple[str, ...] = ()
+    filesystem_write_scopes: tuple[str, ...] = ()
+    network_endpoints: tuple[str, ...] = ()
+    device_scopes: tuple[str, ...] = ()
+    secret_scopes: tuple[str, ...] = ()
+    side_effects: tuple[str, ...] = ()
+    max_ram_bytes: int = 1
+    max_vram_bytes: int = 0
+    max_cpu_threads: int = 1
+    max_disk_bytes: int = 0
+    max_processes: int = 1
+    timeout_seconds: int = 60
+    allow_subprocess: bool = False
+    cancellation_policy: str = "cooperative"
+    signature_sha256: str | None = None
+    provenance_sha256: str | None = None
+
+    def __post_init__(self) -> None:
+        _identifier(self.policy_id, "security_policy_id")
+        _identifier(self.revision, "security_policy_revision")
+        for name in ("filesystem_read_scopes", "filesystem_write_scopes", "network_endpoints", "device_scopes", "secret_scopes", "side_effects"):
+            values = _string_tuple(getattr(self, name), "security_" + name)
+            if any("*" in value or value.startswith("/") or ".." in PurePosixPath(value).parts for value in values):
+                raise ContractError("engine_security_scope_must_be_narrow:" + name)
+            object.__setattr__(self, name, values)
+        _positive_integer(self.max_ram_bytes, "security_max_ram_bytes")
+        _non_negative_integer(self.max_vram_bytes, "security_max_vram_bytes")
+        _positive_integer(self.max_cpu_threads, "security_max_cpu_threads")
+        _non_negative_integer(self.max_disk_bytes, "security_max_disk_bytes")
+        _positive_integer(self.max_processes, "security_max_processes")
+        _positive_integer(self.timeout_seconds, "security_timeout_seconds")
+        if not isinstance(self.allow_subprocess, bool):
+            raise ContractError("engine_invalid_security_allow_subprocess")
+        if self.cancellation_policy not in {"cooperative", "terminate_process_group", "non_cancellable"}:
+            raise ContractError("engine_invalid_security_cancellation_policy")
+        _sha256(self.signature_sha256, "security_signature_sha256", optional=True)
+        _sha256(self.provenance_sha256, "security_provenance_sha256", optional=True)
+
+
+@dataclass(frozen=True)
+class CapabilityDescriptor:
+    """A versioned capability with schemas, constraints and validation evidence."""
+
+    capability_id: str
+    version: str
+    input_schema_sha256: str | None = None
+    output_schema_sha256: str | None = None
+    readiness: ProviderReadiness | str = ProviderReadiness.CANDIDATE
+    runtime_targets: tuple[str, ...] = ()
+    hardware_targets: tuple[str, ...] = ()
+    evidence_ids: tuple[str, ...] = ()
+    constraints: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        _slug(self.capability_id, "capability_id")
+        if not isinstance(self.version, str) or not self.version.strip():
+            raise ContractError("engine_capability_version_required")
+        object.__setattr__(self, "readiness", ProviderReadiness.parse(self.readiness, "capability_readiness"))
+        _sha256(self.input_schema_sha256, "capability_input_schema_sha256", optional=True)
+        _sha256(self.output_schema_sha256, "capability_output_schema_sha256", optional=True)
+        for name in ("runtime_targets", "hardware_targets", "evidence_ids"):
+            object.__setattr__(self, name, _string_tuple(getattr(self, name), "capability_" + name))
+        if self.readiness == ProviderReadiness.VALIDATED and not self.evidence_ids:
+            raise ContractError("engine_validated_capability_requires_evidence")
+        if not isinstance(self.constraints, Mapping):
+            raise ContractError("engine_capability_constraints_must_be_object")
+        object.__setattr__(self, "constraints", _freeze_json(self.constraints))
+
+
+@dataclass(frozen=True)
+class ComponentManifest:
+    """Manifest for executable components only; assets and systems use other manifests."""
+
+    component_id: str
+    revision: str
+    version: str
+    component_type: str
+    api_version: str
+    capabilities: tuple[str, ...]
+    security_policy_id: str
+    trust: ProviderTrust | str
+    dependencies: tuple[str, ...] = ()
+    entrypoint: str | None = None
+    signature_sha256: str | None = None
+    provenance_sha256: str | None = None
+
+    def __post_init__(self) -> None:
+        _identifier(self.component_id, "component_id")
+        _identifier(self.revision, "component_revision")
+        _slug(self.component_type, "component_type")
+        _identifier(self.security_policy_id, "component_security_policy_id")
+        if not isinstance(self.version, str) or not self.version.strip():
+            raise ContractError("engine_component_version_required")
+        if self.api_version != ENGINE_CONTRACT_API:
+            raise ContractError("engine_component_api_version_unsupported")
+        object.__setattr__(self, "trust", ProviderTrust.parse(self.trust, "component_trust"))
+        object.__setattr__(self, "capabilities", tuple(_slug(item, "component_capability") for item in self.capabilities))
+        object.__setattr__(self, "dependencies", tuple(_identifier(item, "component_dependency") for item in self.dependencies))
+        if len(set(self.capabilities)) != len(self.capabilities) or len(set(self.dependencies)) != len(self.dependencies):
+            raise ContractError("engine_component_duplicate_reference")
+        if self.entrypoint is not None and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*:[A-Za-z_][A-Za-z0-9_]*", self.entrypoint):
+            raise ContractError("engine_component_entrypoint_invalid")
+        _sha256(self.signature_sha256, "component_signature_sha256", optional=True)
+        _sha256(self.provenance_sha256, "component_provenance_sha256", optional=True)
+
+
+@dataclass(frozen=True)
+class ResourceProfile:
+    """Estimated or measured resource demand/capacity, not a physical reservation."""
+
+    profile_id: str
+    ram_bytes: int
+    pinned_ram_bytes: int
+    cpu_threads: int
+    disk_bytes: int
+    device_memory_bytes: Mapping[str, int] = field(default_factory=dict)
+    confidence: ResourceConfidence | str = ResourceConfidence.LOW
+    estimator_id: str = "unknown"
+    estimator_version: str = "unknown"
+    evidence_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        _identifier(self.profile_id, "resource_profile_id")
+        _positive_integer(self.ram_bytes, "resource_ram_bytes")
+        _non_negative_integer(self.pinned_ram_bytes, "resource_pinned_ram_bytes")
+        if self.pinned_ram_bytes > self.ram_bytes:
+            raise ContractError("engine_resource_pinned_ram_exceeds_ram")
+        _positive_integer(self.cpu_threads, "resource_cpu_threads")
+        _non_negative_integer(self.disk_bytes, "resource_disk_bytes")
+        object.__setattr__(self, "confidence", ResourceConfidence.parse(self.confidence, "resource_confidence"))
+        _slug(self.estimator_id, "resource_estimator_id")
+        if not isinstance(self.estimator_version, str) or not self.estimator_version.strip():
+            raise ContractError("engine_resource_estimator_version_required")
+        if not isinstance(self.device_memory_bytes, Mapping):
+            raise ContractError("engine_resource_device_memory_must_be_object")
+        devices: dict[str, int] = {}
+        for device_id, amount in self.device_memory_bytes.items():
+            _identifier(device_id, "resource_device_id")
+            devices[device_id] = _non_negative_integer(amount, "resource_device_memory")  # type: ignore[assignment]
+        object.__setattr__(self, "device_memory_bytes", MappingProxyType(devices))
+        object.__setattr__(self, "evidence_ids", _string_tuple(self.evidence_ids, "resource_evidence_ids"))
+
+
+@dataclass(frozen=True)
+class ResourceReservation:
+    """Lease record. hard=True is valid only when a shared coordinator issues a token."""
+
+    reservation_id: str
+    owner_id: str
+    profile: ResourceProfile
+    state: ReservationState | str
+    issued_at: str
+    expires_at: str | None = None
+    hard: bool = False
+    lease_token_sha256: str | None = None
+    ledger_generation: int = 0
+
+    def __post_init__(self) -> None:
+        _identifier(self.reservation_id, "resource_reservation_id")
+        _identifier(self.owner_id, "resource_reservation_owner_id")
+        if not isinstance(self.profile, ResourceProfile):
+            raise ContractError("engine_resource_reservation_profile_required")
+        object.__setattr__(self, "state", ReservationState.parse(self.state, "reservation_state"))
+        _iso_timestamp(self.issued_at, "reservation_issued_at")
+        if self.expires_at is not None:
+            _iso_timestamp(self.expires_at, "reservation_expires_at")
+            issued = datetime.fromisoformat(self.issued_at.replace("Z", "+00:00"))
+            expires = datetime.fromisoformat(self.expires_at.replace("Z", "+00:00"))
+            if expires <= issued:
+                raise ContractError("engine_reservation_expiry_must_follow_issue")
+        if not isinstance(self.hard, bool):
+            raise ContractError("engine_invalid_reservation_hard_flag")
+        _sha256(self.lease_token_sha256, "reservation_lease_token_sha256", optional=True)
+        if self.hard and (self.expires_at is None or self.lease_token_sha256 is None):
+            raise ContractError("engine_hard_reservation_requires_expiring_lease_token")
+        _non_negative_integer(self.ledger_generation, "reservation_ledger_generation")
+
+
+class ResourceLeaseGrant:
+    """Ephemeral capability; slots prevent accidental dataclass/asdict serialization."""
+
+    __slots__ = ("reservation", "__fencing_token", "__sealed")
+
+    def __init__(self, reservation: ResourceReservation, fencing_token: str) -> None:
+        if not isinstance(reservation, ResourceReservation) or not reservation.hard:
+            raise ContractError("engine_lease_grant_requires_hard_reservation")
+        if not isinstance(fencing_token, str) or len(fencing_token) < 32:
+            raise ContractError("engine_lease_grant_token_invalid")
+        actual = hashlib.sha256(fencing_token.encode("utf-8")).hexdigest()
+        if actual != reservation.lease_token_sha256:
+            raise ContractError("engine_lease_grant_token_hash_mismatch")
+        object.__setattr__(self, "reservation", reservation)
+        object.__setattr__(self, "_ResourceLeaseGrant__fencing_token", fencing_token)
+        object.__setattr__(self, "_ResourceLeaseGrant__sealed", True)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if getattr(self, "_ResourceLeaseGrant__sealed", False):
+            raise AttributeError("ResourceLeaseGrant is immutable")
+        object.__setattr__(self, name, value)
+
+    @property
+    def fencing_token(self) -> str:
+        """Return the ephemeral bearer token only to the admitted worker."""
+        return self.__fencing_token
+
+    def __repr__(self) -> str:
+        return f"ResourceLeaseGrant(reservation={self.reservation!r}, fencing_token=<redacted>)"
+
+
+@dataclass(frozen=True)
+class WorkerManifest:
+    """Observed worker identity, capacity and proven capabilities for one host/process pool."""
+
+    worker_id: str
+    version: str
+    host_fingerprint_sha256: str
+    os_name: str
+    os_version: str
+    architecture: str
+    resource_capacity: ResourceProfile
+    security_policy_id: str
+    runtime_versions: Mapping[str, str] = field(default_factory=dict)
+    device_targets: tuple[str, ...] = ()
+    capability_ids: tuple[str, ...] = ()
+    trust: ProviderTrust | str = ProviderTrust.TRUSTED_LOCAL
+    evidence_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        _identifier(self.worker_id, "worker_id")
+        _sha256(self.host_fingerprint_sha256, "worker_host_fingerprint_sha256")
+        _identifier(self.security_policy_id, "worker_security_policy_id")
+        if not isinstance(self.version, str) or not self.version.strip():
+            raise ContractError("engine_worker_version_required")
+        for name in ("os_name", "os_version", "architecture"):
+            if not isinstance(getattr(self, name), str) or not getattr(self, name).strip():
+                raise ContractError("engine_worker_" + name + "_required")
+        if not isinstance(self.resource_capacity, ResourceProfile):
+            raise ContractError("engine_worker_resource_capacity_required")
+        if not isinstance(self.runtime_versions, Mapping):
+            raise ContractError("engine_worker_runtime_versions_must_be_object")
+        versions: dict[str, str] = {}
+        for name, version in self.runtime_versions.items():
+            _slug(name, "worker_runtime_name")
+            if not isinstance(version, str) or not version.strip():
+                raise ContractError("engine_worker_runtime_version_required")
+            versions[name] = version
+        object.__setattr__(self, "runtime_versions", MappingProxyType(versions))
+        object.__setattr__(self, "device_targets", _string_tuple(self.device_targets, "worker_device_targets"))
+        object.__setattr__(self, "capability_ids", tuple(_slug(item, "worker_capability_id") for item in self.capability_ids))
+        object.__setattr__(self, "trust", ProviderTrust.parse(self.trust, "worker_trust"))
+        object.__setattr__(self, "evidence_ids", _string_tuple(self.evidence_ids, "worker_evidence_ids"))
+
+
+@dataclass(frozen=True)
+class ExecutionRequest:
+    """Immutable request to schedule one operation against exact inputs and policies."""
+
+    request_id: str
+    project_id: str
+    operation_kind: str
+    provider_id: str
+    input_revisions: tuple[AssetRevisionRef, ...]
+    resource_profile: ResourceProfile
+    security_policy_id: str
+    idempotency_key: str
+    created_at: str
+    timeout_seconds: int
+    max_attempts: int = 1
+    priority: int = 0
+
+    def __post_init__(self) -> None:
+        for name in ("request_id", "project_id", "security_policy_id", "idempotency_key"):
+            _identifier(getattr(self, name), "execution_" + name)
+        _slug(self.operation_kind, "execution_operation_kind")
+        _slug(self.provider_id, "execution_provider_id")
+        inputs = tuple(self.input_revisions)
+        if any(not isinstance(item, AssetRevisionRef) for item in inputs):
+            raise ContractError("engine_execution_inputs_must_be_exact_asset_revisions")
+        if len({(item.asset_id, item.revision) for item in inputs}) != len(inputs):
+            raise ContractError("engine_execution_duplicate_input_revision")
+        object.__setattr__(self, "input_revisions", inputs)
+        if not isinstance(self.resource_profile, ResourceProfile):
+            raise ContractError("engine_execution_resource_profile_required")
+        _iso_timestamp(self.created_at, "execution_created_at")
+        _positive_integer(self.timeout_seconds, "execution_timeout_seconds")
+        _positive_integer(self.max_attempts, "execution_max_attempts")
+        _non_negative_integer(self.priority, "execution_priority")
+
+
+@dataclass(frozen=True)
+class TrainingPlan:
+    """Orthogonal training taxonomy; TrainingRecipe.method remains adapter-method metadata."""
+
+    objective: str
+    parameter_update: str
+    optimizer: str
+    execution_strategy: str
+    recipe: TrainingRecipe
+    teacher_model: ModelIdentity | None = None
+    determinism: str = "best_effort"
+
+    def __post_init__(self) -> None:
+        _slug(self.objective, "training_objective")
+        _slug(self.parameter_update, "training_parameter_update")
+        _slug(self.optimizer, "training_optimizer")
+        _slug(self.execution_strategy, "training_execution_strategy")
+        if not isinstance(self.recipe, TrainingRecipe):
+            raise ContractError("engine_training_plan_recipe_required")
+        if self.teacher_model is not None and not isinstance(self.teacher_model, ModelIdentity):
+            raise ContractError("engine_training_plan_teacher_model_invalid")
+        if self.objective == "distillation" and self.teacher_model is None:
+            raise ContractError("engine_distillation_requires_teacher_model")
+        if self.determinism not in {"strict", "best_effort", "nondeterministic"}:
+            raise ContractError("engine_invalid_training_determinism")
+
+
+@dataclass(frozen=True)
+class TrainingCheckpointManifest:
+    """Separates inference weights from the state needed to resume an optimizer run."""
+
+    checkpoint_id: str
+    revision: str
+    kind: CheckpointKind | str
+    global_step: int
+    epoch: float
+    model_state_artifacts: tuple[ArtifactRef, ...]
+    state_manifest_sha256: str
+    environment_sha256: str
+    format: str
+    created_at: str
+    world_size: int = 1
+    optimizer_state_artifacts: tuple[ArtifactRef, ...] = ()
+    scheduler_state: ArtifactRef | None = None
+    precision_state: ArtifactRef | None = None
+    rng_state_artifacts: tuple[ArtifactRef, ...] = ()
+    input_pipeline_state: ArtifactRef | None = None
+    provider_state: ArtifactRef | None = None
+    required_state: tuple[str, ...] = ("model",)
+
+    def __post_init__(self) -> None:
+        _identifier(self.checkpoint_id, "checkpoint_id")
+        _identifier(self.revision, "checkpoint_revision")
+        object.__setattr__(self, "kind", CheckpointKind.parse(self.kind, "checkpoint_kind"))
+        _non_negative_integer(self.global_step, "checkpoint_global_step")
+        _finite_number(self.epoch, "checkpoint_epoch", minimum=0.0)
+        for name in ("model_state_artifacts", "optimizer_state_artifacts", "rng_state_artifacts"):
+            refs = tuple(getattr(self, name))
+            if any(not isinstance(item, ArtifactRef) for item in refs):
+                raise ContractError("engine_checkpoint_invalid_" + name)
+            object.__setattr__(self, name, refs)
+        if not self.model_state_artifacts:
+            raise ContractError("engine_checkpoint_model_state_required")
+        for name in ("scheduler_state", "precision_state", "input_pipeline_state", "provider_state"):
+            ref = getattr(self, name)
+            if ref is not None and not isinstance(ref, ArtifactRef):
+                raise ContractError("engine_checkpoint_invalid_" + name)
+        allowed = {"model", "optimizer", "scheduler", "precision", "rng", "input_pipeline", "provider"}
+        required = _string_tuple(self.required_state, "checkpoint_required_state", minimum=1)
+        if set(required) - allowed or "model" not in required:
+            raise ContractError("engine_checkpoint_invalid_required_state")
+        object.__setattr__(self, "required_state", required)
+        available = {"model"}
+        if self.optimizer_state_artifacts:
+            available.add("optimizer")
+        if self.scheduler_state is not None:
+            available.add("scheduler")
+        if self.precision_state is not None:
+            available.add("precision")
+        if self.rng_state_artifacts:
+            available.add("rng")
+        if self.input_pipeline_state is not None:
+            available.add("input_pipeline")
+        if self.provider_state is not None:
+            available.add("provider")
+        if set(required) - available:
+            raise ContractError("engine_checkpoint_missing_required_resume_state")
+        if self.kind == CheckpointKind.RESUME_TRAINING and not {"optimizer", "rng"}.issubset(required):
+            raise ContractError("engine_resume_checkpoint_requires_optimizer_and_rng")
+        _sha256(self.state_manifest_sha256, "checkpoint_state_manifest_sha256")
+        _sha256(self.environment_sha256, "checkpoint_environment_sha256")
+        _slug(self.format, "checkpoint_format")
+        _iso_timestamp(self.created_at, "checkpoint_created_at")
+        _positive_integer(self.world_size, "checkpoint_world_size")
+
+
+@dataclass(frozen=True)
+class ExecutionEnvironmentSnapshot:
+    """Versioned evidence about the environment used by a run; not a determinism guarantee."""
+
+    snapshot_id: str
+    python_version: str
+    os_name: str
+    os_version: str
+    architecture: str
+    precision: str
+    determinism: str
+    kernel_version: str
+    captured_at: str
+    framework_versions: Mapping[str, str] = field(default_factory=dict)
+    runtime_versions: Mapping[str, str] = field(default_factory=dict)
+    compiler_versions: Mapping[str, str] = field(default_factory=dict)
+    driver_versions: Mapping[str, str] = field(default_factory=dict)
+    device_fingerprints: tuple[str, ...] = ()
+    deterministic_settings: Mapping[str, bool] = field(default_factory=dict)
+    source_commit_sha: str | None = None
+    seed: int | None = None
+
+    def __post_init__(self) -> None:
+        _identifier(self.snapshot_id, "environment_snapshot_id")
+        for name in ("python_version", "os_name", "os_version", "architecture", "precision", "kernel_version"):
+            if not isinstance(getattr(self, name), str) or not getattr(self, name).strip():
+                raise ContractError("engine_environment_" + name + "_required")
+        if self.determinism not in {"strict", "best_effort", "nondeterministic"}:
+            raise ContractError("engine_invalid_environment_determinism")
+        _iso_timestamp(self.captured_at, "environment_captured_at")
+        for name in ("framework_versions", "runtime_versions", "compiler_versions", "driver_versions"):
+            mapping = getattr(self, name)
+            if not isinstance(mapping, Mapping):
+                raise ContractError("engine_environment_" + name + "_must_be_object")
+            normalized: dict[str, str] = {}
+            for key, value in mapping.items():
+                _slug(key, "environment_version_name")
+                if not isinstance(value, str) or not value.strip():
+                    raise ContractError("engine_environment_version_required")
+                normalized[key] = value
+            object.__setattr__(self, name, MappingProxyType(normalized))
+        devices = tuple(self.device_fingerprints)
+        for digest in devices:
+            _sha256(digest, "environment_device_fingerprint")
+        object.__setattr__(self, "device_fingerprints", devices)
+        if not isinstance(self.deterministic_settings, Mapping):
+            raise ContractError("engine_environment_deterministic_settings_must_be_object")
+        deterministic: dict[str, bool] = {}
+        for key, value in self.deterministic_settings.items():
+            _slug(key, "environment_deterministic_setting")
+            if not isinstance(value, bool):
+                raise ContractError("engine_environment_deterministic_setting_must_be_boolean")
+            deterministic[key] = value
+        object.__setattr__(self, "deterministic_settings", MappingProxyType(deterministic))
+        if self.source_commit_sha is not None and not re.fullmatch(r"[0-9a-f]{40}", self.source_commit_sha):
+            raise ContractError("engine_invalid_environment_source_commit")
+        _non_negative_integer(self.seed, "environment_seed", optional=True)
+
+    @property
+    def fingerprint_sha256(self) -> str:
+        payload = {
+            "python_version": self.python_version,
+            "os_name": self.os_name,
+            "os_version": self.os_version,
+            "architecture": self.architecture,
+            "precision": self.precision,
+            "determinism": self.determinism,
+            "kernel_version": self.kernel_version,
+            "framework_versions": _plain_json(self.framework_versions),
+            "runtime_versions": _plain_json(self.runtime_versions),
+            "compiler_versions": _plain_json(self.compiler_versions),
+            "driver_versions": _plain_json(self.driver_versions),
+            "device_fingerprints": list(self.device_fingerprints),
+            "deterministic_settings": _plain_json(self.deterministic_settings),
+            "source_commit_sha": self.source_commit_sha,
+            "seed": self.seed,
+        }
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class ArchitectureManifest:
+    """Computational graph definition; distinct from workflow and agent control-flow graphs."""
+
+    architecture_id: str
+    revision: str
+    definition_format: str
+    definition: ArtifactRef
+    input_schema_sha256: str
+    output_schema_sha256: str
+    operator_set: tuple[str, ...]
+    target_backends: tuple[str, ...] = ()
+    source_commit_sha: str | None = None
+
+    def __post_init__(self) -> None:
+        _identifier(self.architecture_id, "architecture_id")
+        _identifier(self.revision, "architecture_revision")
+        _slug(self.definition_format, "architecture_definition_format")
+        if not isinstance(self.definition, ArtifactRef):
+            raise ContractError("engine_architecture_definition_artifact_required")
+        _sha256(self.input_schema_sha256, "architecture_input_schema_sha256")
+        _sha256(self.output_schema_sha256, "architecture_output_schema_sha256")
+        object.__setattr__(self, "operator_set", tuple(_slug(item, "architecture_operator") for item in self.operator_set))
+        object.__setattr__(self, "target_backends", _string_tuple(self.target_backends, "architecture_target_backends"))
+        if self.source_commit_sha is not None and not re.fullmatch(r"[0-9a-f]{40}", self.source_commit_sha):
+            raise ContractError("engine_invalid_architecture_source_commit")
+
+
+@dataclass(frozen=True)
+class ModelManifest:
+    """Model asset projection connecting identity to its independently stored artifacts."""
+
+    identity: ModelIdentity
+    revision: AssetRevisionRef
+    weights: tuple[ArtifactRef, ...]
+    config: ArtifactRef | None = None
+    tokenizer: ArtifactRef | None = None
+    architecture: AssetRevisionRef | None = None
+    quantization: str | None = None
+    precision: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.identity, ModelIdentity) or not isinstance(self.revision, AssetRevisionRef):
+            raise ContractError("engine_model_manifest_identity_and_revision_required")
+        weights = tuple(self.weights)
+        if not weights or any(not isinstance(item, ArtifactRef) for item in weights):
+            raise ContractError("engine_model_manifest_weights_required")
+        object.__setattr__(self, "weights", weights)
+        for name in ("config", "tokenizer"):
+            ref = getattr(self, name)
+            if ref is not None and not isinstance(ref, ArtifactRef):
+                raise ContractError("engine_model_manifest_invalid_" + name)
+        if self.architecture is not None and not isinstance(self.architecture, AssetRevisionRef):
+            raise ContractError("engine_model_manifest_invalid_architecture_ref")
+        if self.quantization is not None:
+            _slug(self.quantization, "model_quantization")
+        if self.precision is not None and self.precision not in {"fp32", "fp16", "bf16", "fp8", "int8", "int4"}:
+            raise ContractError("engine_model_manifest_invalid_precision")
+
+
+@dataclass(frozen=True)
+class WorkflowManifest:
+    """Versioned workflow graph artifact; it is not an AgentGraph or tensor ArchitectureGraph."""
+
+    workflow_id: str
+    revision: str
+    definition: ArtifactRef
+    definition_format: str
+    definition_schema_sha256: str
+    node_count: int
+    edge_count: int
+    required_capabilities: tuple[str, ...] = ()
+    control_flow_features: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        _identifier(self.workflow_id, "workflow_id")
+        _identifier(self.revision, "workflow_revision")
+        if not isinstance(self.definition, ArtifactRef):
+            raise ContractError("engine_workflow_definition_artifact_required")
+        _slug(self.definition_format, "workflow_definition_format")
+        _sha256(self.definition_schema_sha256, "workflow_definition_schema_sha256")
+        _positive_integer(self.node_count, "workflow_node_count")
+        _non_negative_integer(self.edge_count, "workflow_edge_count")
+        object.__setattr__(self, "required_capabilities", tuple(_slug(item, "workflow_capability") for item in self.required_capabilities))
+        object.__setattr__(self, "control_flow_features", tuple(_slug(item, "workflow_control_flow_feature") for item in self.control_flow_features))
+
+
+@dataclass(frozen=True)
+class ToolContract:
+    """Tool I/O and effect contract, bound to an explicit security policy."""
+
+    tool_id: str
+    version: str
+    input_schema_sha256: str
+    output_schema_sha256: str
+    security_policy_id: str
+    side_effects: tuple[str, ...] = ()
+    idempotent: bool = False
+    cancellation_policy: str = "cooperative"
+    timeout_seconds: int = 60
+
+    def __post_init__(self) -> None:
+        _slug(self.tool_id, "tool_id")
+        for name, value in (("input", self.input_schema_sha256), ("output", self.output_schema_sha256)):
+            _sha256(value, "tool_" + name + "_schema_sha256")
+        _identifier(self.security_policy_id, "tool_security_policy_id")
+        if not isinstance(self.version, str) or not self.version.strip():
+            raise ContractError("engine_tool_version_required")
+        object.__setattr__(self, "side_effects", tuple(_slug(item, "tool_side_effect") for item in self.side_effects))
+        if not isinstance(self.idempotent, bool):
+            raise ContractError("engine_tool_idempotent_must_be_boolean")
+        if self.cancellation_policy not in {"cooperative", "terminate_process_group", "non_cancellable"}:
+            raise ContractError("engine_tool_invalid_cancellation_policy")
+        _positive_integer(self.timeout_seconds, "tool_timeout_seconds")
+
+
+@dataclass(frozen=True)
+class TelemetrySample:
+    """High-volume observation sample; unlike EngineEvent it is not the domain event ledger."""
+
+    sample_id: str
+    source_kind: str
+    source_id: str
+    metric: str
+    value: float
+    unit: str
+    observed_at: str
+    attributes: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        _identifier(self.sample_id, "telemetry_sample_id")
+        _slug(self.source_kind, "telemetry_source_kind")
+        _identifier(self.source_id, "telemetry_source_id")
+        _slug(self.metric, "telemetry_metric")
+        _finite_number(self.value, "telemetry_value")
+        if not isinstance(self.unit, str) or not self.unit.strip():
+            raise ContractError("engine_telemetry_unit_required")
+        _iso_timestamp(self.observed_at, "telemetry_observed_at")
+        if not isinstance(self.attributes, Mapping):
+            raise ContractError("engine_telemetry_attributes_must_be_object")
+        object.__setattr__(self, "attributes", _freeze_json(self.attributes))
+
+
 @dataclass(frozen=True)
 class EngineEvent:
     """Append-only, hash-chained event for an experiment or registry aggregate."""
@@ -901,19 +1679,68 @@ class ProvenanceEdge:
 
 @dataclass(frozen=True)
 class EvaluationMetric:
+    """Candidate metric plus paired baseline delta and uncertainty when available."""
+
     name: str
     value: float
     direction: str
     sample_count: int
     evidence_sha256: str | None = None
+    decision_role: str | None = None
+    baseline_value: float | None = None
+    delta: float | None = None
+    confidence_lower: float | None = None
+    confidence_upper: float | None = None
+    confidence_level: float | None = None
+    standard_error: float | None = None
+    replicate_count: int = 1
+    non_inferiority_margin: float | None = None
 
     def __post_init__(self) -> None:
         _slug(self.name, "evaluation_metric_name")
-        _finite_number(self.value, "evaluation_metric_value")
+        candidate_value = _finite_number(self.value, "evaluation_metric_value")
         if self.direction not in {"higher_is_better", "lower_is_better", "informational"}:
             raise ContractError("engine_invalid_metric_direction")
+        role = self.decision_role
+        if role is None:
+            role = "informational" if self.direction == "informational" else "objective"
+        if role not in {"objective", "guardrail", "informational"}:
+            raise ContractError("engine_invalid_metric_decision_role")
+        object.__setattr__(self, "decision_role", role)
         _positive_integer(self.sample_count, "evaluation_sample_count")
+        _positive_integer(self.replicate_count, "evaluation_replicate_count")
         _sha256(self.evidence_sha256, "evaluation_evidence_sha256", optional=True)
+
+        comparison_fields = (
+            self.baseline_value, self.delta, self.confidence_lower, self.confidence_upper,
+            self.confidence_level, self.standard_error,
+        )
+        supplied = tuple(value is not None for value in comparison_fields)
+        if any(supplied) and not all(supplied):
+            raise ContractError("engine_evaluation_comparison_evidence_incomplete")
+        if all(supplied):
+            baseline = _finite_number(self.baseline_value, "evaluation_baseline_value")
+            delta = _finite_number(self.delta, "evaluation_delta")
+            lower = _finite_number(self.confidence_lower, "evaluation_confidence_lower")
+            upper = _finite_number(self.confidence_upper, "evaluation_confidence_upper")
+            level = _finite_number(self.confidence_level, "evaluation_confidence_level", minimum=0.000001)
+            standard_error = _finite_number(self.standard_error, "evaluation_standard_error", minimum=0.0)
+            if level >= 1.0 or lower > upper or not lower <= delta <= upper:
+                raise ContractError("engine_evaluation_confidence_interval_invalid")
+            if not math.isclose(candidate_value - baseline, delta, rel_tol=1e-6, abs_tol=1e-9):
+                raise ContractError("engine_evaluation_delta_mismatch")
+            if self.replicate_count < 2:
+                raise ContractError("engine_evaluation_interval_requires_replicates")
+            if standard_error < 0:
+                raise ContractError("engine_evaluation_standard_error_invalid")
+        if self.decision_role == "guardrail":
+            _finite_number(self.non_inferiority_margin, "evaluation_non_inferiority_margin", minimum=0.0)
+        elif self.non_inferiority_margin is not None:
+            raise ContractError("engine_non_inferiority_margin_only_applies_to_guardrails")
+        if self.direction == "informational" and self.decision_role != "informational":
+            raise ContractError("engine_informational_metric_cannot_gate_promotion")
+        if self.decision_role == "informational" and self.direction != "informational":
+            raise ContractError("engine_decision_metric_requires_direction")
 
 
 @dataclass(frozen=True)
@@ -924,13 +1751,27 @@ class EvaluationReport:
     candidate_adapter_id: str
     decision: EvaluationDecision | str
     metrics: tuple[EvaluationMetric, ...]
+    candidate_adapter_revision: AssetRevisionRef | None = None
     regressions: tuple[str, ...] = ()
     reviewer: str | None = None
+    suite_sha256: str | None = None
+    holdout_sha256: str | None = None
+    prompt_template_sha256: str | None = None
+    generation_config_sha256: str | None = None
+    environment_sha256: str | None = None
+    evaluator_version: str | None = None
+    repetitions: int = 1
+    run_seeds: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         _identifier(self.report_id, "evaluation_report_id")
         _identifier(self.experiment_id, "evaluation_experiment_id")
         _identifier(self.candidate_adapter_id, "evaluation_candidate_adapter_id")
+        if self.candidate_adapter_revision is not None:
+            if not isinstance(self.candidate_adapter_revision, AssetRevisionRef):
+                raise ContractError("engine_evaluation_candidate_revision_invalid")
+            if self.candidate_adapter_revision.asset_id != self.candidate_adapter_id:
+                raise ContractError("engine_evaluation_candidate_revision_id_mismatch")
         decision = EvaluationDecision.parse(self.decision, "evaluation_decision")
         object.__setattr__(self, "decision", decision)
         metrics = tuple(self.metrics)
@@ -941,10 +1782,67 @@ class EvaluationReport:
         object.__setattr__(self, "regressions", regressions)
         if len({item.name for item in metrics}) != len(metrics):
             raise ContractError("engine_duplicate_evaluation_metric")
-        if decision == EvaluationDecision.PROMOTE and (
-            not metrics or regressions or any(item.evidence_sha256 is None for item in metrics)
+        for field_name in (
+            "suite_sha256", "holdout_sha256", "prompt_template_sha256",
+            "generation_config_sha256", "environment_sha256",
         ):
-            raise ContractError("engine_promotion_requires_evidence_metrics_without_regressions")
+            _sha256(getattr(self, field_name), "evaluation_" + field_name, optional=True)
+        if self.evaluator_version is not None and (
+            not isinstance(self.evaluator_version, str) or not self.evaluator_version.strip()
+        ):
+            raise ContractError("engine_invalid_evaluator_version")
+        _positive_integer(self.repetitions, "evaluation_repetitions")
+        seeds = tuple(self.run_seeds)
+        if any(isinstance(seed, bool) or not isinstance(seed, int) or seed < 0 for seed in seeds):
+            raise ContractError("engine_invalid_evaluation_run_seed")
+        if seeds and (len(seeds) != self.repetitions or len(set(seeds)) != len(seeds)):
+            raise ContractError("engine_evaluation_run_seeds_must_be_unique_and_match_repetitions")
+        object.__setattr__(self, "run_seeds", seeds)
+        if decision == EvaluationDecision.PROMOTE:
+            inputs_complete = all(getattr(self, name) is not None for name in (
+                "suite_sha256", "holdout_sha256", "prompt_template_sha256",
+                "generation_config_sha256", "environment_sha256",
+            )) and bool(self.evaluator_version)
+            objectives = [metric for metric in metrics if metric.decision_role == "objective"]
+            gates_valid = bool(objectives)
+            for metric in metrics:
+                if metric.evidence_sha256 is None:
+                    gates_valid = False
+                    break
+                if metric.decision_role == "informational":
+                    continue
+                if (
+                    metric.baseline_value is None or metric.delta is None
+                    or metric.confidence_lower is None or metric.confidence_upper is None
+                    or metric.standard_error is None or metric.replicate_count != self.repetitions
+                ):
+                    gates_valid = False
+                    break
+                if metric.decision_role == "objective":
+                    significant = (
+                        metric.confidence_lower > 0
+                        if metric.direction == "higher_is_better"
+                        else metric.confidence_upper < 0
+                    )
+                    if not significant:
+                        gates_valid = False
+                        break
+                elif metric.decision_role == "guardrail":
+                    margin = metric.non_inferiority_margin
+                    non_inferior = (
+                        metric.confidence_lower >= -margin
+                        if metric.direction == "higher_is_better"
+                        else metric.confidence_upper <= margin
+                    )
+                    if not non_inferior:
+                        gates_valid = False
+                        break
+            if (
+                not inputs_complete or self.candidate_adapter_revision is None
+                or self.repetitions < 2 or len(seeds) != self.repetitions or not metrics
+                or regressions or not gates_valid
+            ):
+                raise ContractError("engine_promotion_requires_reproducible_statistical_evidence")
         if decision == EvaluationDecision.HUMAN_REVIEW and not self.reviewer:
             raise ContractError("engine_human_review_requires_reviewer")
 
@@ -1116,16 +2014,39 @@ class ResourceCoordinator(Protocol):
     def release(self, reservation_id: str) -> None: ...
 
 
+@runtime_checkable
+class ResourceLeaseCoordinator(Protocol):
+    """Enforced, expiring resource leases issued by the shared admission ledger."""
+
+    def reserve(
+        self,
+        profile: ResourceProfile,
+        *,
+        owner_id: str,
+        ttl_seconds: int,
+    ) -> ResourceLeaseGrant: ...
+
+    def renew(self, grant: ResourceLeaseGrant, *, ttl_seconds: int) -> ResourceLeaseGrant: ...
+
+    def get_reservation(self, reservation_id: str) -> ResourceReservation | None: ...
+
+    def release(self, grant: ResourceLeaseGrant) -> ResourceReservation: ...
+
+
 __all__ = [
-    "ENGINE_CONTRACT_API", "AdapterManifest", "AdapterMethod", "ArtifactRef", "ArtifactStore",
-    "AssetDescriptor", "AssetKind", "AssetRevisionRecord", "AssetRevisionRef", "CancellationToken",
-    "CanonicalProvenance", "CanonicalSample", "CanonicalSegment",
-    "CompatibilityAxis", "CompatibilityCheck", "CompatibilityReport", "ContentModality",
-    "CompatibilityStatus", "CompositionProvider", "ContractError", "DatasetRevisionRef",
-    "DatasetTransformer", "EvaluationDecision", "EvaluationMetric", "EvaluationProvider",
-    "EngineEvent", "EvaluationReport", "ExperimentSpec", "HardwareBudget", "InferenceProvider", "JobHandle",
-    "JobSnapshot", "JobState", "ModelIdentity", "ProviderDescriptor", "ProviderJobContext",
-    "ProviderKind", "ProviderPreflight", "ProviderReadiness", "ProviderTrust", "ProvenanceEdge",
-    "ResourceCoordinator", "TrainingProvider", "TrainingRecipe", "SampleKind", "compare_base_models",
-    "validate_job_transition",
+    "ENGINE_CONTRACT_API", "AdapterManifest", "AdapterMethod", "ArchitectureManifest", "ArtifactRef", "ArtifactStore",
+    "AssetDescriptor", "AssetKind", "AssetRevisionRecord", "AssetRevisionRef", "AvailabilityState", "CancellationToken",
+    "CanonicalProvenance", "CanonicalSample", "CanonicalSegment", "CapabilityDescriptor", "CheckpointKind",
+    "CompatibilityAxis", "CompatibilityCheck", "CompatibilityReport", "ComponentManifest", "ContentModality",
+    "CompatibilityStatus", "CompositionProvider", "ContractError", "DatasetRevisionRef", "DatasetTransformer", "EntityCategory",
+    "ExecutionEnvironmentSnapshot", "ExecutionLifecycleState", "ExecutionRequest", "EvaluationDecision",
+    "EvaluationMetric", "EvaluationProvider", "EngineEvent", "EvaluationReport", "ExperimentSpec",
+    "HealthState", "HardwareBudget", "InferenceProvider", "InstallationState", "JobHandle",
+    "JobSnapshot", "JobState", "LifecycleSnapshot", "ModelIdentity", "ModelManifest", "ProviderDescriptor",
+    "ProviderJobContext", "ProviderKind", "ProviderPreflight", "ProviderReadiness", "ProviderTrust",
+    "ProvenanceEdge", "ReservationState", "ResourceConfidence", "ResourceCoordinator", "ResourceProfile",
+    "ResourceLeaseCoordinator", "ResourceLeaseGrant", "ResourceReservation", "SampleKind", "SecurityPolicy", "TelemetrySample", "ToolContract",
+    "TrainingCheckpointManifest", "TrainingPlan", "TrainingProvider", "TrainingRecipe", "ValidationState",
+    "WorkerManifest", "WorkflowManifest", "compare_base_models", "validate_job_transition",
+    "validate_lifecycle_transition", "validate_reservation_transition",
 ]

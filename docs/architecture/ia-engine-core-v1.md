@@ -1,10 +1,11 @@
 # IA Engine Core — arquitetura, contratos e plano de integração
 
-**Versão da especificação:** 1.0  
+**Versão-base da especificação:** 1.0  
+**Revisão arquitetural integrada:** 1.1 (2026-12-27)  
 **Contrato programático:** \`agent/engine_contracts.py\` · API \`1\`  
 **Schema:** \`agent/engine-contracts-v1.schema.json\`  
 **Base de implementação:** IAlocal Agent / IA Engine  
-**Estado:** contratos fundamentais implementados; serviços de execução ainda planejados.
+**Estado:** contratos fundamentais v1 implementados; revisão 1.1 acrescenta contratos tipados e decisões normativas. Asset Registry, workers, scheduler, trainer, composition runtime e evaluation workers continuam planejados.
 
 ---
 
@@ -82,13 +83,85 @@ Categorias de providers:
 
 ### 2.3 Persistence plane
 
-O Registry guarda identidades e metadados; o Object Store guarda bytes. Eles têm responsabilidades separadas:
+O plano persistente não é um único depósito. Ele contém stores com garantias diferentes:
 
-- **SQLite:** índices, projetos, assets, revisões, relações, experimentos, jobs, métricas e eventos.
-- **Object Store:** blobs imutáveis endereçados por SHA-256.
-- **Lineage Graph:** relações direcionadas entre origem, revisão transformada, split, experimento, checkpoint, adapter, composição e relatório.
+- **Metadata Store (SQLite inicialmente):** identidades, revisões, projetos, configurações, permissões, estados desejados, relações e índices transacionais.
+- **Artifact Store:** bytes imutáveis endereçados por conteúdo (SHA-256), com escrita atômica, verificação e política de retenção.
+- **Execution History:** jobs, tentativas, transições, checkpoints, eventos de domínio e dados necessários à recuperação após reinício.
+- **Telemetry Store:** amostras de alta frequência, séries temporais, traces e métricas operacionais; não deve transformar cada leitura de sensor em evento transacional do Registry.
+- **Lineage Graph:** relações direcionadas entre origens, revisões, splits, experimentos, checkpoints, adapters, composições e relatórios.
+
+O Registry guarda identidade e metadados; o Object Store guarda bytes; Execution History permite recuperar operações; Telemetry permite observar comportamento. Observability atravessa os três planos: correlation IDs ligam API, jobs, workers, artefatos e traces.
 
 Não gravar grandes pesos, datasets e checkpoints como blobs SQLite na arquitetura final. A implementação do Dataset Manager da PR #450 é uma primeira etapa, não o destino do armazenamento.
+
+
+### 2.4 Sete subsistemas lógicos
+
+A organização de produto e domínio terá sete subsistemas. Eles são fronteiras lógicas, não sete processos, sete serviços obrigatórios ou sete abas de interface.
+
+| Subsistema | Responsabilidade primária | Inclui |
+|---|---|---|
+| **01 — Core & Component Infrastructure** | Identidade, contratos, capability discovery, dependências, permissões, ciclo de vida, registries e extensibilidade | Component Registry, manifests, policy engine, API/SDK contracts |
+| **02 — Computational Systems** | Objetos computacionais que serão desenvolvidos ou executados | Model System, weights, tokenizers, adapters, quantized models, architecture definitions e runtime adapters |
+| **03 — Execution Infrastructure** | Onde, quando e sob quais limites as operações acontecem | Worker Runtime, scheduler, resource estimator/admission/monitor, inference e training execution |
+| **04 — Composition Systems** | Sistemas executáveis compostos por componentes, assets e decisões | Tool System, Workflow Engine, Agent Runtime, multimodal systems e Composition Engine |
+| **05 — Context & Knowledge** | Contexto persistente e recuperação de conhecimento | Memory, retrieval, RAG, knowledge graph e Context Compiler |
+| **06 — Experiment & Evolution** | Preparar dados, produzir variantes, medir resultados e preservar evolução | Data Engine, Training Engine, Experiment Registry, Evaluation Engine e Promotion |
+| **07 — Architecture & Compiler Lab** | Definir, transformar, otimizar e implementar estruturas computacionais | Architecture Graph, IR adapters, MLIR integration, PyTorch Export, custom operators e kernels |
+
+Data Engine é um domínio do subsistema Experiment & Evolution, mas seus assets e revisões usam os contratos comuns do Core. Architecture Lab publica definições como Computational Assets; Execution Infrastructure executa essas definições por providers. A separação não duplica registries nem runtimes.
+
+### 2.5 Quatro categorias de objetos — sem UniversalComponent
+
+O Core reconhece categorias com semânticas diferentes:
+
+1. **Executable Component:** código ou implementação carregável, como runtime adapter, tool, operator, transformer, evaluator ou connector. Pode ter instalação, ativação, sandbox e execução.
+2. **Computational Asset:** bytes ou estrutura imutável, como pesos, tokenizer, dataset, checkpoint, adapter, quantized model e model bundle. Não é carregado nem executado por um ciclo de vida genérico.
+3. **Executable System:** composição que possui comportamento e estado próprio, como agente, workflow, aplicação multimodal ou sistema multiagente.
+4. **Architecture Definition:** definição estrutural de operações tensoriais/computacionais, tipos, conexões e constraints. É um artefato de projeto/compilação, não uma tarefa em execução.
+
+Todos podem compartilhar identidade, revisão, proveniência e eventos. Apenas os objetos que precisam executar implementam interfaces executáveis específicas. O Core não criará um UniversalComponent com métodos obrigatórios como install/start/load/run para entidades incompatíveis.
+
+### 2.6 Ciclos de vida ortogonais
+
+O estado de um objeto não será representado por uma enumeração monolítica. O contrato LifecycleSnapshot mantém cinco dimensões independentes:
+
+| Dimensão | Estados |
+|---|---|
+| Validation | draft, validating, validated, rejected |
+| Installation | absent, installing, installed, uninstalling, failed |
+| Availability | enabled, disabled, quarantined |
+| Execution | stopped, starting, ready, running, stopping |
+| Health | unknown, healthy, degraded, unhealthy |
+
+Cada dimensão possui seu próprio grafo de transições. JobState permanece separado: a falha de uma tentativa de execução não implica que o componente esteja defeituoso. Um objeto pode estar validado, instalado, desabilitado, em processo de drenagem e degradado sem que esses fatos sejam comprimidos em um status contraditório. Regras de admissão podem proibir novas execuções em estados específicos, sem apagar o estado observado.
+
+Quarantined é uma decisão de disponibilidade, não uma categoria de validação. Sair da quarentena exige revisão explícita, nova evidência e evento auditável; falha de health não deve reabilitar automaticamente um componente.
+
+### 2.7 Três grafos, três semânticas
+
+A infraestrutura pode compartilhar renderer, transporte, versionamento e mecanismos de diff, mas os grafos permanecem separados:
+
+- **WorkflowGraph:** fluxo externo de operações, dependências, branches, retries, compensações e pontos de checkpoint. A execução pode compilar um plano DAG, mas a definição de workflow não precisa ser reduzida a um DAG sem controle de fluxo.
+- **AgentGraph:** ciclos de decisão, estado conversacional, planejamento, delegação, aprovação e uso de ferramentas. Um agente pode solicitar ou criar workflows e subtarefas sob suas permissões e quotas.
+- **ArchitectureGraph:** operações tensoriais/computacionais, valores, tipos, shapes, regiões e constraints. É consumido por exporters/compilers e providers de execução.
+
+Não compartilhar um único schema semântico entre eles. As arestas de WorkflowGraph não são operações de tensor; arestas de AgentGraph não são dependências determinísticas de workflow.
+
+### 2.8 Orquestração: Workflow, Agent e Coordinator
+
+- **Workflow Engine:** garante estado durável de operações externas, retries, timeouts, cancelamento, checkpoint, compensação e retomada.
+- **Agent Runtime:** mantém o loop de decisão e pode planejar, decompor, pedir ferramentas ou solicitar workflows. Não deve ficar restrito a uma sequência estática desenhada previamente.
+- **Orchestration Coordinator:** aplica políticas e recursos entre os dois: converte pedidos de agentes em ExecutionRequests, valida capacidades/permissões, correlaciona jobs e registra resultados.
+
+O Agent pode propor uma operação, mas não concede suas próprias permissões, não escolhe paths arbitrários nem contorna o scheduler. A autonomia é limitada pelo contrato e pela policy efetiva.
+
+### 2.9 API, SDK, eventos e observabilidade são transversais
+
+API/SDK, storage adapters, security, provenance, versioning, event delivery e observability atravessam os sete subsistemas. Não são subsistemas isolados nem serviços que precisam ser implantados separadamente.
+
+EngineEvent representa um fato de domínio durável e ordenado. TelemetrySample representa uma observação de alta frequência (por exemplo, VRAM, temperatura, token throughput ou utilização). Logs/traces correlacionam atividades. Misturar telemetria de sensores no Event Store aumenta o volume transacional e prejudica a semântica do histórico.
 
 ## 3. Mapeamento com o IAlocal existente
 
@@ -569,14 +642,15 @@ Uma etapa só termina quando a próxima consegue consumir o artefato com hash va
 
 | Fase | Entrega | Gate obrigatório |
 |---|---|---|
-| 0 — Core contracts (esta PR) | Tipos, schema, provider protocols, decisões e acceptance criteria | Python 3.10/3.12, schema e testes de estado/compatibilidade |
-| 1 — Asset/Object Store + Registry | Content-addressed blobs, SQLite metadata, lineage e event ledger | hash, atomicidade, symlink/permission, crash recovery |
-| 2 — Data Engine | Original source, canonical samples, transform history, quality triage e splits | round-trip e provenance sem perda |
-| 3 — Provider Registry + Hardware/Resource Coordinator | declarative manifests, probes, capability evidence e admission | provider desconhecido não executa; reserva consultiva sem falsos claims |
-| 4 — Experiment Orchestrator | DAG, job attempts, cancellation, recovery, checkpoint policy | crash/restart/retry sem duplicar outputs ou perder eventos |
-| 5 — LoRA SFT Provider | primeiro executor pequeno em ambiente isolado | hardware/kernel gate, checkpoint reload e inferência |
-| 6 — Preview + Evaluation | preview sem substituir base, avaliação comparativa | holdout protegido e promoção independente |
-| 7 — Composition/Export | runtime mix, weighted merge, conversões PEFT/GGUF e providers opcionais | compatibilidade explícita + avaliação do resultado |
+| 0 — Architecture Foundation | Contratos, entidades, lifecycle dimensions, segurança, capabilities, resource profiles, pesquisa de IR e arquitetura de integração | Python 3.10/3.12, schemas, migração/aditividade, invariantes e testes de contrato |
+| 1 — Persistence Foundation | Metadata Store, Artifact Store, Asset Registry, Execution History e lineage | escrita atômica, hashes, permissões, symlink protection, crash recovery e consultas reversas |
+| 2 — Execution Vertical | Worker mínimo, provider real, Resource Estimator/Admission/Monitor e percurso Import Model → Validate → Schedule → Load → Infer → Observe → Evaluate → Preserve | execução real por worker, health check, evidence IDs, medição prevista vs real e restart/recovery |
+| 3 — Experiment & Observability | suites de baseline, métricas, repetição, traces, ambiente reproduzível e relatório de regressão | inputs e settings congelados, evidências hashadas, análise de variância e nenhum self-approval |
+| 4 — Composition Systems | Tool Contracts, Workflow Engine durável, Agent Runtime bridge e Composition Plan | retries/idempotency, cancelamento, aprovação humana, permissões e graph semantics distintos |
+| 5 — Context & Knowledge | Context Compiler, memória/RAG e proveniência do contexto | isolamento por projeto/conversa, source references e orçamento de contexto auditável |
+| 6 — Data & Training Studio | Data Engine universal; primeiro LoRA SFT em provider isolado; QLoRA só após homologação | splits protegidos, checkpoint retomável, probes reais, inferência de retorno e comparação com base |
+| 7 — Architecture & Compiler Lab | ArchitectureGraph, adapters para MLIR/PyTorch Export, operadores e kernels próprios | round-trip de IR, verificação de tipos/shapes, opcheck/gradcheck e execução numérica validada |
+| 8 — Distributed & Ecosystem | workers multi-host, storage remoto opcional, SDK público e providers externos | node loss, network partition, data locality, sharded checkpoint recovery e security boundary por host |
 
 ### Congelamento de escopo visual
 
@@ -662,4 +736,208 @@ A aba atual do Model Studio permanece como superfície inicial de datasets/diagn
 
 ---
 
-**Estado:** esta especificação e seus contratos programáticos definem a fronteira do núcleo. Eles não afirmam que os Asset Registry, Scheduler, Trainer, Composition ou Evaluation services já estejam implementados. Cada serviço só será declarado concluído quando seus contratos forem consumidos pelo próximo estágio do fluxo vertical.
+
+## 18. Revisão arquitetural integrada — revisão 1.1
+
+Esta seção é normativa para decisões ainda não implementadas. Ela refina as seções anteriores sem invalidar os contratos v1 existentes. Quando uma frase resumida das seções 1–17 for mais ampla que as regras abaixo, prevalecem as regras específicas desta revisão.
+
+### 18.1 Contratos: novo contrato por capacidade, não um contrato universal
+
+| Contrato conceitual | Forma canônica nesta revisão | Decisão |
+|---|---|---|
+| ComponentManifest | Tipo Python/schema novo | Descreve apenas extensões executáveis, trust, entrypoint, capabilities, dependências e policy |
+| CapabilityDescriptor | Tipo Python/schema novo | Declara capacidade versionada, schemas de entrada/saída, targets, constraints e evidências |
+| ArtifactManifest | AssetRevisionRecord + ArtifactRef | Não criar segundo manifesto de bytes |
+| ModelManifest | Tipo Python/schema novo | Liga ModelIdentity à revisão e aos artefatos de pesos/config/tokenizer/arquitetura |
+| ArchitectureManifest | Tipo Python/schema novo | Liga definição computacional versionada ao artefato, schemas I/O, operator set e targets |
+| RuntimeAdapter | InferenceProvider e protocolos de provider especializados | Adapter implementa capabilities; não é outra camada de execução paralela |
+| WorkerManifest | Tipo Python/schema novo | Registra identidade do worker, capacidade observada, runtimes, devices, trust e policy |
+| ExecutionRequest | Tipo Python/schema novo | Pedido imutável com provider, inputs exatos, perfil de recurso, policy, timeout e idempotency key |
+| ResourceProfile / ResourceReservation / ResourceLeaseCoordinator | Tipos/protocol Python/schema novos | Separam estimativa de demanda, admission consultiva e lease efetivo renovável |
+| ToolContract | Tipo Python/schema novo | Liga schemas I/O, efeitos colaterais, idempotência, cancelamento e SecurityPolicy |
+| WorkflowManifest | Tipo Python/schema novo | Artefato versionado de WorkflowGraph; AgentGraph permanece no Agent Runtime |
+| ExperimentManifest | ExperimentSpec + snapshots imutáveis de provider, environment e inputs | Manifest é a visão resolvida do experimento; não cópia mutável da configuração |
+| TelemetryEvent | TelemetrySample + traces | Amostra de telemetria separada de EngineEvent, que permanece no histórico de domínio |
+| SecurityPolicy | Tipo Python/schema novo | Grants mínimos, limites, cancellation policy e referência de assinatura/proveniência |
+
+Os contratos novos são aditivos sob Engine Contract API v1. Eles não afirmam que o serviço correspondente esteja implementado. Um contrato só é operacional quando um serviço o persiste, valida e entrega ao próximo estágio real.
+
+### 18.2 Architecture Lab: usar IR existente através de adapters
+
+A Engine não deve criar um compilador geral próprio como pré-requisito do produto. Deve possuir uma representação de alto nível para desenho/versionamento e integrar IR/compilers maduros por adapters.
+
+- **MLIR:** candidato principal para extensibilidade de dialetos, transformações entre níveis, abstrações de operações/valores/blocos/regiões e lowering para arquiteturas heterogêneas. A Engine deve consumir e produzir dialetos por adapters, não reimplementar parser, verifier, pass manager e backend. <https://mlir.llvm.org/> · <https://mlir.llvm.org/docs/LangRef/>
+- **PyTorch Export:** caminho de captura/interop para módulos PyTorch, gerando grafo tensorial AOT com constraints de shapes. Não é uma IR universal de todo código Python: export pode exigir informações ou refatoração quando encontra controle/operadores não capturáveis. <https://docs.pytorch.org/docs/stable/export>
+- **PyTorch Custom Operators:** mecanismo de integração de operadores específicos, com schema de mutação/aliasing, opcheck, fake kernels e registros de autograd/vmap quando necessários. Operador customizado só é aceito quando contratos e testes de gradiente/dispatch são satisfeitos. <https://docs.pytorch.org/docs/main/library.html> · <https://docs.pytorch.org/tutorials/advanced/custom_ops_landing_page.html>
+
+O editor produz ArchitectureManifest, salva fonte e IRs como assets e registra pipeline de lowering. torch.export não substitui MLIR e MLIR não substitui o código-fonte do modelo. A Engine mantém a relação source → graph → lowered IR → native artifacts → runtime evidence.
+
+Critérios mínimos para operador customizado: schema explícito de entradas/saídas, dtypes, shapes, aliasing e mutações; implementação de referência; opcheck e gradcheck se participa de treinamento; fake/meta implementation quando exigida pelo backend; testes numéricos/performance no target real; assinatura/proveniência; execução isolada.
+
+### 18.3 Resource Model: estimar, admitir e monitorar são responsabilidades diferentes
+
+- **Resource Estimator:** estima pico de recursos por host e dispositivo; fornece faixa/intervalo, confiança, versão do estimador e evidência.
+- **Resource Admission Controller:** decide aceitar, rejeitar ou agendar com base em capacidade validada, reservas vigentes, política de inferência e margem de segurança.
+- **Resource Monitor:** compara estimativa e consumo real, observa OOM/throttling/temperatura/latência e retroalimenta o estimador com métricas verificadas.
+
+O orçamento de memória para inferência discrimina no mínimo:
+
+model_weights + KV_cache + activations + kernel_workspaces + runtime_reserve + allocator_fragmentation + batching_overhead.
+
+A fórmula de KV cache de Transformer é só um termo:
+
+M_KV ≈ 2 × layers × kv_heads × head_dim × sequence_tokens × batch_sequences × bytes_per_element.
+
+A estimativa é feita por dispositivo quando há tensor/layer parallelism e registra se o valor é por sequência, batch ou worker. Para treinamento acrescentar gradients, optimizer states, saved activations, temporary tensors, communication buffers, checkpoint staging, pinned host memory e data-loader/cache. Recompute/activation checkpointing muda o trade-off memória/tempo e precisa estar no recipe/provider.
+
+**Memória livre não é capacidade transferível automaticamente.** VRAM só pode ser offloaded para RAM quando backend e plano de execução suportam explicitamente esse offload. A Engine registra transferência, banda/latência esperadas e impacto medido; não trata RAM como equivalente a VRAM.
+
+A normalização usa adapters, não um denominador comum fictício:
+- NVIDIA NVML consulta utilization, memória, temperatura, potência, clocks, topologia, processos e eventos suportados pela GPU/driver.
+- AMD SMI expõe inventário e métricas AMD como memória por bloco, utilização, potência, clocks, temperaturas, fan e PCIe, com disponibilidade dependente do dispositivo/driver.
+- Sensor ausente, sem permissão ou sem suporte é unknown/unavailable, nunca zero.
+
+Referências: <https://developer.nvidia.com/management-library-nvml> · <https://docs.nvidia.com/deploy/nvml-api/latest/> · <https://rocm.docs.amd.com/projects/amdsmi/en/latest/how-to/amdsmi-cli-tool.html> · <https://rocm.docs.amd.com/projects/amdsmi/en/latest/reference/amdsmi-py-api.html>
+
+**Lease efetivo** exige ledger compartilhado e enforcement comum. ResourceCoordinator permanece como interface de admissão consultiva; ResourceLeaseCoordinator é a interface explícita para reserve/renew/get/release. Renew e release recebem o ResourceLeaseGrant, não apenas o ID, para validar o token de fencing e a geração atual do ledger contra workers obsoletos. ResourceReservation persiste somente o hash do fencing token, owner, TTL/expiry e geração do ledger. ResourceLeaseGrant entrega ao worker o token opaco em memória como objeto imutável com slots (não dataclass, sem __dict__ ou serialização automática), valida seu hash e o oculta em repr; o token bruto nunca entra no Registry, logs ou schemas persistidos. Renovação/liberação são atômicas e leases expiram. Treino, inferência, KV cache, model unload, media runtimes e qualquer consumidor precisam consultar o mesmo coordinator. Sem isso, o resultado continua consultivo e não pode bloquear ou desalocar recursos de terceiros. O lease expira e fencing token impede worker antigo de continuar usando recursos após recuperação.
+
+A admissão considera ainda device placement por GPU, concorrência/modelos residentes, prioridade/preempção explícita, pressão de memória do host, swap, armazenamento, temperatura, potência, fan, throttling, qualidade/idade de sensores, data locality, PCIe/NVLink/XGMI e rede distribuída.
+
+### 18.4 Treinamento: seis dimensões que não devem ser confundidas
+
+TrainingRecipe.method permanece, por compatibilidade, como metadado específico do método de adapter. TrainingPlan separa dimensões:
+
+| Dimensão | Exemplos | O que descreve |
+|---|---|---|
+| Objetivo | SFT, continued pretraining, preference optimization, RL, distillation | Qual comportamento/tarefa otimizar |
+| Atualização de parâmetros | full fine-tuning, LoRA, QLoRA, DoRA, IA3, prefix/prompt tuning, frozen | Quais parâmetros/caminhos são treinados |
+| Otimizador | AdamW, paged AdamW, Adafactor, SGD | Como parâmetros são atualizados |
+| Precisão/quantização | fp32, bf16, fp16, FP8, NF4, FP4, int8 | Representação numérica |
+| Estratégia de execução | single device, DDP, FSDP, ZeRO, tensor/pipeline parallel | Como o trabalho é distribuído |
+| Seleção/avaliação | holdout, métricas, guardrails, human review | Como o resultado é comparado e escolhido |
+
+Fine-tuning é a categoria ampla; SFT, DPO/preference optimization, RL e distillation são objetivos/métodos, não sinônimos de LoRA. LoRA/DoRA/IA3 são estratégias de atualização; QLoRA combina adaptação LoRA com base quantizada e requer caminho de quantização e operações backward validados. Prompt engineering muda entrada/configuração de inferência, não pesos; deve ser registrado como experimento de configuração/composição, não como treinamento de pesos.
+
+A separação permite composições como objective=SFT, parameter_update=LoRA, optimizer=AdamW, precision=bf16, execution_strategy=single_device. Compatibilidade entre dimensões é validada pelo provider. Novos métodos entram como identifiers/capabilities versionados, sem reinterpretar method.
+
+### 18.5 Checkpoints: pesos para inferência não equivalem a estado de retomada
+
+Tipos de assets:
+- **Model Weights:** parâmetros necessários para carregar/inferir.
+- **Training Checkpoint:** estado que permite retomar uma tentativa de treino.
+- **Adapter Artifact:** delta/adapter e manifesto técnico.
+- **Quantized Model:** derivação de pesos com formato e quantizador registrados.
+- **Model Bundle:** conjunto autocontido de pesos, configuração, tokenizer e dependências necessárias.
+- **Architecture Definition:** estrutura computacional versionada.
+
+Um checkpoint de retomada pode preservar pesos, optimizer state, scheduler state, precision/scaler state, RNG CPU/GPU, sampler/dataloader position, provider-specific state, step/epoch, world-size e shards/rank metadata. O que é obrigatório depende do trainer/algoritmo; required_state é explícito e o validador rejeita checkpoint que se declare retomável sem os estados requeridos.
+
+A gravação é consistente: shard temporário → flush/fsync apropriado → manifest/hash → commit atômico; no restore, verificar hashes, serializer version e compatibilidade de environment/provider. A restauração é testada em processo novo, sem depender da memória do worker anterior. weights_only não deve ser apresentado como resume_training.
+
+PyTorch Distributed Checkpoint trabalha com arquivos por rank e oferece load-time resharding; Ray Train pode recuperar workers/processos/nós quando a função de treino salva e carrega checkpoints. A Engine usa esses recursos por provider e não presume portabilidade entre topologias. <https://docs.pytorch.org/docs/main/distributed/checkpoint.html> · <https://docs.ray.io/en/latest/train/user-guides/fault-tolerance.html> · <https://docs.ray.io/en/latest/train/user-guides/checkpoints.html>
+
+### 18.6 Segurança de componentes e ferramentas
+
+SecurityPolicy é deny-by-default e expressa grants lógicos, não caminhos livres de host. A policy limita filesystem read/write por namespace de projeto/workspace/artifact; endpoints de rede permitidos (nenhum por padrão); device scopes; secret scopes concedidos por broker; RAM, VRAM, CPU threads, bytes em disco, número máximo de processos, timeout e cancellation; side effects, idempotency; origem, signature/hash, provenance e versões de dependências.
+
+ToolContract liga schema input/output à SecurityPolicy e declara efeitos colaterais, idempotência, timeout e cancelamento. Ferramentas não recebem SQL connection, segredo global, shell genérico ou path arbitrário do modelo. O worker grava apenas em output namespace criado pelo Engine.
+
+WASM/WASI é sandbox útil para extensões portáveis que cabem no modelo de capabilities; não é substituto universal para isolamento de Python, C/C++, drivers, CUDA/HIP ou runtimes nativos. Código nativo/Python precisa de processo isolado e limites do SO (user identity, namespaces, cgroups, syscall policy, filesystem mounts, network policy e process-group supervision). A superfície de GPU é capability explícita e não é concedida a extensões não confiáveis por padrão. A sandbox precisa ser testada contra escapes/exaustão de recursos, não inferida apenas pelo formato binário.
+
+Referências: <https://github.com/WebAssembly/WASI/blob/main/docs/Capabilities.md> · <https://www.w3.org/TR/wasm-core/>
+
+### 18.7 Compatibilidade dinâmica, workers e execução distribuída
+
+Tabelas runtime × formato × hardware são documentação, não fonte de verdade operacional. Capability depende de provider/version, runtime build flags/backend, driver/firmware/arquitetura, formato/quantização/model architecture, operação concreta (load, forward, backward, optimizer, adapter mix, export), shape/dtype/batch/context e evidências do probe no host/worker específico.
+
+CapabilityDescriptor declara schema e constraints. WorkerManifest registra ambiente observado. candidate significa plausível; validated exige evidence IDs vinculados a versão/fingerprint e probe reproduzível. O resultado não se propaga automaticamente de uma GPU/driver para outra.
+
+Execução distribuída começa depois do fluxo single-host estar recuperável. Ela modela localização de dados e custo de cópia; transferência/cache de pesos; topologia e banda; worker/node/driver failure, network partition e retries; distributed/sharded checkpoints e elasticidade de world-size; compatibilidade/trust por host; credenciais e storage remoto através de broker/policy.
+
+A API de projeto pode manter a mesma forma, mas semântica operacional expõe placement, topologia, data locality e falhas parciais. “Mais computadores” não significa automaticamente maior desempenho ou execução transparente. Ray Train é referência de fault tolerance; sua documentação exige lógica explícita de save/load para retomar de checkpoint. <https://docs.ray.io/en/latest/train/user-guides/fault-tolerance.html>
+
+### 18.8 Avaliação estatística e evolução sem falso ganho
+
+A comparação baseline/candidate controla mesmos prompts, templates, tokenizer, parâmetros de geração, ordem/counterbalancing e versão do evaluator; holdout congelado e separado de treino, geração sintética e seleção de hiperparâmetros; seeds/repetições; sample count e strata; intervalos de confiança, tamanho de efeito e variância; regressões por capacidade e guardrails não compensáveis; revisão humana cega para casos ambíguos; leakage/duplicatas entre splits.
+
+O contrato EvaluationReport registra a AssetRevisionRef exata do adapter candidato, hashes da suite, holdout, prompt template, geração e environment, versão do evaluator, número de repetições e seeds. Cada EvaluationMetric registra o valor do candidato, baseline, delta pareado, intervalo de confiança, nível de confiança, erro padrão, quantidade de réplicas e papel da métrica: objective, guardrail ou informational.
+
+Promoção exige ao menos uma métrica objective cujo intervalo de confiança do delta indique melhoria na direção correta; guardrails precisam passar uma margem explícita de não inferioridade; todas as métricas possuem evidência hashada e o relatório não apresenta regressões bloqueantes. Um intervalo que cruza zero não demonstra melhoria: o resultado fica inconclusive ou vai para human_review. Campos estatísticos adicionais são opcionais na leitura de registros históricos não promovidos, mas uma nova decisão PROMOTE sob a revisão 1.1 exige o conjunto completo de evidências. LLM judge pode ajudar a rotular, mas não é autoridade única.
+
+Quando muitas variantes/testes são avaliados, a seleção controla múltiplas comparações e evita escolher o máximo do ruído. Fronteira de Pareto é útil para qualidade/custo/latência/VRAM, mas guardrails de capacidades críticas prevalecem.
+
+### 18.9 Reprodutibilidade: registrar ambiente sem prometer determinismo impossível
+
+Cada job vincula ExecutionEnvironmentSnapshot com commit do código Engine/provider; Python/frameworks/bibliotecas/runtime/compiladores/kernel/driver versions; OS, device fingerprints, arquitetura, topologia e firmware quando disponível; model/config/tokenizer/dataset/splits/transform hashes; recipe, precisão, quantização, batch, sequence length, parallelism; seeds, RNG state, deterministic flags e serializer version; variáveis operacionais que afetam execução, sem persistir segredos.
+
+A Engine distingue:
+- **bitwise reproducible:** provider testou e garante os mesmos bytes sob condições registradas;
+- **numerically reproducible:** tolerâncias numéricas definidas passam, embora bytes possam diferir;
+- **statistically reproducible:** distribuição/métricas permanecem dentro dos intervalos especificados;
+- **best-effort / nondeterministic:** variáveis fora de controle impedem garantia forte.
+
+Seed não é garantia de determinismo. GPU kernels, operações atômicas, versões de driver, distributed scheduling e topologia podem alterar a ordem numérica. O sistema registra o grau alegado e evidências, nunca anuncia bitwise reproduction por padrão.
+
+### 18.10 Posição de mercado e integração, não reimplementação
+
+A oportunidade deve ser posicionada como **integração de engenharia computacional**, não como alegação de que treinamento, componentes, grafos ou execução distribuída são conceitos inéditos. Os ecossistemas pesquisados cobrem domínios relevantes, mas foram concebidos com objetivos e fronteiras diferentes. A tabela é uma matriz de referência técnica, não um ranking de qualidade ou uma promessa de integração já implementada.
+
+| Ecossistema | O que já resolve bem | O que a IA Engine deve reutilizar/adaptar | O que não deve delegar a ele |
+|---|---|---|---|
+| **Hugging Face Transformers / Hub / Datasets** | Catálogo e formatos de modelos, tokenizers, datasets, configs e integrações | Import/export, carregamento de modelos, tokenizers, estruturas conhecidas, adapters e compatibilidade | Estado canônico local, autoridade de identidade/linhagem, scheduler global, política de hardware e lifecycle do IAlocal |
+| **PEFT / TRL / NeMo** | Métodos de adaptação, treinamento supervisionado/preferência e caminhos de treino especializados | Providers para SFT, LoRA/QLoRA, DPO e treinamento distribuído quando houver suporte real | Contrato global de experimento, Registry canônico, política de recursos, aprovação/promoção e controle de execução do Agent |
+| **Ray Core / Train / Tune / Serve** | Workers, task/actor scheduling, execução distribuída, tuning, serving e recuperação de workers | Provider para filas, treino distribuído, placement e fault tolerance quando a máquina/cluster justificar | Semântica de workflow/agent/architecture graphs, identidade de assets e formatos canônicos da Engine |
+| **ComfyUI** | Grafo visual de nós, composição de pipelines e ecossistema de extensões multimodais | Inspiração e adapters para pipelines visuais, nodes e execução gráfica multimodal | IR tensorial universal, estado de treinamento, permissões globais, gestão de recursos e linhagem transversal |
+| **ClearML / MLflow / DVC** | Tracking, métricas, artefatos, registry, datasets e execução de pipelines | Integrações opcionais para experiment tracking, observabilidade, modelos e versionamento externo | Obrigatoriedade de serviços adicionais no baseline local; Registry/Object Store canônico e políticas de retenção da Engine |
+| **LangGraph** | Agent loops, estado, persistência, retomada e human-in-the-loop | Adapter de Agent Runtime/Workflow para execução durável e interação de ferramentas | Execução de kernels, treinamento, runtime de modelo, gestão de hardware ou definição de arquitetura neural |
+| **MLIR / PyTorch Export / torch.library** | IR extensível, captura de graphs tensorial, lowering e operadores customizados | Backends/adapters do Architecture Lab, representação/transformação e verificação de operadores | Identidade e versionamento de Architecture Definitions, editor/workspace, proveniência de artefatos, capabilities por host e promoção experimental |
+
+Referências oficiais para a matriz:
+- Hugging Face Transformers: <https://huggingface.co/docs/transformers/>
+- NeMo: <https://docs.nvidia.com/nemo/>
+- TRL e PEFT: <https://huggingface.co/docs/trl/> · <https://huggingface.co/docs/peft/>
+- Ray: <https://docs.ray.io/en/latest/>
+- ComfyUI: <https://docs.comfy.org/>
+- ClearML e MLflow: <https://clear.ml/docs/latest/> · <https://mlflow.org/docs/latest/>
+- LangGraph: <https://docs.langchain.com/oss/python/langgraph/overview>
+- MLIR, PyTorch Export e custom operators: <https://mlir.llvm.org/> · <https://docs.pytorch.org/docs/stable/export> · <https://docs.pytorch.org/docs/main/library.html>
+
+O levantamento não constitui um censo exaustivo do mercado nem prova que nenhuma plataforma possa cobrir combinações semelhantes. A conclusão técnica defensável é mais restrita: cada referência resolve um subconjunto valioso, mas a IA Engine precisa preservar uma camada de integração comum para estado, proveniência, segurança, capabilities, recursos, avaliação e composição de sistemas completos.
+
+A diferenciação será a **composição local-first, governada por contratos e evidências**: usar providers externos sem entregar a eles a autoridade sobre os assets, a identidade de revisão, a segurança, a admissão de hardware ou a decisão de evolução. NeMo/Ray/MLflow/ComfyUI/LangGraph não são dependências obrigatórias; a Engine deve manter um caminho de execução local mínimo e instalar integrações somente quando necessárias.
+
+### 18.11 Primeiro protótipo funcional e gates
+
+O primeiro protótipo não precisa treinar. Precisa provar o ciclo operacional:
+
+**Import Model → Validate → Schedule → Load → Infer → Observe → Evaluate → Preserve**
+
+Critérios de sucesso:
+1. importar modelo local sem copiar/alterar pesos originais;
+2. construir ModelManifest e verificar hashes/arquitetura;
+3. resolver capability/runtime/device com evidência e dizer unknown quando faltar prova;
+4. construir ResourceProfile com faixa/confiança e política de admissão;
+5. criar ExecutionRequest com inputs exatos, idempotency key e SecurityPolicy;
+6. worker iniciar/carregar, executar inferência real e registrar métricas;
+7. reiniciar Agent/UI sem perder job/history; recuperar/mostrar execução;
+8. avaliação objetiva/comparativa salva baseline, candidate e evidências;
+9. preservar artefatos/lineage, sem promoção automática se gates não passarem.
+
+O segundo percurso será Data Engine → DatasetRevision → TrainingPlan → TrainingCheckpoint → AdapterManifest → Preview → Evaluation → Promotion. Só começa após o primeiro fluxo passar em máquina real.
+
+### 18.12 Decisões adicionais (ADR)
+
+- **ADR-011 — No UniversalComponent:** categorias e interfaces operacionais específicas; identity/provenance são compartilhadas.
+- **ADR-012 — Orthogonal lifecycle dimensions:** validation, installation, availability, execution e health têm estados/transições próprios.
+- **ADR-013 — Distinct graph semantics:** WorkflowGraph, AgentGraph e ArchitectureGraph compartilham infraestrutura, não semântica.
+- **ADR-014 — Reuse IR/compiler ecosystems:** adapters para MLIR/PyTorch Export; sem novo compilador geral como pré-requisito.
+- **ADR-015 — Resource estimate/admission/monitor split:** previsão não é reserva; hard lease exige ledger compartilhado/fencing.
+- **ADR-016 — Training taxonomy is orthogonal:** objective, parameter update, optimizer, precision/quantization e execution strategy são dimensões independentes.
+- **ADR-017 — Checkpoint kind explicit:** weights-only não implica capacidade de retomar treino.
+- **ADR-018 — Security policy is executable:** grants, resource limits, side effects e cancellation policy são enforced pelo worker.
+- **ADR-019 — Dynamic capabilities require host evidence:** suporte upstream ou presença de biblioteca não é homologação local.
+- **ADR-020 — Reproducibility level is declared:** não prometer bitwise determinism sem evidência.
+- **ADR-021 — Evaluation requires uncertainty-aware evidence:** promoção precisa superar variância e guardrails, não apenas uma nota agregada.
+
+
+**Estado após revisão 1.1:** contratos v1 existentes e novos tipos aditivos estão definidos e cobertos por testes em andamento. A presença de um tipo/schema não significa que Registry, Scheduler, Worker Runtime, Trainer, Composition ou Evaluation services já existam. Cada serviço só será declarado concluído quando consumir esses contratos em fluxo real, com persistência, isolamento, evidência e recovery.
