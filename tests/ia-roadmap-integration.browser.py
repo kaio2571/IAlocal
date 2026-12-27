@@ -1791,9 +1791,8 @@ def main() -> int:
             qwen_card.wait_for(state="visible", timeout=10000)
             qwen_download = qwen_card.locator("button.media-model-download")
             assert qwen_download.count() == 1 and qwen_download.is_visible()
-            assert qwen_download.is_disabled(), "Qwen3-TTS is catalogued but must not expose an unmanaged download"
-            assert qwen_download.inner_text().strip() == "Download não habilitado"
-            assert "adaptador Qwen3-TTS" in qwen_download.get_attribute("title")
+            assert not qwen_download.is_disabled(), "Qwen3-TTS must expose its Agent-managed download"
+            assert qwen_download.inner_text().strip() == "Baixar modelo"
 
             for retired_name in ("eSpeak NG", "XTTS-v2", "F5-TTS", "GPT-SoVITS", "CosyVoice 3", "Fish Speech S2 Pro"):
                 assert page.locator("#ttsModelList .media-model-card").filter(has_text=retired_name).count() == 0, f"{retired_name} must not appear as an unsupported TTS option"
