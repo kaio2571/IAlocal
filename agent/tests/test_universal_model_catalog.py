@@ -84,6 +84,42 @@ class RedirectSecurityTests(unittest.TestCase):
         )
         self.assertEqual(redirected.full_url, "https://huggingface.co/api/models?cursor=next")
 
+KOKORO_OFFICIAL_VOICES = [
+    "af_alloy", "af_aoede", "af_bella", "af_heart", "af_jessica", "af_kore",
+    "af_nicole", "af_nova", "af_river", "af_sarah", "af_sky",
+    "am_adam", "am_echo", "am_eric", "am_fenrir", "am_liam", "am_michael",
+    "am_onyx", "am_puck", "am_santa",
+    "bf_alice", "bf_emma", "bf_isabella", "bf_lily",
+    "bm_daniel", "bm_fable", "bm_george", "bm_lewis",
+    "ef_dora", "em_alex", "em_santa", "ff_siwis",
+    "hf_alpha", "hf_beta", "hm_omega", "hm_psi",
+    "if_sara", "im_nicola",
+    "jf_alpha", "jf_gongitsune", "jf_nezumi", "jf_tebukuro", "jm_kumo",
+    "pf_dora", "pm_alex", "pm_santa",
+    "zf_xiaobei", "zf_xiaoni", "zf_xiaoxiao", "zf_xiaoyi",
+    "zm_yunjian", "zm_yunxi", "zm_yunxia", "zm_yunyang",
+]
+
+
+def kokoro_upstream_hub_payload():
+    return {
+        "id": "hexgrad/Kokoro-82M",
+        "author": "hexgrad",
+        "pipeline_tag": "text-to-speech",
+        "tags": ["text-to-speech", "license:apache-2.0"],
+        "cardData": {"license": "apache-2.0"},
+        "config": {},
+        "siblings": [
+            {"rfilename": "kokoro-v1_0.pth"},
+            *[{"rfilename": "voices/" + voice + ".pt"} for voice in KOKORO_OFFICIAL_VOICES],
+        ],
+        "downloads": 15_812_002,
+        "likes": 6_358,
+        "gated": False,
+        "sha": "f3ff3571791e39611d31c381e3a41a3af07b4987",
+    }
+
+
 class CatalogRecordTests(unittest.TestCase):
     def test_huggingface_record_extracts_description_license_and_formats(self):
         record = catalog._hf_record({
@@ -260,6 +296,57 @@ class CatalogRecordTests(unittest.TestCase):
         self.assertIsNotNone(record)
         self.assertTrue(record["metadata"]["official"])
         self.assertEqual(record["metadata"]["provider_brand"], "llama")
+
+    def test_kokoro_is_allowed_only_as_an_exact_reviewed_upstream_repository(self):
+        record = catalog._hf_record(kokoro_upstream_hub_payload())
+        self.assertIsNotNone(record)
+        self.assertEqual(record["source_model_id"], "hexgrad/Kokoro-82M")
+        self.assertEqual(record["developer"], "hexgrad")
+        self.assertEqual(record["provider_brand"] if "provider_brand" in record else record["metadata"]["provider_brand"], "kokoro")
+        self.assertEqual(record["category"], "text-to-speech")
+        self.assertEqual(record["modalities"], ["text", "audio"])
+        self.assertEqual(record["parameter_count"], "82000000")
+        self.assertEqual(record["metadata"]["parameter_count_source"], "verified_upstream_model_name")
+        self.assertEqual(record["architecture"], "StyleTTS 2 + ISTFTNet")
+        self.assertEqual(record["license"], "apache-2.0")
+        self.assertIn("PyTorch", record["formats"])
+        self.assertTrue(record["metadata"]["official"])
+        self.assertTrue(record["metadata"]["cpu_fallback_estimated"])
+        self.assertEqual(record["metadata"]["provider_brand"], "kokoro")
+        self.assertEqual(record["metadata"]["voice_count"], 54)
+        self.assertEqual(
+            record["metadata"]["voice_languages"],
+            ["en-GB", "en-US", "es", "fr-FR", "hi", "it", "ja", "pt-BR", "zh-CN"],
+        )
+        self.assertIn("54 pacotes oficiais de voz", record["description"])
+        self.assertIn("GGUF e kokoro.cpp", record["description"])
+        self.assertEqual(record["files"][0]["filename"], "kokoro-v1_0.pth")
+
+    def test_kokoro_exact_repository_allowlist_does_not_trust_other_hexgrad_repositories(self):
+        unrelated = kokoro_upstream_hub_payload()
+        unrelated["id"] = "hexgrad/Unrelated-Model"
+        self.assertIsNone(catalog._hf_record(unrelated))
+
+        impersonated = kokoro_upstream_hub_payload()
+        impersonated["author"] = "another-account"
+        self.assertIsNone(catalog._hf_record(impersonated))
+
+    def test_kokoro_upstream_record_is_searchable_with_voice_metadata_and_primary_pth_download(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            record = catalog._hf_record(kokoro_upstream_hub_payload())
+            with db.connect() as conn:
+                self.assertEqual(db._upsert(conn, record), "inserted")
+            result = db.list_models(query="Kokoro-82M", category="text-to-speech", limit=5)
+        self.assertEqual(result["total"], 1)
+        item = result["items"][0]
+        self.assertEqual(item["provider_brand"], "kokoro")
+        self.assertEqual(item["voice_count"], 54)
+        self.assertIn("pt-BR", item["voice_languages"])
+        self.assertEqual(item["direct_download_filename"], "kokoro-v1_0.pth")
+        self.assertTrue(item["requirements"]["cpu_fallback"])
+        self.assertEqual(item["requirement_confidence"], "estimated")
+        self.assertIn("kokoro.cpp", item["runtime_note"])
 
     def test_huggingface_rejects_author_namespace_mismatch(self):
         self.assertIsNone(catalog._hf_record({

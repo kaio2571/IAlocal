@@ -59,6 +59,9 @@ SOURCES = {
 }
 
 # Exact Hugging Face organization handles whose publishers are recognized as official.
+# A small exact-repository allowlist covers reviewed upstream models published under
+# a maintainer account rather than an organization namespace. The author must still
+# exactly match the namespace; unrelated repositories from that account stay excluded.
 # Civitai is excluded from official-only ingestion because its current public model
 # payload does not provide a reliable publisher-verification signal.
 OFFICIAL_PUBLISHERS = {
@@ -69,6 +72,21 @@ OFFICIAL_PUBLISHERS = {
     "ibm-granite": "ibm", "tiiuae": "tii", "baai": "baai", "allenai": "allenai",
     "01-ai": "01ai", "internlm": "internlm", "cohereforai": "cohere",
     "apple": "apple", "salesforce": "salesforce", "openai-community": "openai",
+}
+OFFICIAL_MODEL_REPOSITORIES = {
+    # Exact upstream checkpoint owner/repository verified against the live Hub record.
+    "hexgrad/kokoro-82m": "kokoro",
+}
+_KOKORO_VOICE_LANGUAGE_BY_PREFIX = {
+    "af": "en-US", "am": "en-US",
+    "bf": "en-GB", "bm": "en-GB",
+    "ef": "es", "em": "es",
+    "ff": "fr-FR",
+    "hf": "hi", "hm": "hi",
+    "if": "it", "im": "it",
+    "jf": "ja", "jm": "ja",
+    "pf": "pt-BR", "pm": "pt-BR",
+    "zf": "zh-CN", "zm": "zh-CN",
 }
 OFFICIAL_SOURCES = ("huggingface",)
 LEGACY_UNVERIFIED_SOURCES = ("civitai",)
@@ -533,7 +551,10 @@ def _estimate_hardware_requirements(record: dict[str, Any]) -> dict[str, Any]:
     ram_gib = max(1.5, weight_gib * 1.35 + 1.0)
     vram_gib = max(0.5, weight_gib * 1.15)
     model_type = str(config.get("model_type") or "").casefold() if isinstance(config, dict) else ""
-    cpu_fallback = model_type in _ENCODER_MODEL_TYPES
+    cpu_fallback = (
+        model_type in _ENCODER_MODEL_TYPES
+        or metadata.get("cpu_fallback_estimated") is True
+    )
     return {
         "ram_min_gb": round(ram_gib, 2),
         "vram_min_gb": round(vram_gib, 2),
@@ -649,7 +670,8 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
         return None
     namespace = repo_id.split("/", 1)[0]
     author = item.get("author")
-    provider_brand = OFFICIAL_PUBLISHERS.get(namespace.casefold())
+    repo_key = repo_id.casefold()
+    provider_brand = OFFICIAL_PUBLISHERS.get(namespace.casefold()) or OFFICIAL_MODEL_REPOSITORIES.get(repo_key)
     if (not provider_brand or not isinstance(author, str) or not author.strip()
             or author.strip().casefold() != namespace.casefold()):
         return None
@@ -659,10 +681,32 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
     siblings = item.get("siblings") if isinstance(item.get("siblings"), list) else []
     filenames = [x.get("rfilename") for x in siblings if isinstance(x, dict) and isinstance(x.get("rfilename"), str)]
     formats = []
-    for suffix, label in ((".safetensors", "safetensors"), (".gguf", "GGUF"), (".onnx", "ONNX"), (".bin", "PyTorch"), (".pt", "PyTorch")):
+    for suffix, label in (
+        (".safetensors", "safetensors"), (".gguf", "GGUF"), (".onnx", "ONNX"),
+        (".bin", "PyTorch"), (".pth", "PyTorch"), (".pt", "PyTorch"),
+    ):
         if any(name.lower().endswith(suffix) for name in filenames) and label not in formats:
             formats.append(label)
     category, modalities, tasks = classify_huggingface(item)
+
+    is_kokoro_upstream = repo_key == "hexgrad/kokoro-82m"
+    kokoro_voice_files: list[str] = []
+    kokoro_voice_languages: list[str] = []
+    if is_kokoro_upstream:
+        if not parameter_count:
+            parameter_count = 82_000_000
+            parameter_count_source = "verified_upstream_model_name"
+        if not config.get("model_type"):
+            config = {**config, "model_type": "kokoro", "architectures": ["StyleTTS2", "ISTFTNet"]}
+        kokoro_voice_files = [
+            name for name in filenames
+            if re.fullmatch(r"voices/[a-z]{2}_[a-z0-9]+\.pt", name.casefold())
+        ]
+        kokoro_voice_languages = sorted({
+            _KOKORO_VOICE_LANGUAGE_BY_PREFIX[name.rsplit("/", 1)[-1][:2]]
+            for name in kokoro_voice_files
+            if name.rsplit("/", 1)[-1][:2] in _KOKORO_VOICE_LANGUAGE_BY_PREFIX
+        })
     hardware = {}
     for source_key in ("ram_min_gb", "ram_recommended_gb", "vram_min_gb", "vram_recommended_gb", "gpu_min_vram_gb", "gpu_recommended_vram_gb"):
         value = card.get(source_key)
@@ -673,13 +717,29 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
         hardware["gpu_vendor"] = _clean_text(gpu_vendor, 80)
     if provider_brand == "google" and repo_id.rsplit("/", 1)[-1].casefold().startswith("gemma"):
         provider_brand = "gemma"
+    description = _clean_text(card.get("description") or item.get("description"), limit=50000)
+    architecture = config.get("model_type")
+    if is_kokoro_upstream:
+        architecture = "StyleTTS 2 + ISTFTNet"
+        runtime_note = (
+            "Esta entrada identifica o checkpoint upstream .pth. Para execução local gerenciada em CPU/Vulkan, "
+            "use o pacote Kokoro TTS Q8_0 da Loja de mídia, que usa GGUF e kokoro.cpp; são artefatos e runtimes distintos."
+        )
+        summary = (
+            "Kokoro-82M · "
+            + str(len(kokoro_voice_files))
+            + " pacotes oficiais de voz · "
+            + ", ".join(kokoro_voice_languages)
+        )
+        description = ((description + " ") if description else "") + summary + ". " + runtime_note
+
     return {
         "source_id": "huggingface", "source_model_id": repo_id,
         "name": repo_id.rsplit("/", 1)[-1], "namespace": namespace,
-        "developer": author, "description": _clean_text(card.get("description") or item.get("description"), limit=50000),
+        "developer": author, "description": description,
         "category": category, "modalities": modalities, "tasks": tasks,
         "parameter_count": str(parameter_count) if parameter_count else None,
-        "architecture": config.get("model_type"), "license": card.get("license"),
+        "architecture": architecture, "license": card.get("license"),
         "hardware_requirements": hardware,
         "formats": formats, "official_url": f"https://huggingface.co/{repo_id}",
         "download_url": f"https://huggingface.co/{repo_id}", "model_card_url": f"https://huggingface.co/{repo_id}",
@@ -695,7 +755,15 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
                      "model_config": _model_config_summary(config),
                      "parameter_count_source": parameter_count_source,
                      "parameter_dtype_counts": parameter_dtype_counts,
-                     "cpu_fallback_estimated": str(config.get("model_type") or "").casefold() in _ENCODER_MODEL_TYPES,
+                     "cpu_fallback_estimated": (
+                         str(config.get("model_type") or "").casefold() in _ENCODER_MODEL_TYPES
+                         or is_kokoro_upstream
+                     ),
+                     **({
+                         "voice_count": len(kokoro_voice_files),
+                         "voice_languages": kokoro_voice_languages,
+                         "runtime_note": runtime_note,
+                     } if is_kokoro_upstream else {}),
                      "official": True, "provider_brand": provider_brand},
     }
 
@@ -1247,11 +1315,11 @@ class UniversalModelCatalog:
                 (SELECT r.calculation_method FROM requirements r WHERE r.model_pk=m.model_pk AND r.variant_pk IS NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS requirement_calculation_method,
                 (SELECT COUNT(*) FROM model_variants v WHERE v.model_pk=m.model_pk) AS variants_count,
                 (SELECT f.download_url FROM model_files f WHERE f.model_pk=m.model_pk AND f.download_url LIKE 'https://huggingface.co/%/resolve/%'
-                    AND (lower(f.filename) LIKE '%.gguf' OR lower(f.filename) LIKE '%.safetensors' OR lower(f.filename) LIKE '%.onnx' OR lower(f.filename) LIKE '%.bin' OR lower(f.filename) LIKE '%.pt')
-                    AND lower(f.filename) NOT LIKE '%index.json' ORDER BY CASE WHEN lower(f.filename) LIKE '%.gguf' THEN 0 WHEN lower(f.filename) LIKE '%.safetensors' THEN 1 WHEN lower(f.filename) LIKE '%.onnx' THEN 2 ELSE 3 END, COALESCE(f.size_bytes,0) DESC LIMIT 1) AS direct_download_url,
+                    AND (lower(f.filename) LIKE '%.gguf' OR lower(f.filename) LIKE '%.safetensors' OR lower(f.filename) LIKE '%.onnx' OR lower(f.filename) LIKE '%.bin' OR lower(f.filename) LIKE '%.pth' OR lower(f.filename) LIKE '%.pt')
+                    AND lower(f.filename) NOT LIKE '%index.json' ORDER BY CASE WHEN lower(f.filename) LIKE '%.gguf' THEN 0 WHEN lower(f.filename) LIKE '%.safetensors' THEN 1 WHEN lower(f.filename) LIKE '%.onnx' THEN 2 WHEN lower(f.filename) LIKE '%.bin' THEN 3 WHEN lower(f.filename) LIKE '%.pth' THEN 4 ELSE 5 END, COALESCE(f.size_bytes,0) DESC LIMIT 1) AS direct_download_url,
                 (SELECT f.filename FROM model_files f WHERE f.model_pk=m.model_pk AND f.download_url LIKE 'https://huggingface.co/%/resolve/%'
-                    AND (lower(f.filename) LIKE '%.gguf' OR lower(f.filename) LIKE '%.safetensors' OR lower(f.filename) LIKE '%.onnx' OR lower(f.filename) LIKE '%.bin' OR lower(f.filename) LIKE '%.pt')
-                    AND lower(f.filename) NOT LIKE '%index.json' ORDER BY CASE WHEN lower(f.filename) LIKE '%.gguf' THEN 0 WHEN lower(f.filename) LIKE '%.safetensors' THEN 1 WHEN lower(f.filename) LIKE '%.onnx' THEN 2 ELSE 3 END, COALESCE(f.size_bytes,0) DESC LIMIT 1) AS direct_download_filename
+                    AND (lower(f.filename) LIKE '%.gguf' OR lower(f.filename) LIKE '%.safetensors' OR lower(f.filename) LIKE '%.onnx' OR lower(f.filename) LIKE '%.bin' OR lower(f.filename) LIKE '%.pth' OR lower(f.filename) LIKE '%.pt')
+                    AND lower(f.filename) NOT LIKE '%index.json' ORDER BY CASE WHEN lower(f.filename) LIKE '%.gguf' THEN 0 WHEN lower(f.filename) LIKE '%.safetensors' THEN 1 WHEN lower(f.filename) LIKE '%.onnx' THEN 2 WHEN lower(f.filename) LIKE '%.bin' THEN 3 WHEN lower(f.filename) LIKE '%.pth' THEN 4 ELSE 5 END, COALESCE(f.size_bytes,0) DESC LIMIT 1) AS direct_download_filename
                 FROM models m JOIN sources s ON s.source_id=m.source_id""" + where +
                 " ORDER BY CASE WHEN EXISTS(SELECT 1 FROM requirements hr WHERE hr.model_pk=m.model_pk AND hr.ram_min_gb IS NOT NULL AND (hr.vram_min_gb IS NOT NULL OR hr.gpu_min_vram_gb IS NOT NULL)) THEN 0 WHEN EXISTS(SELECT 1 FROM requirements hr WHERE hr.model_pk=m.model_pk AND (hr.ram_min_gb IS NOT NULL OR hr.vram_min_gb IS NOT NULL OR hr.gpu_min_vram_gb IS NOT NULL)) THEN 1 ELSE 2 END, m.downloads DESC, m.name COLLATE NOCASE LIMIT ? OFFSET ?", params + [limit, offset]).fetchall()
         items = []
@@ -1262,6 +1330,9 @@ class UniversalModelCatalog:
             metadata = json.loads(item.pop("metadata_json") or "{}")
             item["official"] = bool(metadata.get("official"))
             item["provider_brand"] = metadata.get("provider_brand")
+            item["voice_count"] = metadata.get("voice_count")
+            item["voice_languages"] = metadata.get("voice_languages") or []
+            item["runtime_note"] = metadata.get("runtime_note")
             item["recommendations"] = metadata.get("model_recommendations") or {}
             item["requirements"] = dict(item["recommendations"])
             if "cpu_fallback" not in item["requirements"] and metadata.get("cpu_fallback_estimated"):

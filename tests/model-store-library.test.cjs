@@ -117,6 +117,12 @@ assert.match(app, /addSpec\("RAM necessária",options\.ramValue\)/);
 assert.match(app, /addSpec\("GPU \/ VRAM",options\.vramValue\)/);
 assert.doesNotMatch(app, /Download estimado/, "download-size details stay out of the compact shared card");
 assert.match(app, /function setupUniversalCatalog\(/);
+assert.match(app, /item\.voice_count\?Number\(item\.voice_count\)/,
+  "universal catalog details must expose official voice counts such as Kokoro's 54 packs");
+assert.match(app, /item\.voice_languages\?\.length\?/,
+  "universal catalog details must expose the model's published voice languages");
+assert.match(app, /item\.runtime_note\|\|\"\"/,
+  "universal catalog details must distinguish upstream checkpoint from the validated local runtime");
 const universalRendererStart = app.indexOf("function setupUniversalCatalog(){");
 const universalRendererEnd = app.indexOf("\nfunction setupMediaModelCatalog(){", universalRendererStart);
 const universalRenderer = app.slice(universalRendererStart, universalRendererEnd);
