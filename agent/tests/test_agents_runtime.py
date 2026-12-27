@@ -2208,6 +2208,47 @@ class AgentWorkspaceTests(unittest.TestCase):
                         "content": json.dumps(payload, ensure_ascii=False),
                         "metrics": {"eval_count": 24, "eval_duration_ns": 2_000_000_000},
                     }
+                if identity in {"Testador de Software", "Auditor de Qualidade e Segurança"}:
+                    inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                    read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
+                    if latest.startswith(inspect_prefix):
+                        inspected = json.loads(latest[len(inspect_prefix):])
+                        self.assertEqual(inspected["artifact_count"], 1)
+                        artifact_id = inspected["artifacts"][0]["artifact_id"]
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_read",
+                                "arguments": {"artifact_id": artifact_id, "offset": 0, "length": 3000},
+                            }),
+                            "metrics": {"eval_count": 8},
+                        }
+                    if latest.startswith(read_prefix):
+                        read_result = json.loads(latest[len(read_prefix):])
+                        self.assertTrue(read_result["complete"])
+                        self.assertIn("Entrega concluída", read_result["content"])
+                        answer = (
+                            "Leitura integral e validação estática concluídas. A página é estática, sem scripts ou controles interativos; teste Chromium dinâmico não exigido."
+                            if identity == "Testador de Software"
+                            else json.dumps({
+                                "verdict": "approve",
+                                "summary": "O HTML integral foi lido; a página estática contém o conteúdo solicitado e não exige execução funcional.",
+                                "findings": [],
+                                "must_fix": [],
+                            }, ensure_ascii=False)
+                        )
+                        return {
+                            "content": json.dumps({"action": "final", "content": answer}, ensure_ascii=False),
+                            "metrics": {"eval_count": 12},
+                        }
+                    return {
+                        "content": json.dumps({
+                            "action": "tool",
+                            "tool": "artifact_inspect",
+                            "arguments": {},
+                        }),
+                        "metrics": {"eval_count": 8},
+                    }
                 if "REVISÃO CRUZADA DA EQUIPE" in latest:
                     answer = json.dumps({
                         "verdict": "approve",
