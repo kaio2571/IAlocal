@@ -1137,13 +1137,21 @@ def format_project_context(result: dict[str, Any]) -> str:
         )
 
     footer = "\n[FIM DAS EVIDÊNCIAS RAG]\n"
-    # Reserve room for a bounded omission notice so the final serialized
-    # evidence, including its footer, never exceeds MAX_CONTEXT_CHARS.
+    empty_evidence = (
+        "\n[NENHUMA EVIDÊNCIA FOI RECUPERADA PARA ESTA CONSULTA. "
+        "Isso não demonstra que a funcionalidade inexiste no repositório.]\n"
+    )
+    # Reserve both possible notices so the complete serialized context stays
+    # within the character budget even when no candidate fits.
     omission_reserve = (
         "\n[ORÇAMENTO DE CONTEXTO: 999999 trechos excedentes foram omitidos "
         "para respeitar o limite.]\n"
     )
-    remaining = max(0, MAX_CONTEXT_CHARS - len(header) - len(footer) - len(omission_reserve))
+    remaining = max(
+        0,
+        MAX_CONTEXT_CHARS - len(header) - len(footer)
+        - len(omission_reserve) - len(empty_evidence),
+    )
     selected: list[dict[str, Any]] = []
     omitted = 0
     for item in candidate_pool:
@@ -1189,8 +1197,5 @@ def format_project_context(result: dict[str, Any]) -> str:
             )
             sections.append(label + content + "\n")
     else:
-        sections = [
-            "\n[NENHUMA EVIDÊNCIA FOI RECUPERADA PARA ESTA CONSULTA. "
-            "Isso não demonstra que a funcionalidade inexiste no repositório.]\n"
-        ]
+        sections = [empty_evidence]
     return header + "".join(sections) + footer
