@@ -8,6 +8,7 @@ transactional normalization step.
 from __future__ import annotations
 
 import hashlib
+from contextlib import closing
 import importlib.metadata
 import json
 import os
@@ -300,7 +301,7 @@ class DatasetStore:
             except OSError as exc:
                 raise ModelStudioError("dataset_database_create_failed", 503) from exc
         try:
-            with self._connect() as connection:
+            with closing(self._connect()) as connection, connection:
                 connection.execute(
                     """
                     CREATE TABLE IF NOT EXISTS datasets (
