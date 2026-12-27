@@ -1584,7 +1584,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["model_execution"]["policy"], "single_shared_model_sequential_roles_v1")
             self.assertEqual(session["model_execution"]["selection_mode"], "manual")
             self.assertEqual(session["model_execution"]["requested_model"], "llama3.2:3b")
-            self.assertEqual(session["model_execution"]["configured_roles"], 5)
+            self.assertEqual(session["model_execution"]["configured_roles"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
             self.assertEqual(session["model_execution"]["max_parallel_inferences"], 1)
             self.assertEqual(session["model_execution"]["model_placement_mode"], "ollama_auto")
             self.assertEqual(session["model_execution"]["admission_context_tokens"], 8192)
