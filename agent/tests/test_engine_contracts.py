@@ -386,7 +386,7 @@ class CoreRecordTests(unittest.TestCase):
         self.assertEqual(second.previous_event_sha256, first.event_sha256)
 
     def test_evaluation_promotion_requires_metrics_and_no_regressions(self):
-        with self.assertRaisesRegex(contracts.ContractError, "requires_evidence_metrics"):
+        with self.assertRaisesRegex(contracts.ContractError, "reproducible_statistical_evidence"):
             contracts.EvaluationReport(
                 report_id="report-001",
                 experiment_id="exp-001",
@@ -395,7 +395,7 @@ class CoreRecordTests(unittest.TestCase):
                 decision="promote",
                 metrics=(),
             )
-        with self.assertRaisesRegex(contracts.ContractError, "requires_evidence_metrics"):
+        with self.assertRaisesRegex(contracts.ContractError, "reproducible_statistical_evidence"):
             contracts.EvaluationReport(
                 report_id="report-002",
                 experiment_id="exp-001",
@@ -420,7 +420,7 @@ class CoreRecordTests(unittest.TestCase):
             direction="higher_is_better",
             sample_count=100,
         )
-        with self.assertRaisesRegex(contracts.ContractError, "requires_evidence_metrics"):
+        with self.assertRaisesRegex(contracts.ContractError, "reproducible_statistical_evidence"):
             contracts.EvaluationReport(
                 report_id="report-no-evidence",
                 experiment_id="exp-001",
@@ -435,6 +435,14 @@ class CoreRecordTests(unittest.TestCase):
             direction="higher_is_better",
             sample_count=100,
             evidence_sha256=SHA_A,
+            decision_role="objective",
+            baseline_value=0.86,
+            delta=0.05,
+            confidence_lower=0.02,
+            confidence_upper=0.08,
+            confidence_level=0.95,
+            standard_error=0.01,
+            replicate_count=3,
         )
         report = contracts.EvaluationReport(
             report_id="report-promotable",
@@ -443,6 +451,66 @@ class CoreRecordTests(unittest.TestCase):
             candidate_adapter_id="adapter-001",
             decision="promote",
             metrics=(approved_metric,),
+            suite_sha256=SHA_A,
+            holdout_sha256=SHA_B,
+            prompt_template_sha256=SHA_C,
+            generation_config_sha256=SHA_A,
+            environment_sha256=SHA_B,
+            evaluator_version="eval-suite-1.0",
+            repetitions=3,
+            run_seeds=(11, 12, 13),
+        )
+        self.assertEqual(report.decision, contracts.EvaluationDecision.PROMOTE)
+
+    def test_evaluation_confidence_interval_must_enclose_paired_delta(self):
+        with self.assertRaisesRegex(contracts.ContractError, "confidence_interval_invalid"):
+            contracts.EvaluationMetric(
+                name="instruction_accuracy", value=0.91, direction="higher_is_better",
+                sample_count=100, decision_role="objective", baseline_value=0.86,
+                delta=0.05, confidence_lower=0.06, confidence_upper=0.08,
+                confidence_level=0.95, standard_error=0.01, replicate_count=3,
+            )
+
+    def test_evaluation_report_rejects_objective_without_statistical_improvement(self):
+        metric = contracts.EvaluationMetric(
+            name="instruction_accuracy", value=0.91, direction="higher_is_better",
+            sample_count=100, evidence_sha256=SHA_A, decision_role="objective",
+            baseline_value=0.86, delta=0.05, confidence_lower=-0.01,
+            confidence_upper=0.08, confidence_level=0.95, standard_error=0.02,
+            replicate_count=3,
+        )
+        with self.assertRaisesRegex(contracts.ContractError, "reproducible_statistical_evidence"):
+            contracts.EvaluationReport(
+                report_id="report-inconclusive", experiment_id="exp-001",
+                baseline_model=model_identity(), candidate_adapter_id="adapter-001",
+                decision="promote", metrics=(metric,), suite_sha256=SHA_A,
+                holdout_sha256=SHA_B, prompt_template_sha256=SHA_C,
+                generation_config_sha256=SHA_A, environment_sha256=SHA_B,
+                evaluator_version="eval-suite-1.0", repetitions=3, run_seeds=(1, 2, 3),
+            )
+
+    def test_evaluation_report_supports_noninferiority_guardrail(self):
+        objective = contracts.EvaluationMetric(
+            name="instruction_accuracy", value=0.91, direction="higher_is_better",
+            sample_count=100, evidence_sha256=SHA_A, decision_role="objective",
+            baseline_value=0.86, delta=0.05, confidence_lower=0.02,
+            confidence_upper=0.08, confidence_level=0.95, standard_error=0.01,
+            replicate_count=3,
+        )
+        guardrail = contracts.EvaluationMetric(
+            name="tool_use_success", value=0.94, direction="higher_is_better",
+            sample_count=100, evidence_sha256=SHA_B, decision_role="guardrail",
+            baseline_value=0.95, delta=-0.01, confidence_lower=-0.02,
+            confidence_upper=0.0, confidence_level=0.95, standard_error=0.005,
+            replicate_count=3, non_inferiority_margin=0.03,
+        )
+        report = contracts.EvaluationReport(
+            report_id="report-with-guardrail", experiment_id="exp-001",
+            baseline_model=model_identity(), candidate_adapter_id="adapter-001",
+            decision="promote", metrics=(objective, guardrail), suite_sha256=SHA_A,
+            holdout_sha256=SHA_B, prompt_template_sha256=SHA_C,
+            generation_config_sha256=SHA_A, environment_sha256=SHA_B,
+            evaluator_version="eval-suite-1.0", repetitions=3, run_seeds=(1, 2, 3),
         )
         self.assertEqual(report.decision, contracts.EvaluationDecision.PROMOTE)
 
