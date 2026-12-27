@@ -154,6 +154,10 @@ for (const templateId of ["micro-llm", "classifier-chat", "blank"]) {
 }
 assert.match(runtime, /function getEngineCapacitySnapshot\(/, "start screen preflight must read current RAM and GPU capacity");
 assert.match(runtime, /vram_free_bytes/, "preflight must prefer explicitly reported free VRAM when available");
+assert.match(runtime, /usedKnown/, "preflight must not infer full free VRAM when both used and free memory are unavailable");
+assert.match(runtime, /VRAM livre não reportada/, "preflight must mark incomplete GPU memory telemetry as unknown");
+assert.match(runtime, /href="#engineWorkspaceContent" role="button" class="engine-start-model"/, "full-card inspection control must support valid nested content");
+assert.match(runtime, /engine\.start-model-family/, "model family details must use phrasing-safe card markup");
 assert.match(runtime, /function estimateModelCapacity\(/, "model cards must compare artifact size with observed free memory");
 assert.match(runtime, /KV cache, contexto, buffers e overhead não estão incluídos/, "capacity estimate must explain its limits");
 assert.match(runtime, /function modelAvailabilityDetail\(/, "non-ready inventory cards must explain supplied backend availability details");
