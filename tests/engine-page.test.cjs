@@ -131,6 +131,7 @@ for (const windowName of ["assets", "inspector", "console", "profiler"]) {
   assert.ok(page.includes('data-engine-window-action="maximize" data-engine-window="' + windowName + '"'), "missing maximize control: " + windowName);
 }
 assert.match(runtime, /function handleEngineWindowAction/, "Workbench windows must support minimize, maximize, and restore actions");
+assert.match(runtime, /event\.key==="Tab"&&state\.windowLayout&&state\.windowLayout\.maximized/, "maximized windows must keep keyboard focus inside the active window");
 assert.match(runtime, /function applyEngineWindowLayout/, "window states must be reflected in the Workbench layout");
 assert.match(runtime, /data-engine-window-restore/, "minimized panels must be restorable from the dock");
 assert.match(runtime, /sessionStorage\.getItem\("ialocal\.engine\.window-layout\.v1"\)/, "window layout must survive reloads within the session");
