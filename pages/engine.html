@@ -7,7 +7,7 @@
 <meta name="description" content="Painel central do IAlocal Engine: modelos, runtimes, recursos e orquestração local.">
 <title>IAlocal — IA Engine</title>
 <link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0&engine=0.1.0">
-<link rel="stylesheet" href="../assets/engine.css?v=0.8.4-workspace-integration.1">
+<link rel="stylesheet" href="../assets/engine.css?v=0.8.5-provenance-workbench.1">
 </head>
 <body data-page="engine">
 <div class="app-shell">
@@ -167,9 +167,10 @@
             <span id="engineWorkspaceKind" class="engine-kicker">INSPECIONAR</span>
             <strong id="engineWorkspaceName">Indisponível</strong>
             <small id="engineWorkspaceDescription">Inspeção somente leitura.</small>
+            <span id="engineWorkspaceOrigin" class="engine-workspace-origin" data-state="unavailable">Origem indisponível</span>
           </div>
+          <nav id="engineWorkspaceSteps" class="engine-workspace-steps" aria-label="Etapas do IA Engine"></nav>
         </div>
-        <nav id="engineWorkspaceSteps" class="engine-workspace-steps" aria-label="Etapas do IA Engine"></nav>
         <div class="engine-workspace-toolbar-actions">
           <span id="engineWorkspaceFreshness" class="engine-workspace-freshness" role="status">Inventário pendente</span>
           <span id="engineWorkspaceInspectionStatus" class="engine-workspace-data-mode" data-state="idle" role="status">Ollama /api/show: sob demanda · não consultado</span>
@@ -183,6 +184,7 @@
         <details id="engineStructureDisclosure" class="engine-workspace-structure" open>
           <summary><span class="engine-workspace-panel-title">Estrutura do modelo</span><span class="engine-workspace-panel-hint">Árvore</span></summary>
           <div class="engine-structure-content">
+            <label class="engine-structure-search" for="engineStructureSearch"><span aria-hidden="true">⌕</span><input id="engineStructureSearch" type="search" placeholder="Buscar na estrutura..." autocomplete="off"></label>
             <div id="engineAssetTree" class="engine-asset-tree" aria-label="Estrutura do modelo">
               <div class="engine-empty">Selecione um modelo ou rascunho.</div>
             </div>
@@ -191,7 +193,7 @@
         <section class="engine-card engine-workspace-graph" aria-labelledby="engineGraphTitle">
           <div class="engine-workspace-section-heading">
             <div><span class="engine-kicker">FLUXO DE INFERÊNCIA</span><h2 id="engineGraphTitle">Grafo de inferência</h2></div>
-            <span id="engineGraphState" class="engine-workspace-state">Esquema genérico</span>
+            <div class="engine-graph-provenance-stack"><span id="engineGraphState" class="engine-workspace-state">Fluxo conceitual</span><span id="engineGraphProvenance" class="engine-provenance-badge" data-state="unavailable">FLUXO CONCEITUAL · SEM PERFIL</span></div>
           </div>
           <p id="engineGraphGenericNotice" class="engine-workspace-generic-note">Esquema genérico — o Agent não forneceu o grafo real deste modelo.</p>
           <div id="engineGraphPipeline" class="engine-graph-workspace">
@@ -202,6 +204,7 @@
                 <div class="engine-graph-zoom-controls" role="group" aria-label="Escala do grafo">
                 <button id="engineGraphZoomOut" type="button" aria-label="Diminuir zoom">−</button>
                 <button id="engineGraphZoomReset" type="button" aria-label="Restaurar zoom">100%</button>
+                <button id="engineGraphZoomFit" type="button" aria-label="Ajustar grafo à tela">Ajustar à tela</button>
                 <button id="engineGraphZoomIn" type="button" aria-label="Aumentar zoom">+</button>
                 </div>
               </div>
@@ -217,7 +220,7 @@
                 <g id="engineGraphEdges" aria-hidden="true"></g><g id="engineGraphNodes"></g>
               </svg>
             </div>
-            <div class="engine-graph-legend"><span id="engineGraphLegendStatus">Topologia estrutural · sem trace de execução</span><span>Selecione nós · arraste o canvas · zoom</span></div>
+            <div class="engine-graph-legend"><span id="engineGraphLegendStatus">Fluxo conceitual · sem trace de execução</span><span id="engineGraphLoopNote">Loop conceitual de KV cache no decode; sem medição por camada neste modo.</span></div>
           </div>
           <div id="engineGraphDraft" class="engine-graph-draft" hidden></div>
         </section>
@@ -232,7 +235,9 @@
             <div class="engine-inspector-selection">
               <h3 id="engineSelectedNode">Selecione um item</h3>
               <span id="enginePropertiesKind" class="engine-properties-kind">Tipo de elemento</span>
+              <span id="enginePropertiesSource" class="engine-provenance-badge" data-state="unavailable">Indisponível</span>
             </div>
+            <p id="enginePropertiesSelectionNote" class="engine-properties-selection-note" hidden></p>
             <p id="enginePropertiesDescription" class="engine-properties-description">Descrição estrutural e função do elemento selecionado.</p>
             <div class="engine-workspace-detail-actions">
               <button id="engineAllPropertiesButton" class="engine-workspace-detail-button" type="button">Todas as propriedades</button>
@@ -247,13 +252,21 @@
           </aside>
         </details>
       </div>
-      <section class="engine-workspace-bottom" aria-label="Painéis inferiores do workspace">
+      <section class="engine-workspace-bottom" data-size="compact" aria-label="Painéis inferiores do workspace">
+        <div class="engine-workspace-bottom-head">
         <nav id="engineWorkspaceBottomTabs" class="engine-workspace-bottom-tabs" role="tablist" aria-label="Painéis do workspace">
           <button type="button" role="tab" data-engine-workspace-tab="resources" aria-selected="true">Recursos</button>
           <button type="button" role="tab" data-engine-workspace-tab="console" aria-selected="false">Console</button>
           <button type="button" role="tab" data-engine-workspace-tab="profiler" aria-selected="false">Profiler</button>
           <button type="button" role="tab" data-engine-workspace-tab="datasets" aria-selected="false">Datasets</button>
         </nav>
+        <div class="engine-workspace-dock-tools" id="engineWorkspaceDockControls" role="group" aria-label="Altura do dock">
+          <small id="engineWorkspaceResourceSample">Última amostra: —</small>
+          <button type="button" data-engine-dock-size="minimized" aria-pressed="false">Minimizado</button>
+          <button type="button" data-engine-dock-size="compact" aria-pressed="true">Compacto</button>
+          <button type="button" data-engine-dock-size="expanded" aria-pressed="false">Expandido</button>
+        </div>
+        </div>
         <section id="engineWorkspaceResources" class="engine-workspace-bottom-panel" role="tabpanel" aria-label="Recursos">
           <div class="engine-workspace-resource-grid">
             <article class="engine-workspace-resource-card">
@@ -374,7 +387,7 @@
 </div>
 </div>
 <script src="../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0" defer></script>
-<script src="../assets/engine.js?v=0.5.4-workspace-integration.1" defer></script>
+<script src="../assets/engine.js?v=0.5.5-provenance-workbench.1" defer></script>
 <script src="../assets/model-studio.js?v=0.1.0" defer></script>
 </body>
 </html>
