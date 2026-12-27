@@ -91,7 +91,7 @@ import mcp_server
 import artifact_integrity
 import model_studio
 
-VERSION = "0.31.95"
+VERSION = "0.31.96"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -1965,6 +1965,31 @@ def _annotate_model_architecture(
         profile, task="text_generation", backends=[candidate]
     )
     return model
+
+
+
+def inspect_ollama_chat_model(model_name: str) -> dict[str, Any]:
+    """Inspect one selected Ollama model without rebuilding the model inventory."""
+    name = validate_ollama_model_name(model_name)
+    inspected_show = _ollama_model_show(name)
+    show_info = inspected_show.get("model_info") if isinstance(inspected_show, dict) else None
+    inspection_status = (
+        "received" if isinstance(show_info, dict) and bool(show_info)
+        else "incomplete" if isinstance(show_info, dict)
+        else "unavailable"
+    )
+    model: dict[str, Any] = {"name": name, "backend": "ollama", "ready": True}
+    if isinstance(show_info, dict) and show_info:
+        _annotate_model_architecture(model, ollama_show=inspected_show)
+    return {
+        "model": name,
+        "source": "ollama_api_show",
+        "status": inspection_status,
+        "architecture_profile": model.get("architecture_profile"),
+        "execution_path": model.get("execution_path"),
+        "measured": False,
+    }
+
 
 
 def ollama_chat_models(*, inspect_model: str | None = None) -> dict[str, Any]:
@@ -5658,6 +5683,18 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, llama_cpp_runtime.LlamaCppRuntimeManager(ai_root).status())
             except Exception as exc:
                 self._json(503, {"error": "llama_runtime_status_failed", "message": type(exc).__name__})
+        elif route == "/v1/chat/models/inspect":
+            params = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+            model_values = params.get("model", [])
+            if len(model_values) != 1 or not model_values[0].strip():
+                self._json(400, {"error": "invalid_model_inspection_request"})
+                return
+            try:
+                self._json(200, inspect_ollama_chat_model(model_values[0]))
+            except ValueError:
+                self._json(400, {"error": "invalid_or_unavailable_model"})
+            except Exception as exc:
+                self._json(500, {"error": "model_inspection_failed", "message": type(exc).__name__})
         elif route == "/v1/chat/models":
             params = parse_qs(urlparse(self.path).query, keep_blank_values=True)
             inspect_values = params.get("inspect", [])
