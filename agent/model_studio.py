@@ -76,6 +76,15 @@ def _reject_json_constant(value: str) -> None:
     raise ValueError("non_standard_json_constant:" + value)
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate_json_key:" + key)
+        result[key] = value
+    return result
+
+
 def _detect_format(record: dict[str, Any]) -> str:
     if "messages" in record:
         return "chatml"
@@ -94,6 +103,8 @@ def _normalize_chatml(record: dict[str, Any]) -> dict[str, Any]:
     for item in messages:
         if not isinstance(item, dict):
             raise ModelStudioError("chatml_message_must_be_object")
+        if set(item) - {"role", "content"}:
+            raise ModelStudioError("chatml_message_fields_unsupported")
         role = item.get("role")
         content = item.get("content")
         if not isinstance(role, str) or role not in ROLES:
@@ -110,24 +121,35 @@ def _normalize_chatml(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def _normalize_alpaca(record: dict[str, Any]) -> dict[str, Any]:
+    if set(record) - {"instruction", "input", "output", "system"}:
+        raise ModelStudioError("alpaca_fields_unsupported")
     instruction = record.get("instruction")
     extra_input = record.get("input", "")
     output = record.get("output")
+    system = record.get("system", "")
     if not isinstance(instruction, str) or not instruction.strip():
         raise ModelStudioError("alpaca_instruction_required")
     if not isinstance(extra_input, str):
         raise ModelStudioError("alpaca_input_must_be_text")
     if not isinstance(output, str) or not output.strip():
         raise ModelStudioError("alpaca_output_required")
+    if not isinstance(system, str):
+        raise ModelStudioError("alpaca_system_must_be_text")
     user_content = instruction.strip()
     if extra_input.strip():
         user_content += "\n\nInput:\n" + extra_input.strip()
     if len(user_content) > MAX_MESSAGE_CHARS or len(output.strip()) > MAX_MESSAGE_CHARS:
         raise ModelStudioError("alpaca_message_too_long")
-    return _validate_messages([
+    messages: list[dict[str, str]] = []
+    if system.strip():
+        if len(system.strip()) > MAX_MESSAGE_CHARS:
+            raise ModelStudioError("alpaca_message_too_long")
+        messages.append({"role": "system", "content": system.strip()})
+    messages.extend([
         {"role": "user", "content": user_content},
         {"role": "assistant", "content": output.strip()},
     ])
+    return _validate_messages(messages)
 
 
 def _normalize_sharegpt(record: dict[str, Any]) -> dict[str, Any]:
@@ -143,6 +165,8 @@ def _normalize_sharegpt(record: dict[str, Any]) -> dict[str, Any]:
     for item in conversations:
         if not isinstance(item, dict):
             raise ModelStudioError("sharegpt_message_must_be_object")
+        if set(item) - {"from", "role", "value", "content"}:
+            raise ModelStudioError("sharegpt_message_fields_unsupported")
         raw_role = item.get("from", item.get("role"))
         raw_content = item.get("value", item.get("content"))
         role = aliases.get(str(raw_role).strip().lower()) if isinstance(raw_role, str) else None
@@ -205,7 +229,11 @@ def normalize_jsonl(content: str, data_format: str = "auto") -> dict[str, Any]:
         if source_line_count > MAX_EXAMPLES:
             raise ModelStudioError("dataset_example_limit_exceeded", 413)
         try:
-            record = json.loads(line, parse_constant=_reject_json_constant)
+            record = json.loads(
+                line,
+                parse_constant=_reject_json_constant,
+                object_pairs_hook=_reject_duplicate_json_keys,
+            )
         except (json.JSONDecodeError, ValueError) as exc:
             raise ModelStudioError("dataset_invalid_json_line:" + str(line_number)) from exc
         if not isinstance(record, dict):
