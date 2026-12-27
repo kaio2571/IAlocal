@@ -1015,8 +1015,14 @@
     if(button){button.disabled=false;button.innerHTML='<span aria-hidden="true">↻</span> Atualizar dados';}
   }
   async function refreshResources() {
-    const result=await read("/v1/telemetry/resources");
-    if(result.ok){state.resources=result.data;renderResources();renderMetrics();renderInspector();renderEngineStartScreen();}
+    const [result,hardwareResult]=await Promise.all([
+      read("/v1/telemetry/resources"),
+      read("/v1/hardware")
+    ]);
+    if(result.ok){state.resources=result.data;renderResources();renderMetrics();renderInspector();}
+    if(hardwareResult.ok)state.hardware=hardwareResult.data;
+    else state.hardware=null;
+    renderEngineStartScreen();
   }
   function activateTab(name) {
     document.querySelectorAll("[data-engine-tab]").forEach(button=>{
