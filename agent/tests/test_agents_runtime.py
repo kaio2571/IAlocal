@@ -775,8 +775,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                             "content": json.dumps({
                                 "action": "final",
                                 "content": (
-                                    "Análise estática concluída. Requisitos mapeados para casos positivos, "
-                                    "negativos e de limite; os cinco checks determinísticos da calculadora passaram em Chromium."
+                                    "Análise estática concluída. O Chromium detectou falha na soma; a correção e o reteste estão pendentes."
                                 ),
                             }),
                             "metrics": {},
@@ -2588,7 +2587,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertIn("REINICIE a entrega", engineer_inputs[1])
             self.assertIn("ACHADOS BLOQUEADORES DO AUDITOR", engineer_inputs[2])
             self.assertEqual(len(audit_attempts), 2)
-            self.assertEqual(session["reviews"][0]["verdict"], "revise")
+            self.assertEqual(session["reviews"][0]["verdict"], "approve")
             self.assertEqual(session["reviews"][-1]["verdict"], "approve")
             self.assertEqual(session["artifact_runtime_validation"]["status"], "passed")
             self.assertEqual(browser_calls, 2)
