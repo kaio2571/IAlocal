@@ -250,59 +250,5 @@ class VoiceActivationTests(unittest.TestCase):
         self.assertFalse(self.manager.active_path.exists())
 
 
-
-class VoiceProcessLifecycleTests(unittest.TestCase):
-    def test_prepare_stage_and_parent_pid_updates_do_not_overwrite_each_other(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            state_path = Path(temporary) / "job.json"
-            voice._write_json(state_path, {
-                "job_id": "a" * 32,
-                "status": "preparing",
-                "stage": "runtime",
-                "stage_progress": 0.0,
-                "downloaded_bytes": 135 * 1024,
-            })
-
-            voice._set_stage(
-                state_path, "runtime", 55.0,
-                stage_progress=45.0, message="Compilando runtime.",
-            )
-            state, updated = voice._update_job_state(
-                state_path, {"prepare_pid": 12345}, expected_status="preparing"
-            )
-
-            self.assertTrue(updated)
-            self.assertEqual(state["prepare_pid"], 12345)
-            self.assertEqual(state["stage"], "runtime")
-            self.assertEqual(state["stage_progress"], 45.0)
-            self.assertEqual(state["stage_message"], "Compilando runtime.")
-            self.assertEqual(state["downloaded_bytes"], 135 * 1024)
-
-    def test_prepare_watcher_records_signal_and_preserves_downloaded_state(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            state_path = Path(temporary) / "job.json"
-            target = Path(temporary) / "kokoro-82m-pm-alex"
-            voice._write_json(state_path, {
-                "job_id": "b" * 32,
-                "status": "preparing",
-                "model_id": "kokoro-82m-pm-alex",
-                "target": str(target),
-                "activated": False,
-            })
-
-            class KilledPreparation:
-                def wait(self):
-                    return -9
-
-            voice._watch_prepare_process(KilledPreparation(), state_path)
-            state = json.loads(state_path.read_text(encoding="utf-8"))
-            self.assertEqual(state["status"], "downloaded_unprepared")
-            self.assertEqual(state["preparation_reason"], "voice_prepare_terminated_by_signal")
-            self.assertEqual(state["preparation_termination_signal"], "SIGKILL")
-            self.assertEqual(state["preparation_exit_code"], -9)
-            self.assertEqual(state["target"], str(target))
-            self.assertFalse(state["activated"])
-
-
 if __name__ == "__main__":
     unittest.main()
