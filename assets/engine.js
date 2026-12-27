@@ -60,7 +60,7 @@
   };
   function propertySourceLabel(source){
     const normalized=({reported:"verified",global:"verified",structural:"conceptual"})[source]||source;
-    return ({verified:"Verificado · Agent/runtime",profile:"Perfil arquitetural",conceptual:"Perfil · fluxo conceitual",unavailable:"Indisponível",disconnected:"Desconectado"})[normalized]||"Indisponível";
+    return ({verified:"Verificado · Agent/runtime",profile:"Perfil arquitetural",conceptual:"Fluxo conceitual",unavailable:"Indisponível",disconnected:"Desconectado"})[normalized]||"Indisponível";
   }
   function modelArchitectureProfile(model){
     const profile=model&&model.architecture_profile;
@@ -1436,8 +1436,8 @@
     else{label="architecture_profile indisponível";status="unavailable";}
     if(target){target.textContent=label;target.dataset.state=status;}
     if(origin){
-      origin.textContent=state.workspace&&state.workspace.kind==="draft"?"Rascunho local · conceitual":model?"Inventário "+String(model.backend||model.provider||"local"):"Origem indisponível";
-      origin.dataset.state=state.workspace&&state.workspace.kind==="draft"?"profile":model?"verified":"unavailable";
+      origin.textContent=state.workspace&&state.workspace.kind==="draft"?"Rascunho local · conceitual":model?"Inventário "+String(model.backend||model.provider||"local")+(state.health?"":" · em cache"):"Origem indisponível";
+      origin.dataset.state=state.workspace&&state.workspace.kind==="draft"?"profile":model?(state.health?"verified":"disconnected"):"unavailable";
     }
     if(last){
       const agentStamp=state.lastUpdated?new Date(state.lastUpdated).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"aguardando";
