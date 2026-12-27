@@ -671,8 +671,73 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "quantization": {
+          "anyOf": [
+            {
+              "enum": [
+                "none",
+                "nf4",
+                "fp4",
+                "int8",
+                "int4"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "precision": {
+          "enum": [
+            "auto",
+            "fp32",
+            "fp16",
+            "bf16",
+            "fp8"
+          ]
+        },
+        "task_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "causal_lm",
+                "seq2seq_lm",
+                "sequence_classification",
+                "token_classification",
+                "feature_extraction"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "qlora"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "quantization": {
+                "enum": [
+                  "nf4",
+                  "fp4"
+                ]
+              }
+            }
+          }
+        }
+      ]
     },
     "CompatibilityCheck": {
       "type": "object",
@@ -758,6 +823,13 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "axis": {
+          "enum": [
+            "structural",
+            "runtime",
+            "composition"
+          ]
         }
       }
     },
@@ -860,7 +932,42 @@
             }
           ]
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "decision": {
+                "const": "promote"
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          },
+          "then": {
+            "properties": {
+              "metrics": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "properties": {
+                    "evidence_sha256": {
+                      "$ref": "#/$defs/sha256"
+                    }
+                  },
+                  "required": [
+                    "evidence_sha256"
+                  ]
+                }
+              },
+              "regressions": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
     },
     "JobSnapshot": {
       "type": "object",
@@ -931,17 +1038,17 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "source_asset_id",
-        "target_asset_id",
+        "source",
+        "target",
         "relation",
         "experiment_id"
       ],
       "properties": {
-        "source_asset_id": {
-          "$ref": "#/$defs/identifier"
+        "source": {
+          "$ref": "#/$defs/AssetRevisionRef"
         },
-        "target_asset_id": {
-          "$ref": "#/$defs/identifier"
+        "target": {
+          "$ref": "#/$defs/AssetRevisionRef"
         },
         "relation": {
           "$ref": "#/$defs/slug"
@@ -1213,6 +1320,166 @@
         },
         "metadata": {
           "type": "object"
+        }
+      }
+    },
+    "AssetDescriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "asset_id",
+        "kind",
+        "project_id",
+        "display_name",
+        "created_at",
+        "tags"
+      ],
+      "properties": {
+        "asset_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "kind": {
+          "enum": [
+            "base_model",
+            "dataset_source",
+            "dataset_revision",
+            "adapter",
+            "checkpoint",
+            "composed_adapter",
+            "merged_model",
+            "training_recipe",
+            "evaluation_report",
+            "benchmark"
+          ]
+        },
+        "project_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "AssetRevisionRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "asset_id",
+        "revision",
+        "manifest_sha256"
+      ],
+      "properties": {
+        "asset_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "revision": {
+          "$ref": "#/$defs/identifier"
+        },
+        "manifest_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "AssetRevisionRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ref",
+        "artifacts",
+        "created_at",
+        "parent_revisions",
+        "metadata"
+      ],
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/AssetRevisionRef"
+        },
+        "artifacts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          }
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "parent_revisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AssetRevisionRef"
+          }
+        },
+        "metadata": {
+          "type": "object"
+        }
+      }
+    },
+    "EngineEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "aggregate_type",
+        "aggregate_id",
+        "sequence",
+        "event_type",
+        "occurred_at",
+        "payload",
+        "event_sha256",
+        "previous_event_sha256"
+      ],
+      "properties": {
+        "event_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "aggregate_type": {
+          "$ref": "#/$defs/slug"
+        },
+        "aggregate_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "event_type": {
+          "$ref": "#/$defs/slug"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "payload": {
+          "type": "object"
+        },
+        "event_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "previous_event_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     }
