@@ -649,7 +649,7 @@
     if(!edges||!nodes||!svg)return;
     const bounds=getEngineGraphBounds();
     if(state.graphView.layout!==bounds.layout)state.graphView={x:0,y:0,scale:1,layout:bounds.layout};
-    const profile=model&&model.architecture_profile||{},d=profile.dimensions||{},traits=profile.traits||{},confidence=profile.confidence||"unknown";
+    const profile=modelArchitectureProfile(model)||{},d=profile.dimensions||{},traits=profile.traits||{},confidence=profile.confidence||"unknown";
     const positive=value=>value!==null&&value!==undefined&&Number.isFinite(Number(value))&&Number(value)>0?Number(value):null;
     const blockCount=positive(d.block_count),embedding=positive(d.embedding_length),ffn=positive(d.feed_forward_length);
     const heads=positive(d.attention_heads),kvHeads=positive(d.kv_heads),headDim=positive(d.attention_head_dimension);
@@ -672,24 +672,35 @@
     ].filter(item=>item[2]===null).map(item=>item[1]);
     const inspection=state.architectureInspection&&model&&state.architectureInspection.model===model.name?state.architectureInspection:null;
     const family=profile.architecture_id&&profile.architecture_id!=="unknown"?profile.architecture_id.replace(/_/g," "):"";
-    const status=inspection&&inspection.status==="unavailable"?"Inspeção /api/show indisponível":confidence==="high"?"Metadados detalhados":confidence==="medium"?"Família identificada":"Arquitetura não identificada";
+    const hasDetails=hasInspectableArchitectureProfile(model);
+    if(!hasDetails)state.graphDetailsExpanded=false;
+    const status=!state.health?"Agent desconectado":inspection&&inspection.status==="received"?"Metadados verificados":hasDetails?"Perfil arquitetural":"Fluxo conceitual";
     setText("engineGraphState",status);
+    const provenance=$("engineGraphProvenance");
+    if(provenance){
+      const sourceState=!state.health?"disconnected":inspection&&inspection.status==="received"?"verified":hasDetails?"profile":"unavailable";
+      provenance.dataset.state=sourceState;
+      provenance.textContent=sourceState==="verified"?"VERIFICADO · METADADOS /API/SHOW · NÃO MEDIDO":sourceState==="profile"?"PERFIL · NÃO MEDIDO":sourceState==="disconnected"?"DESCONECTADO · PERFIL NÃO ATUALIZADO":"FLUXO CONCEITUAL · SEM PERFIL";
+    }
     setText("engineGraphSummary",model?(family?family+" · ":"")+[
       blockCount?blockCount+" camadas":null,embedding?"hidden "+embedding:null,ffn?"FFN "+ffn:null,context?"contexto máx. "+context:null
     ].filter(Boolean).join(" · ")||"Perfil sem dimensões publicadas":"Selecione um modelo para visualizar sua arquitetura.");
-    setText("engineGraphLegendStatus",inspection&&inspection.status==="unavailable"
-      ?"Consulta local /api/show indisponível · estrutura de referência · sem trace"
-      :"Estrutura de referência · Prefill integrado ao Transformer · não é medição de runtime");
+    setText("engineGraphLegendStatus","Fluxo conceitual · Prefill integrado ao Transformer · sem trace por camada/tensor.");
+    setText("engineGraphLoopNote","Loop conceitual de KV cache no decode; sem medição por camada neste modo.");
     const detailToggle=$("engineGraphDetailsToggle");
     if(detailToggle){
-      detailToggle.textContent=state.graphDetailsExpanded?"Ocultar operações internas":"Mostrar operações internas";
+      detailToggle.disabled=!hasDetails;
+      detailToggle.title=hasDetails?"Alterna entre fluxo macro e operações descritas pelo perfil arquitetural.":"Operações internas indisponíveis: o modelo não forneceu um perfil arquitetural detalhado.";
+      detailToggle.textContent=state.graphDetailsExpanded?"Fluxo macro":"Operações internas";
       detailToggle.setAttribute("aria-expanded",String(state.graphDetailsExpanded));
     }
     const notice=$("engineGraphGenericNotice");
     if(notice){
       let noticeText="";
       if(inspection&&inspection.status==="unavailable"){
-        noticeText="Não foi possível obter model_info em /api/show do Ollama. A estrutura permanece de referência; os dados ausentes não foram estimados.";
+        noticeText="Não foi possível obter model_info em /api/show do Ollama. O fluxo permanece conceitual; nenhum dado ausente foi estimado."
+      }else if(!profile.architecture_id||profile.architecture_id==="unknown"){
+        noticeText="Sem architecture_profile detalhado. O canvas mostra somente o fluxo conceitual; operações internas não estão disponíveis.";
       }else if(missingDimensions.length){
         const source=model&&model.backend==="ollama"&&inspection&&(inspection.status==="received"||inspection.status==="incomplete")?"Ollama não forneceu":"O perfil local não forneceu";
         noticeText="Dados de arquitetura ausentes — "+source+": "+missingDimensions.join(", ")+". Os valores não são estimados.";
@@ -701,12 +712,12 @@
       notice.hidden=!noticeText;
       notice.textContent=noticeText;
     }
-    const node=(key,x,y,w,h,title,detail,meta)=>'<g class="engine-svg-node'+(state.selectedNode===key?" selected":"")+'" data-engine-node="'+key+'" data-node-title="'+escapeHtml(title)+'" role="button" tabindex="0" aria-pressed="'+String(state.selectedNode===key)+'" aria-label="'+escapeHtml(title+". "+detail+(meta?". "+meta:""))+'">'+
+    const node=(key,x,y,w,h,title,detail,meta)=>'<g class="engine-svg-node'+(state.selectedNode===key?" selected":"")+'" data-engine-node="'+key+'" data-node-title="'+escapeHtml(title)+'" data-provenance="conceptual" role="button" tabindex="0" aria-pressed="'+String(state.selectedNode===key)+'" aria-label="'+escapeHtml(title+". "+detail+". Estágio conceitual; não medido.")+'"><title>'+escapeHtml(title+". Representação conceitual do fluxo, sem trace por nó.")+'</title>'+
       '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="13"></rect>'+
       '<text class="engine-svg-node-title" x="'+(x+17)+'" y="'+(y+(h<90?25:31))+'">'+escapeHtml(title)+'</text>'+
       '<text class="engine-svg-node-detail" x="'+(x+17)+'" y="'+(y+(h<90?48:59))+'">'+escapeHtml(detail)+'</text>'+
       (meta?'<text class="engine-svg-node-meta" x="'+(x+17)+'" y="'+(y+(h<90?64:83))+'">'+escapeHtml(meta)+'</text>':"")+'</g>';
-    const edge=(path,kind)=>'<path class="engine-svg-edge'+(kind==="loop"?" is-loop":"")+'" d="'+path+'" marker-end="url(#'+(kind==="loop"?"engineGraphLoopArrow":"engineGraphArrow") +')" />';
+    const edge=(path,kind)=>'<path class="engine-svg-edge'+(kind==="loop"?" is-loop":"")+'" d="'+path+'" marker-end="url(#'+(kind==="loop"?"engineGraphLoopArrow":"engineGraphArrow") +')">'+(kind==="loop"?'<title>Loop conceitual de KV cache no decode; sem medição por camada neste modo.</title>':"")+'</path>';
     if(bounds.layout==="compact"){
       const expanded=state.graphDetailsExpanded;
       const lmY=expanded?980:760,decodeY=expanded?1150:930,outputY=expanded?1320:1100;
@@ -791,19 +802,32 @@
   }
   function updateEngineGraphView(){
     const svg=$("engineGraphSvg");if(!svg)return;
-    const bounds=getEngineGraphBounds(),scale=Math.max(.65,Math.min(1.7,Number(state.graphView.scale)||1));
+    const bounds=getEngineGraphBounds(),scale=Math.max(.35,Math.min(1.7,Number(state.graphView.scale)||1));
     const width=bounds.width/scale,height=bounds.height/scale;
     state.graphView.scale=scale;
-    state.graphView.x=Math.max(0,Math.min(bounds.width-width,Number(state.graphView.x)||0));
-    state.graphView.y=Math.max(0,Math.min(bounds.height-height,Number(state.graphView.y)||0));
+    const minX=Math.min(0,bounds.width-width),maxX=Math.max(0,bounds.width-width),minY=Math.min(0,bounds.height-height),maxY=Math.max(0,bounds.height-height);
+    state.graphView.x=Math.max(minX,Math.min(maxX,Number(state.graphView.x)||0));
+    state.graphView.y=Math.max(minY,Math.min(maxY,Number(state.graphView.y)||0));
     svg.setAttribute("viewBox",state.graphView.x+" "+state.graphView.y+" "+width+" "+height);
     const label=$("engineGraphZoomReset");if(label)label.textContent=Math.round(scale*100)+"%";
   }
   function applyEngineGraphZoom(factor){
-    const bounds=getEngineGraphBounds(),oldScale=state.graphView.scale||1,next=Math.max(.65,Math.min(1.7,oldScale*factor));
+    const bounds=getEngineGraphBounds(),oldScale=state.graphView.scale||1,next=Math.max(.35,Math.min(1.7,oldScale*factor));
     if(next===oldScale)return;
     const centerX=state.graphView.x+(bounds.width/2)/oldScale,centerY=state.graphView.y+(bounds.height/2)/oldScale;
     state.graphView.scale=next;state.graphView.x=centerX-(bounds.width/2)/next;state.graphView.y=centerY-(bounds.height/2)/next;updateEngineGraphView();
+  }
+  function fitEngineGraphToViewport(){
+    const viewport=$("engineGraphViewport"),bounds=getEngineGraphBounds();
+    if(!viewport)return;
+    const rect=viewport.getBoundingClientRect();
+    const width=Math.max(1,rect.width-36),height=Math.max(1,rect.height-36);
+    const scale=Math.max(.35,Math.min(1.7,Math.min(width/bounds.width,height/bounds.height)));
+    const viewWidth=bounds.width/scale,viewHeight=bounds.height/scale;
+    state.graphView.scale=scale;
+    state.graphView.x=(bounds.width-viewWidth)/2;
+    state.graphView.y=(bounds.height-viewHeight)/2;
+    updateEngineGraphView();
   }
   function applyArchitectureInspection(name,payload,at){
     const models=Array.isArray(state.models&&state.models.models)?state.models.models:[];
