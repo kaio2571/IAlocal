@@ -1115,7 +1115,7 @@ class MediaDownloadManager:
         if state.get("status") == "preparing":
             pid = int(state.get("prepare_pid") or 0)
             if pid and not _process_alive(pid):
-                state.update({
+                state, _ = _update_job_state(path, {
                     "status": "downloaded_unprepared",
                     "stage": "unprepared",
                     "stage_label": "Preparação interrompida",
@@ -1123,8 +1123,7 @@ class MediaDownloadManager:
                     "stage_message": "O processo de preparação foi encerrado sem recibo de ativação. O download original foi preservado.",
                     "activated": False,
                     "updated_at": _now(),
-                })
-                _write_json(path, state)
+                }, expected_status="preparing")
         if state.get("status") == "completed":
             category_folder = _category_folder(str(state.get("category") or ""))
             registry = self.root / "Models" / "Registry" / category_folder / (state["model_id"] + ".json")
