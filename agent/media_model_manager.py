@@ -695,10 +695,17 @@ class MediaDownloadManager:
             raise RuntimeError("huggingface_inspection_failed") from None
         if result.returncode != 0 or not payload.get("ok"):
             error = payload.get("error") if isinstance(payload, dict) else None
-            raise RuntimeError(error if error in {
+            allowed = {
                 "huggingface_auth_required", "huggingface_repo_not_found",
                 "huggingface_connection_failed", "huggingface_metadata_incomplete",
-            } else "huggingface_inspection_failed")
+                "media_downloader_dependency_missing",
+            }
+            safe_error = error if error in allowed else "huggingface_inspection_failed"
+            diagnostic = payload.get("diagnostic") if isinstance(payload, dict) else None
+            if isinstance(diagnostic, str) and diagnostic:
+                diagnostic = re.sub(r"hf_[A-Za-z0-9]{10,}", "[redacted]", diagnostic)[:400]
+                raise RuntimeError(safe_error + ": " + diagnostic)
+            raise RuntimeError(safe_error)
         return payload
 
     def _state_path(self, job_id: str) -> Path:
@@ -1214,7 +1221,7 @@ def _inspect_repo(
 ) -> dict[str, Any]:
     """Inspect immutable HF metadata, retaining source digests per snapshot file."""
     try:
-        from huggingface_hub import HfApi
+        from huggingface_hub import HfApi, get_hf_file_metadata, hf_hub_url
         info = HfApi(token=token).model_info(repo_id, files_metadata=True)
         siblings = list(info.siblings or [])
         if allow_patterns:
@@ -1261,6 +1268,36 @@ def _inspect_repo(
                 and suffix not in artifact_integrity.WEIGHT_SUFFIXES
             )
             has_source_digest = bool(source_sha256 or git_sha1_allowed)
+            # Xet-backed files may omit the lfs field from RepoSibling even though
+            # the Hub still exposes the authoritative Git-LFS SHA-256 through the
+            # version-pinned file HEAD metadata. Resolve only files that do not
+            # already have a supported digest; never accept size-only validation.
+            if safe_name and not has_source_digest:
+                file_url = hf_hub_url(
+                    repo_id=repo_id, filename=filename, repo_type="model",
+                    revision=str(info.sha),
+                )
+                remote = get_hf_file_metadata(file_url, token=token)
+                remote_size = getattr(remote, "size", None)
+                remote_etag = getattr(remote, "etag", None)
+                remote_commit = getattr(remote, "commit_hash", None)
+                if remote_commit and str(remote_commit) != str(info.sha):
+                    raise RuntimeError("huggingface_metadata_revision_mismatch")
+                if isinstance(remote_size, int) and not isinstance(remote_size, bool) and remote_size > 0:
+                    size = remote_size
+                if isinstance(remote_etag, str):
+                    normalized_etag = remote_etag.strip().strip('"')
+                    if re.fullmatch(r"[0-9a-fA-F]{64}", normalized_etag):
+                        source_sha256 = normalized_etag.lower()
+                    elif (
+                        re.fullmatch(r"[0-9a-fA-F]{40}", normalized_etag)
+                        and isinstance(size, int) and not isinstance(size, bool)
+                        and size < artifact_integrity.LARGE_ARTIFACT_THRESHOLD
+                        and suffix not in artifact_integrity.WEIGHT_SUFFIXES
+                    ):
+                        source_git_blob_sha1 = normalized_etag.lower()
+                        git_sha1_allowed = True
+                has_source_digest = bool(source_sha256 or git_sha1_allowed)
             if (isinstance(size, int) and not isinstance(size, bool) and size > 0
                     and safe_name and has_source_digest):
                 total += size
@@ -1273,7 +1310,16 @@ def _inspect_repo(
             else:
                 unknown += 1
         if not siblings or total <= 0 or unknown or len(selected_files) != len(siblings):
-            return {"ok": False, "error": "huggingface_source_integrity_metadata_incomplete"}
+            missing_count = max(0, len(siblings) - len(selected_files))
+            return {
+                "ok": False,
+                "error": "huggingface_metadata_incomplete",
+                "diagnostic": (
+                    "source integrity metadata incomplete: "
+                    + str(missing_count) + " of " + str(len(siblings))
+                    + " selected files lack a supported size/digest"
+                )[:400],
+            }
         return {
             "ok": True, "revision": str(info.sha), "total_bytes": total,
             "file_count": len(siblings), "files": selected_files,
@@ -1282,11 +1328,27 @@ def _inspect_repo(
         }
     except Exception as exc:
         name = type(exc).__name__
-        if name in {"GatedRepoError", "RepositoryNotFoundError", "HfHubHTTPError"}:
-            return {"ok": False, "error": "huggingface_auth_required" if name != "RepositoryNotFoundError" else "huggingface_repo_not_found"}
-        if name in {"ConnectError", "ConnectionError", "Timeout", "LocalEntryNotFoundError"}:
-            return {"ok": False, "error": "huggingface_connection_failed"}
-        return {"ok": False, "error": "huggingface_inspection_failed"}
+        message = re.sub(r"hf_[A-Za-z0-9]{10,}", "[redacted]", str(exc))
+        message = re.sub(r"(?i)(token|authorization|password|secret)(\s*[=:]\s*)[^\s,;]+", r"\1\2[redacted]", message)
+        message = re.sub(r"https?://[^\s]+", lambda match: match.group(0).split("?", 1)[0] + ("?[redacted]" if "?" in match.group(0) else ""), message)
+        diagnostic = (name + (": " + message if message else ""))[:400]
+        status_code = getattr(exc, "response", None)
+        status_code = getattr(status_code, "status_code", None) or getattr(exc, "status_code", None)
+        if name == "RepositoryNotFoundError" or status_code == 404:
+            error = "huggingface_repo_not_found"
+        elif name == "GatedRepoError" or status_code in {401, 403}:
+            error = "huggingface_auth_required"
+        elif name in {
+            "ConnectError", "ConnectTimeout", "ConnectionError", "Timeout",
+            "ReadTimeout", "WriteTimeout", "RemoteProtocolError",
+            "LocalEntryNotFoundError", "ProxyError", "SSLError",
+        }:
+            error = "huggingface_connection_failed"
+        elif name in {"ImportError", "ModuleNotFoundError"}:
+            error = "media_downloader_dependency_missing"
+        else:
+            error = "huggingface_inspection_failed"
+        return {"ok": False, "error": error, "diagnostic": diagnostic}
 
 def _worker_download(repo_id: str, revision: str, destination: Path, state_path: Path) -> int:
     try:
