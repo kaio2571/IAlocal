@@ -1007,6 +1007,46 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             self.assertEqual(state["total_bytes"], 3_340_000_000)
 
 class VerifiedVoiceAdapterGateTests(unittest.TestCase):
+    def test_download_only_qwen_tts_reaches_the_allowlisted_downloader(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            agent_dir = Path(__file__).resolve().parents[1]
+            env_python = root / "Environments" / "MediaDownloader" / "bin" / "python"
+            env_python.parent.mkdir(parents=True)
+            env_python.write_text("#!/bin/sh\\n", encoding="utf-8")
+            env_python.chmod(0o700)
+            manager = media.MediaDownloadManager(root, agent_dir)
+            process = SimpleNamespace(pid=34567)
+            inspected = {
+                "ok": True,
+                "revision": "qwen-fixed-revision",
+                "total_bytes": 2_520_000_000,
+                "file_count": 11,
+                "files": [
+                    {"path": "model.safetensors", "size_bytes": 1_830_000_000},
+                    {"path": "speech_tokenizer/model.safetensors", "size_bytes": 682_000_000},
+                ],
+            }
+            with mock.patch.object(manager, "_inspect", return_value=inspected) as inspect, \\
+                 mock.patch.object(media.shutil, "disk_usage", return_value=SimpleNamespace(free=10 * 1024**3)), \\
+                 mock.patch.object(media.subprocess, "Popen", return_value=process) as popen:
+                result = manager.start("tts", "qwen3-tts-0-6b")
+
+            target = root / "Models" / "Downloads" / "TTS" / "qwen3-tts-0-6b"
+            self.assertEqual(Path(result["target"]), target)
+            self.assertEqual(result["status"], "running")
+            self.assertTrue(target.is_dir())
+            self.assertEqual(inspect.call_args.args[0], "Qwen/Qwen3-TTS-12Hz-0.6B-Base")
+            self.assertEqual(
+                inspect.call_args.args[2],
+                media.MEDIA_MODELS["tts"]["qwen3-tts-0-6b"]["allow_patterns"],
+            )
+            state = json.loads((manager.jobs_dir / (result["job_id"] + ".json")).read_text(encoding="utf-8"))
+            self.assertEqual(state["model_id"], "qwen3-tts-0-6b")
+            self.assertEqual(state["total_files"], 11)
+            self.assertEqual(state["total_bytes"], 2_520_000_000)
+            popen.assert_called_once()
+
     def test_unverified_tts_adapter_is_rejected_before_downloader_or_hub_access(self):
         with tempfile.TemporaryDirectory() as temporary:
             manager = media.MediaDownloadManager(Path(temporary) / "AI", Path(__file__).resolve().parents[1])
