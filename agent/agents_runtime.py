@@ -6631,6 +6631,28 @@ class _TeamOrchestrator:
                                         and not revised_coverage.get("full_semantic_read_coverage", True)
                                     ):
                                         revised_audit = None
+                                    if revised_audit is not None and revised_audit.get("verdict") == "approve":
+                                        recovered_audit_errors = [
+                                            item for item in session.get("errors", [])
+                                            if isinstance(item, dict)
+                                            and item.get("error") == "agent_team_audit_requires_changes"
+                                        ]
+                                        if recovered_audit_errors:
+                                            session["errors"] = [
+                                                item for item in session.get("errors", [])
+                                                if not (
+                                                    isinstance(item, dict)
+                                                    and item.get("error") == "agent_team_audit_requires_changes"
+                                                )
+                                            ]
+                                            session.setdefault("recovered_errors", []).extend([
+                                                {
+                                                    **item,
+                                                    "recovered_at": _now(),
+                                                    "recovery": "engineer_revision_and_independent_reaudit_approved",
+                                                }
+                                                for item in recovered_audit_errors[-4:]
+                                            ])
                                     review_record.update({
                                         "artifact_coverage": revised_coverage,
                                         "status": "completed" if revised_audit else "unverified",
