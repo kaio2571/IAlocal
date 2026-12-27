@@ -697,7 +697,7 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
             config = {**config, "model_type": "kokoro", "architectures": ["StyleTTS2", "ISTFTNet"]}
         kokoro_voice_files = [
             name for name in filenames
-            if re.fullmatch(r"voices/[a-z]{2}_[a-z0-9]+\\.pt", name.casefold())
+            if re.fullmatch(r"voices/[a-z]{2}_[a-z0-9]+\.pt", name.casefold())
         ]
         kokoro_voice_languages = sorted({
             _KOKORO_VOICE_LANGUAGE_BY_PREFIX[name.rsplit("/", 1)[-1][:2]]
