@@ -9316,7 +9316,11 @@ function errorMessage(code){
  media_download_start_failed:"Não foi possível iniciar o processo de download.",
  insufficient_disk_space:"Espaço livre insuficiente no volume de armazenamento de modelos.",
  invalid_huggingface_token:"O token informado não tem o formato esperado.",
- media_model_not_supported:"Este item ainda não tem download automático validado."
+ media_model_not_supported:"Este item ainda não tem download automático validado.",
+ worker_terminated_by_signal:"O sistema encerrou o processo de download.",
+ media_download_worker_exit_without_terminal_state:"O worker terminou sem registrar o estado final do download.",
+ media_download_worker_exit_nonzero:"O worker de download terminou com código de erro.",
+ media_download_failed:"Ocorreu uma falha dentro do worker de download."
  };
  return messages[code]||("Falha no download: "+String(code||"erro desconhecido"));
 }
@@ -9402,15 +9406,29 @@ function updateJobView(view,data){
   const speed=runtime.optimization?.benchmark?.speedup_percent??benchmark.candidate_speedup_percent;
   view.detail.textContent="Download e preparação concluídos. Runtime "+(runtime.engine||"local")+" · backend "+(runtime.backend||"não informado")+(Number.isFinite(Number(speed))?" · ganho medido "+Number(speed).toFixed(1)+"%":"")+". Ativação confirmada.";
  }else if(state==="downloaded_unprepared"){
-  view.detail.textContent="Transferência concluída. A preparação não foi concluída; os pesos foram preservados e continuam inativos. "+(data.stage_message||data.preparation_reason||"Você pode tentar preparar novamente.");
+  const logTail=String(data.preparation_log_tail||"").trim().slice(-1200);
+  const reason=String(data.preparation_reason||"");
+  view.detail.textContent="Transferência concluída. A preparação não foi concluída; os pesos foram preservados e continuam inativos. "+(data.stage_message||reason||"Você pode tentar preparar novamente.")+(reason?" · Código: "+reason:"")+(logTail?"\nDiagnóstico técnico:\n"+logTail:"");
  }else if(state==="completed"||state==="downloaded"){
   view.detail.textContent="Transferência concluída. Os pesos estão preservados no armazenamento local; ainda não foram ativados por um executor.";
  }else if(state==="cancelled"){
   view.detail.textContent="Transferência cancelada. "+(Number(data.downloaded_bytes)>0?formatBytes(data.downloaded_bytes)+" preservados para retomada.":"Nenhum byte confirmado.") ;
  }else if(state==="interrupted"){
-  view.detail.textContent="O processo de transferência terminou inesperadamente. "+(Number(data.downloaded_bytes)>0?formatBytes(data.downloaded_bytes)+" parciais preservados para retomada.":"Verifique a conexão e tente novamente.");
+  const diagnostics=[
+   data.worker_termination_signal||"",
+   data.worker_exit_code!=null?"código de saída "+String(data.worker_exit_code):"",
+   data.worker_error_type||"",
+   data.worker_error_message||""
+  ].filter(Boolean).join(" · ");
+  view.detail.textContent=errorMessage(data.error)+(diagnostics?" · "+diagnostics:"")+(Number(data.downloaded_bytes)>0?" · "+formatBytes(data.downloaded_bytes)+" parciais preservados.":"");
  }else if(state==="failed"){
-  view.detail.textContent=errorMessage(data.error)+(Number(data.downloaded_bytes)>0?" · "+formatBytes(data.downloaded_bytes)+" parciais preservados.":"");
+  const diagnostics=[
+   data.worker_termination_signal||"",
+   data.worker_exit_code!=null?"código de saída "+String(data.worker_exit_code):"",
+   data.worker_error_type||"",
+   data.worker_error_message||""
+  ].filter(Boolean).join(" · ");
+  view.detail.textContent=errorMessage(data.error)+(diagnostics?" · "+diagnostics:"")+(Number(data.downloaded_bytes)>0?" · "+formatBytes(data.downloaded_bytes)+" parciais preservados.":"");
  }else{
   view.detail.textContent=labels[state]||state;
  }
