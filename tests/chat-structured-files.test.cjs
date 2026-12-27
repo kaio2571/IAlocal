@@ -408,6 +408,6 @@ assert.ok(environmentManifest.agent_version === "0.31.96");
 assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.31.96"'));
 assert.equal(installerVersion, "0.31.96", "installer version must match the Agent module");
 assert.equal(agentVersion, "0.31.96");
-assert.equal(environmentManifest.manifest_version, "1.1.5");
+assert.equal(environmentManifest.manifest_version, "1.1.6");
 
 console.log("Structured file generation frontend contract tests passed.");
