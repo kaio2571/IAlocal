@@ -190,7 +190,7 @@ class MediaManifestTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
             result = media._inspect_repo("org/weights", None)
         self.assertFalse(result["ok"])
-        self.assertEqual(result["error"], "huggingface_source_integrity_metadata_incomplete")
+        self.assertEqual(result["error"], "huggingface_metadata_incomplete")
 
     def test_artifact_inspection_rejects_unsafe_repository_paths(self):
         class Api:
@@ -209,6 +209,49 @@ class MediaManifestTests(unittest.TestCase):
             result = media._inspect_repo("org/model", None)
         self.assertFalse(result["ok"])
         self.assertEqual(result["error"], "huggingface_source_integrity_metadata_incomplete")
+
+    def test_artifact_inspection_preserves_redacted_unexpected_error_diagnostics(self):
+        class Api:
+            def __init__(self, token=None):
+                pass
+            def model_info(self, repo_id, files_metadata=True):
+                raise TypeError("HF_TOKEN=hf_1234567890abcdefghijklmnop unexpected model_info error")
+
+        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
+            result = media._inspect_repo("simonfxr/kokoro.cpp-GGUF", None, [
+                "kokoro-82m-q8_0.gguf", "voices/kokoro-voice-pm_alex.gguf",
+            ])
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "huggingface_inspection_failed")
+        self.assertIn("TypeError", result["diagnostic"])
+        self.assertIn("[redacted]", result["diagnostic"])
+        self.assertNotIn("hf_1234567890abcdefghijklmnop", result["diagnostic"])
+
+    def test_parent_inspector_does_not_collapse_integrity_metadata_failures(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            agent_dir = Path(__file__).resolve().parents[1]
+            python = root / "Environments" / "MediaDownloader" / "bin" / "python"
+            python.parent.mkdir(parents=True)
+            python.write_text("#!/bin/sh\\n", encoding="utf-8")
+            python.chmod(0o700)
+            manager = media.MediaDownloadManager(root, agent_dir)
+            payload = {
+                "ok": False,
+                "error": "huggingface_metadata_incomplete",
+                "diagnostic": "source integrity metadata incomplete: 1 selected file lacks a supported size/digest",
+            }
+            with mock.patch.object(media.subprocess, "run", return_value=SimpleNamespace(
+                stdout=json.dumps(payload) + "\\n", returncode=1,
+            )):
+                with self.assertRaisesRegex(
+                    RuntimeError,
+                    "huggingface_metadata_incomplete: source integrity metadata incomplete",
+                ):
+                    manager._inspect("simonfxr/kokoro.cpp-GGUF", None, [
+                        "kokoro-82m-q8_0.gguf", "voices/kokoro-voice-pm_alex.gguf",
+                    ])
 
     def test_invalid_category_and_model_id_are_rejected(self):
         manager = media.MediaDownloadManager(Path("/tmp/ialocal-test"), Path(__file__).resolve().parents[1])
