@@ -9,7 +9,7 @@
     input:{kind:"Etapa de entrada",role:"Recebe o payload da solicitação antes do processamento.",operation:"Entrada de solicitação",details:"O formato efetivo do payload não é descrito pela topologia estrutural atual."},
     tokenizer:{kind:"Etapa de tokenização",role:"Converte texto em IDs de tokens usando o tokenizer associado ao modelo.",operation:"Tokenização",details:"Vocabulário, regras e arquivos do tokenizer não são expostos pelo inventário resumido."},
     prefill:{kind:"Etapa de prefill",role:"Processa o contexto inicial e prepara o caminho de atenção/KV cache.",operation:"Prefill de contexto",details:"O estado real do KV cache por etapa não é fornecido por esta topologia."},
-    transformer:{kind:"Bloco arquitetural",role:"Agrupa as operações centrais repetidas pela arquitetura Transformer.",operation:"Blocos Transformer",details:"O perfil arquitetural pode informar contagem de blocos e características, quando detectadas."},
+    transformer:{kind:"Pipeline Transformer",role:"Executa o prefill inicial do contexto através dos blocos Transformer e prepara o KV cache reutilizado durante a geração.",operation:"Prefill + Blocos Transformer",details:"A contagem e as características dos blocos aparecem somente quando reportadas pelo perfil arquitetural."},
     attention:{kind:"Operação neural",role:"Relaciona tokens de consulta, chave e valor para combinar contexto.",operation:"Atenção",details:"Cabeças e dimensões são exibidas somente quando o perfil do modelo as reporta."},
     mlp:{kind:"Operação neural",role:"Representa a sub-rede feed-forward dentro de um bloco Transformer.",operation:"MLP feed-forward",details:"Dimensões de entrada/intermediária/saída, ativação e bias exigem configuração de camada; o inventário atual não fornece esses parâmetros."},
     decode:{kind:"Etapa de geração",role:"Executa os passos autorregressivos após o processamento inicial do contexto.",operation:"Autoregressive decode",details:"Tokens por etapa e temporização do decode não são expostos sem trace de execução."},
@@ -840,8 +840,7 @@
       '<div class="engine-tree-group"><strong>ENTRADA E REPRESENTAÇÃO</strong>'+
       item("input","Entrada","Prompt / payload",0)+item("tokenizer","Tokenizer",dimensions.vocabulary_size?"Vocabulário · "+dimensions.vocabulary_size:"IDs de tokens",0)+item("embedding","Embedding",dimensions.embedding_length?"Dimensão · "+dimensions.embedding_length:"Representação vetorial",0)+'</div>'+
       '<div class="engine-tree-group"><strong>ARQUITETURA</strong>'+
-      item("prefill","Prefill / contexto",dimensions.context_length?"Contexto máximo · "+dimensions.context_length:"Preparação de contexto e estado",0)+
-      item("transformer",blockLabel,dimensions.full_attention_layers!==null&&dimensions.full_attention_layers!==undefined?dimensions.full_attention_layers+" full · "+(dimensions.linear_attention_layers??"—")+" linear":family,0)+
+      item("transformer","Prefill + Camadas Transformer",(dimensions.context_length?"Contexto máx. · "+dimensions.context_length+" · ":"")+blockLabel,0)+
       item("attention",traits.linear_attention?"Atenção híbrida / linear":"Atenção · Q / K / V / O",attentionDetail,1)+
       item("mlp",traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",traits.mixture_of_experts?(dimensions.expert_count||"Experts")+" experts · "+ffnDetail:ffnDetail,1)+'</div>'+
       '<div class="engine-tree-group"><strong>SAÍDA</strong>'+
