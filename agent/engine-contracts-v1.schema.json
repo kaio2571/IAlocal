@@ -878,16 +878,7 @@
         "value",
         "direction",
         "sample_count",
-        "evidence_sha256",
-        "decision_role",
-        "baseline_value",
-        "delta",
-        "confidence_lower",
-        "confidence_upper",
-        "confidence_level",
-        "standard_error",
-        "replicate_count",
-        "non_inferiority_margin"
+        "evidence_sha256"
       ],
       "properties": {
         "name": {
@@ -1164,15 +1155,7 @@
         "decision",
         "metrics",
         "regressions",
-        "reviewer",
-        "suite_sha256",
-        "holdout_sha256",
-        "prompt_template_sha256",
-        "generation_config_sha256",
-        "environment_sha256",
-        "evaluator_version",
-        "repetitions",
-        "run_seeds"
+        "reviewer"
       ],
       "properties": {
         "report_id": {
@@ -1371,7 +1354,9 @@
                     }
                   },
                   "required": [
-                    "evidence_sha256"
+                    "evidence_sha256",
+                    "decision_role",
+                    "replicate_count"
                   ]
                 }
               },
