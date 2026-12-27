@@ -95,10 +95,10 @@ class KokoroSharedBuildPatchTests(unittest.TestCase):
             source.mkdir()
             cmake = source / "CMakeLists.txt"
             original = (
-                "if(KOKORO_BUILD_TESTS)\\n"
-                "    add_executable(test-simd-math tests/test-simd-math.cpp)\\n"
-                "    target_link_libraries(test-simd-math PRIVATE kokoro)\\n"
-                "endif()\\n"
+                "if(KOKORO_BUILD_TESTS)\n"
+                "    add_executable(test-simd-math tests/test-simd-math.cpp)\n"
+                "    target_link_libraries(test-simd-math PRIVATE kokoro)\n"
+                "endif()\n"
             )
             cmake.write_text(original, encoding="utf-8")
 
@@ -116,7 +116,7 @@ class KokoroSharedBuildPatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary) / "kokoro.cpp"
             source.mkdir()
-            (source / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.14)\\n", encoding="utf-8")
+            (source / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.14)\n", encoding="utf-8")
             with self.assertRaises(voice.VoicePreparationBlocked) as caught:
                 voice._ensure_kokoro_shared_test_linkage(source)
             self.assertEqual(caught.exception.code, "kokoro_build_patch_conflict")
@@ -126,7 +126,7 @@ class KokoroSharedBuildPatchTests(unittest.TestCase):
             root = Path(temporary)
             source = root / "source"
             source.mkdir()
-            (source / "CMakeLists.txt").write_text("not used\\n", encoding="utf-8")
+            (source / "CMakeLists.txt").write_text("not used\n", encoding="utf-8")
             link = root / "source-link"
             try:
                 link.symlink_to(source, target_is_directory=True)
@@ -156,9 +156,9 @@ class KokoroBuildEvidenceTests(unittest.TestCase):
                 (path / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.14)\n", encoding="utf-8")
 
             (source / "CMakeLists.txt").write_text(
-                "if(KOKORO_BUILD_TESTS)\\n"
-                "    target_link_libraries(test-simd-math PRIVATE kokoro)\\n"
-                "endif()\\n",
+                "if(KOKORO_BUILD_TESTS)\n"
+                "    target_link_libraries(test-simd-math PRIVATE kokoro)\n"
+                "endif()\n",
                 encoding="utf-8",
             )
             state_path = root / "Catalog" / "media-downloads" / ("d" * 32 + ".json")
