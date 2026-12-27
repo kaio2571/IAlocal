@@ -1234,8 +1234,9 @@
   function renderEngineWorkspaceSteps(){
     const target=$("engineWorkspaceSteps");
     if(!target)return;
-    const current=ENGINE_WORKSPACE_STEPS.find(step=>step.available);
-    const pending=ENGINE_WORKSPACE_STEPS.filter(step=>!step.available).map(step=>step.label).join(" · ");
+    const steps=ENGINE_WORKSPACE_STEPS;
+    const current=steps.find(step=>step.available);
+    const pending=steps.filter(step=>!step.available).map(step=>step.label).join(" · ");
     target.innerHTML='<span class="engine-workspace-step is-current" aria-current="step"><strong>'+current.id+'</strong><span>'+current.label+'</span></span>'+
       '<span class="engine-workspace-step-status">Modo somente leitura · '+pending+' indisponíveis</span>';
   }
