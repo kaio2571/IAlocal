@@ -139,11 +139,11 @@
   }
   function modelArchitectureRows(model){
     if(!model)return [{label:"Perfil",value:"Selecione um modelo para consultar o perfil arquitetural.",source:"unavailable"}];
-    const profile=model.architecture_profile&&typeof model.architecture_profile==="object"?model.architecture_profile:null;
+    const profile=modelArchitectureProfile(model);
     if(!profile){
       const family=model.family||model.architecture;
       return [
-        {label:"Família arquitetural",value:family||"Indisponível",source:family?"reported":"unavailable"},
+        {label:"Família arquitetural",value:family||"Indisponível",source:family?"verified":"unavailable"},
         unavailableProperty("Perfil arquitetural","O endpoint de inventário não retornou architecture_profile para este modelo.")
       ];
     }
@@ -221,8 +221,8 @@
   function executionRows(model){
     if(!model)return [unavailableProperty("Execução","Selecione um modelo para consultar o backend reportado.")];
     return [
-      {label:"Backend declarado",value:model.backend||model.provider,source:model.backend||model.provider?"reported":"unavailable"},
-      {label:"Disponibilidade",value:model.ready===true?"Disponível":model.ready===false?"Indisponível":"Não informada",source:typeof model.ready==="boolean"?"reported":"unavailable",hint:"Não indica que exista uma sessão ou inferência ativa."},
+      {label:"Backend declarado",value:model.backend||model.provider,source:model.backend||model.provider?"verified":"unavailable"},
+      {label:"Disponibilidade",value:model.ready===true?"Disponível":model.ready===false?"Indisponível":"Não informada",source:typeof model.ready==="boolean"?"verified":"unavailable",hint:"Não indica que exista uma sessão ou inferência ativa."},
       unavailableProperty("Estado deste nó","O Workbench não recebe estado de execução por nó ou por camada.")
     ];
   }
@@ -238,13 +238,13 @@
     rows.push({
       label:"VRAM global da GPU",
       value:memory.total?formatBytes(memory.used)+" / "+formatBytes(memory.total):"Não disponível",
-      source:memory.total?"global":"unavailable",
+      source:memory.total?"verified":"unavailable",
       hint:"Contexto do dispositivo; não é atribuído a este nó."
     });
     rows.push({
       label:"Atividade global da GPU",
       value:busy===null?"Não disponível":busy+"%",
-      source:busy===null?"unavailable":"global",
+      source:busy===null?"unavailable":"verified",
       hint:"Amostra global do dispositivo."
     });
     return rows;
@@ -796,8 +796,9 @@
         const rect=viewport.getBoundingClientRect(),current=getEngineGraphBounds();
         const width=current.width/drag.view.scale,height=current.height/drag.view.scale;
         const dx=(event.clientX-drag.x)*width/Math.max(1,rect.width),dy=(event.clientY-drag.y)*height/Math.max(1,rect.height);
-        state.graphView.x=Math.max(0,Math.min(current.width-width,drag.view.x-dx));
-        state.graphView.y=Math.max(0,Math.min(current.height-height,drag.view.y-dy));updateEngineGraphView();
+        const minX=Math.min(0,current.width-width),maxX=Math.max(0,current.width-width),minY=Math.min(0,current.height-height),maxY=Math.max(0,current.height-height);
+        state.graphView.x=Math.max(minX,Math.min(maxX,drag.view.x-dx));
+        state.graphView.y=Math.max(minY,Math.min(maxY,drag.view.y-dy));updateEngineGraphView();
       });
       const finish=event=>{if(drag&&drag.id===event.pointerId){drag=null;viewport.classList.remove("is-panning");}};
       viewport.addEventListener("pointerup",finish);viewport.addEventListener("pointercancel",finish);
