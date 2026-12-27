@@ -2366,10 +2366,31 @@ class AgentWorkspace:
             validation_status = str(validation.get("status") or "not_checked")
             validation_label = {
                 "passed": "verificações estruturais/sintáticas aprovadas",
-                "passed_with_warnings": "verificações concluídas com avisos",
-                "failed": "foram encontradas falhas de validação",
-                "not_checked": "validação não concluída",
-            }.get(validation_status, "estado de validação: " + validation_status)
+                "passed_with_warnings": "verificações estruturais concluídas com avisos",
+                "failed": "foram encontradas falhas de validação estrutural",
+                "not_checked": "validação estrutural não concluída",
+            }.get(validation_status, "estado de validação estrutural: " + validation_status)
+            runtime = validation.get("runtime") if isinstance(validation.get("runtime"), dict) else {}
+            artifact_id = str(artifact.get("artifact_id") or "")
+            artifact_sha256 = str(artifact.get("sha256") or "")
+            runtime_hashes = runtime.get("artifact_hashes") if isinstance(runtime.get("artifact_hashes"), dict) else {}
+            runtime_ids = runtime.get("artifact_ids") if isinstance(runtime.get("artifact_ids"), list) else []
+            runtime_evidence_matches = (
+                runtime.get("engine") == "chromium"
+                and runtime.get("required") is True
+                and artifact_id
+                and artifact_id in runtime_ids
+                and runtime_hashes.get(artifact_id) == artifact_sha256
+            )
+            runtime_status = str(runtime.get("status") or "")
+            if runtime_evidence_matches and runtime_status == "passed":
+                runtime_label = " Testes funcionais executados em Chromium e aprovados para o hash atual do arquivo."
+            elif runtime_evidence_matches and runtime_status == "failed":
+                runtime_label = " Testes funcionais executados em Chromium e reprovados; a entrega não foi aprovada."
+            elif runtime_evidence_matches and runtime_status == "unavailable":
+                runtime_label = " Testes funcionais eram obrigatórios, mas o Chromium estava indisponível; execução não comprovada."
+            else:
+                runtime_label = " Execução funcional no navegador não comprovada; a prévia estática não equivale a teste."
             preview_status = str(
                 (workspace_state or {}).get("preview_status") or artifact.get("preview_status") or ""
             )
@@ -2381,7 +2402,7 @@ class AgentWorkspace:
             return (
                 "O arquivo **" + filename + "** foi produzido, salvo e anexado à conversa. "
                 + "Estado registrado: " + validation_label + "."
-                + " A execução funcional no navegador não foi comprovada por essa validação."
+                + runtime_label
                 + preview_label
                 + " A síntese automática não terminou; os relatórios, a auditoria e a causa da falha "
                 "permanecem em **Detalhes da geração**."
