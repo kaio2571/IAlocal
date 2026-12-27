@@ -24,6 +24,7 @@ from typing import Any, Callable
 
 import adaptive_token_manager
 import artifact_validator
+import artifact_runtime_verifier
 import artifact_workspace
 import chat_context_budget
 import generation_guard
@@ -31,7 +32,7 @@ import generation_guard
 SCHEMA_VERSION = 1
 AGENT_ID_RE = re.compile(r"^[a-f0-9]{32}$")
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$")
-SAFE_TOOLS = frozenset({"system_status", "model_inventory", "memory_search", "remember", "project_list", "project_status", "project_search", "artifact_inspect", "artifact_read"})
+SAFE_TOOLS = frozenset({"system_status", "model_inventory", "memory_search", "remember", "project_list", "project_status", "project_search", "artifact_inspect", "artifact_read", "artifact_runtime_test"})
 MAX_PROFILE_BYTES = 64 * 1024
 MAX_MEMORY_BYTES = 512 * 1024
 MAX_RUN_BYTES = 512 * 1024
@@ -131,23 +132,25 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
             "os relatórios das dependências como evidência primária. Transforme cada critério de aceitação em casos "
             "positivos, negativos, de limite e de regressão; associe cada caso ao requisito correspondente e indique "
             "pré-condições, entrada, resultado esperado e evidência disponível. Para artefatos da sessão, use "
-            "artifact_inspect para localizar o conteúdo e artifact_read em blocos sucessivos até concluir a leitura "
-            "integral; confira os avisos e hashes retornados. Para artifact_read, use arguments com offset e length "
-            "(no máximo 3000); quando houver um único artefato na sessão, artifact_id pode ser omitido porque o runtime "
-            "resolve o único artefato. Quando houver mais de um, copie exatamente o artifact_id retornado por "
-            "artifact_inspect. Não invente nem reconstrua identificadores. Faça análise estática e revisão lógica do código. "
-            "Não possui shell, navegador de execução ou ambiente para executar código arbitrário: jamais afirme que "
-            "executou testes, abriu o aplicativo, clicou em controles ou mediu desempenho sem evidência de uma "
-            "ferramenta real. Classifique explicitamente cada verificação como executada, análise estática ou não "
-            "executada. Registre defeitos com severidade, reprodução lógica, impacto e correção sugerida. Se faltar "
-            "implementação ou evidência essencial, declare bloqueado; não aprove por cortesia."
+            "Inspecione o artefato com artifact_inspect e leia seu conteúdo integral com artifact_read. "
+            "Depois, para qualquer HTML interativo, execute obrigatoriamente artifact_runtime_test: ele abre o "
+            "artefato real em Chromium isolado, bloqueia rede externa e executa os testes determinísticos do domínio "
+            "quando disponíveis. Para outros aplicativos interativos, derive de 2 a 5 casos declarativos a partir do "
+            "HTML lido: cada caso precisa realizar pelo menos uma interação e verificar o resultado observável. Use "
+            "seletores CSS estáveis que existam no código; prefira IDs, data-testid, labels ou atributos acessíveis. "
+            "Não invente seletores nem declare aprovação se não conseguir formular testes válidos. A ferramenta aceita "
+            "somente ações declarativas limitadas, nunca JavaScript ou Python arbitrário. Se a ferramenta informar "
+            "unavailable, failed, checks ausentes ou hash diferente, registre a falha e declare bloqueado. "
+            "Diferencie claramente testes executados em Chromium, análise estática e verificações não executadas. "
+            "Não possui shell nem acesso ao sistema de arquivos geral. Registre defeitos com severidade, reprodução, "
+            "resultado esperado/obtido e correção sugerida. Se faltar evidência, não aprove por cortesia."
         ),
         "model": "auto",
         "temperature": 0.1,
         "context_tokens": 8192,
         "output_tokens": 2048,
         "memory_enabled": False,
-        "tools": ["artifact_inspect", "artifact_read"],
+        "tools": ["artifact_inspect", "artifact_read", "artifact_runtime_test"],
     },
     {
         "preset_id": "auditor-qualidade-seguranca",
@@ -3836,6 +3839,7 @@ class AgentWorkspace:
             "project_status": "project_status: consulta somente leitura o estado Git de um projeto/worktree CodeHub registrado.",
             "artifact_inspect": "artifact_inspect: verifica hashes, estrutura e padrões de risco dos artefatos da sessão; arguments={}.",
             "artifact_read": "artifact_read: lê até 3000 caracteres; informe offset e length inteiros. Em sessão com exatamente um artefato, artifact_id é opcional; com vários, copie o artifact_id de artifact_inspect.",
+            "artifact_runtime_test": "artifact_runtime_test: executa o artefato atual em Chromium isolado, sem rede externa. arguments={test_cases:[{name,steps:[{action,selector,value?,expected?,mode?,attribute?,count?}]}]}. Ações: click, fill, select_option, check, uncheck, press; verificações: expect_text, expect_value, expect_visible, expect_hidden, expect_count, expect_attribute. Cada caso deve interagir e verificar um resultado. Para calculadora e jogo da velha há testes determinísticos embutidos. Não envie código executável; somente passos declarativos.",
         }
         tools_description = "\n".join("- " + tool_lines[item] for item in enabled_tools if item in tool_lines)
         return (
