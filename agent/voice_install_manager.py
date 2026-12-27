@@ -233,7 +233,15 @@ def _watch_prepare_process(process: subprocess.Popen[Any], state_path: Path) -> 
         }
         if signal_name:
             updates["preparation_termination_signal"] = signal_name
-        _update_job_state(state_path, updates, expected_status="preparing")
+        _, updated = _update_job_state(state_path, updates, expected_status="preparing")
+        if not updated:
+            # The status endpoint may have reconciled a dead worker before this
+            # supervisor thread ran. Enrich only that generic recovery state.
+            _update_job_state(
+                state_path, updates,
+                expected_status="downloaded_unprepared",
+                expected_fields={"preparation_reason": "voice_prepare_process_ended"},
+            )
     except (OSError, RuntimeError):
         pass
 
