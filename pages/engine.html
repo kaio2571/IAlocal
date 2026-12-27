@@ -7,7 +7,7 @@
 <meta name="description" content="Painel central do IAlocal Engine: modelos, runtimes, recursos e orquestração local.">
 <title>IAlocal — IA Engine</title>
 <link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0&engine=0.1.0">
-<link rel="stylesheet" href="../assets/engine.css?v=0.7.0">
+<link rel="stylesheet" href="../assets/engine.css?v=0.7.0-startscreen.1">
 </head>
 <body data-page="engine">
 <div class="app-shell">
@@ -80,53 +80,70 @@
           <div class="engine-start-heading-copy">
             <span class="engine-kicker">IA ENGINE / WORKSPACE</span>
             <h2 id="engineStartTitle">Como deseja começar?</h2>
-            <p>Inspecione um modelo local ou monte o primeiro mapa da sua arquitetura.</p>
+            <p>Inspecione modelos locais com dados reais do hardware ou crie um rascunho conceitual de arquitetura.</p>
           </div>
-          <div class="engine-start-connection"><span id="engineStartConnectionDot" class="engine-status-dot pending"></span><span id="engineStartConnectionText">Consultando inventário local…</span></div>
+          <div class="engine-start-connection" hidden aria-hidden="true"><span id="engineStartConnectionDot" class="engine-status-dot pending"></span><span id="engineStartConnectionText">Consultando inventário local…</span></div>
         </div>
         <div id="engineStartResourceSummary" class="engine-start-resource-summary" aria-live="polite">
-          <div class="engine-start-resource-metric"><span>VRAM livre</span><strong>Consultando…</strong><small>GPU observada</small></div>
-          <div class="engine-start-resource-metric"><span>RAM disponível</span><strong>Consultando…</strong><small>Memória do sistema</small></div>
-          <div class="engine-start-resource-metric"><span>Modelos prontos</span><strong>—</strong><small>Inventário local</small></div>
+          <div class="engine-start-resource-metric"><span>VRAM livre / total</span><strong>Indisponível</strong><small>Telemetria da GPU</small></div>
+          <div class="engine-start-resource-metric"><span>RAM disponível / total</span><strong>Indisponível</strong><div class="engine-start-ram-meter is-unknown" aria-hidden="true"><span></span></div><small>Telemetria do sistema</small></div>
+          <div class="engine-start-resource-metric"><span>Modelos prontos</span><strong>Indisponível</strong><small>Pacotes contabilizados separadamente</small></div>
         </div>
-        <p class="engine-start-preflight-note">Estimativa inicial baseada no tamanho do artefato e na memória livre observada. Não inclui KV cache, contexto, buffers ou overhead do runtime; não substitui a validação do backend.</p>
+        <p id="engineStartPreflightNote" class="engine-start-preflight-note">Estimativa inicial por tamanho do artefato e memória livre observada. KV cache, contexto, buffers e overhead não estão incluídos; a estimativa não garante carregamento.</p>
       </div>
       <div class="engine-start-layout">
         <section class="engine-start-card engine-start-existing" aria-labelledby="engineStartExistingTitle">
           <div class="engine-start-card-head">
-            <div><span class="engine-kicker">MODEL INVENTORY</span><h3 id="engineStartExistingTitle">Abrir modelo existente</h3><p>Compare o tamanho dos modelos com os recursos disponíveis antes de abrir a inspeção.</p></div>
+            <div><span class="engine-kicker">MODEL INVENTORY</span><h3 id="engineStartExistingTitle">Abrir modelo existente</h3><p>Veja runtime, tamanho, disponibilidade e compatibilidade estimada antes de abrir a inspeção.</p></div>
             <span class="engine-start-step">01</span>
+          </div>
+          <div class="engine-start-tools">
+            <label class="engine-start-search" for="engineStartModelSearch">Buscar por nome
+              <input id="engineStartModelSearch" type="search" placeholder="Nome do modelo ou pacote…" autocomplete="off">
+            </label>
+            <div id="engineStartFilterGroup" class="engine-start-filters" role="group" aria-label="Filtrar inventário">
+              <button type="button" class="engine-start-filter is-active" data-engine-start-filter="all" aria-pressed="true">Todos</button>
+              <button type="button" class="engine-start-filter" data-engine-start-filter="fit" aria-pressed="false">Cabe na VRAM</button>
+              <button type="button" class="engine-start-filter" data-engine-start-filter="incomplete" aria-pressed="false">Incompletos</button>
+            </div>
+            <p id="engineStartInventoryCount" class="engine-start-inventory-count" aria-live="polite">Consultando inventário…</p>
           </div>
           <div id="engineStartModelList" class="engine-start-model-list" aria-live="polite">
             <div class="engine-start-loading">Carregando modelos locais…</div>
           </div>
           <p class="engine-start-footnote">Selecionar um modelo abre somente o contexto de inspeção: não carrega pesos nem altera o runtime ativo.</p>
         </section>
-        <section class="engine-start-card engine-start-create" aria-labelledby="engineStartCreateTitle">
-          <div class="engine-start-card-head">
-            <div><span class="engine-kicker">ARCHITECTURE LAB</span><h3 id="engineStartCreateTitle">Criar do zero</h3><p>Comece com um mapa de estudo ou com um grafo vazio. Os templates são conceituais.</p></div>
+        <details class="engine-start-card engine-start-create" aria-labelledby="engineStartCreateTitle">
+          <summary class="engine-start-create-summary">
+            <span class="engine-kicker">ARCHITECTURE LAB</span>
+            <h3 id="engineStartCreateTitle">Criar do zero</h3>
+            <span class="engine-start-create-description">Monte um ponto de partida sem sair da tela de seleção.</span>
             <span class="engine-start-step">02</span>
-          </div>
-          <form id="engineNewArchitectureForm" class="engine-start-create-form">
-            <label for="engineNewArchitectureName">Nome do projeto</label>
-            <input id="engineNewArchitectureName" name="architectureName" type="text" maxlength="80" placeholder="Ex.: Minha arquitetura" autocomplete="off" required>
-            <div class="engine-start-template-group">
-              <div class="engine-start-template-heading"><span>Modelo inicial</span><small>Escolha um ponto de partida</small></div>
-              <div id="engineStartTemplateSelector" class="engine-start-template-selector" role="group" aria-label="Modelo inicial da arquitetura">
-                <button type="button" class="engine-start-template" data-engine-template="micro-llm" aria-pressed="false"><strong>Micro-LLM</strong><small>Estudo</small></button>
-                <button type="button" class="engine-start-template" data-engine-template="classifier-chat" aria-pressed="false"><strong>Classificador / Chat</strong><small>Fluxo simples</small></button>
-                <button type="button" class="engine-start-template is-selected" data-engine-template="blank" aria-pressed="true"><strong>Em branco</strong><small>Do zero</small></button>
+            <span class="engine-start-create-chevron" aria-hidden="true">+</span>
+          </summary>
+          <div class="engine-start-create-content">
+            <p class="engine-start-concept-note">Você criará um rascunho conceitual local. Ele não é um modelo treinável, não contém pesos e não pode ser executado.</p>
+            <form id="engineNewArchitectureForm" class="engine-start-create-form">
+              <label for="engineNewArchitectureName">Nome do projeto</label>
+              <input id="engineNewArchitectureName" name="architectureName" type="text" maxlength="80" placeholder="Ex.: Minha arquitetura" autocomplete="off" required>
+              <div class="engine-start-template-group">
+                <div class="engine-start-template-heading"><span>Modelo inicial</span><small>Escolha um ponto de partida</small></div>
+                <div id="engineStartTemplateSelector" class="engine-start-template-selector" role="group" aria-label="Modelo inicial da arquitetura">
+                  <button type="button" class="engine-start-template" data-engine-template="micro-llm" aria-pressed="false"><strong>Micro-LLM</strong><small>Estudo</small></button>
+                  <button type="button" class="engine-start-template" data-engine-template="classifier-chat" aria-pressed="false"><strong>Classificador / Chat</strong><small>Fluxo simples</small></button>
+                  <button type="button" class="engine-start-template is-selected" data-engine-template="blank" aria-pressed="true"><strong>Em branco</strong><small>Do zero</small></button>
+                </div>
+                <p id="engineDraftTemplateDescription" class="engine-start-template-description">Grafo vazio. Você define as operações e conexões quando o editor estiver disponível.</p>
               </div>
-              <p id="engineDraftTemplateDescription" class="engine-start-template-description">Grafo vazio. Você define as operações e conexões quando o editor estiver disponível.</p>
+              <button id="engineCreateDraftButton" class="primary" type="submit">Criar rascunho vazio <span aria-hidden="true">→</span></button>
+            </form>
+            <p class="engine-start-footnote">O rascunho fica neste navegador. Não é registrado no Agent, não contém pesos e não pode ser treinado ou executado.</p>
+            <div class="engine-start-drafts">
+              <div class="engine-start-drafts-heading"><strong>Rascunhos locais</strong><span id="engineStartDraftCount">0</span></div>
+              <div id="engineStartDraftList"><p class="engine-start-empty">Nenhum rascunho salvo neste navegador.</p></div>
             </div>
-            <button id="engineCreateDraftButton" class="primary" type="submit">Criar rascunho vazio <span aria-hidden="true">→</span></button>
-          </form>
-          <p class="engine-start-footnote">O rascunho fica neste navegador. Não é registrado no Agent, não contém pesos e não pode ser treinado ou executado.</p>
-          <div class="engine-start-drafts">
-            <div class="engine-start-drafts-heading"><strong>Rascunhos locais</strong><span id="engineStartDraftCount">0</span></div>
-            <div id="engineStartDraftList"><p class="engine-start-empty">Nenhum rascunho salvo neste navegador.</p></div>
           </div>
-        </section>
+        </details>
       </div>
       <p id="engineStartFeedback" class="engine-start-feedback" role="status" aria-live="polite"></p>
     </section>
@@ -340,7 +357,7 @@
 </div>
 </div>
 <script src="../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0" defer></script>
-<script src="../assets/engine.js?v=0.4.0" defer></script>
+<script src="../assets/engine.js?v=0.4.0-startscreen.1" defer></script>
 <script src="../assets/model-studio.js?v=0.1.0" defer></script>
 </body>
 </html>

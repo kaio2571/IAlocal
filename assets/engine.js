@@ -383,27 +383,14 @@
   function estimateModelCapacity(model) {
     const bytes=Number(model&&model.size_bytes);
     const snapshot=getEngineCapacitySnapshot();
-    if(!Number.isFinite(bytes)||bytes<=0)return {label:"Estimativa indisponível",tone:"unknown",detail:"O inventário não informou o tamanho do artefato (size_bytes)."};
+    if(!Number.isFinite(bytes)||bytes<=0)return {label:"Indisponível",tone:"unknown"};
     const gpu=snapshot.gpu,ram=snapshot.ramAvailable;
     const vramFree=gpu?gpu.memory.free:null;
-    if(gpu&&vramFree!==null&&bytes<=vramFree){
-      return {label:"Cabe na VRAM · pesos",tone:"fits",detail:"O arquivo é menor que a VRAM livre reportada em "+getGpuLabel(gpu.device)+". KV cache, contexto, buffers e overhead não estão incluídos."};
-    }
-    if(gpu&&vramFree!==null&&ram!==null&&bytes<=vramFree+ram){
-      if(bytes<=ram)return {label:"RAM suficiente · VRAM limitada",tone:"partial",detail:"O arquivo cabe na RAM disponível, mas excede a VRAM livre. Uso de GPU ou offload depende do backend."};
-      return {label:"RAM + GPU · offload possível",tone:"partial",detail:"O arquivo só cabe na soma de RAM e VRAM livres observadas. A execução depende de suporte real a offload no backend."};
-    }
-    if(ram!==null&&bytes<=ram){
-      return {label:"Cabe na RAM · pesos",tone:"fits",detail:"O arquivo cabe na RAM disponível observada. A execução em CPU, ou qualquer offload para GPU, depende do backend."};
-    }
-    if(gpu&&vramFree===null){
-      const ramDetail=ram===null?"A RAM disponível também não foi reportada.":"O artefato é maior que a RAM livre reportada ("+formatBytes(ram)+").";
-      return {label:"VRAM livre não reportada",tone:"unknown",detail:"A GPU foi detectada, mas o Agent não informou VRAM livre nem uso de memória para calcular a disponibilidade. "+ramDetail};
-    }
-    if(ram!==null){
-      return {label:"Excede RAM livre · GPU não confirmada",tone:"blocked",detail:"O artefato supera a RAM disponível reportada ("+formatBytes(ram)+"). Nenhuma VRAM livre foi reportada nesta consulta; isto não comprova incompatibilidade com outros backends."};
-    }
-    return {label:"Memória não reportada",tone:"unknown",detail:"O Agent ainda não forneceu RAM disponível nem VRAM livre verificável para estimar a capacidade."};
+    if(!gpu||vramFree===null)return {label:"Indisponível",tone:"unknown",detail:"VRAM livre não reportada."};
+    if(bytes<=vramFree)return {label:"Cabe na VRAM",tone:"fits"};
+    if(ram!==null&&bytes<=vramFree+ram)return {label:"VRAM + RAM",tone:"partial"};
+    if(ram!==null)return {label:"Não cabe",tone:"blocked"};
+    return {label:"Indisponível",tone:"unknown"};
   }
   function modelAvailabilityDetail(model) {
     const supplied=[model&&model.availability_detail,model&&model.detail,model&&model.reason,model&&model.status_detail]
@@ -415,21 +402,44 @@
     if(path==="task_not_declared")return "O inventário não declarou suporte à tarefa esperada.";
     return "O Agent marcou este modelo como não pronto, mas não informou o motivo específico.";
   }
-  function renderEngineStartResourceSummary(models) {
+  function isEnginePackageModel(model) {
+    return !!model&&(model.backend==="agent-pack"||String(model.name||"").startsWith("ialocal-pack:")||typeof model.pack_id==="string");
+  }
+  function enginePackageMissingComponents(model) {
+    const detail=modelAvailabilityDetail(model);
+    const missing=detail.match(/^Faltam\s*:\s*(.+)$/i);
+    return missing?missing[1].split(/\s*,\s*/).map(value=>value.trim()).filter(Boolean):[];
+  }
+  function renderEngineStartResourceSummary(models,packages) {
     const target=$("engineStartResourceSummary");
     if(!target)return;
     const snapshot=getEngineCapacitySnapshot();
-    const ready=Array.isArray(models)?models.filter(model=>model&&model.ready===true).length:0;
-    const total=Array.isArray(models)?models.length:0;
-    const vram=snapshot.gpu?(snapshot.gpu.memory.free===null?"Livre não reportada":formatBytes(snapshot.gpu.memory.free)+" livres"):"Não reportada";
-    const vramDetail=snapshot.gpu?getGpuLabel(snapshot.gpu.device)+" · "+formatBytes(snapshot.gpu.memory.total)+" totais":"Nenhuma GPU com telemetria de VRAM";
-    const ram=snapshot.ramAvailable!==null?formatBytes(snapshot.ramAvailable):"Não reportada";
-    const ramDetail=snapshot.ramTotal!==null?"Disponível de "+formatBytes(snapshot.ramTotal):"Telemetria do Agent";
-    const modelValue=state.models?ready+" / "+total:"—";
+    const memory=state.resources&&state.resources.memory?state.resources.memory:{};
+    const gpu=snapshot.gpu;
+    const gpuMemory=gpu?gpu.memory:null;
+    const vramKnown=!!(gpuMemory&&gpuMemory.total>0&&gpuMemory.free!==null&&gpuMemory.free<=gpuMemory.total);
+    const vramValue=vramKnown?formatBytes(gpuMemory.free)+" / "+formatBytes(gpuMemory.total):"Indisponível";
+    const vramDetail=gpu?getGpuLabel(gpu.device):"GPU/VRAM não reportada";
+    const ramKnown=snapshot.ramAvailable!==null&&snapshot.ramTotal!==null&&snapshot.ramTotal>0&&snapshot.ramAvailable<=snapshot.ramTotal;
+    const ramValue=ramKnown?formatBytes(snapshot.ramAvailable)+" / "+formatBytes(snapshot.ramTotal):"Indisponível";
+    let ramUsage=percent(memory.usage_percent);
+    if(ramUsage===null&&ramKnown)ramUsage=Math.round((1-snapshot.ramAvailable/snapshot.ramTotal)*100);
+    if(ramUsage!==null)ramUsage=Math.max(0,Math.min(100,ramUsage));
+    const ramMeter=ramUsage===null
+      ?'<div class="engine-start-ram-meter is-unknown" aria-hidden="true"><span></span></div><small>Uso de RAM: Indisponível</small>'
+      :'<div class="engine-start-ram-meter" role="progressbar" aria-label="Uso de RAM" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+ramUsage+'"><span style="width:'+ramUsage+'%"></span></div><small>Uso de RAM: '+ramUsage+'%</small>';
+    const ready=models.filter(model=>model&&model.ready===true).length;
+    const incompletePackages=packages.filter(model=>model&&model.ready!==true&&enginePackageMissingComponents(model).length>0).length;
+    const modelValue=state.models?ready+" / "+models.length:"Indisponível";
+    const inventoryDetail=state.models
+      ?packages.length+" pacote(s) · "+incompletePackages+" incompleto(s)"
+      :"Inventário de modelos e pacotes indisponível";
     target.innerHTML=
-      '<div class="engine-start-resource-metric"><span>VRAM livre</span><strong>'+escapeHtml(vram)+'</strong><small>'+escapeHtml(vramDetail)+'</small></div>'+
-      '<div class="engine-start-resource-metric"><span>RAM disponível</span><strong>'+escapeHtml(ram)+'</strong><small>'+escapeHtml(ramDetail)+'</small></div>'+
-      '<div class="engine-start-resource-metric"><span>Modelos prontos</span><strong>'+escapeHtml(modelValue)+'</strong><small>Disponibilidade declarada pelo inventário</small></div>';
+      '<div class="engine-start-resource-metric"><span>VRAM livre / total</span><strong>'+escapeHtml(vramValue)+'</strong><small>'+escapeHtml(vramDetail)+'</small></div>'+
+      '<div class="engine-start-resource-metric"><span>RAM disponível / total</span><strong>'+escapeHtml(ramValue)+'</strong>'+ramMeter+'</div>'+
+      '<div class="engine-start-resource-metric"><span>Modelos prontos</span><strong>'+escapeHtml(modelValue)+'</strong><small>'+escapeHtml(inventoryDetail)+'</small></div>';
+    const note=$("engineStartPreflightNote");
+    if(note)note.textContent="Estimativa inicial por tamanho do artefato e memória livre observada. KV cache, contexto, buffers e overhead não estão incluídos; a estimativa não garante carregamento.";
   }
   function renderResources() {
     const item=state.resources;
@@ -791,36 +801,92 @@
   }
   function renderEngineStartScreen(){
     const modelTarget=$("engineStartModelList");
-    const models=Array.isArray(state.models&&state.models.models)?state.models.models.filter(model=>model&&typeof model.name==="string"):[];
-    renderEngineStartResourceSummary(models);
+    const inventory=Array.isArray(state.models&&state.models.models)?state.models.models.filter(model=>model&&typeof model.name==="string"):[];
+    const models=inventory.filter(model=>!isEnginePackageModel(model));
+    const packages=inventory.filter(isEnginePackageModel);
+    renderEngineStartResourceSummary(models,packages);
+    setText("engineStartInventoryCount",state.models?models.length+" modelo(s) · "+packages.length+" pacote(s)":"Inventário indisponível");
+
     if(modelTarget){
       if(!state.models){
-        modelTarget.innerHTML='<p class="engine-start-empty">'+(state.modelsError?"Inventário indisponível: "+escapeHtml(state.modelsError):"Consultando o inventário local…")+'</p>';
-      }else if(!models.length){
-        modelTarget.innerHTML='<p class="engine-start-empty">Nenhum modelo foi encontrado no inventário local.</p><a class="engine-start-import-card" href="store.html"><span class="engine-start-import-icon" aria-hidden="true">＋</span><span><strong>Procurar ou importar modelos</strong><small>Abrir a Loja de modelos do IAlocal.</small></span><span class="engine-start-model-arrow" aria-hidden="true">↗</span></a>';
+        modelTarget.innerHTML='<p class="engine-start-empty">'+(state.modelsError?"Inventário indisponível: "+escapeHtml(state.modelsError):"Consultando o inventário local…")+'</p>'+
+          '<a class="engine-start-import-card" href="store.html"><img src="../launcher/data/icons/library.svg" alt="" width="22" height="22"><span><strong>Procurar ou importar modelos</strong><small>Abrir a Loja de modelos do IAlocal.</small></span><span class="engine-start-model-arrow" aria-hidden="true">↗</span></a>';
       }else{
-        const cards=models.map(model=>{
+        const search=String($("engineStartModelSearch")&&$("engineStartModelSearch").value||"").trim().toLocaleLowerCase("pt-BR");
+        const activeFilter=$("engineStartFilterGroup")&&$("engineStartFilterGroup").querySelector('button[aria-pressed="true"]');
+        const filter=activeFilter?activeFilter.dataset.engineStartFilter:"all";
+        const modelRows=models.map(model=>({model,capacity:estimateModelCapacity(model)}));
+        modelRows.sort((a,b)=>{
+          const rank=row=>row.model.ready!==true?3:row.capacity.tone==="fits"?0:row.capacity.tone==="partial"?1:2;
+          return rank(a)-rank(b)||String(a.model.name).localeCompare(String(b.model.name),"pt-BR");
+        });
+        let visibleModels=modelRows.filter(row=>!search||String(row.model.name).toLocaleLowerCase("pt-BR").includes(search));
+        let visiblePackages=packages.filter(model=>{
+          const label=String(model.label||model.name).toLocaleLowerCase("pt-BR");
+          return !search||label.includes(search)||String(model.name).toLocaleLowerCase("pt-BR").includes(search);
+        });
+        if(filter==="fit"){
+          visibleModels=visibleModels.filter(row=>row.model.ready===true&&row.capacity.tone==="fits");
+          visiblePackages=[];
+        }else if(filter==="incomplete"){
+          visibleModels=visibleModels.filter(row=>row.model.ready!==true);
+          visiblePackages=visiblePackages.filter(model=>model.ready!==true);
+        }
+
+        const modelCards=visibleModels.map(({model,capacity})=>{
           const name=String(model.name);
           const ready=model.ready===true;
-          const family=String(model.family||model.architecture||"Família não informada");
-          const backend=String(model.backend||model.provider||"Backend não informado");
-          const size=Number(model.size_bytes)>0?formatBytes(model.size_bytes):"Tamanho não informado";
-          const estimate=estimateModelCapacity(model);
+          const runtime=String(model.runtime||model.backend||model.provider||"Indisponível");
+          const family=String(model.family||model.architecture||"Indisponível");
+          const rawSize=Number(model.size_bytes);
+          const size=Number.isFinite(rawSize)&&rawSize>0?formatBytes(rawSize):"Indisponível";
           const reason=ready?"":modelAvailabilityDetail(model);
-          return '<button type="button" class="engine-start-model" data-engine-start-model="'+escapeHtml(name)+'" aria-label="Inspecionar arquitetura de '+escapeHtml(name)+'">'+
+          return '<button type="button" class="engine-start-model" data-engine-start-model="'+escapeHtml(name)+'" aria-label="Inspecionar modelo '+escapeHtml(name)+'">'+
             '<span class="engine-start-model-main"><strong>'+escapeHtml(name)+'</strong><span class="engine-start-model-main-right"><span class="engine-start-model-status '+(ready?"is-ready":"is-pending")+'">'+(ready?"Disponível":"Não pronto")+'</span><span class="engine-start-model-arrow" aria-hidden="true">↗</span></span></span>'+
-            '<span class="engine-start-model-family">'+escapeHtml(family)+' · '+escapeHtml(backend)+'</span>'+
-            '<span class="engine-start-model-meta"><span>'+escapeHtml(size)+'</span><span class="engine-start-model-capacity '+escapeHtml(estimate.tone)+'">'+escapeHtml(estimate.label)+'</span></span>'+
-            (ready?"":'<small class="engine-start-model-reason">'+escapeHtml(reason)+'</small>')+
-            '<small class="engine-start-model-estimate">'+escapeHtml(estimate.detail)+'</small>'+
+            '<span class="engine-start-model-family">Runtime: '+escapeHtml(runtime)+' · Família: '+escapeHtml(family)+'</span>'+
+            '<span class="engine-start-model-meta"><span>Tamanho: '+escapeHtml(size)+'</span><span class="engine-start-model-capacity '+escapeHtml(capacity.tone)+'">'+escapeHtml(capacity.label)+'</span></span>'+
+            (ready?"":'<span class="engine-start-model-reason">'+escapeHtml(reason)+'</span>')+
             '</button>';
         }).join("");
-        const importCard=models.length%2===1
-          ?'<a class="engine-start-import-card" href="store.html"><span class="engine-start-import-icon" aria-hidden="true">＋</span><span><strong>Procurar ou importar modelos</strong><small>Abrir a Loja de modelos do IAlocal.</small></span><span class="engine-start-model-arrow" aria-hidden="true">↗</span></a>'
-          :"";
-        modelTarget.innerHTML=cards+importCard;
+
+        const packageCards=visiblePackages.map(model=>{
+          const name=String(model.name);
+          const label=String(model.label||name);
+          const ready=model.ready===true;
+          const missing=enginePackageMissingComponents(model);
+          const incomplete=!ready&&missing.length>0;
+          const status=ready?"Disponível":incomplete?"Incompleto":"Indisponível";
+          const runtime=String(model.runtime||model.backend||model.provider||"Indisponível");
+          const rawSize=Number(model.size_bytes);
+          const size=Number.isFinite(rawSize)&&rawSize>0?formatBytes(rawSize):"Indisponível";
+          const missingList=incomplete
+            ?'<div class="engine-start-package-missing"><strong>Componentes faltantes</strong><ul>'+missing.map(item=>'<li>'+escapeHtml(item)+'</li>').join("")+'</ul></div>'+
+              '<a class="engine-start-package-store" href="store.html">Abrir Loja <span aria-hidden="true">↗</span></a>'
+            :'<p class="engine-start-package-detail">'+escapeHtml(modelAvailabilityDetail(model))+'</p>';
+          return '<article class="engine-start-package-card">'+
+            '<button type="button" class="engine-start-model" data-engine-start-model="'+escapeHtml(name)+'" aria-label="Inspecionar pacote '+escapeHtml(label)+'">'+
+              '<span class="engine-start-model-main"><strong>'+escapeHtml(label)+'</strong><span class="engine-start-model-main-right"><span class="engine-start-model-status '+(ready?"is-ready":incomplete?"is-incomplete":"is-pending")+'">'+status+'</span><span class="engine-start-model-arrow" aria-hidden="true">↗</span></span></span>'+
+              '<span class="engine-start-model-family">Pacote · Runtime: '+escapeHtml(runtime)+'</span>'+
+              '<span class="engine-start-model-meta"><span>Tamanho do pacote: '+escapeHtml(size)+'</span></span>'+
+            '</button>'+missingList+
+          '</article>';
+        }).join("");
+
+        const sections=[];
+        if(modelCards){
+          sections.push('<section class="engine-start-inventory-section" aria-label="Modelos"><h4>Modelos ('+visibleModels.length+')</h4><div class="engine-start-model-grid">'+modelCards+'</div></section>');
+        }
+        if(packageCards){
+          sections.push('<section class="engine-start-inventory-section engine-start-packages" aria-label="Pacotes"><h4>Pacotes ('+visiblePackages.length+')</h4><div class="engine-start-package-grid">'+packageCards+'</div></section>');
+        }
+        if(!sections.length){
+          sections.push('<p class="engine-start-empty">'+(search?"Nenhum item corresponde à busca.":filter==="fit"?"Nenhum modelo pronto foi estimado como compatível com a VRAM livre.":filter==="incomplete"?"Nenhum item incompleto ou não pronto foi encontrado.":"Nenhum modelo ou pacote foi encontrado no inventário local.")+'</p>');
+        }
+        sections.push('<a class="engine-start-import-card" href="store.html"><img src="../launcher/data/icons/library.svg" alt="" width="22" height="22"><span><strong>Procurar ou importar modelos</strong><small>Abrir a Loja de modelos do IAlocal.</small></span><span class="engine-start-model-arrow" aria-hidden="true">↗</span></a>');
+        modelTarget.innerHTML=sections.join("");
       }
     }
+
     const drafts=readEngineDrafts();
     const draftTarget=$("engineStartDraftList");
     setText("engineStartDraftCount",drafts.length);
@@ -1052,6 +1118,19 @@
       const current=state.windowLayout.maximized;
       if(current)handleEngineWindowAction("restore",current);
     }
+  });
+  const startSearch=$("engineStartModelSearch");
+  if(startSearch)startSearch.addEventListener("input",()=>renderEngineStartScreen());
+  const startFilters=$("engineStartFilterGroup");
+  if(startFilters)startFilters.addEventListener("click",event=>{
+    const button=event.target.closest("[data-engine-start-filter]");
+    if(!button)return;
+    startFilters.querySelectorAll("[data-engine-start-filter]").forEach(item=>{
+      const active=item===button;
+      item.setAttribute("aria-pressed",String(active));
+      item.classList.toggle("is-active",active);
+    });
+    renderEngineStartScreen();
   });
   const startModels=$("engineStartModelList");
   if(startModels)startModels.addEventListener("click",event=>{
