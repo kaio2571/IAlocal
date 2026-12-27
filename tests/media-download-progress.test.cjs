@@ -265,6 +265,6 @@ assert.equal(terminationHelpers.needsWorkerTerminationDetails({
 }),false,"terminal worker failures must not be polled for interruption details");
 assert.match(app,/attempt<3&&needsWorkerTerminationDetails\(current\)/,
   "post-terminal enrichment polling must be bounded");
-assert.match(app,/process_ended_unexpectedly:"O processo do downloader terminou antes de registrar o resultado final\\."/,
+assert.ok(app.includes('process_ended_unexpectedly:"O processo do downloader terminou antes de registrar o resultado final."'),
   "generic worker interruption must be rendered in Portuguese");
 console.log("Download lifecycle progress UI tests passed.");
