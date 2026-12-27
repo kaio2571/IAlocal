@@ -702,6 +702,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             tester_runtime_statuses = []
             selected_roles = []
             browser_verifier_calls = 0
+            browser_verifier_hashes = []
 
             def identity_from(system):
                 return next(
@@ -724,7 +725,11 @@ class AgentWorkspaceTests(unittest.TestCase):
                     self.assertIn("uma calculadora deve realizar cálculos", latest)
                     self.assertIn("não transforme a solicitação em página de vendas", latest.casefold())
                     self.assertNotIn("com a página de vendas completa", latest.casefold())
-                    return {"content": html_document, "metrics": {"eval_count": 180}}
+                    broken_html_document = html_document.replace(
+                        "display.textContent=reset||display.textContent==='0'?token:display.textContent+token;",
+                        "display.textContent=display.textContent==='0'?token:display.textContent+token;",
+                    )
+                    return {"content": broken_html_document, "metrics": {"eval_count": 180}}
                 if identity == "Testador de Software":
                     inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
                     runtime_prefix = "RESULTADO DA FERRAMENTA artifact_runtime_test: "
@@ -845,22 +850,27 @@ class AgentWorkspaceTests(unittest.TestCase):
                 def fake_browser_verifier(files, **kwargs):
                     nonlocal browser_verifier_calls
                     browser_verifier_calls += 1
+                    digest = agents_runtime.artifact_runtime_verifier._files_digest(files)
+                    browser_verifier_hashes.append(digest)
+                    broken_state_logic = any(
+                        "display.textContent=display.textContent==='0'?token:display.textContent+token;"
+                        in item.get("content", "")
+                        for item in files
+                    )
                     checks = {
-                        "calculator_addition_7_plus_8": "passed",
+                        "calculator_addition_7_plus_8": "failed" if broken_state_logic else "passed",
                         "calculator_subtraction_9_minus_4": "passed",
                         "calculator_multiplication_6_times_7": "passed",
                         "calculator_division_8_by_2": "passed",
                         "calculator_division_by_zero": "passed",
                     }
                     findings = []
-                    status = "passed"
-                    if browser_verifier_calls == 1:
-                        status = "failed"
-                        checks["calculator_addition_7_plus_8"] = "failed"
+                    status = "failed" if broken_state_logic else "passed"
+                    if broken_state_logic:
                         findings = [{
                             "severity": "error",
                             "code": "calculator_addition_7_plus_8_failed",
-                            "detail": "Esperado 15, obtido 85.",
+                            "detail": "Esperado 15, obtido 85 após concatenação do segundo operando.",
                         }]
                     return {
                         "status": status,
@@ -966,6 +976,12 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(len(tester_runtime_reports), 1)
             self.assertEqual(tester_runtime_statuses, ["failed"])
             self.assertEqual(browser_verifier_calls, 2)
+            self.assertEqual(len(browser_verifier_hashes), 2)
+            self.assertNotEqual(browser_verifier_hashes[0], browser_verifier_hashes[1])
+            self.assertEqual(
+                session["artifact_runtime_validation"]["files_sha256"],
+                browser_verifier_hashes[1],
+            )
             self.assertEqual(session["artifact_runtime_validation"]["status"], "passed")
             self.assertEqual(
                 session["artifact_runtime_validation"]["artifact_hashes"][artifact["artifact_id"]],
