@@ -154,7 +154,7 @@ class ArtifactRuntimeVerifierTests(unittest.TestCase):
                 require_behavioral_tests=True,
             )
         self.assertEqual(report["status"], "unavailable")
-        self.assertEqual(report["test_case_count"], 1)
+        self.assertEqual(report["test_case_count"], 2)
         self.assertNotIn(
             "browser_behavioral_tests_missing",
             {item["code"] for item in report["findings"]},
