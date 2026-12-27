@@ -645,7 +645,7 @@ class ProviderPreflight:
         for name in ("blockers", "warnings", "evidence_ids"):
             values = _string_tuple(getattr(self, name), "preflight_" + name)
             object.__setattr__(self, name, values)
-        if self.accepted and (readiness != ProviderReadiness.VALIDATED or self.blockers):
+        if self.accepted and (readiness != ProviderReadiness.VALIDATED or self.blockers or not self.evidence_ids):
             raise ContractError("engine_preflight_acceptance_requires_validated_provider")
         if not self.accepted and not self.blockers:
             raise ContractError("engine_preflight_rejection_requires_blocker")
