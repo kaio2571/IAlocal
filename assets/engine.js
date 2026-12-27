@@ -2,7 +2,7 @@
 (() => {
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = {"X-IAlocal-Client":"web-v1"};
-  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null};
+  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,windowLayout:null};
   const $ = id => document.getElementById(id);
 
   const graphNodeProfiles={
@@ -586,6 +586,7 @@
   const propertiesSearch=$("enginePropertiesSearch");
   if(propertiesSearch)propertiesSearch.addEventListener("input",applyNodePropertySearch);
   document.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&state.windowLayout&&state.windowLayout.maximized){handleEngineWindowAction("restore",state.windowLayout.maximized);return;}
     if(event.key==="Escape"&&!$("enginePropertiesPanel")?.hidden)setPropertiesPanelOpen(false);
   });
   function renderConnection() {
@@ -597,8 +598,207 @@
     setText("engineAgentVersion",state.health&&state.health.version?"v"+state.health.version:"—");
 
   }
+
+  const ENGINE_DRAFT_STORAGE_KEY="ialocal.engine.architecture-drafts.v1";
+  const ENGINE_WINDOW_NAMES={assets:"Assets",inspector:"Inspector",console:"Console",profiler:"Profiler"};
+  function loadEngineWindowLayout(){
+    const initial={minimized:{assets:false,inspector:false,console:false,profiler:false},maximized:null};
+    try{
+      const saved=JSON.parse(window.sessionStorage.getItem("ialocal.engine.window-layout.v1")||"null");
+      if(!saved||typeof saved!=="object")return initial;
+      Object.keys(ENGINE_WINDOW_NAMES).forEach(key=>{
+        initial.minimized[key]=Boolean(saved.minimized&&saved.minimized[key]);
+      });
+      initial.maximized=Object.prototype.hasOwnProperty.call(ENGINE_WINDOW_NAMES,saved.maximized)?saved.maximized:null;
+      if(initial.maximized)initial.minimized[initial.maximized]=false;
+    }catch(_error){}
+    return initial;
+  }
+  function saveEngineWindowLayout(){
+    try{window.sessionStorage.setItem("ialocal.engine.window-layout.v1",JSON.stringify(state.windowLayout));}
+    catch(_error){}
+  }
+  function readEngineDrafts(){
+    try{
+      const value=JSON.parse(window.localStorage.getItem(ENGINE_DRAFT_STORAGE_KEY)||"[]");
+      return Array.isArray(value)?value.filter(item=>item&&typeof item.id==="string"&&typeof item.name==="string"):[];
+    }catch(_error){return [];}
+  }
+  function writeEngineDrafts(drafts){
+    try{window.localStorage.setItem(ENGINE_DRAFT_STORAGE_KEY,JSON.stringify(drafts));return true;}
+    catch(_error){return false;}
+  }
+  function renderEngineStartScreen(){
+    const modelTarget=$("engineStartModelList");
+    const models=Array.isArray(state.models&&state.models.models)?state.models.models.filter(model=>model&&typeof model.name==="string"):[];
+    if(modelTarget){
+      if(!state.models){
+        modelTarget.innerHTML='<p class="engine-start-empty">'+(state.modelsError?"Inventário indisponível: "+escapeHtml(state.modelsError):"Consultando o inventário local…")+'</p>';
+      }else if(!models.length){
+        modelTarget.innerHTML='<p class="engine-start-empty">Nenhum modelo foi encontrado no inventário local. Você ainda pode criar um rascunho vazio.</p>';
+      }else{
+        modelTarget.innerHTML=models.map(model=>{
+          const name=String(model.name);
+          const ready=model.ready===true;
+          const family=String(model.family||model.architecture||"Família não informada");
+          const backend=String(model.backend||model.provider||"Backend não informado");
+          const size=Number(model.size_bytes)>0?formatBytes(model.size_bytes):"Tamanho não informado";
+          return '<article class="engine-start-model">'+
+            '<div class="engine-start-model-main"><strong>'+escapeHtml(name)+'</strong><span class="engine-start-model-status '+(ready?"is-ready":"is-pending")+'">'+(ready?"Disponível":"Não pronto")+'</span></div>'+
+            '<p>'+escapeHtml(family)+' · '+escapeHtml(backend)+'</p>'+
+            '<div class="engine-start-model-meta"><span>'+escapeHtml(size)+'</span><span>Somente contexto de inspeção</span></div>'+
+            '<button type="button" class="engine-start-select" data-engine-start-model="'+escapeHtml(name)+'">Selecionar modelo <span aria-hidden="true">→</span></button>'+
+          '</article>';
+        }).join("");
+      }
+    }
+    const drafts=readEngineDrafts();
+    const draftTarget=$("engineStartDraftList");
+    setText("engineStartDraftCount",drafts.length);
+    if(draftTarget){
+      draftTarget.innerHTML=drafts.length?drafts.slice().reverse().map(draft=>
+        '<div class="engine-start-draft-row"><div><strong>'+escapeHtml(draft.name)+'</strong><small>Rascunho local · grafo vazio</small></div><button type="button" data-engine-open-draft="'+escapeHtml(draft.id)+'">Abrir</button></div>'
+      ).join(""):'<p class="engine-start-empty">Nenhum rascunho salvo neste navegador.</p>';
+    }
+    const dot=$("engineStartConnectionDot");
+    const connection=$("engineStartConnectionText");
+    if(dot)dot.className="engine-status-dot "+(state.health?"ok":state.healthError?"error":"pending");
+    if(connection){
+      if(state.health)connection.textContent="Agent conectado · "+models.length+" modelo(s) no inventário";
+      else if(state.healthError)connection.textContent="Agent indisponível · você pode criar um rascunho local";
+      else connection.textContent="Consultando Agent e inventário local…";
+    }
+  }
+  function setEngineWorkspaceVisible(visible){
+    const start=$("engineStartScreen"),workspace=$("engineWorkspaceContent");
+    const operational=$("engineOperationalBar"),notice=$("engineNotice");
+    if(start)start.hidden=visible;
+    if(workspace)workspace.hidden=!visible;
+    if(operational)operational.hidden=!visible;
+    if(notice)notice.hidden=!visible;
+  }
+  function openEngineWorkspace(workspace){
+    state.workspace=workspace;
+    state.selectedNode=null;
+    state.inspectedModelName=workspace.kind==="model"?workspace.name:"";
+    document.querySelectorAll("[data-engine-node]").forEach(node=>node.classList.remove("selected"));
+    if(!$("enginePropertiesPanel")?.hidden)setPropertiesPanelOpen(false);
+    const name=workspace.name||"Sem nome";
+    const kind=$("engineWorkspaceKind");
+    if(kind)kind.textContent=workspace.kind==="model"?"EXISTING MODEL / INSPECTION":"NEW ARCHITECTURE / LOCAL DRAFT";
+    setText("engineWorkspaceName",name);
+    setText("engineWorkspaceDescription",workspace.kind==="model"
+      ?"Modelo selecionado como contexto de inspeção. Não foi carregado nem alterou o runtime ativo."
+      :(workspace.persisted
+        ?"Rascunho vazio salvo neste navegador. Ainda não está registrado no Agent nem é executável."
+        :"Rascunho temporário desta sessão: o navegador não permitiu persistir o arquivo local."));
+    const pipeline=$("engineGraphPipeline"),draftCanvas=$("engineGraphDraft");
+    if(pipeline)pipeline.hidden=workspace.kind==="draft";
+    if(draftCanvas)draftCanvas.hidden=workspace.kind!=="draft";
+    setText("engineGraphTitle",workspace.kind==="draft"?"Architecture Graph":"Execution Graph");
+    setText("engineGraphState",workspace.kind==="draft"?"Rascunho local":"Topologia estrutural");
+    setText("engineGraphDraftTitle",name);
+    renderInspectedModelOptions();
+    setEngineWorkspaceVisible(true);
+    applyEngineWindowLayout();
+    activateTab("overview");
+  }
+  function returnToEngineStart(){
+    state.workspace=null;
+    state.selectedNode=null;
+    state.inspectedModelName="";
+    if(!$("enginePropertiesPanel")?.hidden)setPropertiesPanelOpen(false);
+    document.querySelectorAll("[data-engine-node]").forEach(node=>node.classList.remove("selected"));
+    renderInspectedModelOptions();
+    setEngineWorkspaceVisible(false);
+    activateTab("overview");
+    renderEngineStartScreen();
+  }
+  function createEngineDraft(name){
+    const cleanName=String(name||"").trim().slice(0,80);
+    if(!cleanName)return null;
+    const drafts=readEngineDrafts();
+    const draft={
+      id:"architecture-draft-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8),
+      name:cleanName,
+      schemaVersion:1,
+      kind:"blank-architecture-draft",
+      nodes:[],
+      edges:[],
+      createdAt:new Date().toISOString(),
+      updatedAt:new Date().toISOString()
+    };
+    const persisted=writeEngineDrafts(drafts.concat(draft));
+    draft.persisted=persisted;
+    renderEngineStartScreen();
+    openEngineWorkspace({kind:"draft",id:draft.id,name:draft.name,persisted:persisted,draft:draft});
+    return draft;
+  }
+  function renderEngineWindowDock(){
+    const dock=$("engineWindowDock"),items=$("engineWindowDockItems");
+    if(!dock||!items||!state.windowLayout)return;
+    const minimized=Object.keys(ENGINE_WINDOW_NAMES).filter(key=>state.windowLayout.minimized[key]);
+    dock.hidden=minimized.length===0;
+    items.innerHTML=minimized.map(key=>
+      '<button type="button" data-engine-window-restore="'+key+'"><span aria-hidden="true">↗</span> '+ENGINE_WINDOW_NAMES[key]+'</button>'
+    ).join("");
+  }
+  function applyEngineWindowLayout(){
+    if(!state.windowLayout)return;
+    const grid=document.querySelector(".engine-workbench-grid");
+    const bottom=document.querySelector(".engine-workbench-bottom");
+    Object.keys(ENGINE_WINDOW_NAMES).forEach(key=>{
+      const panel=document.querySelector('[data-engine-window="'+key+'"]');
+      if(!panel)return;
+      const minimized=Boolean(state.windowLayout.minimized[key]);
+      const maximized=state.windowLayout.maximized===key;
+      panel.classList.toggle("is-minimized",minimized);
+      panel.classList.toggle("is-maximized",maximized);
+      panel.querySelectorAll('[data-engine-window-action="minimize"]').forEach(button=>{
+        button.setAttribute("aria-pressed",String(minimized));
+      });
+      panel.querySelectorAll('[data-engine-window-action="maximize"]').forEach(button=>{
+        button.setAttribute("aria-pressed",String(maximized));
+        button.setAttribute("aria-label",maximized?"Restaurar janela "+ENGINE_WINDOW_NAMES[key]:"Maximizar "+ENGINE_WINDOW_NAMES[key]);
+        button.title=maximized?"Restaurar":"Maximizar";
+        button.textContent=maximized?"❐":"□";
+      });
+    });
+    if(grid){
+      grid.classList.toggle("engine-assets-minimized",state.windowLayout.minimized.assets);
+      grid.classList.toggle("engine-inspector-minimized",state.windowLayout.minimized.inspector);
+    }
+    if(bottom){
+      bottom.classList.toggle("engine-console-minimized",state.windowLayout.minimized.console);
+      bottom.classList.toggle("engine-profiler-minimized",state.windowLayout.minimized.profiler);
+      bottom.classList.toggle("engine-all-bottom-minimized",state.windowLayout.minimized.console&&state.windowLayout.minimized.profiler);
+    }
+    const backdrop=$("engineWindowBackdrop");
+    if(backdrop)backdrop.hidden=!state.windowLayout.maximized;
+    document.body.classList.toggle("engine-window-maximized-open",Boolean(state.windowLayout.maximized));
+    renderEngineWindowDock();
+    saveEngineWindowLayout();
+  }
+  function handleEngineWindowAction(action,key){
+    if(!Object.prototype.hasOwnProperty.call(ENGINE_WINDOW_NAMES,key))return;
+    if(action==="minimize"){
+      state.windowLayout.minimized[key]=true;
+      if(state.windowLayout.maximized===key)state.windowLayout.maximized=null;
+    }else if(action==="maximize"){
+      if(state.windowLayout.maximized===key)state.windowLayout.maximized=null;
+      else{
+        state.windowLayout.minimized[key]=false;
+        state.windowLayout.maximized=key;
+      }
+    }else if(action==="restore"){
+      state.windowLayout.minimized[key]=false;
+      if(state.windowLayout.maximized===key)state.windowLayout.maximized=null;
+    }
+    applyEngineWindowLayout();
+  }
+
   function renderAll() {
-    renderConnection();renderResources();renderRuntimes();renderModels();renderCapabilities();renderMetrics();renderAssetBrowser();renderInspector();renderOperationalContext();if(state.selectedNode)renderNodeProperties(state.selectedNode);
+    renderConnection();renderResources();renderRuntimes();renderModels();renderEngineStartScreen();renderCapabilities();renderMetrics();renderAssetBrowser();renderInspector();renderOperationalContext();if(state.selectedNode)renderNodeProperties(state.selectedNode);renderEngineWindowDock();
     const notice=$("engineNotice");
     const ok=!!state.health;
     if(notice){notice.dataset.state=ok?"ok":"error";notice.textContent=ok?"Conexão com o Agent verificada. Os dados são consultados diretamente dos endpoints locais existentes.":"Não foi possível confirmar o Agent. Algumas áreas podem estar indisponíveis; nenhum valor será estimado.";}
@@ -644,6 +844,46 @@
     const jump=event.target.closest("[data-engine-open-tab]");
     if(jump)activateTab(jump.dataset.engineOpenTab);
   });
+  state.windowLayout=loadEngineWindowLayout();
+  applyEngineWindowLayout();
+  document.addEventListener("click",event=>{
+    const windowAction=event.target.closest("[data-engine-window-action]");
+    if(windowAction){handleEngineWindowAction(windowAction.dataset.engineWindowAction,windowAction.dataset.engineWindow);return;}
+    const restoreWindow=event.target.closest("[data-engine-window-restore]");
+    if(restoreWindow){handleEngineWindowAction("restore",restoreWindow.dataset.engineWindowRestore);return;}
+    if(event.target.closest("#engineWindowBackdrop")){
+      const current=state.windowLayout.maximized;
+      if(current)handleEngineWindowAction("restore",current);
+    }
+  });
+  const startModels=$("engineStartModelList");
+  if(startModels)startModels.addEventListener("click",event=>{
+    const button=event.target.closest("[data-engine-start-model]");
+    if(!button)return;
+    const name=button.dataset.engineStartModel;
+    const models=Array.isArray(state.models&&state.models.models)?state.models.models:[];
+    const model=models.find(item=>item&&item.name===name);
+    if(model)openEngineWorkspace({kind:"model",name:name,ready:model.ready===true,model:model});
+  });
+  const startDrafts=$("engineStartDraftList");
+  if(startDrafts)startDrafts.addEventListener("click",event=>{
+    const button=event.target.closest("[data-engine-open-draft]");
+    if(!button)return;
+    const draft=readEngineDrafts().find(item=>item.id===button.dataset.engineOpenDraft);
+    if(draft)openEngineWorkspace({kind:"draft",id:draft.id,name:draft.name,persisted:true,draft:draft});
+  });
+  const newArchitectureForm=$("engineNewArchitectureForm");
+  if(newArchitectureForm)newArchitectureForm.addEventListener("submit",event=>{
+    event.preventDefault();
+    const input=$("engineNewArchitectureName");
+    const name=input?input.value.trim():"";
+    if(!name){if(input)input.focus();setText("engineStartFeedback","Informe um nome para o novo rascunho.");return;}
+    const draft=createEngineDraft(name);
+    if(draft&&input)input.value="";
+    if(draft)setText("engineStartFeedback",draft.persisted?"Rascunho criado e salvo neste navegador.":"Rascunho iniciado nesta sessão; o navegador bloqueou o armazenamento local.");
+  });
+  const backToStart=$("engineBackToStart");
+  if(backToStart)backToStart.addEventListener("click",returnToEngineStart);
   const refreshButton=$("engineRefresh");
   if(refreshButton)refreshButton.addEventListener("click",()=>void refreshAll());
   document.querySelectorAll("[data-engine-tab]").forEach((button,index)=>{button.tabIndex=index===0?0:-1;});
