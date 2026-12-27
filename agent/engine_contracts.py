@@ -1750,8 +1750,8 @@ class EvaluationReport:
     baseline_model: ModelIdentity
     candidate_adapter_id: str
     decision: EvaluationDecision | str
-    candidate_adapter_revision: AssetRevisionRef | None = None
     metrics: tuple[EvaluationMetric, ...]
+    candidate_adapter_revision: AssetRevisionRef | None = None
     regressions: tuple[str, ...] = ()
     reviewer: str | None = None
     suite_sha256: str | None = None
