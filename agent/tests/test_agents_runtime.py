@@ -886,7 +886,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             self.assertEqual(
                 set(tester_profile["tools"]),
-                {"artifact_inspect", "artifact_read"},
+                {"artifact_inspect", "artifact_read", "artifact_runtime_test"},
             )
             self.assertIn("casos positivos", session["participants"][1]["output"])
             self.assertEqual(session["status"], "completed")
