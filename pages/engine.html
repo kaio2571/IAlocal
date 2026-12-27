@@ -7,7 +7,7 @@
 <meta name="description" content="Painel central do IAlocal Engine: modelos, runtimes, recursos e orquestração local.">
 <title>IAlocal — IA Engine</title>
 <link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0&engine=0.1.0">
-<link rel="stylesheet" href="../assets/engine.css?v=0.5.0">
+<link rel="stylesheet" href="../assets/engine.css?v=0.6.0">
 </head>
 <body data-page="engine">
 <div class="app-shell">
@@ -35,16 +35,16 @@
     <p class="nav-label">IA Engine</p>
     <nav class="engine-tabs engine-sidebar-tabs" role="tablist" aria-label="Áreas da IA Engine">
       <div class="engine-nav-group"><span>OPERATE</span>
-        <button class="engine-tab active" type="button" role="tab" aria-selected="true" data-engine-tab="overview" title="Overview">Overview</button>
-        <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="models" title="Models">Models</button>
-        <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="runtimes" title="Runtimes">Runtimes</button>
+        <button class="engine-tab active" type="button" role="tab" aria-selected="true" aria-label="Overview" data-engine-tab="overview" title="Overview"><span class="engine-tab-icon" data-lucide="layout-dashboard" aria-hidden="true"></span><span class="engine-tab-label">Overview</span></button>
+        <button class="engine-tab" type="button" role="tab" aria-selected="false" aria-label="Models" data-engine-tab="models" title="Models"><span class="engine-tab-icon" data-lucide="brain" aria-hidden="true"></span><span class="engine-tab-label">Models</span></button>
+        <button class="engine-tab" type="button" role="tab" aria-selected="false" aria-label="Runtimes" data-engine-tab="runtimes" title="Runtimes"><span class="engine-tab-icon" data-lucide="cpu" aria-hidden="true"></span><span class="engine-tab-label">Runtimes</span></button>
       </div>
       <div class="engine-nav-group"><span>COMPOSE</span>
-        <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="context" title="Context">Context</button>
-        <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="orchestration" title="Orchestration">Orchestration</button>
+        <button class="engine-tab" type="button" role="tab" aria-selected="false" aria-label="Context" data-engine-tab="context" title="Context"><span class="engine-tab-icon" data-lucide="brain-circuit" aria-hidden="true"></span><span class="engine-tab-label">Context</span></button>
+        <button class="engine-tab" type="button" role="tab" aria-selected="false" aria-label="Orchestration" data-engine-tab="orchestration" title="Orchestration"><span class="engine-tab-icon" data-lucide="workflow" aria-hidden="true"></span><span class="engine-tab-label">Orchestration</span></button>
       </div>
       <div class="engine-nav-group"><span>ANALYZE</span>
-        <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="observability" title="Observability">Observability</button>
+        <button class="engine-tab" type="button" role="tab" aria-selected="false" aria-label="Observability" data-engine-tab="observability" title="Observability"><span class="engine-tab-icon" data-lucide="activity" aria-hidden="true"></span><span class="engine-tab-label">Observability</span></button>
       </div>
     </nav>
   </div>
@@ -127,7 +127,8 @@
         <div id="engineResourceSummary" class="engine-resource-summary"><div class="engine-empty">Aguardando telemetria local.</div></div>
         <div id="engineRuntimeSummary" class="engine-runtime-list"><div class="engine-empty">Aguardando runtimes.</div></div>
       </aside>
-      <aside id="enginePropertiesPanel" class="engine-properties-panel" aria-label="Propriedades do nó" aria-hidden="true" hidden inert>
+      <button id="enginePropertiesBackdrop" class="engine-properties-backdrop" type="button" aria-label="Fechar painel de propriedades" hidden></button>
+      <aside id="enginePropertiesPanel" class="engine-properties-panel" role="dialog" aria-modal="true" aria-labelledby="enginePropertiesTitle" aria-describedby="enginePropertiesDescription" aria-hidden="true" hidden inert>
         <div class="engine-properties-heading">
           <div class="engine-properties-title-wrap">
             <span class="engine-kicker">PROPERTIES</span>
