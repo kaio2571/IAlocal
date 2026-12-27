@@ -696,5 +696,294 @@ class SchemaTests(unittest.TestCase):
             self.assertFalse(payload["$defs"][name]["additionalProperties"])
 
 
+
+class RevisedArchitectureContractTests(unittest.TestCase):
+    NOW = "2026-12-27T10:00:00-03:00"
+    LATER = "2026-12-27T11:00:00-03:00"
+
+    def resource_profile(self, **overrides):
+        values = {
+            "profile_id": "profile-1",
+            "ram_bytes": 8 * 1024**3,
+            "pinned_ram_bytes": 512 * 1024**2,
+            "cpu_threads": 4,
+            "disk_bytes": 1024**3,
+            "device_memory_bytes": {"gpu-0": 6 * 1024**3},
+            "confidence": "medium",
+            "estimator_id": "heuristic_estimator",
+            "estimator_version": "0.1",
+            "evidence_ids": (),
+        }
+        values.update(overrides)
+        return contracts.ResourceProfile(**values)
+
+    def security_policy(self, **overrides):
+        values = {
+            "policy_id": "policy-1",
+            "revision": "r1",
+            "filesystem_read_scopes": ("project:read",),
+            "filesystem_write_scopes": ("workspace:write",),
+            "network_endpoints": (),
+            "device_scopes": (),
+            "secret_scopes": (),
+            "side_effects": ("artifact_create",),
+            "max_ram_bytes": 8 * 1024**3,
+            "max_vram_bytes": 6 * 1024**3,
+            "max_cpu_threads": 4,
+            "timeout_seconds": 300,
+            "allow_subprocess": False,
+            "cancellation_policy": "cooperative",
+        }
+        values.update(overrides)
+        return contracts.SecurityPolicy(**values)
+
+    def test_lifecycle_dimensions_are_independent(self):
+        snapshot = contracts.LifecycleSnapshot(
+            validation="validated",
+            installation="installed",
+            availability="disabled",
+            execution="running",
+            health="degraded",
+            updated_at=self.NOW,
+            generation=7,
+        )
+        self.assertEqual(snapshot.validation, contracts.ValidationState.VALIDATED)
+        self.assertEqual(snapshot.availability, contracts.AvailabilityState.DISABLED)
+        self.assertEqual(snapshot.execution, contracts.ExecutionLifecycleState.RUNNING)
+        self.assertEqual(snapshot.health, contracts.HealthState.DEGRADED)
+
+    def test_lifecycle_transition_validates_each_dimension_separately(self):
+        current, target = contracts.validate_lifecycle_transition("installation", "installed", "uninstalling")
+        self.assertEqual((current, target), (contracts.InstallationState.INSTALLED, contracts.InstallationState.UNINSTALLING))
+        with self.assertRaisesRegex(contracts.ContractError, "lifecycle_transition"):
+            contracts.validate_lifecycle_transition("installation", "installed", "installing")
+        with self.assertRaisesRegex(contracts.ContractError, "lifecycle_dimension"):
+            contracts.validate_lifecycle_transition("component", "draft", "validated")
+
+    def test_health_is_observational_and_can_change_independently(self):
+        current, target = contracts.validate_lifecycle_transition("health", "healthy", "unhealthy")
+        self.assertEqual((current, target), (contracts.HealthState.HEALTHY, contracts.HealthState.UNHEALTHY))
+
+    def test_security_policy_is_deny_by_default_and_rejects_broad_scopes(self):
+        policy = self.security_policy(network_endpoints=(), device_scopes=(), secret_scopes=())
+        self.assertEqual(policy.network_endpoints, ())
+        self.assertFalse(policy.allow_subprocess)
+        with self.assertRaisesRegex(contracts.ContractError, "scope_must_be_narrow"):
+            self.security_policy(filesystem_read_scopes=("*",))
+
+    def test_security_policy_rejects_invalid_resource_limits(self):
+        with self.assertRaisesRegex(contracts.ContractError, "max_cpu_threads"):
+            self.security_policy(max_cpu_threads=0)
+
+    def test_validated_capability_requires_evidence(self):
+        with self.assertRaisesRegex(contracts.ContractError, "capability_requires_evidence"):
+            contracts.CapabilityDescriptor("text.generate", "1.0", readiness="validated")
+        capability = contracts.CapabilityDescriptor(
+            "text.generate", "1.0", readiness="validated", evidence_ids=("probe-1",)
+        )
+        self.assertEqual(capability.readiness, contracts.ProviderReadiness.VALIDATED)
+
+    def test_component_manifest_is_executable_component_specific(self):
+        manifest = contracts.ComponentManifest(
+            component_id="native.runtime",
+            revision="r1",
+            version="1.0.0",
+            component_type="runtime_adapter",
+            api_version=contracts.ENGINE_CONTRACT_API,
+            capabilities=("text.generate",),
+            security_policy_id="policy-1",
+            trust="trusted_local",
+            entrypoint="runtime_adapter:Provider",
+        )
+        self.assertEqual(manifest.trust, contracts.ProviderTrust.TRUSTED_LOCAL)
+        with self.assertRaisesRegex(contracts.ContractError, "api_version"):
+            contracts.ComponentManifest(
+                component_id="native.runtime", revision="r1", version="1.0",
+                component_type="runtime_adapter", api_version="2", capabilities=(),
+                security_policy_id="policy-1", trust="trusted_local",
+            )
+
+    def test_resource_profile_keeps_per_device_memory_and_confidence(self):
+        profile = self.resource_profile()
+        self.assertEqual(profile.device_memory_bytes["gpu-0"], 6 * 1024**3)
+        self.assertEqual(profile.confidence, contracts.ResourceConfidence.MEDIUM)
+        with self.assertRaisesRegex(contracts.ContractError, "pinned_ram_exceeds_ram"):
+            self.resource_profile(ram_bytes=100, pinned_ram_bytes=101)
+
+    def test_hard_resource_reservation_requires_expiring_shared_lease_token(self):
+        with self.assertRaisesRegex(contracts.ContractError, "hard_reservation_requires"):
+            contracts.ResourceReservation(
+                reservation_id="reservation-1", owner_id="job-1",
+                profile=self.resource_profile(), state="held", issued_at=self.NOW, hard=True,
+            )
+        reservation = contracts.ResourceReservation(
+            reservation_id="reservation-1", owner_id="job-1",
+            profile=self.resource_profile(), state="active", issued_at=self.NOW,
+            expires_at=self.LATER, hard=True, lease_token_sha256=SHA_A, ledger_generation=3,
+        )
+        self.assertTrue(reservation.hard)
+
+    def test_resource_reservation_transition_is_terminal_after_release(self):
+        self.assertEqual(
+            contracts.validate_reservation_transition("held", "active"),
+            (contracts.ReservationState.HELD, contracts.ReservationState.ACTIVE),
+        )
+        with self.assertRaisesRegex(contracts.ContractError, "reservation_transition"):
+            contracts.validate_reservation_transition("released", "active")
+
+    def test_worker_manifest_requires_host_fingerprint_and_security_policy(self):
+        worker = contracts.WorkerManifest(
+            worker_id="worker-local-1", version="1.0", host_fingerprint_sha256=SHA_A,
+            os_name="linux", os_version="arch", architecture="x86_64",
+            resource_capacity=self.resource_profile(), security_policy_id="policy-1",
+            runtime_versions={"ollama": "0.14.0"}, device_targets=("gfx1010",),
+            capability_ids=("text.generate",), evidence_ids=("inventory-1",),
+        )
+        self.assertEqual(worker.runtime_versions["ollama"], "0.14.0")
+
+    def test_execution_request_requires_exact_revision_inputs(self):
+        request = contracts.ExecutionRequest(
+            request_id="execution-1", project_id="project-1", operation_kind="inference",
+            provider_id="ollama.local", input_revisions=(
+                contracts.AssetRevisionRef("model-a", "r1", SHA_A),
+            ),
+            resource_profile=self.resource_profile(), security_policy_id="policy-1",
+            idempotency_key="request-key-1", created_at=self.NOW,
+            timeout_seconds=60, max_attempts=2, priority=1,
+        )
+        self.assertEqual(request.input_revisions[0].revision, "r1")
+
+    def test_training_plan_separates_objective_from_parameter_update_and_optimizer(self):
+        plan = contracts.TrainingPlan(
+            objective="supervised_finetuning",
+            parameter_update="lora",
+            optimizer="adamw",
+            execution_strategy="single_device",
+            recipe=training_recipe("lora"),
+        )
+        self.assertEqual(plan.objective, "supervised_finetuning")
+        self.assertEqual(plan.parameter_update, "lora")
+        self.assertEqual(plan.optimizer, "adamw")
+
+    def test_distillation_training_plan_requires_teacher(self):
+        with self.assertRaisesRegex(contracts.ContractError, "requires_teacher_model"):
+            contracts.TrainingPlan(
+                objective="distillation", parameter_update="full", optimizer="adamw",
+                execution_strategy="single_device", recipe=training_recipe("other"),
+            )
+
+    def test_weights_only_checkpoint_does_not_claim_training_resume_state(self):
+        checkpoint = contracts.TrainingCheckpointManifest(
+            checkpoint_id="checkpoint-weights", revision="r1", kind="weights_only",
+            global_step=100, epoch=1.0, model_state_artifacts=(artifact_ref(),),
+            state_manifest_sha256=SHA_A, environment_sha256=SHA_B,
+            format="safetensors", created_at=self.NOW, required_state=("model",),
+        )
+        self.assertEqual(checkpoint.kind, contracts.CheckpointKind.WEIGHTS_ONLY)
+
+    def test_resume_checkpoint_requires_optimizer_and_rng_state(self):
+        with self.assertRaisesRegex(contracts.ContractError, "requires_optimizer_and_rng"):
+            contracts.TrainingCheckpointManifest(
+                checkpoint_id="checkpoint-resume", revision="r1", kind="resume_training",
+                global_step=100, epoch=1.0, model_state_artifacts=(artifact_ref(),),
+                state_manifest_sha256=SHA_A, environment_sha256=SHA_B,
+                format="pytorch_dcp", created_at=self.NOW, required_state=("model",),
+            )
+        checkpoint = contracts.TrainingCheckpointManifest(
+            checkpoint_id="checkpoint-resume", revision="r1", kind="resume_training",
+            global_step=100, epoch=1.0, model_state_artifacts=(artifact_ref(),),
+            optimizer_state_artifacts=(artifact_ref(SHA_B),),
+            rng_state_artifacts=(artifact_ref(SHA_C),),
+            state_manifest_sha256=SHA_A, environment_sha256=SHA_B,
+            format="pytorch_dcp", created_at=self.NOW, required_state=("model", "optimizer", "rng"),
+            world_size=2,
+        )
+        self.assertEqual(checkpoint.world_size, 2)
+
+    def test_execution_environment_fingerprint_captures_versions_and_devices(self):
+        first = contracts.ExecutionEnvironmentSnapshot(
+            snapshot_id="env-a", python_version="3.12", os_name="linux",
+            os_version="arch", architecture="x86_64", precision="bf16",
+            determinism="best_effort", captured_at=self.NOW,
+            framework_versions={"torch": "2.10"}, runtime_versions={"llama_cpp": "b1"},
+            driver_versions={"amdgpu": "1"}, device_fingerprints=(SHA_A,),
+            deterministic_settings={"cudnn_deterministic": True}, source_commit_sha="a" * 40, seed=123,
+        )
+        same_environment = contracts.ExecutionEnvironmentSnapshot(
+            snapshot_id="env-b", python_version="3.12", os_name="linux",
+            os_version="arch", architecture="x86_64", precision="bf16",
+            determinism="best_effort", captured_at=self.LATER,
+            framework_versions={"torch": "2.10"}, runtime_versions={"llama_cpp": "b1"},
+            driver_versions={"amdgpu": "1"}, device_fingerprints=(SHA_A,),
+            deterministic_settings={"cudnn_deterministic": True}, source_commit_sha="a" * 40, seed=123,
+        )
+        self.assertEqual(first.fingerprint_sha256, same_environment.fingerprint_sha256)
+        changed_driver = contracts.ExecutionEnvironmentSnapshot(
+            snapshot_id="env-c", python_version="3.12", os_name="linux",
+            os_version="arch", architecture="x86_64", precision="bf16",
+            determinism="best_effort", captured_at=self.NOW,
+            framework_versions={"torch": "2.10"}, runtime_versions={"llama_cpp": "b1"},
+            driver_versions={"amdgpu": "2"}, device_fingerprints=(SHA_A,),
+            deterministic_settings={"cudnn_deterministic": True}, source_commit_sha="a" * 40, seed=123,
+        )
+        self.assertNotEqual(first.fingerprint_sha256, changed_driver.fingerprint_sha256)
+
+    def test_architecture_manifest_is_not_a_workflow_or_agent_graph(self):
+        manifest = contracts.ArchitectureManifest(
+            architecture_id="transformer-small", revision="r1", definition_format="torch_export",
+            definition=artifact_ref(), input_schema_sha256=SHA_A, output_schema_sha256=SHA_B,
+            operator_set=("aten.linear", "aten.softmax"), target_backends=("cpu", "vulkan"),
+        )
+        self.assertEqual(manifest.definition_format, "torch_export")
+
+    def test_model_manifest_references_weights_and_optional_tokenizer(self):
+        manifest = contracts.ModelManifest(
+            identity=model_identity(), revision=contracts.AssetRevisionRef("model-1", "r1", SHA_A),
+            weights=(artifact_ref(),), tokenizer=artifact_ref(SHA_B), quantization="q4_k_m",
+        )
+        self.assertIsNotNone(manifest.tokenizer)
+
+    def test_workflow_manifest_is_separate_from_agent_graph(self):
+        manifest = contracts.WorkflowManifest(
+            workflow_id="workflow-1", revision="r1", definition=artifact_ref(),
+            definition_format="workflow_graph_v1", definition_schema_sha256=SHA_A,
+            node_count=3, edge_count=2, required_capabilities=("dataset.validate",),
+            control_flow_features=("branch", "retry"),
+        )
+        self.assertEqual(manifest.node_count, 3)
+
+    def test_tool_contract_binds_io_schemas_to_security_policy(self):
+        tool = contracts.ToolContract(
+            tool_id="repo.read", version="1.0", input_schema_sha256=SHA_A,
+            output_schema_sha256=SHA_B, security_policy_id="policy-1",
+            side_effects=("filesystem_read",), idempotent=True,
+        )
+        self.assertTrue(tool.idempotent)
+
+    def test_telemetry_sample_is_distinct_from_domain_event_and_rejects_nonfinite_values(self):
+        sample = contracts.TelemetrySample(
+            sample_id="telemetry-1", source_kind="gpu", source_id="gpu-0",
+            metric="memory_used", value=1024.0, unit="bytes", observed_at=self.NOW,
+        )
+        self.assertEqual(sample.unit, "bytes")
+        with self.assertRaisesRegex(contracts.ContractError, "nonfinite"):
+            contracts.TelemetrySample(
+                sample_id="telemetry-2", source_kind="gpu", source_id="gpu-0",
+                metric="temperature", value=float("nan"), unit="celsius", observed_at=self.NOW,
+            )
+
+    def test_schema_exposes_new_revision_contracts(self):
+        schema_path = Path(__file__).resolve().parents[1] / "engine-contracts-v1.schema.json"
+        payload = json.loads(schema_path.read_text(encoding="utf-8"))
+        expected = {
+            "LifecycleSnapshot", "SecurityPolicy", "CapabilityDescriptor", "ComponentManifest",
+            "ResourceProfile", "ResourceReservation", "WorkerManifest", "ExecutionRequest",
+            "TrainingPlan", "TrainingCheckpointManifest", "ExecutionEnvironmentSnapshot",
+            "ArchitectureManifest", "ModelManifest", "WorkflowManifest", "ToolContract", "TelemetrySample",
+        }
+        self.assertTrue(expected.issubset(set(payload["$defs"])))
+        self.assertEqual(payload["x-engine-contract-revision"], "1.1")
+
+
 if __name__ == "__main__":
     unittest.main()
