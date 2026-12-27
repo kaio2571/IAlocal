@@ -6072,6 +6072,24 @@ class _TeamOrchestrator:
                              if isinstance(item, dict) and item.get("filename") == "index.html"),
                             {},
                         )
+                        static_validation = dict(validation)
+                        runtime_report = session.get("artifact_runtime_validation")
+                        runtime_validation = dict(static_validation)
+                        expected_bundle_hash = artifact_runtime_verifier._files_digest([
+                            {"filename": "index.html", "content": html_source},
+                        ])
+                        if (
+                            isinstance(runtime_report, dict)
+                            and runtime_report.get("session_id") == session_id
+                            and runtime_report.get("required") is True
+                            and runtime_report.get("engine") == "chromium"
+                            and runtime_report.get("files_sha256") == expected_bundle_hash
+                            and runtime_report.get("artifact_ids") == [artifact_record_id]
+                            and runtime_report.get("artifact_hashes") == {artifact_record_id: artifact_digest}
+                        ):
+                            runtime_validation = artifact_runtime_verifier.merge_runtime_report(
+                                static_validation, runtime_report,
+                            )
                         artifact_record = {
                             **existing_artifact,
                             "artifact_id": artifact_record_id,
@@ -6081,7 +6099,9 @@ class _TeamOrchestrator:
                             "content": html_source,
                             "size_bytes": len(artifact_bytes),
                             "sha256": artifact_digest,
-                            "validation": validation,
+                            "validation": runtime_validation,
+                            "static_validation": static_validation,
+                            "static_validation_sha256": artifact_digest,
                             "source_agent_id": engineer_profile["id"],
                             "source_agent": engineer_profile["name"],
                             "revision": snapshot["revision"] if snapshot is not None else existing_artifact.get("revision", 0),
