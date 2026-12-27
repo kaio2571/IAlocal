@@ -255,4 +255,8 @@ assert.match(runtime, /Loop conceitual de KV cache no decode; sem medição por 
 assert.match(runtime, /function setWorkspaceBottomDockSize\(/, "dock snap controls update the actual panel layout");
 const resourceRefresh = runtime.slice(runtime.indexOf("async function refreshResources"), runtime.indexOf("function activateTab"));
 assert.doesNotMatch(resourceRefresh, /\/v1\/chat\/models/, "five-second resource polling never reloads the complete model inventory");
+assert.match(runtime, /if\(!state\.workspace\)paths\.splice\(3,0,\["models","\/v1\/chat\/models"\]\)/, "workspace refresh skips the full model inventory and invalidates only the selected model profile");
+assert.match(runtime, /Dados locais atualizados/, "workspace freshness does not claim a fresh full inventory");
+assert.match(runtime, /if\(\(key==="attention"\|\|key==="mlp"\).*state\.graphDetailsExpanded=true/s, "tree selection reveals a selected internal graph operation");
+
 console.log("IA Engine page contracts: PASS");
