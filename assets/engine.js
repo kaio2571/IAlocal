@@ -2,7 +2,7 @@
 (() => {
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = {"X-IAlocal-Client":"web-v1"};
-  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,windowLayout:null,sessionDrafts:[]};
+  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,windowLayout:null,sessionDrafts:[],selectedDraftTemplate:"blank"};
   const $ = id => document.getElementById(id);
 
   const graphNodeProfiles={
@@ -354,9 +354,82 @@
     return String(gpu.name||gpu.product_name||gpu.device||gpu.vendor||"GPU detectada");
   }
   function getGpuMemory(gpu) {
-    const total=Number(gpu.vram_total_bytes??gpu.vram_bytes??gpu.memory_total_bytes??gpu.memory_total??0);
-    const used=Number(gpu.vram_used_bytes??gpu.memory_used_bytes??gpu.memory_used??0);
-    return {total,used,free:Math.max(0,total-used)};
+    const totalValue=Number(gpu.vram_total_bytes??gpu.vram_bytes??gpu.memory_total_bytes??gpu.memory_total??0);
+    const total=Number.isFinite(totalValue)&&totalValue>0?totalValue:0;
+    const usedRaw=gpu.vram_used_bytes??gpu.memory_used_bytes??gpu.memory_used;
+    const usedValue=usedRaw===undefined||usedRaw===null?null:Number(usedRaw);
+    const usedKnown=usedValue!==null&&Number.isFinite(usedValue)&&usedValue>=0;
+    const used=usedKnown?usedValue:0;
+    const reportedFree=gpu.vram_free_bytes??gpu.memory_free_bytes;
+    const reportedFreeValue=reportedFree===undefined||reportedFree===null?null:Number(reportedFree);
+    const free=reportedFreeValue!==null&&Number.isFinite(reportedFreeValue)&&reportedFreeValue>=0
+      ?reportedFreeValue:(total>0&&usedKnown?Math.max(0,total-used):null);
+    return {total,used,usedKnown,free};
+  }
+  function getEngineCapacitySnapshot() {
+    const resources=state.resources||{},memory=resources.memory||{};
+    const telemetryGpus=normalizeGpus(resources.gpu);
+    const hardwareGpus=state.hardware&&state.hardware.hardware&&Array.isArray(state.hardware.hardware.gpus)?state.hardware.hardware.gpus:[];
+    const devices=hardwareGpus.length?hardwareGpus.map((gpu,index)=>({...gpu,...(telemetryGpus[index]||{})})):telemetryGpus;
+    const candidates=devices.map(device=>({device,memory:getGpuMemory(device)}))
+      .filter(item=>item.memory.total>0)
+      .sort((a,b)=>(b.memory.free??-1)-(a.memory.free??-1));
+    const rawRam=memory.available_bytes;
+    const ramAvailable=rawRam!==undefined&&rawRam!==null&&Number.isFinite(Number(rawRam))?Math.max(0,Number(rawRam)):null;
+    const rawRamTotal=memory.total_bytes;
+    const ramTotal=rawRamTotal!==undefined&&rawRamTotal!==null&&Number.isFinite(Number(rawRamTotal))?Math.max(0,Number(rawRamTotal)):null;
+    return {gpu:candidates[0]||null,ramAvailable,ramTotal};
+  }
+  function estimateModelCapacity(model) {
+    const bytes=Number(model&&model.size_bytes);
+    const snapshot=getEngineCapacitySnapshot();
+    if(!Number.isFinite(bytes)||bytes<=0)return {label:"Estimativa indisponível",tone:"unknown",detail:"O inventário não informou o tamanho do artefato (size_bytes)."};
+    const gpu=snapshot.gpu,ram=snapshot.ramAvailable;
+    const vramFree=gpu?gpu.memory.free:null;
+    if(gpu&&vramFree!==null&&bytes<=vramFree){
+      return {label:"Cabe na VRAM · pesos",tone:"fits",detail:"O arquivo é menor que a VRAM livre reportada em "+getGpuLabel(gpu.device)+". KV cache, contexto, buffers e overhead não estão incluídos."};
+    }
+    if(gpu&&vramFree!==null&&ram!==null&&bytes<=vramFree+ram){
+      if(bytes<=ram)return {label:"RAM suficiente · VRAM limitada",tone:"partial",detail:"O arquivo cabe na RAM disponível, mas excede a VRAM livre. Uso de GPU ou offload depende do backend."};
+      return {label:"RAM + GPU · offload possível",tone:"partial",detail:"O arquivo só cabe na soma de RAM e VRAM livres observadas. A execução depende de suporte real a offload no backend."};
+    }
+    if(ram!==null&&bytes<=ram){
+      return {label:"Cabe na RAM · pesos",tone:"fits",detail:"O arquivo cabe na RAM disponível observada. A execução em CPU, ou qualquer offload para GPU, depende do backend."};
+    }
+    if(gpu&&vramFree===null){
+      const ramDetail=ram===null?"A RAM disponível também não foi reportada.":"O artefato é maior que a RAM livre reportada ("+formatBytes(ram)+").";
+      return {label:"VRAM livre não reportada",tone:"unknown",detail:"A GPU foi detectada, mas o Agent não informou VRAM livre nem uso de memória para calcular a disponibilidade. "+ramDetail};
+    }
+    if(ram!==null){
+      return {label:"Excede RAM livre · GPU não confirmada",tone:"blocked",detail:"O artefato supera a RAM disponível reportada ("+formatBytes(ram)+"). Nenhuma VRAM livre foi reportada nesta consulta; isto não comprova incompatibilidade com outros backends."};
+    }
+    return {label:"Memória não reportada",tone:"unknown",detail:"O Agent ainda não forneceu RAM disponível nem VRAM livre verificável para estimar a capacidade."};
+  }
+  function modelAvailabilityDetail(model) {
+    const supplied=[model&&model.availability_detail,model&&model.detail,model&&model.reason,model&&model.status_detail]
+      .find(value=>typeof value==="string"&&value.trim());
+    if(supplied)return supplied.trim();
+    const path=model&&model.execution_path&&model.execution_path.status;
+    if(path==="no_compatible_backend")return "Nenhum backend compatível foi confirmado para esta arquitetura.";
+    if(path==="candidate_requires_validation")return "Existe um backend candidato, mas ele ainda exige validação para este modelo.";
+    if(path==="task_not_declared")return "O inventário não declarou suporte à tarefa esperada.";
+    return "O Agent marcou este modelo como não pronto, mas não informou o motivo específico.";
+  }
+  function renderEngineStartResourceSummary(models) {
+    const target=$("engineStartResourceSummary");
+    if(!target)return;
+    const snapshot=getEngineCapacitySnapshot();
+    const ready=Array.isArray(models)?models.filter(model=>model&&model.ready===true).length:0;
+    const total=Array.isArray(models)?models.length:0;
+    const vram=snapshot.gpu?(snapshot.gpu.memory.free===null?"Livre não reportada":formatBytes(snapshot.gpu.memory.free)+" livres"):"Não reportada";
+    const vramDetail=snapshot.gpu?getGpuLabel(snapshot.gpu.device)+" · "+formatBytes(snapshot.gpu.memory.total)+" totais":"Nenhuma GPU com telemetria de VRAM";
+    const ram=snapshot.ramAvailable!==null?formatBytes(snapshot.ramAvailable):"Não reportada";
+    const ramDetail=snapshot.ramTotal!==null?"Disponível de "+formatBytes(snapshot.ramTotal):"Telemetria do Agent";
+    const modelValue=state.models?ready+" / "+total:"—";
+    target.innerHTML=
+      '<div class="engine-start-resource-metric"><span>VRAM livre</span><strong>'+escapeHtml(vram)+'</strong><small>'+escapeHtml(vramDetail)+'</small></div>'+
+      '<div class="engine-start-resource-metric"><span>RAM disponível</span><strong>'+escapeHtml(ram)+'</strong><small>'+escapeHtml(ramDetail)+'</small></div>'+
+      '<div class="engine-start-resource-metric"><span>Modelos prontos</span><strong>'+escapeHtml(modelValue)+'</strong><small>Disponibilidade declarada pelo inventário</small></div>';
   }
   function renderResources() {
     const item=state.resources;
@@ -611,6 +684,71 @@
 
   const ENGINE_DRAFT_STORAGE_KEY="ialocal.engine.architecture-drafts.v1";
   const ENGINE_WINDOW_NAMES={assets:"Assets",inspector:"Inspector",console:"Console",profiler:"Profiler"};
+  const ENGINE_DRAFT_TEMPLATES={
+    "blank":{
+      label:"Em branco",
+      description:"Grafo vazio. Você define as operações e conexões quando o editor estiver disponível.",
+      outline:[]
+    },
+    "micro-llm":{
+      label:"Micro-LLM (Estudo)",
+      description:"Trilha conceitual para estudar um modelo pequeno: preparação dos dados, tokenização, atenção, gradientes e avaliação.",
+      outline:[
+        {stage:"Dataset",detail:"Exemplos de treino, limpeza e separação de validação."},
+        {stage:"Tokenizer",detail:"Vocabulário, codificação e limites de sequência."},
+        {stage:"Embedding",detail:"Conversão de IDs de token em vetores."},
+        {stage:"Transformer",detail:"Blocos de atenção e MLP em uma arquitetura causal."},
+        {stage:"Loss + backprop",detail:"Objetivo de treino, gradientes e propagação reversa."},
+        {stage:"Optimizer",detail:"Atualização dos pesos e controle da taxa de aprendizado."},
+        {stage:"Evaluation",detail:"Loss de validação, amostras e checkpoints."}
+      ]
+    },
+    "classifier-chat":{
+      label:"Classificador / Chat simples",
+      description:"Mapa conceitual de uma rede de entrada e representação até uma cabeça de tarefa e sua saída.",
+      outline:[
+        {stage:"Dataset",detail:"Entradas e rótulos, ou pares de prompt e resposta."},
+        {stage:"Tokenizer",detail:"Normalização e conversão do texto em IDs."},
+        {stage:"Embedding",detail:"Representações vetoriais da sequência."},
+        {stage:"Encoder / Transformer",detail:"Extração de contexto e relações entre tokens."},
+        {stage:"Task head",detail:"Cabeça de classificação ou de geração, definida depois."},
+        {stage:"Output + metrics",detail:"Predição ou resposta, métricas e validação."}
+      ]
+    }
+  };
+  function updateDraftTemplateSelection(templateId) {
+    const selectedId=Object.prototype.hasOwnProperty.call(ENGINE_DRAFT_TEMPLATES,templateId)?templateId:"blank";
+    const template=ENGINE_DRAFT_TEMPLATES[selectedId];
+    state.selectedDraftTemplate=selectedId;
+    document.querySelectorAll("[data-engine-template]").forEach(button=>{
+      const selected=button.dataset.engineTemplate===selectedId;
+      button.classList.toggle("is-selected",selected);
+      button.setAttribute("aria-pressed",String(selected));
+    });
+    setText("engineDraftTemplateDescription",template.description);
+    const submit=$("engineCreateDraftButton");
+    if(submit)submit.innerHTML=selectedId==="blank"
+      ?"Criar rascunho vazio <span aria-hidden=\"true\">→</span>"
+      :"Criar rascunho com template <span aria-hidden=\"true\">→</span>";
+  }
+  function renderEngineDraftBlueprint(draft) {
+    const target=$("engineGraphDraft");
+    if(!target)return;
+    const templateId=draft&&typeof draft.template_id==="string"?draft.template_id:"blank";
+    const template=Object.prototype.hasOwnProperty.call(ENGINE_DRAFT_TEMPLATES,templateId)?ENGINE_DRAFT_TEMPLATES[templateId]:ENGINE_DRAFT_TEMPLATES.blank;
+    const outline=Array.isArray(draft&&draft.conceptual_outline)?draft.conceptual_outline.filter(item=>item&&typeof item.stage==="string"):[];
+    const name=String(draft&&draft.name||"Arquitetura vazia");
+    if(!outline.length){
+      target.innerHTML='<span class="engine-kicker">BLANK ARCHITECTURE</span><h3 id="engineGraphDraftTitle">'+escapeHtml(name)+'</h3><p>'+escapeHtml(template.description)+'</p><div class="engine-graph-draft-canvas"><span aria-hidden="true">＋</span><strong>Nenhuma operação adicionada</strong><small>Canvas estrutural vazio</small></div><small class="engine-graph-draft-note">Rascunho local · ainda não é um modelo executável.</small>';
+      return;
+    }
+    target.innerHTML='<span class="engine-kicker">CONCEPTUAL TEMPLATE</span><h3 id="engineGraphDraftTitle">'+escapeHtml(name)+'</h3><p>'+escapeHtml(draft.template_description||template.description)+'</p>'+
+      '<div class="engine-graph-draft-outline" aria-label="Etapas conceituais do template">'+outline.map((item,index)=>
+        '<article class="engine-graph-draft-stage"><span>'+String(index+1).padStart(2,"0")+'</span><strong>'+escapeHtml(item.stage)+'</strong><small>'+escapeHtml(item.detail||"Etapa conceitual")+'</small></article>'
+      ).join("")+'</div>'+
+      '<div class="engine-graph-draft-template-note"><strong>Mapa conceitual, não grafo executável.</strong><span>Estas etapas são referências de planejamento. Nenhuma operação foi conectada, compilada ou enviada ao Agent.</span></div>'+
+      '<small class="engine-graph-draft-note">Rascunho local · nodes: 0 · edges: 0 · sem pesos ou treinamento.</small>';
+  }
   function loadEngineWindowLayout(){
     const initial={minimized:{assets:false,inspector:false,console:false,profiler:false},maximized:null};
     try{
@@ -654,34 +792,44 @@
   function renderEngineStartScreen(){
     const modelTarget=$("engineStartModelList");
     const models=Array.isArray(state.models&&state.models.models)?state.models.models.filter(model=>model&&typeof model.name==="string"):[];
+    renderEngineStartResourceSummary(models);
     if(modelTarget){
       if(!state.models){
         modelTarget.innerHTML='<p class="engine-start-empty">'+(state.modelsError?"Inventário indisponível: "+escapeHtml(state.modelsError):"Consultando o inventário local…")+'</p>';
       }else if(!models.length){
-        modelTarget.innerHTML='<p class="engine-start-empty">Nenhum modelo foi encontrado no inventário local. Você ainda pode criar um rascunho vazio.</p>';
+        modelTarget.innerHTML='<p class="engine-start-empty">Nenhum modelo foi encontrado no inventário local.</p><a class="engine-start-import-card" href="store.html"><span class="engine-start-import-icon" aria-hidden="true">＋</span><span><strong>Procurar ou importar modelos</strong><small>Abrir a Loja de modelos do IAlocal.</small></span><span class="engine-start-model-arrow" aria-hidden="true">↗</span></a>';
       }else{
-        modelTarget.innerHTML=models.map(model=>{
+        const cards=models.map(model=>{
           const name=String(model.name);
           const ready=model.ready===true;
           const family=String(model.family||model.architecture||"Família não informada");
           const backend=String(model.backend||model.provider||"Backend não informado");
           const size=Number(model.size_bytes)>0?formatBytes(model.size_bytes):"Tamanho não informado";
-          return '<article class="engine-start-model">'+
-            '<div class="engine-start-model-main"><strong>'+escapeHtml(name)+'</strong><span class="engine-start-model-status '+(ready?"is-ready":"is-pending")+'">'+(ready?"Disponível":"Não pronto")+'</span></div>'+
-            '<p>'+escapeHtml(family)+' · '+escapeHtml(backend)+'</p>'+
-            '<div class="engine-start-model-meta"><span>'+escapeHtml(size)+'</span><span>Somente contexto de inspeção</span></div>'+
-            '<button type="button" class="engine-start-select" data-engine-start-model="'+escapeHtml(name)+'">Selecionar modelo <span aria-hidden="true">→</span></button>'+
-          '</article>';
+          const estimate=estimateModelCapacity(model);
+          const reason=ready?"":modelAvailabilityDetail(model);
+          return '<button type="button" class="engine-start-model" data-engine-start-model="'+escapeHtml(name)+'" aria-label="Inspecionar arquitetura de '+escapeHtml(name)+'">'+
+            '<span class="engine-start-model-main"><strong>'+escapeHtml(name)+'</strong><span class="engine-start-model-main-right"><span class="engine-start-model-status '+(ready?"is-ready":"is-pending")+'">'+(ready?"Disponível":"Não pronto")+'</span><span class="engine-start-model-arrow" aria-hidden="true">↗</span></span></span>'+
+            '<span class="engine-start-model-family">'+escapeHtml(family)+' · '+escapeHtml(backend)+'</span>'+
+            '<span class="engine-start-model-meta"><span>'+escapeHtml(size)+'</span><span class="engine-start-model-capacity '+escapeHtml(estimate.tone)+'">'+escapeHtml(estimate.label)+'</span></span>'+
+            (ready?"":'<small class="engine-start-model-reason">'+escapeHtml(reason)+'</small>')+
+            '<small class="engine-start-model-estimate">'+escapeHtml(estimate.detail)+'</small>'+
+            '</button>';
         }).join("");
+        const importCard=models.length%2===1
+          ?'<a class="engine-start-import-card" href="store.html"><span class="engine-start-import-icon" aria-hidden="true">＋</span><span><strong>Procurar ou importar modelos</strong><small>Abrir a Loja de modelos do IAlocal.</small></span><span class="engine-start-model-arrow" aria-hidden="true">↗</span></a>'
+          :"";
+        modelTarget.innerHTML=cards+importCard;
       }
     }
     const drafts=readEngineDrafts();
     const draftTarget=$("engineStartDraftList");
     setText("engineStartDraftCount",drafts.length);
     if(draftTarget){
-      draftTarget.innerHTML=drafts.length?drafts.slice().reverse().map(draft=>
-        '<div class="engine-start-draft-row"><div><strong>'+escapeHtml(draft.name)+'</strong><small>Rascunho local · grafo vazio</small></div><button type="button" data-engine-open-draft="'+escapeHtml(draft.id)+'">Abrir</button></div>'
-      ).join(""):'<p class="engine-start-empty">Nenhum rascunho salvo neste navegador.</p>';
+      draftTarget.innerHTML=drafts.length?drafts.slice().reverse().map(draft=>{
+        const templateLabel=String(draft.template_label||"Em branco");
+        const draftDetail=draft.template_id&&draft.template_id!=="blank"?"Mapa conceitual · "+templateLabel:"Rascunho local · grafo vazio";
+        return '<div class="engine-start-draft-row"><div><strong>'+escapeHtml(draft.name)+'</strong><small>'+escapeHtml(draftDetail)+'</small></div><button type="button" data-engine-open-draft="'+escapeHtml(draft.id)+'">Abrir</button></div>';
+      }).join(""):'<p class="engine-start-empty">Nenhum rascunho salvo neste navegador.</p>';
     }
     const dot=$("engineStartConnectionDot");
     const connection=$("engineStartConnectionText");
@@ -707,20 +855,28 @@
     document.querySelectorAll("[data-engine-node]").forEach(node=>node.classList.remove("selected"));
     if(!$("enginePropertiesPanel")?.hidden)setPropertiesPanelOpen(false);
     const name=workspace.name||"Sem nome";
+    const draft=workspace.kind==="draft"&&workspace.draft&&typeof workspace.draft==="object"?workspace.draft:null;
+    const hasConceptualOutline=!!(draft&&Array.isArray(draft.conceptual_outline)&&draft.conceptual_outline.length);
     const kind=$("engineWorkspaceKind");
     if(kind)kind.textContent=workspace.kind==="model"?"EXISTING MODEL / INSPECTION":"NEW ARCHITECTURE / LOCAL DRAFT";
     setText("engineWorkspaceName",name);
-    setText("engineWorkspaceDescription",workspace.kind==="model"
-      ?"Modelo selecionado como contexto de inspeção. Não foi carregado nem alterou o runtime ativo."
-      :(workspace.persisted
-        ?"Rascunho vazio salvo neste navegador. Ainda não está registrado no Agent nem é executável."
-        :"Rascunho temporário desta sessão: o navegador não permitiu persistir o arquivo local."));
+    let description="Modelo selecionado como contexto de inspeção. Não foi carregado nem alterou o runtime ativo.";
+    if(workspace.kind==="draft"){
+      if(hasConceptualOutline){
+        description="Rascunho local baseado no template "+String(draft.template_label||"conceitual")+". O mapa é apenas uma referência: o grafo continua sem operações conectáveis e não é executável.";
+      }else if(workspace.persisted){
+        description="Rascunho vazio salvo neste navegador. Ainda não está registrado no Agent nem é executável.";
+      }else{
+        description="Rascunho temporário desta sessão: o navegador não permitiu persistir o arquivo local.";
+      }
+    }
+    setText("engineWorkspaceDescription",description);
     const pipeline=$("engineGraphPipeline"),draftCanvas=$("engineGraphDraft");
     if(pipeline)pipeline.hidden=workspace.kind==="draft";
     if(draftCanvas)draftCanvas.hidden=workspace.kind!=="draft";
-    setText("engineGraphTitle",workspace.kind==="draft"?"Architecture Graph":"Execution Graph");
-    setText("engineGraphState",workspace.kind==="draft"?"Rascunho local":"Topologia estrutural");
-    setText("engineGraphDraftTitle",name);
+    setText("engineGraphTitle",workspace.kind==="draft"?(hasConceptualOutline?"Architecture Blueprint":"Architecture Graph"):"Execution Graph");
+    setText("engineGraphState",workspace.kind==="draft"?(hasConceptualOutline?"Template conceitual":"Rascunho local"):"Topologia estrutural");
+    if(workspace.kind==="draft")renderEngineDraftBlueprint(draft||{name:name});
     renderInspectedModelOptions();
     setEngineWorkspaceVisible(true);
     applyEngineWindowLayout();
@@ -737,15 +893,21 @@
     activateTab("overview");
     renderEngineStartScreen();
   }
-  function createEngineDraft(name){
+  function createEngineDraft(name,templateId){
     const cleanName=String(name||"").trim().slice(0,80);
     if(!cleanName)return null;
+    const selectedId=Object.prototype.hasOwnProperty.call(ENGINE_DRAFT_TEMPLATES,templateId)?templateId:"blank";
+    const template=ENGINE_DRAFT_TEMPLATES[selectedId];
     const drafts=readEngineDrafts();
     const draft={
       id:"architecture-draft-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8),
       name:cleanName,
       schemaVersion:1,
-      kind:"blank-architecture-draft",
+      kind:selectedId==="blank"?"blank-architecture-draft":"template-architecture-draft",
+      template_id:selectedId,
+      template_label:template.label,
+      template_description:template.description,
+      conceptual_outline:template.outline.map(item=>({stage:item.stage,detail:item.detail})),
       nodes:[],
       edges:[],
       createdAt:new Date().toISOString(),
@@ -853,8 +1015,14 @@
     if(button){button.disabled=false;button.innerHTML='<span aria-hidden="true">↻</span> Atualizar dados';}
   }
   async function refreshResources() {
-    const result=await read("/v1/telemetry/resources");
+    const [result,hardwareResult]=await Promise.all([
+      read("/v1/telemetry/resources"),
+      read("/v1/hardware")
+    ]);
     if(result.ok){state.resources=result.data;renderResources();renderMetrics();renderInspector();}
+    if(hardwareResult.ok)state.hardware=hardwareResult.data;
+    else state.hardware=null;
+    renderEngineStartScreen();
   }
   function activateTab(name) {
     document.querySelectorAll("[data-engine-tab]").forEach(button=>{
@@ -901,13 +1069,21 @@
     const draft=readEngineDrafts().find(item=>item.id===button.dataset.engineOpenDraft);
     if(draft)openEngineWorkspace({kind:"draft",id:draft.id,name:draft.name,persisted:draft.persisted!==false,draft:draft});
   });
+  const templateSelector=$("engineStartTemplateSelector");
+  if(templateSelector)templateSelector.addEventListener("click",event=>{
+    const button=event.target.closest("[data-engine-template]");
+    if(!button)return;
+    updateDraftTemplateSelection(button.dataset.engineTemplate);
+    setText("engineStartFeedback","");
+  });
+  updateDraftTemplateSelection(state.selectedDraftTemplate);
   const newArchitectureForm=$("engineNewArchitectureForm");
   if(newArchitectureForm)newArchitectureForm.addEventListener("submit",event=>{
     event.preventDefault();
     const input=$("engineNewArchitectureName");
     const name=input?input.value.trim():"";
     if(!name){if(input)input.focus();setText("engineStartFeedback","Informe um nome para o novo rascunho.");return;}
-    const draft=createEngineDraft(name);
+    const draft=createEngineDraft(name,state.selectedDraftTemplate);
     if(draft&&input)input.value="";
   });
   const backToStart=$("engineBackToStart");

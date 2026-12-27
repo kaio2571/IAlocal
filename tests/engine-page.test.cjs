@@ -146,4 +146,32 @@ assert.match(styles, /\.engine-window\.is-minimized\{display:none!important/, "m
 assert.match(styles, /\.engine-window-dock/, "minimized panels must have a visible restore dock");
 assert.match(styles, /\.engine-start-layout/, "the start screen must use a responsive two-path layout");
 
+
+assert.match(page, /id="engineStartResourceSummary"/, "start screen must show current hardware and inventory summaries");
+assert.match(page, /id="engineStartTemplateSelector"/, "new architecture flow must expose selectable conceptual templates");
+for (const templateId of ["micro-llm", "classifier-chat", "blank"]) {
+  assert.ok(page.includes('data-engine-template="' + templateId + '"'), "missing architecture starter template: " + templateId);
+}
+assert.match(runtime, /function getEngineCapacitySnapshot\(/, "start screen preflight must read current RAM and GPU capacity");
+assert.match(runtime, /vram_free_bytes/, "preflight must prefer explicitly reported free VRAM when available");
+assert.match(runtime, /usedKnown/, "preflight must not infer full free VRAM when both used and free memory are unavailable");
+assert.match(runtime, /VRAM livre não reportada/, "preflight must mark incomplete GPU memory telemetry as unknown");
+assert.match(runtime, /<button type="button" class="engine-start-model"/, "full-card inspection control must use native button semantics");
+assert.match(runtime, /class="engine-start-model-family"/, "model family details must use phrasing-only markup inside the card button");
+assert.match(runtime, /read\("\/v1\/hardware"\)/, "periodic preflight updates must refresh the hardware memory snapshot");
+assert.match(runtime, /function estimateModelCapacity\(/, "model cards must compare artifact size with observed free memory");
+assert.match(runtime, /KV cache, contexto, buffers e overhead não estão incluídos/, "capacity estimate must explain its limits");
+assert.match(runtime, /function modelAvailabilityDetail\(/, "non-ready inventory cards must explain supplied backend availability details");
+assert.match(runtime, /availability_detail/, "non-ready status must use a reason when the Agent provides one");
+assert.match(runtime, /class="engine-start-model" data-engine-start-model=/, "the complete model card must be the selectable control");
+assert.match(runtime, /Procurar ou importar modelos/, "an odd inventory grid must be able to link to the model store");
+assert.match(runtime, /function renderEngineDraftBlueprint\(/, "conceptual templates must render a distinct, non-executable blueprint");
+assert.match(runtime, /conceptual_outline/, "starter templates must persist their conceptual outline without populating graph nodes");
+assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain disconnected empty graphs");
+assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
+assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
+assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
+assert.match(page, /engine\.css\?v=0\.7\.0/, "the revised start screen must bust the Engine CSS cache");
+assert.match(page, /engine\.js\?v=0\.4\.0/, "the revised start screen must bust the Engine runtime cache");
+
 console.log("IA Engine page contracts: PASS");
