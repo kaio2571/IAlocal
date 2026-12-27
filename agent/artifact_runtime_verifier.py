@@ -148,7 +148,7 @@ _RUNTIME_TEST_ACTIONS = frozenset({
     "expect_text", "expect_value", "expect_visible", "expect_hidden",
     "expect_count", "expect_attribute",
 })
-_RUNTIME_TEST_ACTION_SELECTOR_RE = re.compile(r"^[A-Za-z0-9_#.\\-\\[\\]=\"' :>+~*(),]+$")
+_RUNTIME_TEST_ACTION_SELECTOR_RE = re.compile(r"""^[A-Za-z0-9_#.\-\[\]="' :>+~*(),]+$""")
 _RUNTIME_TEST_ATTRIBUTE_RE = re.compile(r"^[A-Za-z_:][A-Za-z0-9_.:-]{0,63}$")
 
 
