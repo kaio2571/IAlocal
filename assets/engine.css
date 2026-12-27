@@ -1105,3 +1105,18 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
  .engine-workspace-details .engine-properties-panel{max-height:none}
  .engine-details-model-row{align-items:center}
 }
+
+
+/* Datasets dock and explicit Ollama inspection provenance. */
+.engine-workspace-data-mode[data-state="ok"]{color:#a6d5b8}
+.engine-workspace-data-mode[data-state="warning"]{color:#e2c681}
+.engine-workspace-data-mode[data-state="error"]{color:#e0a4a4}
+.engine-workspace-data-mode[data-state="loading"]{color:#a9c9e8}
+.engine-workspace-bottom-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+.engine-workspace-bottom-tabs button{flex:0 0 auto}
+.engine-workspace-bottom-panel{overflow-wrap:anywhere}
+@media(max-width:760px){
+ .engine-workspace-bottom-tabs{display:flex;gap:4px}
+ .engine-workspace-bottom-tabs button{min-height:36px;padding:6px 9px}
+ .engine-workspace-toolbar-actions{align-items:flex-start}
+}

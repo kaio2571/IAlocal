@@ -2,7 +2,7 @@
 (() => {
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = {"X-IAlocal-Client":"web-v1"};
-  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,workspaceMode:"simple",sessionDrafts:[],selectedDraftTemplate:"blank",resourceHistory:[],architectureInspecting:"",architectureInspectedName:"",architectureInspection:null,graphView:{x:0,y:0,scale:1},graphDetailsExpanded:false};
+  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,workspaceMode:"simple",sessionDrafts:[],selectedDraftTemplate:"blank",resourceHistory:[],architectureInspecting:"",architectureInspectedName:"",architectureInspection:null,architectureInspectionAt:null,graphView:{x:0,y:0,scale:1},graphDetailsExpanded:false};
   const $ = id => document.getElementById(id);
 
   const graphNodeProfiles={
@@ -793,6 +793,7 @@
     if(!workspace||workspace.kind!=="model"||!model||model.backend!=="ollama"||model.ready!==true)return;
     const name=model.name;if(state.architectureInspectedName===name||state.architectureInspecting===name)return;
     state.architectureInspecting=name;
+    renderWorkspaceInspectionStatus();
     setText("engineGraphState","Consultando Ollama…");
     setText("engineGraphSummary","Lendo metadados locais /api/show sem carregar pesos.");
     const result=await read("/v1/chat/models?inspect="+encodeURIComponent(name));
@@ -802,13 +803,16 @@
       state.models=result.data;delete state.modelsError;
       const inspection=result.data.architecture_inspection;
       state.architectureInspection=inspection&&inspection.model===name?inspection:{model:name,status:"received",source:"legacy_response"};
+      state.architectureInspectionAt=Date.now();
       state.architectureInspectedName=state.architectureInspection.status==="unavailable"?"":name;
       renderInspectedModelOptions();
     }else{
       state.architectureInspection={model:name,status:"unavailable",source:"agent_request"};
+      state.architectureInspectionAt=Date.now();
       state.architectureInspectedName="";
       setText("engineGraphLegendStatus","Não foi possível enriquecer o perfil: "+(result.error||"metadados não disponíveis")+". O modelo não foi carregado.");
     }
+    renderWorkspaceInspectionStatus();
     renderEngineStructureTree();
     if(state.selectedNode)selectEngineNode(state.selectedNode);else selectEngineNode("input");
   }
@@ -1154,7 +1158,7 @@
     document.body.classList.toggle("engine-workspace-active",visible);
   }
   function openEngineWorkspace(workspace){
-    state.workspace=workspace;state.selectedNode=null;state.architectureInspectedName="";state.architectureInspection=null;
+    state.workspace=workspace;state.selectedNode=null;state.architectureInspectedName="";state.architectureInspection=null;state.architectureInspectionAt=null;
     state.inspectedModelName=workspace.kind==="model"?workspace.name:"";state.graphView={x:0,y:0,scale:1};state.graphDetailsExpanded=false;
     state.propertiesSearch="";
     const name=workspace.name||"Indisponível";
@@ -1172,12 +1176,12 @@
     if(workspace.kind==="draft")renderEngineDraftBlueprint(draft||{name:name});
     renderEngineWorkspaceSteps();applyWorkspaceMode(state.workspaceMode,false);
     renderInspectedModelOptions();renderEngineStructureTree();configureWorkspacePanels();
-    setEngineWorkspaceVisible(true);activateTab("overview");activateWorkspaceBottomTab("resources");
+    setEngineWorkspaceVisible(true);activateTab("overview");activateWorkspaceBottomTab("resources");renderWorkspaceInspectionStatus();renderWorkspaceDatasets();
     selectEngineNode(workspace.kind==="draft"?(hasOutline?"draft-stage-0":"draft-root"):"input");
     if(workspace.kind==="model")void inspectSelectedModelArchitecture();
   }
   function returnToEngineStart(){
-    state.workspace=null;state.selectedNode=null;state.inspectedModelName="";state.architectureInspectedName="";state.architectureInspection=null;
+    state.workspace=null;state.selectedNode=null;state.inspectedModelName="";state.architectureInspectedName="";state.architectureInspection=null;state.architectureInspectionAt=null;
     setEngineWorkspaceVisible(false);renderInspectedModelOptions();renderEngineStructureTree();
     activateTab("overview");renderEngineStartScreen();
   }
@@ -1249,7 +1253,7 @@
     updateStructureToggle();
   }
   function activateWorkspaceBottomTab(name){
-    const allowed=["resources","console","profiler"];
+    const allowed=["resources","console","profiler","datasets"];
     if(!allowed.includes(name))return;
     document.querySelectorAll("[data-engine-workspace-tab]").forEach(button=>{
       const active=button.dataset.engineWorkspaceTab===name;
@@ -1260,8 +1264,38 @@
       if(panel)panel.hidden=key!==name;
     });
   }
+  function renderWorkspaceDatasets(){
+    const target=$("engineWorkspaceDatasetsSummary");if(!target)return;
+    if(!state.datasets){
+      target.textContent=state.datasetsError?"Inventário de datasets indisponível: "+state.datasetsError:"Inventário de datasets aguardando a primeira leitura do Agent.";
+      return;
+    }
+    const data=state.datasets;
+    const rows=Array.isArray(data)?data:Array.isArray(data.datasets)?data.datasets:Array.isArray(data.items)?data.items:null;
+    target.textContent=rows
+      ?"Inventário consultado pelo Agent · "+rows.length+" dataset(s) reportado(s). A preparação e a importação continuam no Model Studio."
+      :"Inventário consultado pelo Agent. Abra o Model Studio para visualizar e preparar os datasets.";
+  }
+  function renderWorkspaceInspectionStatus(){
+    const target=$("engineWorkspaceInspectionStatus"),last=$("engineWorkspaceLastUpdated"),model=getInspectedModel();
+    let label="Ollama /api/show: sob demanda · não consultado",status="idle";
+    if(state.workspace&&state.workspace.kind==="draft"){label="Arquitetura: rascunho conceitual";status="neutral";}
+    else if(model&&String(model.backend||model.provider||"").toLowerCase()==="ollama"){
+      const inspection=state.architectureInspection&&state.architectureInspection.model===model.name?state.architectureInspection:null;
+      if(state.architectureInspecting===model.name){label="Ollama /api/show: consultando sob demanda";status="loading";}
+      else if(inspection&&inspection.status==="unavailable"){label="Ollama /api/show: indisponível";status="error";}
+      else if(inspection&&inspection.status==="incomplete"){label="Metadados parciais · recebidos nesta sessão";status="warning";}
+      else if(inspection){label="Metadados recebidos · inspeção concluída";status="ok";}
+    }else if(model){label="Arquitetura: perfil do inventário local";status="neutral";}
+    if(target){target.textContent=label;target.dataset.state=status;}
+    if(last){
+      const agentStamp=state.lastUpdated?new Date(state.lastUpdated).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"aguardando";
+      const inspectionStamp=state.architectureInspectionAt?new Date(state.architectureInspectionAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"—";
+      last.textContent="Agent: "+agentStamp+" · /api/show: "+inspectionStamp;
+    }
+  }
   function renderAll(){
-    renderConnection();renderResources();renderRuntimes();renderModels();renderEngineStartScreen();renderCapabilities();renderMetrics();renderAssetBrowser();renderInspector();renderOperationalContext();
+    renderConnection();renderResources();renderRuntimes();renderModels();renderEngineStartScreen();renderCapabilities();renderMetrics();renderAssetBrowser();renderInspector();renderOperationalContext();renderWorkspaceDatasets();renderWorkspaceInspectionStatus();
     if(state.selectedNode&&workspaceNodeProfile(state.selectedNode))selectEngineNode(state.selectedNode);
     renderEngineWorkspaceSteps();applyWorkspaceMode(state.workspaceMode,false);
     const notice=$("engineNotice"),ok=!!state.health;
@@ -1270,6 +1304,7 @@
     setText("engineLastUpdated",stamp);
     setText("engineActivity","Última consulta: "+stamp+". Inspeção somente leitura; nenhuma ação de execução é simulada.");
     setText("engineWorkspaceFreshness",state.lastUpdated?"Inventário atualizado · "+new Date(state.lastUpdated).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"Inventário pendente");
+    renderWorkspaceInspectionStatus();renderWorkspaceDatasets();
   }
   async function refreshAll() {
     const button=state.workspace?$("engineWorkspaceRefresh"):$("engineRefresh"),notice=$("engineNotice");

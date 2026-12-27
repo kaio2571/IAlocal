@@ -205,8 +205,8 @@ assert.match(styles, /\.engine-svg-node-detail\{fill:#c2cfdb;font-size:14px/, "S
 assert.doesNotMatch(styles, /engine-svg-node-(?:title|detail|meta)\{font-size:(?:23|18|15)px/, "legacy oversized SVG type overrides must be absent");
 assert.match(runtime, /graphDetailsExpanded\?1460:1240/, "mobile canvas height adapts to collapsed and expanded operations");
 assert.match(styles, /aspect-ratio:auto/, "mobile SVG follows its dynamic viewBox ratio");
-assert.match(page, /engine\.css\?v=0\.8\.3-inspector-graph\.1/);
-assert.match(page, /engine\.js\?v=0\.5\.3-inspector-graph\.1/);
+assert.match(page, /engine\.css\?v=0\.8\.4-workspace-integration\.1/);
+assert.match(page, /engine\.js\?v=0\.5\.4-workspace-integration\.1/);
 assert.match(styles, /\.engine-workspace \.engine-kicker\{font-size:13px/);
 assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{/);
 assert.match(page, /id="engineGraphDetailsToggle"/, "Transformer internals need an expand/collapse control");
@@ -216,4 +216,16 @@ assert.match(runtime, /graphDetailsExpanded:false/, "internal graph nodes start 
 assert.match(runtime, /Estrutura de referência · Prefill integrado ao Transformer · não é medição de runtime/, "graph distinguishes reference structure from live execution");
 assert.doesNotMatch(page, /enginePropertiesTitle|engineSelectedNodeDescription/, "inspector must not duplicate the selected node title or description");
 assert.match(page, /engineOpenChat[^>]*href="chat\.html"/, "Chat action stays beside model identity");
+assert.match(page, /data-engine-workspace-tab="datasets"/, "Datasets is a native workspace dock tab");
+assert.match(page, /id="engineWorkspaceDatasets"/, "Datasets dock panel is present");
+assert.match(page, /id="engineWorkspaceDatasetsSummary"/, "Datasets dock uses the Agent inventory summary");
+assert.match(page, /id="engineWorkspaceInspectionStatus"/, "toolbar exposes Ollama architecture inspection state");
+assert.match(page, /id="engineWorkspaceLastUpdated"/, "toolbar exposes Agent and /api/show timestamps");
+assert.match(runtime, /function renderWorkspaceDatasets/);
+assert.match(runtime, /function renderWorkspaceInspectionStatus/);
+assert.match(runtime, /architectureInspectionAt:null/);
+assert.match(runtime, /Ollama \/api\/show: indisponível/);
+assert.match(runtime, /Metadados parciais · recebidos nesta sessão/);
+assert.match(runtime, /\["resources","console","profiler","datasets"\]/, "Datasets is wired into dock panel switching");
+assert.match(styles, /\.engine-workspace-bottom-tabs\{flex-wrap:nowrap;overflow-x:auto/, "dock tabs scroll instead of clipping on narrow screens");
 console.log("IA Engine page contracts: PASS");
