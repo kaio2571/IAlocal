@@ -621,6 +621,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             artifact_reads = []
             tester_reads = []
+            tester_expected_artifact_ids = []
             selected_roles = []
 
             def identity_from(system):
@@ -649,12 +650,15 @@ class AgentWorkspaceTests(unittest.TestCase):
                         inspected = json.loads(latest[len(inspect_prefix):])
                         self.assertEqual(inspected["artifact_count"], 1)
                         artifact_id = inspected["artifacts"][0]["artifact_id"]
+                        tester_expected_artifact_ids.append(artifact_id)
+                        # Simulate a small model corrupting the copied UUID. A single-file
+                        # session must still resolve safely within its own artifact scope.
                         return {
                             "content": json.dumps({
                                 "action": "tool",
                                 "tool": "artifact_read",
                                 "arguments": {
-                                    "artifact_id": artifact_id,
+                                    "artifact_id": "qwen3.5:4b",
                                     "offset": 0,
                                     "length": 3000,
                                 },
@@ -665,6 +669,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                         read_result = json.loads(latest[len(read_prefix):])
                         self.assertTrue(read_result["complete"])
                         self.assertIn("Calculadora", read_result["content"])
+                        self.assertEqual(read_result["artifact_id"], tester_expected_artifact_ids[0])
                         tester_reads.append(read_result)
                         return {
                             "content": json.dumps({
@@ -813,6 +818,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["reviews"][-1]["verdict"], "approve")
             self.assertTrue(session["reviews"][-1]["artifact_coverage"]["full_semantic_read_coverage"])
             self.assertEqual(len(tester_reads), 1)
+            self.assertEqual(len(tester_expected_artifact_ids), 1)
             self.assertEqual(len(artifact_reads), 1)
             self.assertIn("Engenheiro de Software", selected_roles)
             self.assertIn("Testador de Software", selected_roles)
