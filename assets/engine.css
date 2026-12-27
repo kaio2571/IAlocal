@@ -1047,7 +1047,7 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 @media(max-width:760px){
  .engine-workspace .engine-graph-viewport{flex:none;min-height:0;height:auto;overflow:visible}
  .engine-workspace #engineGraphSvg{width:100%;height:auto;min-height:0;aspect-ratio:560 / 1760}
-   }
+}
 
 @media(max-width:760px){
  .engine-workspace .engine-graph-viewport{touch-action:pan-y;cursor:default}
