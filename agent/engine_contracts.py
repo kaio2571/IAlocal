@@ -7,11 +7,13 @@ execute provider code.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import PurePosixPath
+from types import MappingProxyType
 from typing import Any, Mapping, Protocol, Sequence, runtime_checkable
 
 ENGINE_CONTRACT_API = "1"
@@ -232,7 +234,7 @@ class DatasetRevisionRef:
             _sha256(digest, "dataset_" + str(name) + "_sha256")
         if "train" not in self.split_sha256:
             raise ContractError("engine_dataset_train_split_required")
-        object.__setattr__(self, "split_sha256", dict(self.split_sha256))
+        object.__setattr__(self, "split_sha256", MappingProxyType(dict(self.split_sha256)))
         object.__setattr__(self, "task_types", _string_tuple(self.task_types, "dataset_task_types"))
 
 
@@ -296,7 +298,7 @@ class HardwareBudget:
 
     def __post_init__(self) -> None:
         _positive_integer(self.max_ram_bytes, "max_ram_bytes")
-        _positive_integer(self.max_vram_bytes, "max_vram_bytes")
+        _non_negative_integer(self.max_vram_bytes, "max_vram_bytes")
         _positive_integer(self.max_cpu_threads, "max_cpu_threads")
         object.__setattr__(self, "device_targets", _string_tuple(self.device_targets, "device_targets"))
         if self.max_temperature_celsius is not None:
@@ -407,7 +409,7 @@ class AdapterManifest:
             if not isinstance(version, str) or not version.strip():
                 raise ContractError("engine_invalid_framework_version")
             versions[name] = version
-        object.__setattr__(self, "framework_versions", versions)
+        object.__setattr__(self, "framework_versions", MappingProxyType(versions))
 
 
 @dataclass(frozen=True)
@@ -480,7 +482,7 @@ class ProviderPreflight:
         for name, value in self.resource_estimate.items():
             _slug(name, "resource_estimate_name")
             estimate[name] = _non_negative_integer(value, "resource_estimate_" + name)  # type: ignore[assignment]
-        object.__setattr__(self, "resource_estimate", estimate)
+        object.__setattr__(self, "resource_estimate", MappingProxyType(estimate))
 
 
 @dataclass(frozen=True)
@@ -522,7 +524,7 @@ class JobSnapshot:
         for name, value in self.metrics.items():
             _slug(name, "job_metric_name")
             metrics[name] = _finite_number(value, "job_metric_" + name)
-        object.__setattr__(self, "metrics", metrics)
+        object.__setattr__(self, "metrics", MappingProxyType(metrics))
         if self.error_code is not None:
             _slug(self.error_code, "job_error_code")
 
@@ -590,7 +592,6 @@ class EvaluationReport:
             raise ContractError("engine_human_review_requires_reviewer")
 
 
-@dataclass(frozen=True)
 class CancellationToken(Protocol):
     def is_cancelled(self) -> bool: ...
 
@@ -664,8 +665,9 @@ def compare_base_models(left: ModelIdentity, right: ModelIdentity) -> Compatibil
         status = CompatibilityStatus.UNKNOWN
     else:
         status = CompatibilityStatus.COMPATIBLE
+    report_key = hashlib.sha256((left.model_id + "\\0" + right.model_id).encode("utf-8")).hexdigest()[:20]
     return CompatibilityReport(
-        report_id="base-identity-" + left.model_id[:80],
+        report_id="base-identity-" + report_key,
         status=status,
         checks=tuple(checks),
         blockers=tuple(blockers),
