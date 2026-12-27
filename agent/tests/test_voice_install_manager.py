@@ -88,6 +88,54 @@ class VoiceManifestArtifactTests(unittest.TestCase):
             self.manager._resolve_model_artifact(model_dir, "linked.onnx", "test_artifact_missing")
 
 
+class KokoroSharedBuildPatchTests(unittest.TestCase):
+    def test_simd_test_linkage_patch_is_safe_and_idempotent(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "kokoro.cpp"
+            source.mkdir()
+            cmake = source / "CMakeLists.txt"
+            original = (
+                "if(KOKORO_BUILD_TESTS)\n"
+                "    add_executable(test-simd-math tests/test-simd-math.cpp)\n"
+                "    target_link_libraries(test-simd-math PRIVATE kokoro)\n"
+                "endif()\n"
+            )
+            cmake.write_text(original, encoding="utf-8")
+
+            voice._ensure_kokoro_shared_test_linkage(source)
+            patched = cmake.read_text(encoding="utf-8")
+            self.assertNotIn("target_link_libraries(test-simd-math PRIVATE kokoro)", patched)
+            self.assertIn("target_sources(test-simd-math PRIVATE src/core/simd_math.cpp)", patched)
+            self.assertIn("target_link_libraries(test-simd-math PRIVATE ${_kokoro_highway_target})", patched)
+
+            voice._ensure_kokoro_shared_test_linkage(source)
+            self.assertEqual(cmake.read_text(encoding="utf-8"), patched)
+            self.assertEqual(patched.count("target_sources(test-simd-math PRIVATE src/core/simd_math.cpp)"), 1)
+
+    def test_simd_test_linkage_patch_fails_closed_on_upstream_drift(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "kokoro.cpp"
+            source.mkdir()
+            (source / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.14)\n", encoding="utf-8")
+            with self.assertRaises(voice.VoicePreparationBlocked) as caught:
+                voice._ensure_kokoro_shared_test_linkage(source)
+            self.assertEqual(caught.exception.code, "kokoro_build_patch_conflict")
+
+    def test_simd_test_linkage_patch_rejects_symlinked_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            source.mkdir()
+            (source / "CMakeLists.txt").write_text("not used\n", encoding="utf-8")
+            link = root / "source-link"
+            try:
+                link.symlink_to(source, target_is_directory=True)
+            except OSError:
+                self.skipTest("symlinks are unavailable")
+            with self.assertRaises(voice.VoicePreparationBlocked) as caught:
+                voice._ensure_kokoro_shared_test_linkage(link)
+            self.assertEqual(caught.exception.code, "unsafe_kokoro_source_path")
+
 class KokoroBuildEvidenceTests(unittest.TestCase):
     def test_vulkan_compile_failure_records_cpu_as_the_compiled_backend(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -107,6 +155,12 @@ class KokoroBuildEvidenceTests(unittest.TestCase):
                 path.mkdir(parents=True, exist_ok=True)
                 (path / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.14)\n", encoding="utf-8")
 
+            (source / "CMakeLists.txt").write_text(
+                "if(KOKORO_BUILD_TESTS)\n"
+                "    target_link_libraries(test-simd-math PRIVATE kokoro)\n"
+                "endif()\n",
+                encoding="utf-8",
+            )
             state_path = root / "Catalog" / "media-downloads" / ("d" * 32 + ".json")
             voice._write_json(state_path, {
                 "job_id": "d" * 32,
@@ -277,6 +331,39 @@ class VoiceProcessLifecycleTests(unittest.TestCase):
             self.assertEqual(state["stage_progress"], 45.0)
             self.assertEqual(state["stage_message"], "Compilando runtime.")
             self.assertEqual(state["downloaded_bytes"], 135 * 1024)
+
+    def test_unprepared_state_preserves_a_redacted_prepare_log_tail(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            manager = voice.VoiceInstallManager(
+                root, Path(__file__).resolve().parents[1], media_model_manager.MEDIA_MODELS["tts"]
+            )
+            state_path = root / "Catalog" / "media-downloads" / ("c" * 32 + ".json")
+            state_path.parent.mkdir(parents=True)
+            voice._write_json(state_path, {
+                "job_id": "c" * 32,
+                "category": "tts",
+                "model_id": "kokoro-82m-pm-alex",
+                "status": "preparing",
+                "overall_progress": 70.0,
+                "activated": False,
+            })
+            state_path.with_suffix(".prepare.log").write_text(
+                "CMake Error: espeak-ng library missing\n"
+                "HF_TOKEN=hf_1234567890abcdefghijklmnop\n",
+                encoding="utf-8",
+            )
+
+            state = manager._finish_unprepared(
+                state_path, "kokoro_espeak_dependency_missing",
+                "A dependência espeak-ng não está disponível.",
+            )
+
+            self.assertEqual(state["status"], "downloaded_unprepared")
+            self.assertIn("CMake Error: espeak-ng library missing", state["preparation_log_tail"])
+            self.assertNotIn("hf_1234567890abcdefghijklmnop", state["preparation_log_tail"])
+            self.assertIn("[redacted]", state["preparation_log_tail"])
+            self.assertFalse(state["activated"])
 
     def test_prepare_watcher_records_signal_and_preserves_downloaded_state(self):
         with tempfile.TemporaryDirectory() as temporary:

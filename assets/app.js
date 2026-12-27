@@ -9307,20 +9307,31 @@ function errorMessage(code){
  huggingface_auth_required:"Acesso negado pelo Hugging Face. Aceite os termos do modelo e informe um token hf_ válido.",
  huggingface_repo_not_found:"O repositório Hugging Face não foi encontrado ou não está acessível.",
  huggingface_connection_failed:"Não foi possível conectar ao Hugging Face. Verifique a rede e tente novamente.",
- huggingface_metadata_incomplete:"O Hugging Face não forneceu metadados de tamanho suficientes; download automático bloqueado.",
+ huggingface_metadata_incomplete:"O Hugging Face não forneceu metadados de integridade suficientes; o download automático foi bloqueado.",
  huggingface_inspection_failed:"Falha ao consultar os metadados oficiais do modelo.",
+ media_downloader_dependency_missing:"O ambiente isolado do downloader está sem uma dependência necessária.",
  media_model_size_out_of_policy:"O tamanho informado excede o limite de segurança de 100 GB.",
  media_download_artifacts_incomplete:"A transferência terminou, mas nem todos os arquivos esperados foram validados. Os parciais foram preservados para inspeção ou retomada.",
  media_download_storage_unsafe:"O destino ou um diretório do download contém um link simbólico ou caminho não seguro. Nenhum arquivo novo foi gravado.",
  media_download_concurrency_limit:"Já existem dois downloads em andamento. Aguarde um terminar antes de iniciar outro.",
  media_download_start_failed:"Não foi possível iniciar o processo de download.",
+ process_ended_unexpectedly:"O processo do downloader terminou antes de registrar o resultado final.",
+ voice_prepare_process_ended:"A preparação do runtime foi encerrada antes da ativação.",
  insufficient_disk_space:"Espaço livre insuficiente no volume de armazenamento de modelos.",
  invalid_huggingface_token:"O token informado não tem o formato esperado.",
- media_model_not_supported:"Este item ainda não tem download automático validado."
+ media_model_not_supported:"Este item ainda não tem download automático validado.",
+ worker_terminated_by_signal:"O sistema encerrou o processo de download.",
+ media_download_worker_exit_without_terminal_state:"O worker terminou sem registrar o estado final do download.",
+ media_download_worker_exit_nonzero:"O worker de download terminou com código de erro.",
+ media_download_failed:"Ocorreu uma falha dentro do worker de download."
  };
  return messages[code]||("Falha no download: "+String(code||"erro desconhecido"));
 }
 function terminalStatus(status){return ["completed","ready","failed","interrupted","cancelled","downloaded_unprepared","downloaded","uninstalled"].includes(status);}
+function needsWorkerTerminationDetails(data={}){
+ return data.status==="interrupted"&&data.error==="process_ended_unexpectedly"
+  &&data.worker_exit_code==null&&!data.worker_termination_signal;
+}
 function createJobView(data,itemName="",button=null){
  if(!jobsRoot||!data.job_id)return null;
  let view=liveJobs.get(data.job_id);
@@ -9402,15 +9413,29 @@ function updateJobView(view,data){
   const speed=runtime.optimization?.benchmark?.speedup_percent??benchmark.candidate_speedup_percent;
   view.detail.textContent="Download e preparação concluídos. Runtime "+(runtime.engine||"local")+" · backend "+(runtime.backend||"não informado")+(Number.isFinite(Number(speed))?" · ganho medido "+Number(speed).toFixed(1)+"%":"")+". Ativação confirmada.";
  }else if(state==="downloaded_unprepared"){
-  view.detail.textContent="Transferência concluída. A preparação não foi concluída; os pesos foram preservados e continuam inativos. "+(data.stage_message||data.preparation_reason||"Você pode tentar preparar novamente.");
+  const logTail=String(data.preparation_log_tail||"").trim().slice(-1200);
+  const reason=String(data.preparation_reason||"");
+  view.detail.textContent="Transferência concluída. A preparação não foi concluída; os pesos foram preservados e continuam inativos. "+(data.stage_message||reason||"Você pode tentar preparar novamente.")+(reason?" · Código: "+reason:"")+(logTail?"\nDiagnóstico técnico:\n"+logTail:"");
  }else if(state==="completed"||state==="downloaded"){
   view.detail.textContent="Transferência concluída. Os pesos estão preservados no armazenamento local; ainda não foram ativados por um executor.";
  }else if(state==="cancelled"){
   view.detail.textContent="Transferência cancelada. "+(Number(data.downloaded_bytes)>0?formatBytes(data.downloaded_bytes)+" preservados para retomada.":"Nenhum byte confirmado.") ;
  }else if(state==="interrupted"){
-  view.detail.textContent="O processo de transferência terminou inesperadamente. "+(Number(data.downloaded_bytes)>0?formatBytes(data.downloaded_bytes)+" parciais preservados para retomada.":"Verifique a conexão e tente novamente.");
+  const diagnostics=[
+   data.worker_termination_signal||"",
+   data.worker_exit_code!=null?"código de saída "+String(data.worker_exit_code):"",
+   data.worker_error_type||"",
+   data.worker_error_message||""
+  ].filter(Boolean).join(" · ");
+  view.detail.textContent=errorMessage(data.error)+(diagnostics?" · "+diagnostics:"")+(Number(data.downloaded_bytes)>0?" · "+formatBytes(data.downloaded_bytes)+" parciais preservados.":"");
  }else if(state==="failed"){
-  view.detail.textContent=errorMessage(data.error)+(Number(data.downloaded_bytes)>0?" · "+formatBytes(data.downloaded_bytes)+" parciais preservados.":"");
+  const diagnostics=[
+   data.worker_termination_signal||"",
+   data.worker_exit_code!=null?"código de saída "+String(data.worker_exit_code):"",
+   data.worker_error_type||"",
+   data.worker_error_message||""
+  ].filter(Boolean).join(" · ");
+  view.detail.textContent=errorMessage(data.error)+(diagnostics?" · "+diagnostics:"")+(Number(data.downloaded_bytes)>0?" · "+formatBytes(data.downloaded_bytes)+" parciais preservados.":"");
  }else{
   view.detail.textContent=labels[state]||state;
  }
@@ -9482,9 +9507,9 @@ async function refreshDownloadCenter(){
  }
  attentionCount=attention.length;
  renderDownloadHistory(history);
- for(const job of jobs){
+ for(const job of [...jobs,...attention]){
   const view=liveJobs.get(job.job_id);
-  if(view)pollJob(job,view);
+  if(view&&(job.status==="running"||job.status==="preparing"||needsWorkerTerminationDetails(job)))pollJob(job,view);
  }
  updateDownloadSummary();
  render();
@@ -9521,6 +9546,23 @@ async function pollJob(job,view){
     const backoff=Math.min(8000,1800*Math.pow(2,Math.min(failedPolls-1,2)));
     retryDelay=backoff;
     view.detail.textContent="Sem atualização no momento. Tentando reconectar; o Agent mantém o estado local do download. ("+String(error.message||"falha de conexão")+")";
+   }
+  }
+  // The API poll can observe an exited worker just before the process watcher
+  // persists its exit code/signal. Recheck briefly so the UI does not freeze on
+  // the generic process_ended_unexpectedly state.
+  for(let attempt=0;attempt<3&&needsWorkerTerminationDetails(current);attempt++){
+   await sleep(300);
+   try{
+    const response=await fetch(jobsUrl+"/"+encodeURIComponent(current.job_id),{
+     method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+     headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"
+    });
+    if(!response.ok)break;
+    const data=await response.json();
+    current=data;updateJobView(view,data);
+   }catch{
+    break;
    }
   }
   if(current.status==="ready"){
@@ -9673,7 +9715,7 @@ async function startDownload(item,category,button){
    headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
    body:JSON.stringify({category,model_id:item.downloadId,hf_token:token})});
   let data={};try{data=await response.json();}catch{}
-  if(!response.ok)throw new Error(errorMessage(data.error||("HTTP "+response.status)));
+  if(!response.ok)throw new Error(errorMessage(data.error||("HTTP "+response.status))+(data.message?"\nDiagnóstico: "+String(data.message).slice(0,400):""));
   if(data.already_downloaded){
    if(category==="tts")applyCatalogInstallState(item.downloadId,{...data,category,status:"downloaded"});
    button.textContent="Baixado";button.disabled=true;

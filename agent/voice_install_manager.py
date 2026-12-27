@@ -26,6 +26,7 @@ from media_model_manager import _job_state_lock, _update_job_state
 
 KOKORO_REPOSITORY = "https://github.com/simonfxr/kokoro.cpp.git"
 KOKORO_COMMIT = "a9e31430838c8bdc3d4beaaab62753681b9f7839"
+KOKORO_BUILD_PATCH_ID = "shared-simd-test-linkage-v1"
 PIPER_VERSION = "1.8.0"
 ONNXRUNTIME_VERSION = "1.32.0" if sys.version_info >= (3, 11) else "1.23.2"
 PIPER_RUNTIME_ID = f"piper-{PIPER_VERSION}-onnxruntime-{ONNXRUNTIME_VERSION}"
@@ -87,6 +88,22 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
         raise
 
 
+def _diagnostic_log_tail(path: Path, *, max_bytes: int = 8192, max_chars: int = 4000) -> str:
+    """Return a bounded, credential-redacted tail for the installation UI."""
+    try:
+        if path.is_symlink() or not path.is_file():
+            return ""
+        with path.open("rb") as handle:
+            handle.seek(max(0, path.stat().st_size - max_bytes))
+            value = handle.read(max_bytes).decode("utf-8", "replace")
+    except OSError:
+        return ""
+    value = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", value)
+    value = re.sub(r"hf_[A-Za-z0-9]{10,}", "[redacted]", value)
+    lines = [line.rstrip() for line in value.splitlines() if line.strip()]
+    return "\n".join(lines[-24:])[-max_chars:]
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -102,6 +119,50 @@ def _inside(path: Path, root: Path) -> bool:
     except (OSError, ValueError):
         return False
 
+
+def _ensure_kokoro_shared_test_linkage(source: Path) -> None:
+    """Patch one upstream CMake test target whose helpers are hidden in shared builds."""
+    source = Path(source)
+    if source.is_symlink() or not source.is_dir():
+        raise VoicePreparationBlocked("unsafe_kokoro_source_path", "Diretório de fonte Kokoro não seguro.")
+    source = source.resolve()
+    cmake_file = source / "CMakeLists.txt"
+    if cmake_file.is_symlink() or not _inside(cmake_file, source) or not cmake_file.is_file():
+        raise VoicePreparationBlocked("unsafe_kokoro_cmake_path", "CMakeLists.txt do Kokoro não é um arquivo gerenciado seguro.")
+    try:
+        current = cmake_file.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise VoicePreparationBlocked("kokoro_cmake_patch_read_failed", "Não foi possível ler o CMakeLists.txt fixado do Kokoro.") from exc
+    original = "    target_link_libraries(test-simd-math PRIVATE kokoro)\n"
+    patched = (
+        "    # core_simd helpers are intentionally hidden in libkokoro.so.\n"
+        "    # Compile their implementation into the test executable instead of\n"
+        "    # linking a test against non-exported shared-library symbols.\n"
+        "    target_sources(test-simd-math PRIVATE src/core/simd_math.cpp)\n"
+        "    target_link_libraries(test-simd-math PRIVATE ${_kokoro_highway_target})\n"
+    )
+    if patched in current:
+        return
+    if current.count(original) != 1:
+        raise VoicePreparationBlocked(
+            "kokoro_build_patch_conflict",
+            "O CMakeLists.txt upstream mudou; não foi possível corrigir o linkage SIMD sem alterar o contrato do build.",
+        )
+    mode = cmake_file.stat().st_mode & 0o777
+    descriptor, temporary = tempfile.mkstemp(prefix=".ialocal-kokoro-cmake-", dir=str(source))
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(current.replace(original, patched, 1))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, mode)
+        os.replace(temporary, cmake_file)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
 
 def _remove_managed(path: Path, root: Path) -> None:
     if path.is_symlink() or not _inside(path, root):
@@ -499,6 +560,7 @@ class VoiceInstallManager:
 
     def _finish_unprepared(self, state_path: Path, reason: str, message: str) -> dict[str, Any]:
         state = _read_json(state_path)
+        log_tail = _diagnostic_log_tail(state_path.with_suffix(".prepare.log"))
         receipt_path = self.registry_root / (str(state.get("model_id") or "") + ".json")
         if receipt_path.is_file():
             try:
@@ -517,6 +579,7 @@ class VoiceInstallManager:
             "stage_progress": None, "progress_indeterminate": False,
             "overall_progress": max(float(state.get("overall_progress") or 35), 35.0),
             "preparation_reason": reason, "stage_message": message,
+            "preparation_log_tail": log_tail,
             "activated": False, "can_prepare": str(state.get("model_id") or "") in SUPPORTED_ADAPTERS,
             "updated_at": _now(),
         })
@@ -704,8 +767,10 @@ class VoiceInstallManager:
         if not submodules_ready and shutil.disk_usage(self.root).free < 2 * 1024**3:
             raise VoicePreparationBlocked("voice_disk_guard", "Menos de 2 GiB livres para obter os submódulos do Kokoro com segurança.")
         _command(["git", "-C", str(source), "submodule", "update", "--init", "--recursive", "--depth", "1"], timeout=600)
+        _ensure_kokoro_shared_test_linkage(source)
         fingerprint_input = {
-            "adapter": "kokoro.cpp", "commit": KOKORO_COMMIT, "hardware": _cpu_identity(),
+            "adapter": "kokoro.cpp", "commit": KOKORO_COMMIT,
+            "build_patch": KOKORO_BUILD_PATCH_ID, "hardware": _cpu_identity(),
             "vulkan_candidate_available": bool(vulkan), "compiler": compiler,
             "license_notice": KOKORO_LICENSE_NOTICE,
         }
