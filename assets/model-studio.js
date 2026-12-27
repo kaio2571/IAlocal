@@ -202,7 +202,8 @@
     if (button) { button.disabled = true; button.textContent = "Validando…"; }
     setText("engineStudioImportStatus", "Lendo arquivo e validando registros…");
     try {
-      const content = await file.text();
+      const rawBytes = await file.arrayBuffer();
+      const content = new TextDecoder("utf-8", {fatal: true}).decode(rawBytes);
       const body = {
         name: $("engineStudioDatasetName").value.trim(),
         format: $("engineStudioFormat").value,
