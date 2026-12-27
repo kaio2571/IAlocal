@@ -1614,6 +1614,8 @@
         "max_ram_bytes",
         "max_vram_bytes",
         "max_cpu_threads",
+        "max_disk_bytes",
+        "max_processes",
         "timeout_seconds",
         "allow_subprocess",
         "cancellation_policy",
@@ -1720,6 +1722,14 @@
               "type": "null"
             }
           ]
+        },
+        "max_disk_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_processes": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -2427,9 +2437,11 @@
         "architecture",
         "precision",
         "determinism",
+        "kernel_version",
         "captured_at",
         "framework_versions",
         "runtime_versions",
+        "compiler_versions",
         "driver_versions",
         "device_fingerprints",
         "deterministic_settings",
@@ -2526,6 +2538,17 @@
               "type": "null"
             }
           ]
+        },
+        "kernel_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "compiler_versions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },
