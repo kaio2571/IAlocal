@@ -184,11 +184,14 @@ class ProjectRagIntegrationTests(unittest.TestCase):
             candidate("small2.py", "evidence-two", 2),
             candidate("small3.py", "evidence-three", 3),
         ]
-        small_block = (
-            "\n[FONTE: small1.py:1-1 | blob " + "a" * 40 + " | sha256 "
-            + "b" * 64 + "]\n" + "evidence-one" + "\n"
-        )
-        budget = len(header) + len(footer) + len(reserve) + (3 * len(small_block)) + 1
+        small_blocks = [
+            (
+                f"\n[FONTE: {item['path']}:1-1 | blob " + "a" * 40 + " | sha256 "
+                + "b" * 64 + "]\n" + item["content"] + "\n"
+            )
+            for item in items[1:]
+        ]
+        budget = len(header) + len(footer) + len(reserve) + sum(map(len, small_blocks)) + 1
         result = {
             **base,
             "results": items[:3],
