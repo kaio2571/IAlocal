@@ -121,6 +121,35 @@ class UtilityTests(unittest.TestCase):
         self.assertEqual(dimensions["attention_heads"], 16)
         self.assertEqual(dimensions["kv_heads"], 4)
 
+    def test_selected_ollama_architecture_inspection_does_not_poll_inventory(self):
+        model_name = "qwen3.5:4b"
+        show = {
+            "model_info": {
+                "general.architecture": "qwen3_5",
+                "qwen3_5.block_count": 32,
+                "qwen3_5.embedding_length": 2560,
+                "qwen3_5.feed_forward_length": 9728,
+            }
+        }
+        with (
+            mock.patch.object(agent, "_ollama_model_show", return_value=show) as model_show,
+            mock.patch.object(agent, "collect_inventory", side_effect=AssertionError("inventory must not be polled")),
+            mock.patch.object(agent, "_ollama_api", side_effect=AssertionError("/api/tags must not be polled")),
+            mock.patch.object(agent, "ollama_chat_models", side_effect=AssertionError("model list must not be rebuilt")),
+        ):
+            result = agent.inspect_ollama_chat_model(model_name)
+            model_show.assert_called_once_with(model_name)
+        self.assertEqual(result["model"], model_name)
+        self.assertEqual(result["source"], "ollama_api_show")
+        self.assertEqual(result["status"], "received")
+        self.assertFalse(result["measured"])
+        self.assertEqual(result["architecture_profile"]["dimensions"]["block_count"], 32)
+
+        with mock.patch.object(agent, "_ollama_model_show", return_value=None):
+            unavailable = agent.inspect_ollama_chat_model(model_name)
+        self.assertEqual(unavailable["status"], "unavailable")
+        self.assertIsNone(unavailable["architecture_profile"])
+
     def test_ollama_uninstall_removes_model_and_only_unshared_blobs(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

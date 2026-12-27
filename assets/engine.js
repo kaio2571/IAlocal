@@ -2,7 +2,8 @@
 (() => {
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = {"X-IAlocal-Client":"web-v1"};
-  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,workspaceMode:"simple",sessionDrafts:[],selectedDraftTemplate:"blank",resourceHistory:[],architectureInspecting:"",architectureInspectedName:"",architectureInspection:null,architectureInspectionAt:null,graphView:{x:0,y:0,scale:1},graphDetailsExpanded:false};
+  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,workspaceMode:"simple",sessionDrafts:[],selectedDraftTemplate:"blank",resourceHistory:[],architectureInspecting:"",architectureInspectedName:"",architectureInspection:null,architectureInspectionAt:null,architectureInspectionCache:new Map(),architectureRequestId:0,treeSearch:"",treeGroupOpen:{entry:true,blocks:true,output:true},treeHidden:false,bottomDockSize:"compact",resourceSampleAt:null,graphView:{x:0,y:0,scale:1},graphDetailsExpanded:false};
+  const ARCHITECTURE_INSPECTION_TTL_MS=300000;
   const $ = id => document.getElementById(id);
 
   const graphNodeProfiles={
@@ -58,7 +59,23 @@
     diffusion:"Difusão"
   };
   function propertySourceLabel(source){
-    return ({reported:"Inventário local",profile:"Perfil arquitetural",structural:"Estrutura do grafo",global:"Telemetria global",unavailable:"Indisponível"})[source]||"Indisponível";
+    const normalized=({reported:"verified",global:"verified",structural:"conceptual"})[source]||source;
+    return ({verified:"Verificado · Agent/runtime",profile:"Perfil arquitetural",conceptual:"Fluxo conceitual",unavailable:"Indisponível",disconnected:"Desconectado"})[normalized]||"Indisponível";
+  }
+  function modelArchitectureProfile(model){
+    const profile=model&&model.architecture_profile;
+    if(!profile||typeof profile!=="object"||Array.isArray(profile))return null;
+    if(typeof profile.architecture_id!=="string"||!profile.dimensions||typeof profile.dimensions!=="object"||Array.isArray(profile.dimensions))return null;
+    if(!profile.traits||typeof profile.traits!=="object"||Array.isArray(profile.traits))return null;
+    if(!profile.memory_profile||typeof profile.memory_profile!=="object"||Array.isArray(profile.memory_profile))return null;
+    return profile;
+  }
+  function hasInspectableArchitectureProfile(model){
+    const profile=modelArchitectureProfile(model);
+    if(!profile)return false;
+    if(profile.confidence==="high"||profile.confidence==="medium")return true;
+    const dimensions=Object.entries(profile.dimensions).some(([key,value])=>key!=="topology_source"&&value!==null&&value!==undefined&&value!=="");
+    return dimensions||Object.values(profile.traits).some(value=>value===true);
   }
   function propertyValueText(value){
     if(value===null||value===undefined||value==="")return "Indisponível";
@@ -92,8 +109,10 @@
   }
   function renderInspectedModelOptions(){
     const select=$("enginePropertiesModelSelect");
+    const picker=$("engineWorkspaceModelPicker");
     const hint=$("enginePropertiesModelHint");
     if(!select)return;
+    if(picker)picker.hidden=!(state.workspace&&state.workspace.kind==="model");
     const models=Array.isArray(state.models&&state.models.models)?state.models.models.filter(model=>model&&typeof model.name==="string"):[];
     if(state.inspectedModelName&&!models.some(model=>model.name===state.inspectedModelName))state.inspectedModelName="";
     select.innerHTML='<option value="">Nenhum modelo selecionado</option>'+models.map(model=>
@@ -109,24 +128,25 @@
   }
   function modelInventoryRows(model){
     if(!model)return [unavailableProperty("Modelo","O Agent não reportou os metadados deste modelo.")];
+    const inventorySource=state.health?"verified":"disconnected";
     const candidates=[
-      {label:"Backend",value:model.backend||model.provider,source:"reported"},
-      {label:"Família",value:model.family||model.architecture,source:"reported"},
-      {label:"Disponibilidade",value:model.ready===true?"Disponível no inventário":model.ready===false?"Não pronto":null,source:"reported",hint:"Disponibilidade não significa que o modelo esteja carregado."},
-      {label:"Tamanho em disco",value:Number(model.size_bytes)>0?formatBytes(model.size_bytes):null,source:"reported"},
-      {label:"Tamanho de parâmetros",value:model.parameter_size||null,source:"reported"},
-      {label:"Quantização",value:model.quantization||null,source:"reported"}
+      {label:"Backend",value:model.backend||model.provider,source:inventorySource},
+      {label:"Família",value:model.family||model.architecture,source:inventorySource},
+      {label:"Disponibilidade",value:model.ready===true?"Disponível no inventário":model.ready===false?"Não pronto":null,source:inventorySource,hint:"Disponibilidade não significa que o modelo esteja carregado."},
+      {label:"Tamanho em disco",value:Number(model.size_bytes)>0?formatBytes(model.size_bytes):null,source:inventorySource},
+      {label:"Tamanho de parâmetros",value:model.parameter_size||null,source:inventorySource},
+      {label:"Quantização",value:model.quantization||null,source:inventorySource}
     ];
     const rows=candidates.filter(row=>row.value!==null&&row.value!==undefined&&row.value!=="");
     return rows;
   }
   function modelArchitectureRows(model){
     if(!model)return [{label:"Perfil",value:"Selecione um modelo para consultar o perfil arquitetural.",source:"unavailable"}];
-    const profile=model.architecture_profile&&typeof model.architecture_profile==="object"?model.architecture_profile:null;
+    const profile=modelArchitectureProfile(model);
     if(!profile){
       const family=model.family||model.architecture;
       return [
-        {label:"Família arquitetural",value:family||"Indisponível",source:family?"reported":"unavailable"},
+        {label:"Família arquitetural",value:family||"Indisponível",source:family?(state.health?"verified":"disconnected"):"unavailable"},
         unavailableProperty("Perfil arquitetural","O endpoint de inventário não retornou architecture_profile para este modelo.")
       ];
     }
@@ -164,10 +184,10 @@
     const config=workspaceNodeProfile(key);
     if(!config)return [unavailableProperty("Operação")];
     const rows=[
-      {label:"Operação",value:config.operation,source:"structural"},
-      {label:"Função no fluxo",value:config.role,source:"structural"}
+      {label:"Operação",value:config.operation,source:"conceptual"},
+      {label:"Função no fluxo",value:config.role,source:"conceptual"}
     ];
-    const dimensions=model&&model.architecture_profile&&model.architecture_profile.dimensions||{};
+    const dimensions=modelArchitectureProfile(model)&&modelArchitectureProfile(model).dimensions||{};
     if(key==="prefill"){
       if(dimensions.context_length)rows.push({label:"Contexto máximo declarado",value:dimensions.context_length,source:"profile",hint:"Limite de arquitetura/configuração, não o contexto ativo desta sessão."});
     }else if(key==="tokenizer"){
@@ -178,12 +198,12 @@
       if(dimensions.vocabulary_size)rows.push({label:"Dimensão de saída / vocabulário",value:dimensions.vocabulary_size,source:"profile"});
     }else if(key==="mlp"){
       if(dimensions.feed_forward_length)rows.push({label:"Dimensão intermediária FFN",value:dimensions.feed_forward_length,source:"profile"});
-      if(model&&model.architecture_profile&&model.architecture_profile.traits&&model.architecture_profile.traits.mixture_of_experts&&dimensions.expert_count){
+      if(modelArchitectureProfile(model)&&modelArchitectureProfile(model).traits&&modelArchitectureProfile(model).traits.mixture_of_experts&&dimensions.expert_count){
         rows.push({label:"Experts",value:dimensions.expert_count,source:"profile"});
         if(dimensions.experts_per_token)rows.push({label:"Experts por token",value:dimensions.experts_per_token,source:"profile"});
       }
     }else if(key==="attention"){
-      const dimensions=model&&model.architecture_profile&&model.architecture_profile.dimensions||{};
+      const dimensions=modelArchitectureProfile(model)&&modelArchitectureProfile(model).dimensions||{};
       const mappings=[
         ["attention_heads","Cabeças de atenção"],
         ["kv_heads","Cabeças Key/Value"],
@@ -203,9 +223,10 @@
   }
   function executionRows(model){
     if(!model)return [unavailableProperty("Execução","Selecione um modelo para consultar o backend reportado.")];
+    const runtimeSource=state.health?"verified":"disconnected";
     return [
-      {label:"Backend declarado",value:model.backend||model.provider,source:model.backend||model.provider?"reported":"unavailable"},
-      {label:"Disponibilidade",value:model.ready===true?"Disponível":model.ready===false?"Indisponível":"Não informada",source:typeof model.ready==="boolean"?"reported":"unavailable",hint:"Não indica que exista uma sessão ou inferência ativa."},
+      {label:"Backend declarado",value:model.backend||model.provider,source:model.backend||model.provider?runtimeSource:"unavailable"},
+      {label:"Disponibilidade",value:model.ready===true?"Disponível":model.ready===false?"Indisponível":"Não informada",source:typeof model.ready==="boolean"?runtimeSource:"unavailable",hint:"Não indica que exista uma sessão ou inferência ativa."},
       unavailableProperty("Estado deste nó","O Workbench não recebe estado de execução por nó ou por camada.")
     ];
   }
@@ -221,13 +242,13 @@
     rows.push({
       label:"VRAM global da GPU",
       value:memory.total?formatBytes(memory.used)+" / "+formatBytes(memory.total):"Não disponível",
-      source:memory.total?"global":"unavailable",
+      source:memory.total?"verified":"unavailable",
       hint:"Contexto do dispositivo; não é atribuído a este nó."
     });
     rows.push({
       label:"Atividade global da GPU",
       value:busy===null?"Não disponível":busy+"%",
-      source:busy===null?"unavailable":"global",
+      source:busy===null?"unavailable":"verified",
       hint:"Amostra global do dispositivo."
     });
     return rows;
@@ -252,19 +273,31 @@
     const node=document.querySelector('[data-engine-node="'+key+'"]');
     const title=node&&(node.dataset.nodeTitle||(node.querySelector("strong")&&node.querySelector("strong").textContent))?(node.dataset.nodeTitle||(node.querySelector("strong")&&node.querySelector("strong").textContent)):(key==="draft-root"?"Rascunho vazio":profile.operation);
     const model=getInspectedModel(),currentName=state.workspace&&state.workspace.name?state.workspace.name:"Indisponível";
+    const architecture=modelArchitectureProfile(model),inspection=state.architectureInspection&&state.architectureInspection.model===currentName?state.architectureInspection:null;
+    const provenanceState=!state.health?"disconnected":inspection&&inspection.status==="received"?"verified":architecture?"profile":"unavailable";
+    const provenance=$("enginePropertiesSource");
+    if(provenance){
+      provenance.dataset.state=provenanceState;
+      provenance.textContent=provenanceState==="verified"?"Verificado · metadados /api/show":provenanceState==="profile"?"Perfil · não medido":provenanceState==="disconnected"?"Desconectado":"Indisponível";
+    }
+    const selectionNote=$("enginePropertiesSelectionNote");
+    if(selectionNote){
+      selectionNote.textContent=key==="transformer"?"Agrupamento lógico: Prefill e blocos Transformer. Não representa uma camada individual.":(key==="attention"||key==="mlp")?"Dimensões derivadas do perfil arquitetural; não há inspeção de tensores ou medição por camada.":architecture?"Metadados estruturais do modelo. O estágio exibido é conceitual, não um trace de execução.":"Etapa conceitual do fluxo. O runtime não expôs introspecção para este elemento.";
+      selectionNote.hidden=false;
+    }
     setText("engineDetailsModelName",currentName);
     setText("enginePropertiesKind",profile.kind+" · leitura");
     setText("enginePropertiesDescription",profile.role);
     setText("engineSelectedNode",title);
     renderInspectedModelOptions();
     const generalRows=[
-      {label:"Identificador",value:key,source:"structural"},
+      {label:"Identificador",value:key,source:"conceptual"},
       {label:"Edição",value:"Somente leitura",source:"unavailable",hint:"Não há operação de mutação conectada a este item."}
     ];
     const isDraft=state.workspace&&state.workspace.kind==="draft";
     const modelRows=isDraft?[
-      {label:"Tipo de projeto",value:"Rascunho conceitual local",source:"structural"},
-      {label:"Execução",value:"Não executável",source:"structural"},
+      {label:"Tipo de projeto",value:"Rascunho conceitual local",source:"conceptual"},
+      {label:"Execução",value:"Não executável",source:"conceptual"},
       unavailableProperty("Pesos","O rascunho não contém pesos de modelo.")
     ]:modelInventoryRows(model);
     const architectureRows=isDraft?[unavailableProperty("Perfil arquitetural","O rascunho não possui perfil de modelo associado.")]:modelArchitectureRows(model);
@@ -277,8 +310,8 @@
     ];
     setHtml("enginePropertiesGroups",groups.join(""));
     const advanced=[
-      {label:"Nó",value:key,source:"structural"},
-      {label:"Representação",value:isDraft?"Etapa conceitual":"Etapa estrutural genérica",source:"structural"},
+      {label:"Nó",value:key,source:"conceptual"},
+      {label:"Representação",value:isDraft?"Etapa conceitual":"Etapa estrutural genérica",source:"conceptual"},
       {label:"Contrato formal",value:"Indisponível",source:"unavailable",hint:"No registered ComponentManifest is attached to this graph node."},
       {label:"Vínculo de componente",value:"Indisponível",source:"unavailable",hint:"No registered ComponentManifest is attached to this graph node."},
       {label:"Persistência de configuração",value:"Indisponível",source:"unavailable",hint:"No architecture mutation or operation-config endpoint is connected."}
@@ -632,7 +665,7 @@
     if(!edges||!nodes||!svg)return;
     const bounds=getEngineGraphBounds();
     if(state.graphView.layout!==bounds.layout)state.graphView={x:0,y:0,scale:1,layout:bounds.layout};
-    const profile=model&&model.architecture_profile||{},d=profile.dimensions||{},traits=profile.traits||{},confidence=profile.confidence||"unknown";
+    const profile=modelArchitectureProfile(model)||{},d=profile.dimensions||{},traits=profile.traits||{},confidence=profile.confidence||"unknown";
     const positive=value=>value!==null&&value!==undefined&&Number.isFinite(Number(value))&&Number(value)>0?Number(value):null;
     const blockCount=positive(d.block_count),embedding=positive(d.embedding_length),ffn=positive(d.feed_forward_length);
     const heads=positive(d.attention_heads),kvHeads=positive(d.kv_heads),headDim=positive(d.attention_head_dimension);
@@ -655,24 +688,35 @@
     ].filter(item=>item[2]===null).map(item=>item[1]);
     const inspection=state.architectureInspection&&model&&state.architectureInspection.model===model.name?state.architectureInspection:null;
     const family=profile.architecture_id&&profile.architecture_id!=="unknown"?profile.architecture_id.replace(/_/g," "):"";
-    const status=inspection&&inspection.status==="unavailable"?"Inspeção /api/show indisponível":confidence==="high"?"Metadados detalhados":confidence==="medium"?"Família identificada":"Arquitetura não identificada";
+    const hasDetails=hasInspectableArchitectureProfile(model);
+    if(!hasDetails)state.graphDetailsExpanded=false;
+    const status=!state.health?"Agent desconectado":inspection&&inspection.status==="received"?"Metadados verificados":hasDetails?"Perfil arquitetural":"Fluxo conceitual";
     setText("engineGraphState",status);
+    const provenance=$("engineGraphProvenance");
+    if(provenance){
+      const sourceState=!state.health?"disconnected":inspection&&inspection.status==="received"?"verified":hasDetails?"profile":"unavailable";
+      provenance.dataset.state=sourceState;
+      provenance.textContent=sourceState==="verified"?"VERIFICADO · METADADOS /API/SHOW · NÃO MEDIDO":sourceState==="profile"?"PERFIL · NÃO MEDIDO":sourceState==="disconnected"?"DESCONECTADO · PERFIL NÃO ATUALIZADO":"FLUXO CONCEITUAL · SEM PERFIL";
+    }
     setText("engineGraphSummary",model?(family?family+" · ":"")+[
       blockCount?blockCount+" camadas":null,embedding?"hidden "+embedding:null,ffn?"FFN "+ffn:null,context?"contexto máx. "+context:null
     ].filter(Boolean).join(" · ")||"Perfil sem dimensões publicadas":"Selecione um modelo para visualizar sua arquitetura.");
-    setText("engineGraphLegendStatus",inspection&&inspection.status==="unavailable"
-      ?"Consulta local /api/show indisponível · estrutura de referência · sem trace"
-      :"Estrutura de referência · Prefill integrado ao Transformer · não é medição de runtime");
+    setText("engineGraphLegendStatus","Fluxo conceitual · Prefill integrado ao Transformer · sem trace por camada/tensor.");
+    setText("engineGraphLoopNote","Loop conceitual de KV cache no decode; sem medição por camada neste modo.");
     const detailToggle=$("engineGraphDetailsToggle");
     if(detailToggle){
-      detailToggle.textContent=state.graphDetailsExpanded?"Ocultar operações internas":"Mostrar operações internas";
+      detailToggle.disabled=!hasDetails;
+      detailToggle.title=hasDetails?"Alterna entre fluxo macro e operações descritas pelo perfil arquitetural.":"Operações internas indisponíveis: o modelo não forneceu um perfil arquitetural detalhado.";
+      detailToggle.textContent=state.graphDetailsExpanded?"Fluxo macro":"Operações internas";
       detailToggle.setAttribute("aria-expanded",String(state.graphDetailsExpanded));
     }
     const notice=$("engineGraphGenericNotice");
     if(notice){
       let noticeText="";
       if(inspection&&inspection.status==="unavailable"){
-        noticeText="Não foi possível obter model_info em /api/show do Ollama. A estrutura permanece de referência; os dados ausentes não foram estimados.";
+        noticeText="Não foi possível obter model_info em /api/show do Ollama. O fluxo permanece conceitual; nenhum dado ausente foi estimado."
+      }else if(!profile.architecture_id||profile.architecture_id==="unknown"){
+        noticeText="Sem architecture_profile detalhado. O canvas mostra somente o fluxo conceitual; operações internas não estão disponíveis.";
       }else if(missingDimensions.length){
         const source=model&&model.backend==="ollama"&&inspection&&(inspection.status==="received"||inspection.status==="incomplete")?"Ollama não forneceu":"O perfil local não forneceu";
         noticeText="Dados de arquitetura ausentes — "+source+": "+missingDimensions.join(", ")+". Os valores não são estimados.";
@@ -684,12 +728,23 @@
       notice.hidden=!noticeText;
       notice.textContent=noticeText;
     }
-    const node=(key,x,y,w,h,title,detail,meta)=>'<g class="engine-svg-node'+(state.selectedNode===key?" selected":"")+'" data-engine-node="'+key+'" data-node-title="'+escapeHtml(title)+'" role="button" tabindex="0" aria-pressed="'+String(state.selectedNode===key)+'" aria-label="'+escapeHtml(title+". "+detail+(meta?". "+meta:""))+'">'+
-      '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="13"></rect>'+
-      '<text class="engine-svg-node-title" x="'+(x+17)+'" y="'+(y+(h<90?25:31))+'">'+escapeHtml(title)+'</text>'+
-      '<text class="engine-svg-node-detail" x="'+(x+17)+'" y="'+(y+(h<90?48:59))+'">'+escapeHtml(detail)+'</text>'+
-      (meta?'<text class="engine-svg-node-meta" x="'+(x+17)+'" y="'+(y+(h<90?64:83))+'">'+escapeHtml(meta)+'</text>':"")+'</g>';
-    const edge=(path,kind)=>'<path class="engine-svg-edge'+(kind==="loop"?" is-loop":"")+'" d="'+path+'" marker-end="url(#'+(kind==="loop"?"engineGraphLoopArrow":"engineGraphArrow") +')" />';
+    const node=(key,x,y,w,h,title,detail,meta)=>{
+      const profileBacked=({
+        tokenizer:!!vocab,embedding:!!embedding,transformer:!!(blockCount||context||layerComposition),
+        attention:!!(heads||kvHeads||headDim||traits.linear_attention||traits.state_space_or_mamba),
+        mlp:!!(ffn||traits.mixture_of_experts),lm_head:!!vocab
+      })[key]===true;
+      const source=profileBacked?"profile":"conceptual";
+      const provenance=profileBacked?"PERFIL · NÃO MEDIDO":"FLUXO · CONCEITUAL";
+      const provenanceTitle=profileBacked?"Dimensões estáticas do architecture_profile; sem medição por camada ou tensor.":"Estágio conceitual do fluxo; sem trace de execução.";
+      return '<g class="engine-svg-node'+(state.selectedNode===key?" selected":"")+'" data-engine-node="'+key+'" data-node-title="'+escapeHtml(title)+'" data-provenance="'+source+'" data-measured="false" role="button" tabindex="0" aria-pressed="'+String(state.selectedNode===key)+'" aria-label="'+escapeHtml(title+". "+detail+". "+provenance+".")+'"><title>'+escapeHtml(title+". "+provenanceTitle)+'</title>'+
+        '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="13"></rect>'+
+        '<text class="engine-svg-node-title" x="'+(x+17)+'" y="'+(y+(h<90?25:31))+'">'+escapeHtml(title)+'</text>'+
+        '<text class="engine-svg-node-detail" x="'+(x+17)+'" y="'+(y+(h<90?48:59))+'">'+escapeHtml(detail)+'</text>'+
+        (meta?'<text class="engine-svg-node-meta" x="'+(x+17)+'" y="'+(y+(h<90?56:70))+'">'+escapeHtml(meta)+'</text>':"")+
+        '<text class="engine-svg-node-provenance" x="'+(x+w-15)+'" y="'+(y+h-9)+'" text-anchor="end">'+provenance+'</text></g>';
+    };
+    const edge=(path,kind)=>'<path class="engine-svg-edge'+(kind==="loop"?" is-loop":"")+'" d="'+path+'" marker-end="url(#'+(kind==="loop"?"engineGraphLoopArrow":"engineGraphArrow") +')">'+(kind==="loop"?'<title>Loop conceitual de KV cache no decode; sem medição por camada neste modo.</title>':"")+'</path>';
     if(bounds.layout==="compact"){
       const expanded=state.graphDetailsExpanded;
       const lmY=expanded?980:760,decodeY=expanded?1150:930,outputY=expanded?1320:1100;
@@ -756,8 +811,9 @@
         const rect=viewport.getBoundingClientRect(),current=getEngineGraphBounds();
         const width=current.width/drag.view.scale,height=current.height/drag.view.scale;
         const dx=(event.clientX-drag.x)*width/Math.max(1,rect.width),dy=(event.clientY-drag.y)*height/Math.max(1,rect.height);
-        state.graphView.x=Math.max(0,Math.min(current.width-width,drag.view.x-dx));
-        state.graphView.y=Math.max(0,Math.min(current.height-height,drag.view.y-dy));updateEngineGraphView();
+        const minX=Math.min(0,current.width-width),maxX=Math.max(0,current.width-width),minY=Math.min(0,current.height-height),maxY=Math.max(0,current.height-height);
+        state.graphView.x=Math.max(minX,Math.min(maxX,drag.view.x-dx));
+        state.graphView.y=Math.max(minY,Math.min(maxY,drag.view.y-dy));updateEngineGraphView();
       });
       const finish=event=>{if(drag&&drag.id===event.pointerId){drag=null;viewport.classList.remove("is-panning");}};
       viewport.addEventListener("pointerup",finish);viewport.addEventListener("pointercancel",finish);
@@ -774,79 +830,135 @@
   }
   function updateEngineGraphView(){
     const svg=$("engineGraphSvg");if(!svg)return;
-    const bounds=getEngineGraphBounds(),scale=Math.max(.65,Math.min(1.7,Number(state.graphView.scale)||1));
+    const bounds=getEngineGraphBounds(),scale=Math.max(.35,Math.min(1.7,Number(state.graphView.scale)||1));
     const width=bounds.width/scale,height=bounds.height/scale;
     state.graphView.scale=scale;
-    state.graphView.x=Math.max(0,Math.min(bounds.width-width,Number(state.graphView.x)||0));
-    state.graphView.y=Math.max(0,Math.min(bounds.height-height,Number(state.graphView.y)||0));
+    const minX=Math.min(0,bounds.width-width),maxX=Math.max(0,bounds.width-width),minY=Math.min(0,bounds.height-height),maxY=Math.max(0,bounds.height-height);
+    state.graphView.x=Math.max(minX,Math.min(maxX,Number(state.graphView.x)||0));
+    state.graphView.y=Math.max(minY,Math.min(maxY,Number(state.graphView.y)||0));
     svg.setAttribute("viewBox",state.graphView.x+" "+state.graphView.y+" "+width+" "+height);
     const label=$("engineGraphZoomReset");if(label)label.textContent=Math.round(scale*100)+"%";
   }
   function applyEngineGraphZoom(factor){
-    const bounds=getEngineGraphBounds(),oldScale=state.graphView.scale||1,next=Math.max(.65,Math.min(1.7,oldScale*factor));
+    const bounds=getEngineGraphBounds(),oldScale=state.graphView.scale||1,next=Math.max(.35,Math.min(1.7,oldScale*factor));
     if(next===oldScale)return;
     const centerX=state.graphView.x+(bounds.width/2)/oldScale,centerY=state.graphView.y+(bounds.height/2)/oldScale;
     state.graphView.scale=next;state.graphView.x=centerX-(bounds.width/2)/next;state.graphView.y=centerY-(bounds.height/2)/next;updateEngineGraphView();
   }
-  async function inspectSelectedModelArchitecture(){
+  function fitEngineGraphToViewport(){
+    const viewport=$("engineGraphViewport"),bounds=getEngineGraphBounds();
+    if(!viewport)return;
+    const rect=viewport.getBoundingClientRect();
+    const width=Math.max(1,rect.width-36),height=Math.max(1,rect.height-36);
+    const scale=Math.max(.35,Math.min(1.7,Math.min(width/bounds.width,height/bounds.height)));
+    const viewWidth=bounds.width/scale,viewHeight=bounds.height/scale;
+    state.graphView.scale=scale;
+    state.graphView.x=(bounds.width-viewWidth)/2;
+    state.graphView.y=(bounds.height-viewHeight)/2;
+    updateEngineGraphView();
+  }
+  function applyArchitectureInspection(name,payload,at){
+    const models=Array.isArray(state.models&&state.models.models)?state.models.models:[];
+    const model=models.find(item=>item&&item.name===name&&String(item.backend||item.provider||"").toLowerCase()==="ollama");
+    if(model&&payload){
+      const profile=modelArchitectureProfile({architecture_profile:payload.architecture_profile});
+      if(profile){
+        model.architecture_profile=profile;
+        if(payload.execution_path)model.execution_path=payload.execution_path;
+      }else{
+        delete model.architecture_profile;
+        delete model.execution_path;
+      }
+    }
+    state.architectureInspection={model:name,source:payload&&payload.source||"ollama_api_show",status:payload&&payload.status||"unavailable",measured:false};
+    state.architectureInspectionAt=at||Date.now();
+    state.architectureInspectedName=name;
+    if(!hasInspectableArchitectureProfile(model))state.graphDetailsExpanded=false;
+    if((state.selectedNode==="attention"||state.selectedNode==="mlp")&&!hasInspectableArchitectureProfile(model))state.selectedNode="transformer";
+    renderInspectedModelOptions();
+  }
+  async function inspectSelectedModelArchitecture({force=false}={}){
     const workspace=state.workspace,model=getInspectedModel();
-    if(!workspace||workspace.kind!=="model"||!model||model.backend!=="ollama"||model.ready!==true)return;
-    const name=model.name;if(state.architectureInspectedName===name||state.architectureInspecting===name)return;
+    if(!workspace||workspace.kind!=="model"||!model||String(model.backend||model.provider||"").toLowerCase()!=="ollama"||model.ready!==true)return;
+    const name=model.name,cached=state.architectureInspectionCache.get(name);
+    if(!force&&cached&&Date.now()-cached.at<ARCHITECTURE_INSPECTION_TTL_MS){
+      applyArchitectureInspection(name,cached.data,cached.at);
+      renderWorkspaceInspectionStatus();renderEngineStructureTree();
+      if(state.selectedNode)selectEngineNode(state.selectedNode);else selectEngineNode("input");
+      return;
+    }
+    if(state.architectureInspecting===name)return;
+    const requestId=++state.architectureRequestId;
     state.architectureInspecting=name;
     renderWorkspaceInspectionStatus();
-    setText("engineGraphState","Consultando Ollama…");
-    setText("engineGraphSummary","Lendo metadados locais /api/show sem carregar pesos.");
-    const result=await read("/v1/chat/models?inspect="+encodeURIComponent(name));
+    setText("engineGraphState","Consultando metadados locais…");
+    setText("engineGraphSummary","Lendo o perfil do modelo selecionado sem reconstruir o inventário.");
+    const result=await read("/v1/chat/models/inspect?model="+encodeURIComponent(name));
     if(state.architectureInspecting===name)state.architectureInspecting="";
-    if(!state.workspace||state.workspace.kind!=="model"||state.workspace.name!==name)return;
-    if(result.ok&&result.data&&Array.isArray(result.data.models)){
-      state.models=result.data;delete state.modelsError;
-      const inspection=result.data.architecture_inspection;
-      state.architectureInspection=inspection&&inspection.model===name?inspection:{model:name,status:"received",source:"legacy_response"};
-      state.architectureInspectionAt=Date.now();
-      state.architectureInspectedName=state.architectureInspection.status==="unavailable"?"":name;
-      renderInspectedModelOptions();
+    if(requestId!==state.architectureRequestId||!state.workspace||state.workspace.kind!=="model"||state.workspace.name!==name)return;
+    const at=Date.now();
+    if(result.ok&&result.data&&result.data.model===name&&["received","incomplete","unavailable"].includes(result.data.status)){
+      const payload={model:name,source:result.data.source||"ollama_api_show",status:result.data.status,architecture_profile:result.data.architecture_profile||null,execution_path:result.data.execution_path||null,measured:false};
+      state.architectureInspectionCache.set(name,{at,data:payload});
+      applyArchitectureInspection(name,payload,at);
     }else{
-      state.architectureInspection={model:name,status:"unavailable",source:"agent_request"};
-      state.architectureInspectionAt=Date.now();
-      state.architectureInspectedName="";
-      setText("engineGraphLegendStatus","Não foi possível enriquecer o perfil: "+(result.error||"metadados não disponíveis")+". O modelo não foi carregado.");
+      const status=state.health?"unavailable":"disconnected";
+      const payload={model:name,source:"agent_request",status,architecture_profile:null,measured:false};
+      state.architectureInspectionCache.set(name,{at,data:payload});
+      applyArchitectureInspection(name,payload,at);
     }
-    renderWorkspaceInspectionStatus();
-    renderEngineStructureTree();
+    renderWorkspaceInspectionStatus();renderEngineStructureTree();
     if(state.selectedNode)selectEngineNode(state.selectedNode);else selectEngineNode("input");
   }
   function renderEngineStructureTree(){
-    const target=$("engineAssetTree");
+    const target=$("engineAssetTree"),workspace=state.workspace;
     if(!target)return;
-    const workspace=state.workspace;
     if(!workspace){target.innerHTML='<div class="engine-empty">Selecione um modelo ou rascunho.</div>';return;}
+    const query=String(state.treeSearch||"").trim().toLocaleLowerCase("pt-BR");
+    const model=workspace.kind==="model"?getInspectedModel():null;
+    const profile=modelArchitectureProfile(model)||{},dimensions=profile.dimensions||{},traits=profile.traits||{};
+    const hasDetails=hasInspectableArchitectureProfile(model);
+    const note=workspace.kind==="draft"
+      ?'<p class="engine-tree-note">Mapa conceitual local · não representa operações executáveis.</p>'
+      :'<p class="engine-tree-note">'+escapeHtml(profile.architecture_family||model&&model.family||"Sem perfil arquitetural")+' · '+escapeHtml(profile.confidence||"fluxo conceitual")+' · não medido</p>';
+    const item=(key,label,detail,level)=>'<button type="button" class="engine-tree-item engine-tree-level-'+(level||0)+'" data-engine-node="'+key+'" aria-pressed="'+String(state.selectedNode===key)+'"><span class="engine-tree-marker" aria-hidden="true"></span><span><strong>'+escapeHtml(label)+'</strong>'+(detail?'<small>'+escapeHtml(detail)+'</small>':"")+'</span></button>';
+    const group=(key,label,items)=>{
+      const matches=items.filter(entry=>(entry.label+" "+(entry.detail||"")).toLocaleLowerCase("pt-BR").includes(query));
+      if(!matches.length)return "";
+      const open=!!query||state.treeGroupOpen[key]!==false;
+      return '<details class="engine-tree-group" data-tree-group="'+key+'" '+(open?"open":"")+'><summary><span>'+escapeHtml(label)+'</span><small>'+matches.length+(matches.length!==items.length?"/"+items.length:"")+'</small></summary><div class="engine-tree-group-items">'+matches.map(entry=>item(entry.key,entry.label,entry.detail,entry.level)).join("")+'</div></details>';
+    };
+    let groups="";
     if(workspace.kind==="draft"){
       const outline=workspace.draft&&Array.isArray(workspace.draft.conceptual_outline)?workspace.draft.conceptual_outline:[];
-      const items=outline.length?outline.map((item,index)=>({key:"draft-stage-"+index,label:String(item.stage||("Etapa "+(index+1))),detail:String(item.detail||"Etapa conceitual")})):[{key:"draft-root",label:"Rascunho vazio",detail:"Nenhuma operação adicionada"}];
-      target.innerHTML='<p class="engine-tree-note">Mapa conceitual local. Não representa operações executáveis.</p><div class="engine-tree-group"><strong>ETAPAS CONCEITUAIS</strong>'+
-        items.map(item=>'<button type="button" class="engine-tree-item" data-engine-node="'+item.key+'" aria-pressed="false"><span class="engine-tree-marker" aria-hidden="true"></span><span><strong>'+escapeHtml(item.label)+'</strong><small>'+escapeHtml(item.detail)+'</small></span></button>').join("")+'</div>';
-      return;
+      const items=outline.length?outline.map((entry,index)=>({key:"draft-stage-"+index,label:String(entry.stage||("Etapa "+(index+1))),detail:String(entry.detail||"Etapa conceitual")})):[{key:"draft-root",label:"Rascunho vazio",detail:"Nenhuma operação adicionada"}];
+      groups=group("entry","Etapas conceituais",items);
+    }else{
+      const entryItems=[
+        {key:"input",label:"Entrada",detail:"Prompt · payload"},
+        {key:"tokenizer",label:"Tokenizer",detail:dimensions.vocabulary_size?"Vocabulário · "+dimensions.vocabulary_size:"IDs de tokens"},
+        {key:"embedding",label:"Embedding",detail:dimensions.embedding_length?"Dimensão · "+dimensions.embedding_length:"Representação vetorial"}
+      ];
+      const blockItems=[
+        {key:"transformer",label:"Prefill + Camadas Transformer",detail:(dimensions.context_length?"Contexto máx. · "+dimensions.context_length+" · ":"")+(dimensions.block_count?dimensions.block_count+" blocos":"Blocos Transformer"),level:0}
+      ];
+      if(hasDetails){
+        const attentionDetail=[dimensions.attention_heads?dimensions.attention_heads+" heads":null,dimensions.kv_heads?dimensions.kv_heads+" KV heads":null,dimensions.attention_head_dimension?dimensions.attention_head_dimension+" por cabeça":null].filter(Boolean).join(" · ")||"Parâmetros de atenção no perfil";
+        const ffnDetail=dimensions.feed_forward_length?"FFN · "+dimensions.feed_forward_length+" unidades":"Rede feed-forward";
+        blockItems.push({key:"attention",label:traits.linear_attention?"Atenção híbrida / linear":"Atenção · Q / K / V / O",detail:attentionDetail,level:1});
+        blockItems.push({key:"mlp",label:traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",detail:traits.mixture_of_experts?(dimensions.expert_count||"Experts")+" experts · "+ffnDetail:ffnDetail,level:1});
+      }
+      const outputItems=[
+        {key:"lm_head",label:"LM Head",detail:dimensions.vocabulary_size?"Projeção · "+dimensions.vocabulary_size+" tokens":"Projeção para o vocabulário"},
+        {key:"decode",label:"Decodificação",detail:"Geração autorregressiva · conceitual"},
+        {key:"output",label:"Saída",detail:"Resposta ao consumidor"}
+      ];
+      groups=group("entry","Entrada",entryItems)+group("blocks","Blocos",blockItems)+group("output","Saída",outputItems);
     }
-    const model=getInspectedModel(),profile=model&&model.architecture_profile||{},dimensions=profile.dimensions||{},traits=profile.traits||{};
-    const blocks=Number(dimensions.block_count),blockLabel=Number.isFinite(blocks)&&blocks>0?("Camadas ["+(blocks>1?"0–"+(blocks-1):"0")+"] · "+blocks):"Blocos Transformer";
-    const attentionDetail=[dimensions.attention_heads?dimensions.attention_heads+" heads":null,dimensions.kv_heads?dimensions.kv_heads+" KV heads":null,dimensions.attention_head_dimension?dimensions.attention_head_dimension+" por cabeça":null].filter(Boolean).join(" · ")||"Projeções Q / K / V / O";
-    const ffnDetail=dimensions.feed_forward_length?"FFN · "+dimensions.feed_forward_length+" unidades":"Rede feed-forward";
-    const family=profile.architecture_family||model&&model.family||"não identificada";
-    const confidence=profile.confidence==="high"?"metadados detalhados":profile.confidence==="medium"?"família identificada":"sem perfil arquitetural";
-    const note='<p class="engine-tree-note '+(profile.confidence==="high"?"is-confirmed":"")+'">'+escapeHtml(family)+" · "+escapeHtml(confidence)+'</p>';
-    const item=(key,label,detail,level)=>'<button type="button" class="engine-tree-item engine-tree-level-'+(level||0)+'" data-engine-node="'+key+'" aria-pressed="false"><span class="engine-tree-marker" aria-hidden="true"></span><span><strong>'+escapeHtml(label)+'</strong>'+(detail?'<small>'+escapeHtml(detail)+'</small>':"")+'</span></button>';
-    const groups=
-      '<div class="engine-tree-group"><strong>ENTRADA E REPRESENTAÇÃO</strong>'+
-      item("input","Entrada","Prompt / payload",0)+item("tokenizer","Tokenizer",dimensions.vocabulary_size?"Vocabulário · "+dimensions.vocabulary_size:"IDs de tokens",0)+item("embedding","Embedding",dimensions.embedding_length?"Dimensão · "+dimensions.embedding_length:"Representação vetorial",0)+'</div>'+
-      '<div class="engine-tree-group"><strong>ARQUITETURA</strong>'+
-      item("transformer","Prefill + Camadas Transformer",(dimensions.context_length?"Contexto máx. · "+dimensions.context_length+" · ":"")+blockLabel,0)+
-      item("attention",traits.linear_attention?"Atenção híbrida / linear":"Atenção · Q / K / V / O",attentionDetail,1)+
-      item("mlp",traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",traits.mixture_of_experts?(dimensions.expert_count||"Experts")+" experts · "+ffnDetail:ffnDetail,1)+'</div>'+
-      '<div class="engine-tree-group"><strong>SAÍDA</strong>'+
-      item("lm_head","LM Head",dimensions.vocabulary_size?"Projeção · "+dimensions.vocabulary_size+" tokens":"Projeção para o vocabulário",0)+
-      item("decode","Decodificação","Geração autorregressiva",0)+item("output","Saída","Resposta",0)+'</div>';
-    target.innerHTML=note+groups;
+    target.innerHTML=note+groups+(groups?"":'<div class="engine-empty">Nenhum item corresponde à pesquisa.</div>');
+    target.querySelectorAll("details[data-tree-group]").forEach(disclosure=>disclosure.addEventListener("toggle",()=>{
+      state.treeGroupOpen[disclosure.dataset.treeGroup]=disclosure.open;
+    }));
     renderEngineArchitectureGraph();
   }
   function renderAssetBrowser(){renderEngineStructureTree();}
@@ -908,6 +1020,7 @@
     renderResourceSparkline("engineInspectorRAMSparkline","ram");
     renderResourceSparkline("engineInspectorGPUSparkline","gpu");
     renderResourceSparkline("engineInspectorCPUSparkline","cpu");
+    const sample=$("engineWorkspaceResourceSample");if(sample)sample.textContent=state.resourceSampleAt?"Última amostra: "+new Date(state.resourceSampleAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"Última amostra: —";
     const model=getInspectedModel(),artifactBytes=Number(model&&model.size_bytes),estimate=Number.isFinite(artifactBytes)&&artifactBytes>0&&gpuMemory.total>0?artifactBytes/gpuMemory.total*100:null;
     setText("engineInspectorVRAMEstimate",estimate===null?"Não estimado":formatBytes(artifactBytes)+" · "+estimate.toFixed(1)+"% da VRAM");
     setResourceMeter("engineInspectorVRAMEstimateBar",estimate);
@@ -916,14 +1029,29 @@
       :"Comparação de tamanho em disco com capacidade total. Não estima alocação real, KV cache, buffers ou overhead do runtime.");
   }
   function renderInspector(){renderWorkspaceResources();}
+  function focusEngineGraphNode(key){
+    const selected=document.querySelector('#engineGraphNodes [data-engine-node="'+key+'"]');
+    const rect=selected&&selected.querySelector("rect"),viewport=$("engineGraphViewport");
+    if(!rect||!viewport)return;
+    const bounds=getEngineGraphBounds(),scale=state.graphView.scale||1;
+    const viewWidth=bounds.width/scale,viewHeight=bounds.height/scale;
+    const x=Number(rect.getAttribute("x"))+Number(rect.getAttribute("width"))/2;
+    const y=Number(rect.getAttribute("y"))+Number(rect.getAttribute("height"))/2;
+    state.graphView.x=x-viewWidth/2;state.graphView.y=y-viewHeight/2;
+    updateEngineGraphView();
+  }
   function selectEngineNode(key){
     if(!workspaceNodeProfile(key))return;
+    if((key==="attention"||key==="mlp")&&!state.graphDetailsExpanded&&hasInspectableArchitectureProfile(getInspectedModel())){
+      state.graphDetailsExpanded=true;renderEngineArchitectureGraph();
+    }
     state.selectedNode=key;
     document.querySelectorAll("[data-engine-node]").forEach(node=>{
       const selected=node.dataset.engineNode===key;
       node.classList.toggle("selected",selected);
       node.setAttribute("aria-pressed",String(selected));
     });
+    focusEngineGraphNode(key);
     renderNodeProperties(key);
   }
   document.addEventListener("click",event=>{
@@ -932,11 +1060,18 @@
   });
   const propertiesModelSelect=$("enginePropertiesModelSelect");
   if(propertiesModelSelect)propertiesModelSelect.addEventListener("change",()=>{
-    state.inspectedModelName=propertiesModelSelect.value||"";
-    if(state.selectedNode)renderNodeProperties(state.selectedNode);
+    const next=propertiesModelSelect.value||"";
+    const models=Array.isArray(state.models&&state.models.models)?state.models.models:[];
+    const selected=models.find(model=>model&&model.name===next);
+    if(selected&&next!==state.inspectedModelName)openEngineWorkspace({kind:"model",name:selected.name});
+    else propertiesModelSelect.value=state.inspectedModelName;
   });
   const propertiesSearch=$("enginePropertiesSearch");
   if(propertiesSearch)propertiesSearch.addEventListener("input",applyNodePropertySearch);
+  const structureSearch=$("engineStructureSearch");
+  if(structureSearch)structureSearch.addEventListener("input",()=>{state.treeSearch=structureSearch.value||"";renderEngineStructureTree();});
+  const inspectorZoomGuard=$("enginePropertiesPanel");
+  if(inspectorZoomGuard)inspectorZoomGuard.addEventListener("wheel",event=>{if(event.ctrlKey||event.metaKey){event.preventDefault();event.stopPropagation();}},{passive:false});
   const allPropertiesButton=$("engineAllPropertiesButton");
   if(allPropertiesButton)allPropertiesButton.addEventListener("click",()=>{
     applyWorkspaceMode("advanced",true);
@@ -1158,6 +1293,9 @@
     document.body.classList.toggle("engine-workspace-active",visible);
   }
   function openEngineWorkspace(workspace){
+    const previousName=state.workspace&&state.workspace.kind==="model"?state.workspace.name:"";
+    const nextName=workspace&&workspace.kind==="model"?workspace.name:"";
+    if(previousName!==nextName){state.architectureInspectionCache.clear();state.architectureRequestId+=1;state.architectureInspecting="";}
     state.workspace=workspace;state.selectedNode=null;state.architectureInspectedName="";state.architectureInspection=null;state.architectureInspectionAt=null;
     state.inspectedModelName=workspace.kind==="model"?workspace.name:"";state.graphView={x:0,y:0,scale:1};state.graphDetailsExpanded=false;
     state.propertiesSearch="";
@@ -1181,6 +1319,7 @@
     if(workspace.kind==="model")void inspectSelectedModelArchitecture();
   }
   function returnToEngineStart(){
+    state.architectureInspectionCache.clear();state.architectureRequestId+=1;state.architectureInspecting="";
     state.workspace=null;state.selectedNode=null;state.inspectedModelName="";state.architectureInspectedName="";state.architectureInspection=null;state.architectureInspectionAt=null;
     setEngineWorkspaceVisible(false);renderInspectedModelOptions();renderEngineStructureTree();
     activateTab("overview");renderEngineStartScreen();
@@ -1240,10 +1379,12 @@
       '<span class="engine-workspace-step-status">Modo somente leitura · '+pending+' indisponíveis</span>';
   }
   function updateStructureToggle(){
-    const structure=$("engineStructureDisclosure"),button=$("engineStructureToggle");
+    const structure=$("engineStructureDisclosure"),button=$("engineStructureToggle"),grid=document.querySelector(".engine-workspace-main-grid");
     if(!structure||!button)return;
-    button.setAttribute("aria-expanded",String(structure.open));
-    button.textContent=structure.open?"Ocultar árvore":"Mostrar árvore";
+    structure.hidden=!!state.treeHidden;
+    if(grid)grid.classList.toggle("is-tree-collapsed",!!state.treeHidden);
+    button.setAttribute("aria-expanded",String(!state.treeHidden));
+    button.textContent=state.treeHidden?"Mostrar árvore":"Ocultar árvore";
   }
   function configureWorkspacePanels(){
     const narrow=window.matchMedia&&window.matchMedia("(max-width:760px)").matches;
@@ -1255,6 +1396,7 @@
   function activateWorkspaceBottomTab(name){
     const allowed=["resources","console","profiler","datasets"];
     if(!allowed.includes(name))return;
+    if(state.bottomDockSize==="minimized")setWorkspaceBottomDockSize("compact");
     document.querySelectorAll("[data-engine-workspace-tab]").forEach(button=>{
       const active=button.dataset.engineWorkspaceTab===name;
       button.setAttribute("aria-selected",String(active));button.tabIndex=active?0:-1;
@@ -1277,22 +1419,31 @@
       :"Inventário consultado pelo Agent. Abra o Model Studio para visualizar e preparar os datasets.";
   }
   function renderWorkspaceInspectionStatus(){
-    const target=$("engineWorkspaceInspectionStatus"),last=$("engineWorkspaceLastUpdated"),model=getInspectedModel();
-    let label="Ollama /api/show: sob demanda · não consultado",status="idle";
-    if(state.workspace&&state.workspace.kind==="draft"){label="Arquitetura: rascunho conceitual";status="neutral";}
-    else if(model&&String(model.backend||model.provider||"").toLowerCase()==="ollama"){
-      const inspection=state.architectureInspection&&state.architectureInspection.model===model.name?state.architectureInspection:null;
-      if(state.architectureInspecting===model.name){label="Ollama /api/show: consultando sob demanda";status="loading";}
-      else if(inspection&&inspection.status==="unavailable"){label="Ollama /api/show: indisponível";status="error";}
-      else if(inspection&&inspection.status==="incomplete"){label="Metadados parciais · recebidos nesta sessão";status="warning";}
-      else if(inspection){label="Metadados recebidos · inspeção concluída";status="ok";}
-    }else if(model){label="Arquitetura: perfil do inventário local";status="neutral";}
+    const target=$("engineWorkspaceInspectionStatus"),last=$("engineWorkspaceLastUpdated"),origin=$("engineWorkspaceOrigin"),model=getInspectedModel();
+    const inspection=state.architectureInspection&&model&&state.architectureInspection.model===model.name?state.architectureInspection:null;
+    let label="Perfil arquitetural · não consultado",status="unavailable";
+    if(!state.health){label="Agent desconectado";status="disconnected";}
+    else if(state.workspace&&state.workspace.kind==="draft"){label="Rascunho · fluxo conceitual";status="profile";}
+    else if(!model){label="Modelo não selecionado";status="unavailable";}
+    else if(state.architectureInspecting===model.name){label="Consultando /api/show sob demanda";status=modelArchitectureProfile(model)?"profile":"unavailable";}
+    else if(inspection&&inspection.status==="unavailable"){label="/api/show indisponível";status="unavailable";}
+    else if(inspection&&inspection.status==="disconnected"){label="Agent desconectado";status="disconnected";}
+    else if(inspection&&inspection.status==="received"){label="Verificado · metadados /api/show · não medido";status="verified";}
+    else if(inspection&&inspection.status==="incomplete"){label="Perfil parcial · /api/show";status="profile";}
+    else if(modelArchitectureProfile(model)){label="Perfil arquitetural · não medido";status="profile";}
+    else{label="architecture_profile indisponível";status="unavailable";}
     if(target){target.textContent=label;target.dataset.state=status;}
+    if(origin){
+      origin.textContent=state.workspace&&state.workspace.kind==="draft"?"Rascunho local · conceitual":model?"Inventário "+String(model.backend||model.provider||"local")+(state.health?"":" · em cache"):"Origem indisponível";
+      origin.dataset.state=state.workspace&&state.workspace.kind==="draft"?"profile":model?(state.health?"verified":"disconnected"):"unavailable";
+    }
     if(last){
       const agentStamp=state.lastUpdated?new Date(state.lastUpdated).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"aguardando";
       const inspectionStamp=state.architectureInspectionAt?new Date(state.architectureInspectionAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"—";
       last.textContent="Agent: "+agentStamp+" · /api/show: "+inspectionStamp;
     }
+    const resourceSample=$("engineWorkspaceResourceSample");
+    if(resourceSample)resourceSample.textContent=state.resourceSampleAt?"Última amostra: "+new Date(state.resourceSampleAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"Última amostra: —";
   }
   function renderAll(){
     renderConnection();renderResources();renderRuntimes();renderModels();renderEngineStartScreen();renderCapabilities();renderMetrics();renderAssetBrowser();renderInspector();renderOperationalContext();renderWorkspaceDatasets();renderWorkspaceInspectionStatus();
@@ -1303,29 +1454,32 @@
     const stamp=state.lastUpdated?new Date(state.lastUpdated).toLocaleString("pt-BR"):"Indisponível";
     setText("engineLastUpdated",stamp);
     setText("engineActivity","Última consulta: "+stamp+". Inspeção somente leitura; nenhuma ação de execução é simulada.");
-    setText("engineWorkspaceFreshness",state.lastUpdated?"Inventário atualizado · "+new Date(state.lastUpdated).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"Inventário pendente");
+    setText("engineWorkspaceFreshness",state.lastUpdated?(state.workspace?"Dados locais atualizados · ":"Inventário atualizado · ")+new Date(state.lastUpdated).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"Inventário pendente");
     renderWorkspaceInspectionStatus();renderWorkspaceDatasets();
   }
   async function refreshAll() {
     const button=state.workspace?$("engineWorkspaceRefresh"):$("engineRefresh"),notice=$("engineNotice");
     if(button){button.disabled=true;button.textContent="Consultando…";}
     if(notice){notice.dataset.state="loading";notice.textContent="Consultando saúde, inventário, runtimes e recursos…";}
+    if(state.workspace&&state.workspace.kind==="model"){
+      state.architectureInspectionCache.delete(state.workspace.name);
+      state.architectureRequestId+=1;state.architectureInspecting="";
+      state.architectureInspectedName="";state.architectureInspection=null;state.architectureInspectionAt=null;
+    }
     const paths=[
-      ["health","/health"],["resources","/v1/telemetry/resources"],["hardware","/v1/hardware"],["models","/v1/chat/models"],["datasets","/v1/engine/model-studio/datasets"],
+      ["health","/health"],["resources","/v1/telemetry/resources"],["hardware","/v1/hardware"],["datasets","/v1/engine/model-studio/datasets"],
       ["llama","/v1/models/gguf/runtime"],["experimental","/v1/experimental/models/status"],["catalog","/v1/catalog/status"]
     ];
+    if(!state.workspace)paths.splice(3,0,["models","/v1/chat/models"]);
     const results=await Promise.all(paths.map(async ([key,path])=>[key,await read(path)]));
     for(const [key,result] of results){
-      if(result.ok){state[key]=result.data;delete state[key+"Error"];}
-      else{state[key]=null;state[key+"Error"]=result.error;}
+      if(result.ok){state[key]=result.data;delete state[key+"Error"];if(key==="resources")state.resourceSampleAt=Date.now();}
+      else{state[key]=null;state[key+"Error"]=result.error;if(key==="resources")state.resourceSampleAt=null;}
     }
     state.lastUpdated=Date.now();
     recordResourceHistory();
     renderAll();
-    if(state.workspace&&state.workspace.kind==="model"){
-      state.architectureInspectedName="";
-      void inspectSelectedModelArchitecture();
-    }
+    if(state.workspace&&state.workspace.kind==="model")void inspectSelectedModelArchitecture({force:true});
     if(button){button.disabled=false;button.innerHTML=state.workspace?'<span aria-hidden="true">↻</span> Atualizar':'<span aria-hidden="true">↻</span> Atualizar dados';}
   }
   async function refreshResources() {
@@ -1333,7 +1487,8 @@
       read("/v1/telemetry/resources"),
       read("/v1/hardware")
     ]);
-    if(result.ok)state.resources=result.data;
+    if(result.ok){state.resources=result.data;state.resourceSampleAt=Date.now();}
+    else state.resourceSampleAt=null;
     if(hardwareResult.ok)state.hardware=hardwareResult.data;
     else state.hardware=null;
     recordResourceHistory();
@@ -1369,21 +1524,23 @@
     const layout=narrow?"compact":"wide";
     if(state.graphView.layout!==layout){state.graphView={x:0,y:0,scale:1,layout};renderEngineArchitectureGraph();}
   });
-  const graphZoomIn=$("engineGraphZoomIn"),graphZoomOut=$("engineGraphZoomOut"),graphZoomReset=$("engineGraphZoomReset");
+  const graphZoomIn=$("engineGraphZoomIn"),graphZoomOut=$("engineGraphZoomOut"),graphZoomReset=$("engineGraphZoomReset"),graphZoomFit=$("engineGraphZoomFit");
   if(graphZoomIn)graphZoomIn.addEventListener("click",()=>applyEngineGraphZoom(1.18));
   if(graphZoomOut)graphZoomOut.addEventListener("click",()=>applyEngineGraphZoom(1/1.18));
-  if(graphZoomReset)graphZoomReset.addEventListener("click",()=>{state.graphView={x:0,y:0,scale:1};updateEngineGraphView();});
+  if(graphZoomReset)graphZoomReset.addEventListener("click",()=>{state.graphView={x:0,y:0,scale:1,layout:state.graphView.layout};updateEngineGraphView();});
+  if(graphZoomFit)graphZoomFit.addEventListener("click",fitEngineGraphToViewport);
   const workspaceModeButton=$("engineWorkspaceModeToggle");
   if(workspaceModeButton)workspaceModeButton.addEventListener("click",()=>applyWorkspaceMode(state.workspaceMode==="simple"?"advanced":"simple",true));
   const graphDetailsToggle=$("engineGraphDetailsToggle");
   if(graphDetailsToggle)graphDetailsToggle.addEventListener("click",()=>{
+    if(!hasInspectableArchitectureProfile(getInspectedModel()))return;
     state.graphDetailsExpanded=!state.graphDetailsExpanded;
     state.graphView={x:0,y:0,scale:1,layout:state.graphView.layout};
     renderEngineArchitectureGraph();
   });
   const structureToggle=$("engineStructureToggle"),structureDisclosure=$("engineStructureDisclosure");
   if(structureToggle&&structureDisclosure)structureToggle.addEventListener("click",()=>{
-    structureDisclosure.open=!structureDisclosure.open;updateStructureToggle();
+    state.treeHidden=!state.treeHidden;updateStructureToggle();
   });
   if(structureDisclosure)structureDisclosure.addEventListener("toggle",updateStructureToggle);
   const workspaceBottomTabs=$("engineWorkspaceBottomTabs");
@@ -1391,6 +1548,21 @@
     const button=event.target.closest("[data-engine-workspace-tab]");
     if(button)activateWorkspaceBottomTab(button.dataset.engineWorkspaceTab);
   });
+  const workspaceDockControls=$("engineWorkspaceDockControls");
+  function setWorkspaceBottomDockSize(size){
+    if(!["minimized","compact","expanded"].includes(size))return;
+    state.bottomDockSize=size;
+    const dock=document.querySelector(".engine-workspace-bottom");
+    if(dock)dock.dataset.size=size;
+    if(workspaceDockControls)workspaceDockControls.querySelectorAll("[data-engine-dock-size]").forEach(button=>{
+      button.setAttribute("aria-pressed",String(button.dataset.engineDockSize===size));
+    });
+  }
+  if(workspaceDockControls)workspaceDockControls.addEventListener("click",event=>{
+    const button=event.target.closest("[data-engine-dock-size]");
+    if(button)setWorkspaceBottomDockSize(button.dataset.engineDockSize);
+  });
+  setWorkspaceBottomDockSize(state.bottomDockSize);
   const workspaceRefresh=$("engineWorkspaceRefresh");
   if(workspaceRefresh)workspaceRefresh.addEventListener("click",()=>void refreshAll());
   const startSearch=$("engineStartModelSearch");

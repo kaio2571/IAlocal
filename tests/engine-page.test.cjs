@@ -55,7 +55,7 @@ for (const endpoint of ["/v1/engine/model-studio/status", "/v1/engine/model-stud
 assert.ok(manifest.agent_python_modules.includes("model_studio.py"));
 assert.ok(manifest.agent_python_modules.includes("engine_contracts.py"));
 assert.ok(manifest.agent_support_files.includes("engine-contracts-v1.schema.json"));
-assert.equal(manifest.agent_version, "0.31.95");
+assert.equal(manifest.agent_version, "0.31.96");
 assert.match(page, /não inicia, interrompe ou troca runtimes/i);
 assert.ok(page.includes('data-engine-open-tab="studio"'), "Dataset preparation must remain reachable without a primary Studio tab");
 assert.match(styles, /@media\(max-width:760px\)/);
@@ -165,8 +165,8 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain d
 assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
-assert.match(page, /engine\.css\?v=0\.8\.4-workspace-integration\.1/, "workspace stylesheet must use a cache-busted version");
-assert.match(page, /engine\.js\?v=0\.5\.4-workspace-integration\.1/, "workspace runtime must use a cache-busted version");
+assert.match(page, /engine\.css\?v=0\.8\.5-provenance-workbench\.1/, "workspace stylesheet must use a cache-busted version");
+assert.match(page, /engine\.js\?v=0\.5\.5-provenance-workbench\.1/, "workspace runtime must use a cache-busted version");
 
 assert.ok(page.includes("../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0"), "IA Engine must load the cache-busted shared navigation renderer");
 
@@ -187,7 +187,7 @@ assert.match(page, /id="engineGraphZoomIn"/, "graph must provide zoom controls")
 assert.match(page, /id="engineInspectorVRAMSparkline"/, "resource cards must expose telemetry history sparklines");
 assert.match(runtime, /function renderEngineArchitectureGraph\(/, "graph must be derived from the selected model architecture profile");
 assert.match(runtime, /function inspectSelectedModelArchitecture\(/, "selected Ollama model must be enriched through read-only metadata");
-assert.match(runtime, /\/v1\/chat\/models\?inspect=/, "selected model inspection must query local Ollama metadata");
+assert.match(runtime, /\/v1\/chat\/models\/inspect\?model=/, "selected model inspection must query only its local Ollama metadata");
 assert.match(runtime, /function recordResourceHistory\(/, "resource history must use periodic telemetry samples");
 assert.match(runtime, /feed_forward_length/, "architecture inspector must expose FFN dimensions");
 
@@ -199,21 +199,21 @@ assert.doesNotMatch(runtime, /item\("prefill"/, "model tree must not present pre
 assert.ok(runtime.includes('edge("M700 "+loopY+" L925 "+loopY+" L925 "+transformerCenter+" L700 "+transformerCenter,"loop")'), "wide loop must route outside output nodes and return to Transformer");
 assert.ok(runtime.includes('edge("M460 "+loopY+" L520 "+loopY+" L520 "+transformerCenter+" L460 "+transformerCenter,"loop")'), "compact loop must return to Transformer outside node column");
 assert.doesNotMatch(runtime, /contagem de blocos não reportada|Dimensões não reportadas|Dimensão FFN não reportada|Índice não reportado/, "missing architecture dimensions must not be repeated inside graph nodes");
-assert.match(runtime, /architecture_inspection/, "the UI must distinguish an unavailable Ollama metadata inspection from missing model dimensions");
+assert.match(runtime, /architectureInspection/, "the UI must distinguish a selected-model metadata inspection from missing model dimensions");
 assert.match(styles, /\.engine-svg-node-title\{fill:#f0f5fa;font-size:18px/, "SVG node titles must remain within the node width");
 assert.match(styles, /\.engine-svg-node-detail\{fill:#c2cfdb;font-size:14px/, "SVG details must use compact text sizing");
 assert.doesNotMatch(styles, /engine-svg-node-(?:title|detail|meta)\{font-size:(?:23|18|15)px/, "legacy oversized SVG type overrides must be absent");
 assert.match(runtime, /graphDetailsExpanded\?1460:1240/, "mobile canvas height adapts to collapsed and expanded operations");
 assert.match(styles, /aspect-ratio:auto/, "mobile SVG follows its dynamic viewBox ratio");
-assert.match(page, /engine\.css\?v=0\.8\.4-workspace-integration\.1/);
-assert.match(page, /engine\.js\?v=0\.5\.4-workspace-integration\.1/);
+assert.match(page, /engine\.css\?v=0\.8\.5-provenance-workbench\.1/);
+assert.match(page, /engine\.js\?v=0\.5\.5-provenance-workbench\.1/);
 assert.match(styles, /\.engine-workspace \.engine-kicker\{font-size:13px/);
 assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{/);
 assert.match(page, /id="engineGraphDetailsToggle"/, "Transformer internals need an expand/collapse control");
 assert.match(page, /id="engineStructureToggle"/, "model structure rail needs a quick collapse control");
 assert.match(page, /id="engineWorkspaceFreshness"/, "workspace exposes last inventory refresh time");
 assert.match(runtime, /graphDetailsExpanded:false/, "internal graph nodes start collapsed");
-assert.match(runtime, /Estrutura de referência · Prefill integrado ao Transformer · não é medição de runtime/, "graph distinguishes reference structure from live execution");
+assert.match(runtime, /Fluxo conceitual · Prefill integrado ao Transformer · sem trace por camada\/tensor\./, "graph labels the macro flow as conceptual and unmeasured");
 assert.doesNotMatch(page, /enginePropertiesTitle|engineSelectedNodeDescription/, "inspector must not duplicate the selected node title or description");
 assert.match(page, /engineOpenChat[^>]*href="chat\.html"/, "Chat action stays beside model identity");
 assert.match(page, /data-engine-workspace-tab="datasets"/, "Datasets is a native workspace dock tab");
@@ -224,8 +224,63 @@ assert.match(page, /id="engineWorkspaceLastUpdated"/, "toolbar exposes Agent and
 assert.match(runtime, /function renderWorkspaceDatasets/);
 assert.match(runtime, /function renderWorkspaceInspectionStatus/);
 assert.match(runtime, /architectureInspectionAt:null/);
-assert.match(runtime, /Ollama \/api\/show: indisponível/);
-assert.match(runtime, /Metadados parciais · recebidos nesta sessão/);
+assert.match(runtime, /\/api\/show indisponível/);
+assert.match(runtime, /Perfil parcial · \/api\/show/);
 assert.match(runtime, /\["resources","console","profiler","datasets"\]/, "Datasets is wired into dock panel switching");
 assert.match(styles, /\.engine-workspace-bottom-tabs\{flex-wrap:nowrap;overflow-x:auto/, "dock tabs scroll instead of clipping on narrow screens");
+
+assert.match(agent, /def inspect_ollama_chat_model\(model_name: str\)/, "selected-model inspection has a dedicated backend contract");
+assert.match(agent, /elif route == "\/v1\/chat\/models\/inspect":/, "the selected-model inspection route is registered independently");
+assert.match(agent, /"measured": False/, "architecture metadata must not be represented as runtime measurement");
+assert.match(runtime, /ARCHITECTURE_INSPECTION_TTL_MS=300000/, "architecture inspection uses a five-minute cache");
+assert.match(runtime, /\/v1\/chat\/models\/inspect\?model=/, "the workbench fetches only the selected model profile");
+assert.doesNotMatch(runtime, /\/v1\/chat\/models\?inspect=/, "selected inspection must not rebuild the model inventory");
+assert.match(runtime, /architectureInspectionCache:new Map\(\)/, "inspection cache is explicit and invalidatable");
+assert.match(runtime, /function hasInspectableArchitectureProfile\(/, "internal operations are gated by a validated architecture profile");
+assert.match(runtime, /verified:"Verificado · Agent\/runtime"/, "verified metadata has an explicit provenance state");
+assert.match(runtime, /profile:"Perfil arquitetural"/, "architecture profile has its own provenance state");
+assert.match(runtime, /unavailable:"Indisponível"/, "missing runtime fields have an explicit unavailable state");
+assert.match(runtime, /disconnected:"Desconectado"/, "Agent disconnects are distinguished from missing metadata");
+assert.match(page, /id="engineStructureSearch"/, "the structure tree is searchable");
+assert.match(runtime, /treeGroupOpen:\{entry:true,blocks:true,output:true\}/, "tree group expansion state is preserved");
+assert.match(page, /id="engineGraphProvenance"/, "the graph carries a persistent provenance badge");
+assert.match(page, /id="enginePropertiesSource"/, "the inspector identifies the selected field source");
+assert.match(page, /id="engineGraphZoomFit"/, "the graph supports fit-to-screen");
+assert.match(page, /data-engine-dock-size="minimized"/, "the bottom dock has a minimized snap");
+assert.match(page, /data-engine-dock-size="compact"/, "the bottom dock has a compact snap");
+assert.match(page, /data-engine-dock-size="expanded"/, "the bottom dock has an expanded snap");
+assert.match(runtime, /function fitEngineGraphToViewport\(/, "fit-to-screen centers the graph");
+assert.match(runtime, /inspectorZoomGuard.addEventListener\("wheel"/, "properties rail blocks accidental browser zoom");
+assert.match(runtime, /Loop conceitual de KV cache no decode; sem medição por camada neste modo\./, "KV reuse remains explicitly conceptual");
+assert.match(runtime, /function setWorkspaceBottomDockSize\(/, "dock snap controls update the actual panel layout");
+const resourceRefresh = runtime.slice(runtime.indexOf("async function refreshResources"), runtime.indexOf("function activateTab"));
+assert.doesNotMatch(resourceRefresh, /\/v1\/chat\/models/, "five-second resource polling never reloads the complete model inventory");
+assert.match(runtime, /if\(!state\.workspace\)paths\.splice\(3,0,\["models","\/v1\/chat\/models"\]\)/, "workspace refresh skips the full model inventory and invalidates only the selected model profile");
+assert.match(runtime, /Dados locais atualizados/, "workspace freshness does not claim a fresh full inventory");
+assert.match(runtime, /if\(\(key==="attention"\|\|key==="mlp"\).*state\.graphDetailsExpanded=true/s, "tree selection reveals a selected internal graph operation");
+
+assert.match(runtime, /const source=profileBacked\?"profile":"conceptual"/, "graph nodes identify profile-backed versus conceptual provenance");
+assert.match(runtime, /data-measured="false"/, "no graph node is represented as an observed runtime measurement");
+assert.match(runtime, /PERFIL · NÃO MEDIDO/, "profile-backed graph nodes are explicitly marked as not measured");
+assert.match(runtime, /FLUXO · CONCEITUAL/, "conceptual graph nodes are explicitly marked as conceptual");
+assert.match(page, /id="engineWorkspaceModelPicker"[^>]*for="enginePropertiesModelSelect"/, "the inspected model selector lives in the workspace topbar");
+assert.match(runtime, /if\(picker\)picker\.hidden=!\(state\.workspace&&state\.workspace\.kind==="model"\)/, "the topbar model selector is only shown for model workspaces");
+assert.match(runtime, /openEngineWorkspace\(\{kind:"model",name:selected\.name\}\)/, "changing the selector uses the full workspace transition");
+
+
+const inspectionFlow = runtime.slice(runtime.indexOf("async function inspectSelectedModelArchitecture"), runtime.indexOf("function renderEngineStructureTree"));
+const inspectionStatus = runtime.slice(runtime.indexOf("function renderWorkspaceInspectionStatus"), runtime.indexOf("function renderAll"));
+const startInventory = runtime.slice(runtime.indexOf("function renderEngineStartScreen"), runtime.indexOf("function setEngineWorkspaceVisible"));
+assert.match(startInventory, /if\(!state\.models\)/, "empty or unavailable model inventory has an explicit empty state");
+assert.match(startInventory, /if\(!sections\.length\)/, "a connected Agent with an empty model list has a distinct empty state");
+assert.match(startInventory, /Nenhum modelo ou pacote foi encontrado no inventário local\./, "the empty inventory explains that no models were reported");
+assert.match(runtime, /select\.disabled=models\.length===0/, "the topbar model selector is disabled when the inventory is empty");
+assert.match(inspectionStatus, /if\(!state\.health\).*status="disconnected"/s, "offline Agent is explicitly represented as disconnected");
+assert.match(inspectionStatus, /else if\(!model\).*status="unavailable"/s, "a workspace without a selected model is explicitly unavailable");
+assert.match(inspectionStatus, /architecture_profile indisponível/, "models without an architecture profile stay unavailable instead of receiving inferred layers");
+assert.match(runtime, /if\(!profile\|\|typeof profile!=="object"\|\|Array\.isArray\(profile\)\)return null/, "missing and malformed architecture profiles are rejected");
+assert.match(inspectionFlow, /requestId!==state\.architectureRequestId/, "late inspection responses are rejected after a model switch");
+assert.match(inspectionFlow, /state\.workspace\.name!==name/, "inspection results are bound to the workspace model that requested them");
+assert.match(runtime, /architectureInspectionCache\.clear\(\);state\.architectureRequestId\+=1/, "model changes invalidate cached profiles and pending requests");
+
 console.log("IA Engine page contracts: PASS");
