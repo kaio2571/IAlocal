@@ -8,6 +8,8 @@ execute provider code.
 from __future__ import annotations
 
 import hashlib
+import json
+from datetime import datetime
 import math
 import re
 from dataclasses import dataclass, field
@@ -108,6 +110,12 @@ class CompatibilityStatus(_ContractEnum):
     CONVERSION_REQUIRED = "conversion_required"
     INCOMPATIBLE = "incompatible"
     UNKNOWN = "unknown"
+
+
+class CompatibilityAxis(_ContractEnum):
+    STRUCTURAL = "structural"
+    RUNTIME = "runtime"
+    COMPOSITION = "composition"
 
 
 class JobState(_ContractEnum):
@@ -230,7 +238,27 @@ class ModelIdentity:
         _sha256(self.weights_sha256, "weights_sha256", optional=True)
 
 
-def _freeze_json(value: Any, *, depth: int = 0, counter: list[int] | None = None) -> Any:
+def _iso_timestamp(value: Any, field_name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ContractError("engine_invalid_" + field_name)
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ContractError("engine_invalid_" + field_name) from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ContractError("engine_timezone_required_" + field_name)
+    return value
+
+
+def _plain_json(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {key: _plain_json(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_plain_json(item) for item in value]
+    return value
+
+
+def _freeze_json(value: Any, *, depth: int = 0, counter: list[int] | None = None) Any:
     """Defensively freeze bounded JSON metadata; never retain caller-owned containers."""
     if counter is None:
         counter = [0]
@@ -367,6 +395,72 @@ class CanonicalSample:
 
 
 @dataclass(frozen=True)
+class AssetDescriptor:
+    """Stable logical identity for an asset in the local registry."""
+
+    asset_id: str
+    kind: AssetKind | str
+    project_id: str
+    display_name: str
+    created_at: str
+    tags: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        _identifier(self.asset_id, "asset_id")
+        _identifier(self.project_id, "asset_project_id")
+        object.__setattr__(self, "kind", AssetKind.parse(self.kind, "asset_kind"))
+        if not isinstance(self.display_name, str) or not self.display_name.strip() or len(self.display_name) > 200:
+            raise ContractError("engine_invalid_asset_display_name")
+        _iso_timestamp(self.created_at, "asset_created_at")
+        object.__setattr__(self, "tags", _string_tuple(self.tags, "asset_tags"))
+
+
+@dataclass(frozen=True)
+class AssetRevisionRef:
+    """Immutable reference to an exact asset revision."""
+
+    asset_id: str
+    revision: str
+    manifest_sha256: str
+
+    def __post_init__(self) -> None:
+        _identifier(self.asset_id, "asset_revision_asset_id")
+        _identifier(self.revision, "asset_revision")
+        _sha256(self.manifest_sha256, "asset_revision_manifest_sha256")
+
+
+@dataclass(frozen=True)
+class AssetRevisionRecord:
+    """Immutable registry revision and its direct parent revisions."""
+
+    ref: AssetRevisionRef
+    artifacts: tuple[ArtifactRef, ...]
+    created_at: str
+    parent_revisions: tuple[AssetRevisionRef, ...] = ()
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.ref, AssetRevisionRef):
+            raise ContractError("engine_asset_revision_ref_required")
+        artifacts = tuple(self.artifacts)
+        if not artifacts or any(not isinstance(item, ArtifactRef) for item in artifacts):
+            raise ContractError("engine_asset_revision_requires_artifacts")
+        object.__setattr__(self, "artifacts", artifacts)
+        parents = tuple(self.parent_revisions)
+        if any(not isinstance(item, AssetRevisionRef) for item in parents):
+            raise ContractError("engine_invalid_parent_asset_revisions")
+        if len({(item.asset_id, item.revision) for item in parents}) != len(parents):
+            raise ContractError("engine_duplicate_parent_asset_revision")
+        if any(item.asset_id == self.ref.asset_id and item.revision == self.ref.revision for item in parents):
+            raise ContractError("engine_asset_revision_self_parent")
+        object.__setattr__(self, "parent_revisions", parents)
+        _iso_timestamp(self.created_at, "asset_revision_created_at")
+        if not isinstance(self.metadata, Mapping):
+            raise ContractError("engine_asset_revision_metadata_must_be_object")
+        object.__setattr__(self, "metadata", _freeze_json(self.metadata))
+
+
+@dataclass(frozen=True)
 class DatasetRevisionRef:
     """Immutable dataset revision with independent hashes for each split."""
 
@@ -469,6 +563,73 @@ class HardwareBudget:
 
 
 @dataclass(frozen=True)
+class EngineEvent:
+    """Append-only, hash-chained event for an experiment or registry aggregate."""
+
+    event_id: str
+    aggregate_type: str
+    aggregate_id: str
+    sequence: int
+    event_type: str
+    occurred_at: str
+    payload: Mapping[str, Any]
+    event_sha256: str
+    previous_event_sha256: str | None = None
+
+    def __post_init__(self) -> None:
+        _identifier(self.event_id, "event_id")
+        _slug(self.aggregate_type, "event_aggregate_type")
+        _identifier(self.aggregate_id, "event_aggregate_id")
+        _positive_integer(self.sequence, "event_sequence")
+        _slug(self.event_type, "event_type")
+        _iso_timestamp(self.occurred_at, "event_occurred_at")
+        if not isinstance(self.payload, Mapping):
+            raise ContractError("engine_event_payload_must_be_object")
+        payload = _freeze_json(self.payload)
+        object.__setattr__(self, "payload", payload)
+        _sha256(self.event_sha256, "event_sha256")
+        _sha256(self.previous_event_sha256, "previous_event_sha256", optional=True)
+        expected = self.calculate_sha256(
+            event_id=self.event_id,
+            aggregate_type=self.aggregate_type,
+            aggregate_id=self.aggregate_id,
+            sequence=self.sequence,
+            event_type=self.event_type,
+            occurred_at=self.occurred_at,
+            payload=payload,
+            previous_event_sha256=self.previous_event_sha256,
+        )
+        if expected != self.event_sha256:
+            raise ContractError("engine_event_hash_mismatch")
+
+    @staticmethod
+    def calculate_sha256(
+        *,
+        event_id: str,
+        aggregate_type: str,
+        aggregate_id: str,
+        sequence: int,
+        event_type: str,
+        occurred_at: str,
+        payload: Mapping[str, Any],
+        previous_event_sha256: str | None = None,
+    ) -> str:
+        canonical = {
+            "event_id": event_id,
+            "aggregate_type": aggregate_type,
+            "aggregate_id": aggregate_id,
+            "sequence": sequence,
+            "event_type": event_type,
+            "occurred_at": occurred_at,
+            "payload": _plain_json(_freeze_json(payload)),
+            "previous_event_sha256": previous_event_sha256,
+        }
+        return hashlib.sha256(
+            json.dumps(canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+
+
+@dataclass(frozen=True)
 class ExperimentSpec:
     """Immutable inputs for one experiment attempt."""
 
@@ -554,6 +715,9 @@ class AdapterManifest:
     target_modules: tuple[str, ...]
     rank: int | None = None
     alpha: float | None = None
+    quantization: str | None = None
+    precision: str = "auto"
+    task_type: str | None = None
     framework_versions: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -574,6 +738,17 @@ class AdapterManifest:
         if method in {AdapterMethod.LORA, AdapterMethod.QLORA, AdapterMethod.DORA, AdapterMethod.ADALORA}:
             _positive_integer(self.rank, "adapter_rank")
             _finite_number(self.alpha, "adapter_alpha", minimum=0.000001)
+        if method == AdapterMethod.QLORA and self.quantization not in {"nf4", "fp4"}:
+            raise ContractError("engine_adapter_qlora_requires_4bit_quantization")
+        if self.quantization is not None and self.quantization not in {"none", "nf4", "fp4", "int8", "int4"}:
+            raise ContractError("engine_invalid_adapter_quantization")
+        if self.precision not in {"auto", "fp32", "fp16", "bf16", "fp8"}:
+            raise ContractError("engine_invalid_adapter_precision")
+        if self.task_type is not None and self.task_type not in {
+            "causal_lm", "seq2seq_lm", "sequence_classification",
+            "token_classification", "feature_extraction",
+        }:
+            raise ContractError("engine_invalid_adapter_task_type")
         if not isinstance(self.framework_versions, Mapping):
             raise ContractError("engine_invalid_framework_versions")
         versions: dict[str, str] = {}
@@ -607,6 +782,7 @@ class CompatibilityReport:
     report_id: str
     status: CompatibilityStatus | str
     checks: tuple[CompatibilityCheck, ...]
+    axis: CompatibilityAxis | str = CompatibilityAxis.STRUCTURAL
     blockers: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
     conversions: tuple[str, ...] = ()
@@ -614,7 +790,9 @@ class CompatibilityReport:
     def __post_init__(self) -> None:
         _identifier(self.report_id, "compatibility_report_id")
         status = CompatibilityStatus.parse(self.status, "compatibility_status")
+        axis = CompatibilityAxis.parse(self.axis, "compatibility_axis")
         object.__setattr__(self, "status", status)
+        object.__setattr__(self, "axis", axis)
         if status == CompatibilityStatus.COMPATIBLE and (
             not self.checks or any(item.passed is not True for item in self.checks)
         ):
@@ -706,15 +884,15 @@ class JobSnapshot:
 
 @dataclass(frozen=True)
 class ProvenanceEdge:
-    source_asset_id: str
-    target_asset_id: str
+    source: AssetRevisionRef
+    target: AssetRevisionRef
     relation: str
     experiment_id: str | None = None
 
     def __post_init__(self) -> None:
-        _identifier(self.source_asset_id, "provenance_source_asset_id")
-        _identifier(self.target_asset_id, "provenance_target_asset_id")
-        if self.source_asset_id == self.target_asset_id:
+        if not isinstance(self.source, AssetRevisionRef) or not isinstance(self.target, AssetRevisionRef):
+            raise ContractError("engine_provenance_revision_refs_required")
+        if self.source.asset_id == self.target.asset_id and self.source.revision == self.target.revision:
             raise ContractError("engine_provenance_self_edge")
         _slug(self.relation, "provenance_relation")
         if self.experiment_id is not None:
@@ -761,8 +939,12 @@ class EvaluationReport:
         object.__setattr__(self, "metrics", metrics)
         regressions = _string_tuple(self.regressions, "evaluation_regressions")
         object.__setattr__(self, "regressions", regressions)
-        if decision == EvaluationDecision.PROMOTE and (not metrics or regressions):
-            raise ContractError("engine_promotion_requires_metrics_without_regressions")
+        if len({item.name for item in metrics}) != len(metrics):
+            raise ContractError("engine_duplicate_evaluation_metric")
+        if decision == EvaluationDecision.PROMOTE and (
+            not metrics or regressions or any(item.evidence_sha256 is None for item in metrics)
+        ):
+            raise ContractError("engine_promotion_requires_evidence_metrics_without_regressions")
         if decision == EvaluationDecision.HUMAN_REVIEW and not self.reviewer:
             raise ContractError("engine_human_review_requires_reviewer")
 
@@ -840,11 +1022,18 @@ def compare_base_models(left: ModelIdentity, right: ModelIdentity) -> Compatibil
         status = CompatibilityStatus.UNKNOWN
     else:
         status = CompatibilityStatus.COMPATIBLE
-    report_key = hashlib.sha256((left.model_id + "\\0" + right.model_id).encode("utf-8")).hexdigest()[:20]
+    identity_pair = [
+        [left.model_id, left.revision, left.architecture, left.config_sha256, left.tokenizer_sha256, left.weights_sha256],
+        [right.model_id, right.revision, right.architecture, right.config_sha256, right.tokenizer_sha256, right.weights_sha256],
+    ]
+    report_key = hashlib.sha256(
+        json.dumps(identity_pair, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()[:20]
     return CompatibilityReport(
         report_id="base-identity-" + report_key,
         status=status,
         checks=tuple(checks),
+        axis=CompatibilityAxis.STRUCTURAL,
         blockers=tuple(blockers),
         warnings=tuple("missing_fingerprint:" + name for name in unknown),
     )
@@ -929,11 +1118,12 @@ class ResourceCoordinator(Protocol):
 
 __all__ = [
     "ENGINE_CONTRACT_API", "AdapterManifest", "AdapterMethod", "ArtifactRef", "ArtifactStore",
-    "AssetKind", "CancellationToken", "CanonicalProvenance", "CanonicalSample", "CanonicalSegment",
-    "CompatibilityCheck", "CompatibilityReport", "ContentModality",
+    "AssetDescriptor", "AssetKind", "AssetRevisionRecord", "AssetRevisionRef", "CancellationToken",
+    "CanonicalProvenance", "CanonicalSample", "CanonicalSegment",
+    "CompatibilityAxis", "CompatibilityCheck", "CompatibilityReport", "ContentModality",
     "CompatibilityStatus", "CompositionProvider", "ContractError", "DatasetRevisionRef",
     "DatasetTransformer", "EvaluationDecision", "EvaluationMetric", "EvaluationProvider",
-    "EvaluationReport", "ExperimentSpec", "HardwareBudget", "InferenceProvider", "JobHandle",
+    "EngineEvent", "EvaluationReport", "ExperimentSpec", "HardwareBudget", "InferenceProvider", "JobHandle",
     "JobSnapshot", "JobState", "ModelIdentity", "ProviderDescriptor", "ProviderJobContext",
     "ProviderKind", "ProviderPreflight", "ProviderReadiness", "ProviderTrust", "ProvenanceEdge",
     "ResourceCoordinator", "TrainingProvider", "TrainingRecipe", "SampleKind", "compare_base_models",
