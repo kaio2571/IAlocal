@@ -427,6 +427,25 @@ class DatasetStore:
             "warnings": normalized["warnings"],
         }
 
+    def delete(self, dataset_id: str) -> dict[str, Any]:
+        """Remove one dataset from the local registry. This is logical deletion, not secure erasure."""
+        if not isinstance(dataset_id, str) or not re.fullmatch(r"[a-f0-9]{32}", dataset_id):
+            raise ModelStudioError("dataset_id_invalid")
+        try:
+            with closing(self._connect()) as connection, connection:
+                connection.execute("BEGIN IMMEDIATE")
+                row = connection.execute(
+                    "SELECT name FROM datasets WHERE dataset_id = ?", (dataset_id,)
+                ).fetchone()
+                if row is None:
+                    raise ModelStudioError("dataset_not_found", 404)
+                connection.execute("DELETE FROM datasets WHERE dataset_id = ?", (dataset_id,))
+        except ModelStudioError:
+            raise
+        except sqlite3.Error as exc:
+            raise ModelStudioError("dataset_registry_delete_failed", 503) from exc
+        return {"dataset_id": dataset_id, "name": str(row["name"]), "deleted": True}
+
     def read_content(self, dataset_id: str) -> bytes:
         """Return only a registered normalized dataset after verifying its digest."""
         if not isinstance(dataset_id, str) or not re.fullmatch(r"[a-f0-9]{32}", dataset_id):
@@ -672,6 +691,27 @@ def _handle_list_datasets(handler: Any, _params: dict[str, str], _agent_module: 
         handler._json(503, {"error": "dataset_registry_unavailable", "detail": type(exc).__name__})
 
 
+def _handle_delete_dataset(handler: Any, _params: dict[str, str], _agent_module: Any) -> None:
+    if not _authorize(handler):
+        return
+    media_type = handler.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+    if media_type != "application/json":
+        handler._json(415, {"error": "application_json_required"})
+        return
+    try:
+        payload = openai_compat.read_json_body(handler, maximum=16 * 1024)
+        if set(payload) != {"dataset_id"}:
+            raise ModelStudioError("dataset_delete_payload_invalid")
+        result = DatasetStore(_state_root()).delete(payload.get("dataset_id"))
+        handler._json(200, {"dataset": result})
+    except ModelStudioError as exc:
+        handler._json(exc.status, {"error": exc.code})
+    except ValueError as exc:
+        handler._json(400, {"error": str(exc)[:120]})
+    except Exception as exc:
+        handler._json(503, {"error": "dataset_delete_failed", "detail": type(exc).__name__})
+
+
 def _handle_create_dataset(handler: Any, _params: dict[str, str], _agent_module: Any) -> None:
     if not _authorize(handler):
         return
@@ -714,6 +754,18 @@ def register_routes(registry: http_router.RouteRegistry, agent_module: Any) -> N
         lambda handler, params: _handle_list_datasets(handler, params, agent_module),
         summary="List locally registered datasets without exposing their contents",
         tags=("Model Studio",), auth="bearer_or_loopback",
+    )
+    registry.register(
+        "POST", "/v1/engine/model-studio/datasets/delete",
+        lambda handler, params: _handle_delete_dataset(handler, params, agent_module),
+        summary="Remove one dataset from the local Model Studio registry",
+        tags=("Model Studio",), auth="bearer_or_loopback",
+        request_schema={
+            "type": "object",
+            "properties": {"dataset_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
+            "required": ["dataset_id"],
+            "additionalProperties": False,
+        },
     )
     registry.register(
         "POST", "/v1/engine/model-studio/datasets",
