@@ -125,11 +125,11 @@
 <details id="experimentalModelsAccordion" class="panel universal-catalog-accordion store-compact-accordion experimental-models-accordion" aria-labelledby="experimentalModelsHeading">
   <summary class="universal-catalog-accordion-summary">
     <div class="universal-catalog-summary-copy">
-      <div class="universal-catalog-summary-title"><h2 id="experimentalModelsHeading">Modelos experimentais</h2><span class="section-meta">Rust · MoE</span></div>
-      <p>Instalação isolada do RustingStrata e do Qwen3-30B-A3B. Não altera o executor padrão.</p>
+      <div class="universal-catalog-summary-title"><h2 id="experimentalModelsHeading">Modelos experimentais</h2><span class="section-meta">GGUF · experimental</span></div>
+      <p>Runtime e modelos GGUF em avaliação isolada. Nada altera o executor padrão.</p>
     </div>
     <div class="universal-catalog-summary-side">
-      <span class="universal-catalog-summary-count">2 componentes</span>
+      <span class="universal-catalog-summary-count">3 itens catalogados</span>
       <span class="universal-catalog-chevron" aria-hidden="true">⌄</span>
     </div>
   </summary>
@@ -167,6 +167,16 @@
           <button id="experimentalModelCancel" class="chat-refresh" type="button" hidden>Cancelar</button>
         </div>
         <p class="experimental-model-footnote" id="experimentalModelDiskStatus">Consultando espaço livre…</p>
+      </article>
+      <article class="experimental-model-card" id="ornithModelCatalogCard">
+        <div class="experimental-model-card-head">
+          <div><strong>Ornith-1.5-9B</strong><span>9B parâmetros · Qwen3.5 · GGUF</span></div>
+          <a href="https://huggingface.co/ornith-ai/Ornith-1.5-9B-GGUF" target="_blank" rel="noopener noreferrer">GGUF oficial</a>
+        </div>
+        <p><code>Ornith-1.5-9B-Q6_K.gguf</code> · Q6_K · 7,56 GB · licença MIT. Quantização publicada pela equipe Ornith no repositório <a href="https://huggingface.co/ornith-ai/Ornith-1.5-9B" target="_blank" rel="noopener noreferrer">ornith-ai/Ornith-1.5-9B</a>. Entrada de imagens exige também o projetor <code>mmproj-Ornith-1.5-9B-BF16.gguf</code> (922 MB), baixado separadamente.</p>
+        <div class="experimental-model-status" id="ornithModelCatalogStatus" role="status" aria-live="polite">Catalogado · download gerenciado e execução local ainda não integrados</div>
+        <p class="experimental-model-footnote">Compatibilidade de execução na RX 5700 XT ainda não verificada. Os pesos ocupam 7,56 GB frente a 8 GB de VRAM; isso não deixa margem para presumir carga integral na GPU, pois buffers e KV cache também consomem memória. A configuração precisa passar por pré-flight e smoke test.</p>
+        <p class="experimental-model-footnote"><a href="https://huggingface.co/ornith-ai/Ornith-1.5-9B-GGUF/blob/main/Ornith-1.5-9B-Q6_K.gguf" target="_blank" rel="noopener noreferrer">Abrir arquivo Q6_K</a></p>
       </article>
     </div>
     <div class="experimental-model-launch">
