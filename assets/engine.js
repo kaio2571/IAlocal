@@ -169,7 +169,11 @@
       {label:"Função no fluxo",value:config.role,source:"structural"}
     ];
     const dimensions=model&&model.architecture_profile&&model.architecture_profile.dimensions||{};
-    if(key==="embedding"){
+    if(key==="prefill"){
+      if(dimensions.context_length)rows.push({label:"Contexto máximo declarado",value:dimensions.context_length,source:"profile",hint:"Limite de arquitetura/configuração, não o contexto ativo desta sessão."});
+    }else if(key==="tokenizer"){
+      if(dimensions.vocabulary_size)rows.push({label:"Tamanho do vocabulário",value:dimensions.vocabulary_size,source:"profile"});
+    }else if(key==="embedding"){
       if(dimensions.embedding_length)rows.push({label:"Largura vetorial",value:dimensions.embedding_length,source:"profile"});
     }else if(key==="lm_head"){
       if(dimensions.vocabulary_size)rows.push({label:"Dimensão de saída / vocabulário",value:dimensions.vocabulary_size,source:"profile"});
@@ -188,7 +192,7 @@
       ];
       mappings.forEach(([field,label])=>{
         const value=dimensions[field];
-        rows.push(value!==null&&value!==undefined?{label:label,value:value,source:"profile"}:unavailableProperty(label,"A dimensão não foi identificada no perfil deste modelo."));
+        if(value!==null&&value!==undefined)rows.push({label:label,value:value,source:"profile"});
       });
     }else if(key==="transformer"){
       const value=dimensions.block_count;
