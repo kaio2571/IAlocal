@@ -106,6 +106,8 @@ def _detect_format(record: dict[str, Any]) -> str:
 
 
 def _normalize_chatml(record: dict[str, Any]) -> dict[str, Any]:
+    if set(record) != {"messages"}:
+        raise ModelStudioError("chatml_record_fields_unsupported")
     messages = record.get("messages")
     if not isinstance(messages, list):
         raise ModelStudioError("chatml_messages_must_be_array")
@@ -167,6 +169,8 @@ def _normalize_alpaca(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def _normalize_sharegpt(record: dict[str, Any]) -> dict[str, Any]:
+    if set(record) != {"conversations"}:
+        raise ModelStudioError("sharegpt_record_fields_unsupported")
     conversations = record.get("conversations")
     if not isinstance(conversations, list):
         raise ModelStudioError("sharegpt_conversations_must_be_array")
