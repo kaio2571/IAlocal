@@ -144,7 +144,7 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
         "context_tokens": 8192,
         "output_tokens": 2048,
         "memory_enabled": False,
-        "tools": ["system_status", "model_inventory", "artifact_inspect", "artifact_read"],
+        "tools": ["artifact_inspect", "artifact_read"],
     },
     {
         "preset_id": "auditor-qualidade-seguranca",
