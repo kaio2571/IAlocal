@@ -14,6 +14,8 @@ Only adapters present in `voice_install_manager.SUPPORTED_ADAPTERS` may be downl
 
 Other TTS entries remain informational catalog references. Their automatic download action is disabled until a compatible runtime adapter, dependencies, license review, smoke test and benchmark are implemented. The Agent enforces this rule at the API boundary; hiding a button is not the security or correctness control.
 
+The Loja de modelos also lists `Qwen3-TTS 0.6B Base` (`Qwen/Qwen3-TTS-12Hz-0.6B-Base`) as an informational TTS entry with its Apache-2.0 license, architecture, PT-BR use case, source and estimated resource profile. It is intentionally not part of `MEDIA_MODELS` or `SUPPORTED_ADAPTERS`: the IAlocal Agent does not yet have a managed Qwen3-TTS download/preparation/runtime adapter, so the Store keeps its download action disabled. The Kokoro/Piper active voice lifecycle is unchanged.
+
 ## Lifecycle
 
 1. The IAlocal installer resolves the selected Git reference to one immutable commit SHA.
