@@ -121,7 +121,8 @@
     if(Object.prototype.hasOwnProperty.call(schema,"const")){
       control='<input data-schema-value data-schema-default="'+escapeHtml(String(schema.const))+'" value="'+escapeHtml(String(schema.const))+'" readonly>';
     }else if(Array.isArray(schema.enum)){
-      control='<select data-schema-value data-schema-default=""><option value="">Selecione…</option>'+schema.enum.map(item=>'<option value="'+escapeHtml(String(item))+'">'+escapeHtml(String(item))+'</option>').join("")+'</select>';
+      const nullableOption=Array.isArray(rawSchema.anyOf)&&rawSchema.anyOf.some(option=>option&&option.type==="null")?'<option value="null">null</option>':"";
+      control='<select data-schema-value data-schema-default=""><option value="">Selecione…</option>'+nullableOption+schema.enum.map(item=>'<option value="'+escapeHtml(String(item))+'">'+escapeHtml(String(item))+'</option>').join("")+'</select>';
     }else if(schema.type==="boolean"){
       control='<select data-schema-value data-schema-default=""><option value="">Selecione…</option><option value="true">true</option><option value="false">false</option></select>';
     }else if(schema.type==="object"||schema.type==="array"){
@@ -219,9 +220,8 @@
     panel.classList.toggle("is-open",open);
   }
   function assetTelemetryTooltip(model) {
-    const layer=Number.isSafeInteger(model.layer_count)?String(model.layer_count):"não atribuída";
     const bytes=Number.isSafeInteger(model.model_vram_bytes)&&model.model_vram_bytes>=0?formatBytes(model.model_vram_bytes):"não atribuída pelo Resource Manager";
-    return {text:"Camada(s): "+layer+" · VRAM: "+bytes,available:Number.isSafeInteger(model.model_vram_bytes)&&model.model_vram_bytes>=0};
+    return {text:"Camada(s): não atribuída pelo runtime · VRAM: "+bytes,available:Number.isSafeInteger(model.model_vram_bytes)&&model.model_vram_bytes>=0};
   }
   function renderOperationalContext() {
     const models=Array.isArray(state.models&&state.models.models)?state.models.models:[];
