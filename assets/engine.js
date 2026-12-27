@@ -2,7 +2,7 @@
 (() => {
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = {"X-IAlocal-Client":"web-v1"};
-  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,workspaceMode:"simple",sessionDrafts:[],selectedDraftTemplate:"blank",resourceHistory:[],architectureInspecting:"",architectureInspectedName:"",architectureInspection:null,graphView:{x:0,y:0,scale:1}};
+  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,workspaceMode:"simple",sessionDrafts:[],selectedDraftTemplate:"blank",resourceHistory:[],architectureInspecting:"",architectureInspectedName:"",architectureInspection:null,graphView:{x:0,y:0,scale:1},graphDetailsExpanded:false};
   const $ = id => document.getElementById(id);
 
   const graphNodeProfiles={
@@ -70,9 +70,10 @@
   function propertyRowMarkup(row){
     const value=propertyValueText(row.value);
     const source=row.source||"unavailable";
-    const searchable=[row.label,value,row.hint||"",propertySourceLabel(source)].join(" ").toLocaleLowerCase();
+    const sourceLabel=propertySourceLabel(source);
+    const searchable=[row.label,value,row.hint||"",sourceLabel].join(" ").toLocaleLowerCase();
     return '<div class="engine-property-row" data-property-row data-property-search="'+escapeHtml(searchable)+'">'+
-      '<div class="engine-property-label"><span>'+escapeHtml(row.label)+'</span><span class="engine-property-source engine-property-source--'+escapeHtml(source)+'">'+escapeHtml(propertySourceLabel(source))+'</span>'+(row.hint?'<small>'+escapeHtml(row.hint)+'</small>':"")+'</div>'+
+      '<div class="engine-property-label" title="Origem: '+escapeHtml(sourceLabel)+'"><span>'+escapeHtml(row.label)+'</span>'+(row.hint?'<small>'+escapeHtml(row.hint)+'</small>':"")+'</div>'+
       '<div class="engine-property-value"><strong>'+escapeHtml(value)+'</strong></div>'+
       '</div>';
   }
@@ -252,17 +253,12 @@
     const title=node&&(node.dataset.nodeTitle||(node.querySelector("strong")&&node.querySelector("strong").textContent))?(node.dataset.nodeTitle||(node.querySelector("strong")&&node.querySelector("strong").textContent)):(key==="draft-root"?"Rascunho vazio":profile.operation);
     const model=getInspectedModel(),currentName=state.workspace&&state.workspace.name?state.workspace.name:"Indisponível";
     setText("engineDetailsModelName",currentName);
-    setText("enginePropertiesTitle",title);
     setText("enginePropertiesKind",profile.kind+" · leitura");
     setText("enginePropertiesDescription",profile.role);
     setText("engineSelectedNode",title);
-    setText("engineSelectedNodeDescription",profile.role);
     renderInspectedModelOptions();
     const generalRows=[
-      {label:"Nome do item",value:title,source:"structural"},
       {label:"Identificador",value:key,source:"structural"},
-      {label:"Tipo",value:profile.kind,source:"structural"},
-      {label:"Função",value:profile.role,source:"structural"},
       {label:"Edição",value:"Somente leitura",source:"unavailable",hint:"Não há operação de mutação conectada a este item."}
     ];
     const isDraft=state.workspace&&state.workspace.kind==="draft";
@@ -273,7 +269,7 @@
     ]:modelInventoryRows(model);
     const architectureRows=isDraft?[unavailableProperty("Perfil arquitetural","O rascunho não possui perfil de modelo associado.")]:modelArchitectureRows(model);
     const groups=[
-      propertyGroupMarkup("Geral",generalRows,true),
+      propertyGroupMarkup("Identificação",generalRows,true),
       propertyGroupMarkup("Modelo",modelRows,true),
       propertyGroupMarkup("Arquitetura",architectureRows,false).replace('class="engine-property-group"','class="engine-property-group" data-engine-advanced="true"'),
       propertyGroupMarkup("Operação",operationRows(key,model),true).replace('class="engine-property-group"','class="engine-property-group" data-engine-advanced="true"'),
