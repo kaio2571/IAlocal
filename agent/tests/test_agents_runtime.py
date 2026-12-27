@@ -425,6 +425,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             selected_models = []
             tester_reads = []
             tester_runtime_reports = []
+            auditor_reads = []
             selected_roles = []
             html_document = (
                 "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'>"
@@ -512,14 +513,38 @@ class AgentWorkspaceTests(unittest.TestCase):
                         "metrics": {},
                     }
                 if identity == "Auditor de Qualidade e Segurança":
-                    audit = {
-                        "verdict": "approve",
-                        "summary": "HTML autocontido, interação principal implementada e sem achados bloqueadores.",
-                        "findings": [],
-                        "must_fix": [],
-                    }
+                    inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                    read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
+                    if latest.startswith(inspect_prefix):
+                        inspected = json.loads(latest[len(inspect_prefix):])
+                        artifact_id = inspected["artifacts"][0]["artifact_id"]
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_read",
+                                "arguments": {"artifact_id": artifact_id, "offset": 0, "length": 3000},
+                            }),
+                            "metrics": {},
+                        }
+                    if latest.startswith(read_prefix):
+                        read_result = json.loads(latest[len(read_prefix):])
+                        self.assertTrue(read_result["complete"])
+                        self.assertIn("Click Game", read_result["content"])
+                        auditor_reads.append(read_result)
+                        audit = {
+                            "verdict": "approve",
+                            "summary": "Artefato integral lido; Chromium confirmou a interação de clique e atualização do placar.",
+                            "findings": [],
+                            "must_fix": [],
+                        }
+                        return {
+                            "content": json.dumps({"action": "final", "content": json.dumps(audit, ensure_ascii=False)}),
+                            "metrics": {},
+                        }
                     return {
-                        "content": json.dumps({"action": "final", "content": json.dumps(audit, ensure_ascii=False)}),
+                        "content": json.dumps({
+                            "action": "tool", "tool": "artifact_inspect", "arguments": {},
+                        }),
                         "metrics": {},
                     }
                 if identity == "Coordenador" and "SÍNTESE FINAL DA EQUIPE" in latest:
@@ -574,6 +599,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(
                 all(item["validation"]["runtime"]["status"] == "passed" for item in session["artifacts"])
             )
+            self.assertEqual(session["status"], "completed")
+            self.assertEqual(session["reviews"][-1]["verdict"], "approve")
+            self.assertEqual(len(auditor_reads), 1)
             self.assertLess(
                 selected_roles.index("Engenheiro de Software"),
                 selected_roles.index("Testador de Software"),
