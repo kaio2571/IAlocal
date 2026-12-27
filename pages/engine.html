@@ -208,6 +208,7 @@
         </section>
         <details id="engineDetailsDisclosure" class="engine-workspace-details" open>
           <summary><span class="engine-workspace-panel-title">Detalhes</span><span class="engine-workspace-panel-hint">Propriedades</span></summary>
+          <button id="enginePropertiesBackdrop" class="engine-properties-backdrop" type="button" tabindex="-1" aria-label="Fechar propriedades" hidden></button>
           <aside id="enginePropertiesPanel" class="engine-properties-panel" role="complementary" aria-label="Detalhes do modelo e do item selecionado" aria-hidden="false">
             <div class="engine-details-model"><span class="engine-kicker">MODELO / PROJETO</span><strong id="engineDetailsModelName">Indisponível</strong></div>
             <div class="engine-inspector-selection">
@@ -227,6 +228,7 @@
             <div id="enginePropertiesGroups" class="engine-properties-groups"><div class="engine-empty">Selecione um elemento do grafo.</div></div>
             <p id="enginePropertiesNoResults" class="engine-properties-no-results" hidden>Nenhuma propriedade corresponde à pesquisa.</p>
             <details id="enginePropertiesAdvanced" class="engine-properties-advanced"><summary>Detalhes da Engine</summary><div id="enginePropertiesAdvancedContent" class="engine-properties-advanced-content"></div></details>
+            <button id="enginePropertiesClose" class="engine-properties-close" type="button" aria-label="Fechar propriedades" hidden>×</button>
             <div id="enginePropertiesEditNote" class="engine-properties-edit-note" role="note">Inspeção somente leitura. Nenhuma alteração de arquitetura, carregamento de pesos ou troca de runtime é realizada.</div>
           </aside>
         </details>

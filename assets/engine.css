@@ -937,3 +937,16 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 
 .engine-workspace .engine-kicker{font-size:13px;color:#c2c9d1;letter-spacing:.06em}
 .engine-workspace .engine-empty{color:#c2c9d1;font-size:13px;line-height:1.45}
+
+/* The details inspector is a real right rail, not the legacy floating modal. */
+.engine-workspace-details .engine-properties-panel{
+ position:static!important;inset:auto!important;top:auto!important;right:auto!important;bottom:auto!important;left:auto!important;
+ z-index:auto!important;display:grid;grid-template-rows:none;align-content:start;gap:11px;
+ width:100%!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;max-height:none!important;
+ overflow:auto;box-sizing:border-box;padding:12px;border:0;border-radius:0;background:transparent;
+ box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;transform:none!important;opacity:1!important;
+}
+.engine-workspace .engine-property-value>strong{font-size:13px!important;line-height:1.4}
+.engine-workspace .engine-property-row,.engine-workspace .engine-property-label>span,.engine-workspace .engine-property-label>small,
+.engine-workspace .engine-property-source,.engine-workspace .engine-properties-kind{font-size:13px}
+.engine-workspace .engine-properties-backdrop[hidden],.engine-workspace .engine-properties-close[hidden]{display:none!important}
