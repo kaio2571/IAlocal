@@ -4753,9 +4753,12 @@ class _TeamOrchestrator:
             # models can corrupt/copy long UUIDs from tool output; forcing them to
             # reproduce a UUID adds no security when the session contains one file.
             # Multi-artifact sessions remain strict and require an exact identifier.
+            raw_records = session.get("artifacts") if isinstance(session.get("artifacts"), list) else []
             candidates = session_artifact_records({})
             if not candidates:
                 raise AgentWorkspaceError("agent_artifact_not_found", 404)
+            if len(candidates) != len(raw_records):
+                raise AgentWorkspaceError("agent_artifact_integrity_failed", 409)
             requested_id = arguments.get("artifact_id")
             artifact = None
             if isinstance(requested_id, str) and AGENT_ID_RE.fullmatch(requested_id):
