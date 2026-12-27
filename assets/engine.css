@@ -621,3 +621,7 @@ body.engine-window-maximized-open{overflow:hidden}
   .engine-start-template-selector{grid-template-columns:minmax(0,1fr)}
   .engine-graph-draft-outline{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Model inventory cards are links styled as full-card buttons; keep their content valid phrasing/flow markup. */
+.engine-start-model{text-decoration:none}
+.engine-start-model-family{display:block;margin:0;color:#aeb8c2;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
