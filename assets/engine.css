@@ -445,7 +445,7 @@ body.engine-properties-open{overflow:hidden}
 
 /* IA Engine start screen: model inventory entry and blank architecture drafts. */
 .engine-start-screen{display:grid;gap:18px;max-width:1500px;margin:4px auto 28px}
-.engine-start-heading{padding:26px 28px;border:1px solid rgba(255,255,255,.2);border-radius:12px;background:linear-gradient(115deg,rgba(255,255,255,.055),rgba(255,255,255,.018));}
+.engine-start-heading{padding:26px 28px;border:1px solid rgba(255,255,255,.2);border-radius:12px;background:rgba(255,255,255,.035);}
 .engine-start-heading h2{margin:7px 0 8px;color:var(--engine-text);font-size:clamp(25px,3vw,34px);letter-spacing:-.035em}
 .engine-start-heading>p{max-width:780px;margin:0;color:#b8c1ca;font-size:14px;line-height:1.65}
 .engine-start-connection{display:flex;align-items:center;gap:8px;margin-top:14px;color:#c3cbd3;font-size:12px}
@@ -491,14 +491,14 @@ body.engine-properties-open{overflow:hidden}
 .engine-graph-draft{display:grid;align-content:start;gap:10px;min-height:430px;padding:18px 8px}
 .engine-graph-draft h3{margin:0;color:#f0f3f5;font-size:18px}
 .engine-graph-draft>p{max-width:680px;margin:0;color:#aeb8c2;font-size:12px;line-height:1.65}
-.engine-graph-draft-canvas{display:grid;place-content:center;justify-items:center;gap:7px;min-height:260px;margin-top:6px;border:1px dashed rgba(255,255,255,.19);border-radius:9px;background:radial-gradient(circle at center,rgba(255,255,255,.035),transparent 68%)}
+.engine-graph-draft-canvas{display:grid;place-content:center;justify-items:center;gap:7px;min-height:260px;margin-top:6px;border:1px dashed rgba(255,255,255,.19);border-radius:9px;background:rgba(255,255,255,.015)}
 .engine-graph-draft-canvas>span{display:grid;place-items:center;width:42px;height:42px;border:1px solid rgba(255,255,255,.2);border-radius:50%;color:#d8dee4;font-size:25px}
 .engine-graph-draft-canvas strong{color:#e1e6eb;font-size:13px}
 .engine-graph-draft-canvas small,.engine-graph-draft-note{color:#9ba5af;font-size:10px}
 .engine-graph-draft-note{margin:0}
 .engine-window-heading-actions{display:flex;align-items:center;gap:8px;min-width:0}
 .engine-window-controls{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto}
-.engine-window-controls button{display:grid;place-items:center;width:28px;height:26px;padding:0;border:1px solid rgba(255,255,255,.17);border-radius:5px;background:rgba(255,255,255,.035);color:#cbd3da;font:14px/1 inherit;cursor:pointer}
+.engine-window-controls button{display:grid;place-items:center;width:28px;height:26px;padding:0;border:1px solid rgba(255,255,255,.17);border-radius:5px;background:rgba(255,255,255,.035);color:#cbd3da;font:inherit;font-size:16px;line-height:1;cursor:pointer}
 .engine-window-controls button:hover,.engine-window-controls button[aria-pressed="true"]{border-color:rgba(255,255,255,.36);background:rgba(255,255,255,.1);color:#fff}
 .engine-window-controls button:focus-visible,.engine-start-select:focus-visible,.engine-start-draft-row button:focus-visible{outline:2px solid #aeb8c5;outline-offset:2px}
 .engine-window-body{min-width:0}
