@@ -2,7 +2,7 @@
 (() => {
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = {"X-IAlocal-Client":"web-v1"};
-  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,windowLayout:null};
+  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,windowLayout:null,sessionDrafts:[]};
   const $ = id => document.getElementById(id);
 
   const graphNodeProfiles={
@@ -619,14 +619,27 @@
     catch(_error){}
   }
   function readEngineDrafts(){
+    let stored=[];
     try{
       const value=JSON.parse(window.localStorage.getItem(ENGINE_DRAFT_STORAGE_KEY)||"[]");
-      return Array.isArray(value)?value.filter(item=>item&&typeof item.id==="string"&&typeof item.name==="string"):[];
-    }catch(_error){return [];}
+      if(Array.isArray(value))stored=value.filter(item=>item&&typeof item.id==="string"&&typeof item.name==="string");
+    }catch(_error){}
+    const memory=Array.isArray(state.sessionDrafts)?state.sessionDrafts:[];
+    const unique=new Map();
+    stored.concat(memory).forEach(item=>{if(item&&typeof item.id==="string"&&typeof item.name==="string")unique.set(item.id,item);});
+    return Array.from(unique.values()).slice(-50);
   }
   function writeEngineDrafts(drafts){
-    try{window.localStorage.setItem(ENGINE_DRAFT_STORAGE_KEY,JSON.stringify(drafts));return true;}
-    catch(_error){return false;}
+    try{
+      const clean=drafts.map(item=>{
+        const copy={...item};
+        delete copy.persisted;
+        return copy;
+      });
+      window.localStorage.setItem(ENGINE_DRAFT_STORAGE_KEY,JSON.stringify(clean));
+      state.sessionDrafts=[];
+      return true;
+    }catch(_error){return false;}
   }
   function renderEngineStartScreen(){
     const modelTarget=$("engineStartModelList");
@@ -730,6 +743,7 @@
     };
     const persisted=writeEngineDrafts(drafts.concat(draft).slice(-50));
     draft.persisted=persisted;
+    if(!persisted)state.sessionDrafts.push(draft);
     renderEngineStartScreen();
     openEngineWorkspace({kind:"draft",id:draft.id,name:draft.name,persisted:persisted,draft:draft});
     return draft;
@@ -875,7 +889,7 @@
     const button=event.target.closest("[data-engine-open-draft]");
     if(!button)return;
     const draft=readEngineDrafts().find(item=>item.id===button.dataset.engineOpenDraft);
-    if(draft)openEngineWorkspace({kind:"draft",id:draft.id,name:draft.name,persisted:true,draft:draft});
+    if(draft)openEngineWorkspace({kind:"draft",id:draft.id,name:draft.name,persisted:draft.persisted!==false,draft:draft});
   });
   const newArchitectureForm=$("engineNewArchitectureForm");
   if(newArchitectureForm)newArchitectureForm.addEventListener("submit",event=>{
