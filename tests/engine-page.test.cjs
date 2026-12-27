@@ -34,8 +34,8 @@ assert.match(page, /Origem e licença são metadados declarados pelo usuário/);
 assert.match(studio, /method: "POST"/);
 assert.ok(studio.includes("/v1/engine/model-studio/datasets"), "studio import must target the dataset endpoint");
 assert.match(studio, /targetAddressSpace: "loopback"/);
-assert.match(studio, /MAX_FILE_BYTES = 16 \\* 1024 \\* 1024/);
-assert.doesNotMatch(studio, /\\/start|\\/stop|\\/train/);
+assert.ok(studio.includes("MAX_FILE_BYTES = 16 * 1024 * 1024"));
+assert.ok(!studio.includes("/start") && !studio.includes("/stop") && !studio.includes("/train"), "Model Studio must not expose training/runtime actions");
 assert.match(agent, /import model_studio/);
 assert.ok(agent.includes("model_studio.register_routes"), "Agent must register Model Studio routes");
 for (const endpoint of ["/v1/engine/model-studio/status", "/v1/engine/model-studio/datasets"]) {
