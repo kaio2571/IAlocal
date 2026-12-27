@@ -207,7 +207,7 @@
 .engine-operational-item>span{font-size:8px;letter-spacing:.12em;font-weight:700;color:var(--engine-muted)}
 .engine-operational-item>strong{font-size:11px;font-weight:600;color:var(--engine-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .engine-workbench-grid{position:relative}
-.engine-properties-panel{position:absolute;z-index:8;top:0;right:0;bottom:0;width:min(33%,440px);min-width:300px;max-height:100%;overflow:auto;padding:14px;background:rgba(19,22,25,.96);border:1px solid rgba(255,255,255,.2);border-radius:8px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transform:translateX(12px);opacity:0;transition:transform .18s ease,opacity .18s ease}
+.engine-properties-panel{position:absolute;z-index:8;top:0;right:0;bottom:0;width:min(33%,440px);min-width:250px;max-height:100%;overflow:auto;padding:14px;background:rgba(19,22,25,.96);border:1px solid rgba(255,255,255,.2);border-radius:8px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transform:translateX(12px);opacity:0;transition:transform .18s ease,opacity .18s ease}
 .engine-properties-panel[hidden]{display:none}
 .engine-properties-panel.is-open{transform:translateX(0);opacity:1}
 .engine-properties-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
