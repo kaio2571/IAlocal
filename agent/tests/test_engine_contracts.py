@@ -730,6 +730,8 @@ class RevisedArchitectureContractTests(unittest.TestCase):
             "max_ram_bytes": 8 * 1024**3,
             "max_vram_bytes": 6 * 1024**3,
             "max_cpu_threads": 4,
+            "max_disk_bytes": 2 * 1024**3,
+            "max_processes": 4,
             "timeout_seconds": 300,
             "allow_subprocess": False,
             "cancellation_policy": "cooperative",
@@ -774,6 +776,13 @@ class RevisedArchitectureContractTests(unittest.TestCase):
     def test_security_policy_rejects_invalid_resource_limits(self):
         with self.assertRaisesRegex(contracts.ContractError, "max_cpu_threads"):
             self.security_policy(max_cpu_threads=0)
+
+    def test_security_policy_limits_disk_and_process_count(self):
+        policy = self.security_policy(max_disk_bytes=4096, max_processes=2)
+        self.assertEqual(policy.max_disk_bytes, 4096)
+        self.assertEqual(policy.max_processes, 2)
+        with self.assertRaisesRegex(contracts.ContractError, "max_processes"):
+            self.security_policy(max_processes=0)
 
     def test_validated_capability_requires_evidence(self):
         with self.assertRaisesRegex(contracts.ContractError, "capability_requires_evidence"):
@@ -830,6 +839,21 @@ class RevisedArchitectureContractTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(contracts.ContractError, "reservation_transition"):
             contracts.validate_reservation_transition("released", "active")
+
+    def test_shared_resource_lease_protocol_exposes_renewal_and_fencing_record(self):
+        class InMemoryLeaseCoordinator:
+            def reserve(self, profile, *, owner_id, ttl_seconds):
+                return None
+            def renew(self, reservation_id, *, ttl_seconds):
+                return None
+            def get_reservation(self, reservation_id):
+                return None
+            def release(self, reservation_id):
+                return None
+
+        coordinator = InMemoryLeaseCoordinator()
+        self.assertIsInstance(coordinator, contracts.ResourceLeaseCoordinator)
+        self.assertTrue(hasattr(contracts.ResourceReservation, "ledger_generation"))
 
     def test_worker_manifest_requires_host_fingerprint_and_security_policy(self):
         worker = contracts.WorkerManifest(
@@ -904,29 +928,39 @@ class RevisedArchitectureContractTests(unittest.TestCase):
         first = contracts.ExecutionEnvironmentSnapshot(
             snapshot_id="env-a", python_version="3.12", os_name="linux",
             os_version="arch", architecture="x86_64", precision="bf16",
-            determinism="best_effort", captured_at=self.NOW,
+            determinism="best_effort", kernel_version="6.12.1", captured_at=self.NOW,
             framework_versions={"torch": "2.10"}, runtime_versions={"llama_cpp": "b1"},
-            driver_versions={"amdgpu": "1"}, device_fingerprints=(SHA_A,),
+            compiler_versions={"clang": "19.1"}, driver_versions={"amdgpu": "1"}, device_fingerprints=(SHA_A,),
             deterministic_settings={"cudnn_deterministic": True}, source_commit_sha="a" * 40, seed=123,
         )
         same_environment = contracts.ExecutionEnvironmentSnapshot(
             snapshot_id="env-b", python_version="3.12", os_name="linux",
             os_version="arch", architecture="x86_64", precision="bf16",
-            determinism="best_effort", captured_at=self.LATER,
+            determinism="best_effort", kernel_version="6.12.1", captured_at=self.LATER,
             framework_versions={"torch": "2.10"}, runtime_versions={"llama_cpp": "b1"},
-            driver_versions={"amdgpu": "1"}, device_fingerprints=(SHA_A,),
+            compiler_versions={"clang": "19.1"}, driver_versions={"amdgpu": "1"}, device_fingerprints=(SHA_A,),
             deterministic_settings={"cudnn_deterministic": True}, source_commit_sha="a" * 40, seed=123,
         )
         self.assertEqual(first.fingerprint_sha256, same_environment.fingerprint_sha256)
         changed_driver = contracts.ExecutionEnvironmentSnapshot(
             snapshot_id="env-c", python_version="3.12", os_name="linux",
             os_version="arch", architecture="x86_64", precision="bf16",
-            determinism="best_effort", captured_at=self.NOW,
+            determinism="best_effort", kernel_version="6.12.1", captured_at=self.NOW,
             framework_versions={"torch": "2.10"}, runtime_versions={"llama_cpp": "b1"},
-            driver_versions={"amdgpu": "2"}, device_fingerprints=(SHA_A,),
+            compiler_versions={"clang": "19.1"}, driver_versions={"amdgpu": "2"}, device_fingerprints=(SHA_A,),
             deterministic_settings={"cudnn_deterministic": True}, source_commit_sha="a" * 40, seed=123,
         )
         self.assertNotEqual(first.fingerprint_sha256, changed_driver.fingerprint_sha256)
+
+    def test_environment_snapshot_records_kernel_and_compiler_versions(self):
+        snapshot = contracts.ExecutionEnvironmentSnapshot(
+            snapshot_id="env-kernel", python_version="3.12", os_name="linux",
+            os_version="arch", architecture="x86_64", precision="bf16",
+            determinism="best_effort", kernel_version="6.12.1", captured_at=self.NOW,
+            compiler_versions={"clang": "19.1"},
+        )
+        self.assertEqual(snapshot.kernel_version, "6.12.1")
+        self.assertEqual(snapshot.compiler_versions["clang"], "19.1")
 
     def test_architecture_manifest_is_not_a_workflow_or_agent_graph(self):
         manifest = contracts.ArchitectureManifest(
