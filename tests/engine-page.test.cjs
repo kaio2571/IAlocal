@@ -187,7 +187,7 @@ assert.match(page, /id="engineGraphZoomIn"/, "graph must provide zoom controls")
 assert.match(page, /id="engineInspectorVRAMSparkline"/, "resource cards must expose telemetry history sparklines");
 assert.match(runtime, /function renderEngineArchitectureGraph\(/, "graph must be derived from the selected model architecture profile");
 assert.match(runtime, /function inspectSelectedModelArchitecture\(/, "selected Ollama model must be enriched through read-only metadata");
-assert.match(runtime, /\/v1\/chat\/models\?inspect=/, "selected model inspection must query local Ollama metadata");
+assert.match(runtime, /\/v1\/chat\/models\/inspect\?model=/, "selected model inspection must query only its local Ollama metadata");
 assert.match(runtime, /function recordResourceHistory\(/, "resource history must use periodic telemetry samples");
 assert.match(runtime, /feed_forward_length/, "architecture inspector must expose FFN dimensions");
 
