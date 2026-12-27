@@ -396,3 +396,48 @@ body.engine-properties-open{overflow:hidden}
 @media(prefers-reduced-motion:reduce){
   .engine-properties-panel,.engine-sidebar-tabs .engine-tab{transition:none}
 }
+
+
+/* Property inspector: give the content room and scroll the drawer as a whole. */
+.engine-properties-panel{
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+  width:clamp(420px,42vw,680px);
+  max-width:calc(100vw - 32px);
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+  scrollbar-width:thin;
+}
+.engine-properties-panel::-webkit-scrollbar{width:8px}
+.engine-properties-panel::-webkit-scrollbar-thumb{background:rgba(190,200,210,.3);border:2px solid transparent;border-radius:99px;background-clip:padding-box}
+.engine-properties-groups{
+  flex:0 0 auto;
+  min-height:0;
+  overflow:visible;
+  align-content:start;
+  scrollbar-gutter:auto;
+}
+.engine-properties-panel .engine-properties-description{font-size:13px;line-height:1.65}
+.engine-properties-panel .engine-properties-search{min-height:44px}
+.engine-properties-panel .engine-properties-search input{font-size:13px}
+.engine-properties-panel .engine-properties-model-context label{font-size:12px}
+.engine-properties-panel .engine-properties-model-context select{min-height:40px;font-size:13px}
+.engine-properties-panel .engine-property-group>summary,
+.engine-properties-panel .engine-properties-advanced>summary{min-height:44px;font-size:13px}
+.engine-properties-panel .engine-property-row{
+  grid-template-columns:minmax(140px,.85fr) minmax(0,1.15fr);
+  gap:16px;
+  padding:12px 13px;
+}
+.engine-properties-panel .engine-property-label>span{font-size:12px;line-height:1.45}
+.engine-properties-panel .engine-property-label>small{font-size:11px;line-height:1.5}
+.engine-properties-panel .engine-property-value>strong{font-size:12px;line-height:1.55}
+.engine-properties-panel .engine-property-source{font-size:10px;padding:3px 6px}
+.engine-properties-panel .engine-properties-edit-note{font-size:12px;line-height:1.65}
+@media(max-width:760px){
+  .engine-properties-panel{width:auto;max-width:none}
+  .engine-properties-panel .engine-property-row{grid-template-columns:minmax(0,1fr);gap:6px}
+}
