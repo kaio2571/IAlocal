@@ -949,7 +949,25 @@ class AgentWorkspaceTests(unittest.TestCase):
                 {"artifact_inspect", "artifact_read", "artifact_runtime_test"},
             )
             self.assertIn("casos positivos", session["participants"][1]["output"])
-            self.assertEqual(session["status"], "completed")
+            self.assertEqual(
+                session["status"], "completed",
+                json.dumps({
+                    "errors": session.get("errors", []),
+                    "recovered_errors": session.get("recovered_errors", []),
+                    "participants": [
+                        {"name": item.get("name"), "status": item.get("status"), "error": item.get("error"),
+                         "error_details": item.get("error_details")}
+                        for item in session.get("participants", [])
+                    ],
+                    "runtime": session.get("artifact_runtime_validation"),
+                    "reviews": [
+                        {"verdict": item.get("verdict"), "status": item.get("status"),
+                         "must_fix": item.get("must_fix"), "artifact_coverage": item.get("artifact_coverage")}
+                        for item in session.get("reviews", [])
+                    ],
+                    "finalization_mode": session.get("finalization_mode"),
+                }, ensure_ascii=False),
+            )
             self.assertEqual(len(session["artifacts"]), 1)
             artifact = session["artifacts"][0]
             self.assertEqual(artifact["filename"], "index.html")
@@ -2597,6 +2615,54 @@ class AgentWorkspaceTests(unittest.TestCase):
                 )
                 if identity == "Engenheiro de Software":
                     answer = html_document
+                if identity in {"Testador de Software", "Auditor de Qualidade e Segurança"}:
+                    inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                    read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
+                    if latest.startswith(inspect_prefix):
+                        inspected = json.loads(latest[len(inspect_prefix):])
+                        self.assertEqual(inspected["artifact_count"], 1)
+                        artifact_id = inspected["artifacts"][0]["artifact_id"]
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_read",
+                                "arguments": {"artifact_id": artifact_id, "offset": 0, "length": 3000},
+                            }),
+                            "metrics": {},
+                        }
+                    if latest.startswith(read_prefix):
+                        read_result = json.loads(latest[len(read_prefix):])
+                        self.assertTrue(read_result["complete"])
+                        self.assertIn("Conheça o produto", read_result["content"])
+                        if identity == "Testador de Software":
+                            answer = (
+                                "Leitura integral e análise estática concluídas. "
+                                "Página sem scripts ou controles; teste dinâmico não requerido."
+                            )
+                        else:
+                            answer = json.dumps({
+                                "verdict": "approve",
+                                "summary": "O HTML integral foi lido; página estática aprovada.",
+                                "findings": [{
+                                    "severity": "low",
+                                    "title": "Dados comerciais",
+                                    "evidence": "Placeholders comerciais mantidos.",
+                                    "recommendation": "Preencher antes da publicação.",
+                                }],
+                                "must_fix": [],
+                            }, ensure_ascii=False)
+                        return {
+                            "content": json.dumps({"action": "final", "content": answer}, ensure_ascii=False),
+                            "metrics": {},
+                        }
+                    return {
+                        "content": json.dumps({
+                            "action": "tool",
+                            "tool": "artifact_inspect",
+                            "arguments": {},
+                        }),
+                        "metrics": {},
+                    }
                 elif "REVISÃO CRUZADA DA EQUIPE" in latest:
                     answer = json.dumps({
                         "verdict": "approve",
