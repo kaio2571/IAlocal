@@ -1818,7 +1818,8 @@ class EvaluationReport:
                         gates_valid = False
                         break
             if (
-                not inputs_complete or self.repetitions < 2 or not metrics
+                not inputs_complete or self.repetitions < 2
+                or len(seeds) != self.repetitions or not metrics
                 or regressions or not gates_valid
             ):
                 raise ContractError("engine_promotion_requires_reproducible_statistical_evidence")
