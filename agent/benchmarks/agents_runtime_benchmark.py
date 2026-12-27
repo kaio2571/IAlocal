@@ -94,6 +94,9 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
                 faults_injected += 1
                 return {"content": "{deliberately malformed", "metrics": {}}
 
+            if preset_id == "testador-software":
+                return final_response()
+
             scenario = step % 3
             tool_name = "system_status" if scenario == 0 else "model_inventory"
             if scenario < 2:
