@@ -20,10 +20,11 @@ assert.match(app, /engine:\s*"cpu"/);
 assert.match(app, /engine:\["IA Engine"/);
 assert.match(app, /function setupEngineNavigation/);
 assert.match(app, /if\(page==="engine"\)return/);
-for (const endpoint of ["/health", "/v1/telemetry/resources", "/v1/chat/models", "/v1/models/gguf/runtime", "/v1/experimental/models/status", "/v1/catalog/status"]) {
+for (const endpoint of ["/health", "/v1/telemetry/resources", "/v1/hardware", "/v1/chat/models", "/v1/models/gguf/runtime", "/v1/experimental/models/status", "/v1/catalog/status"]) {
   assert.ok(runtime.includes(endpoint), "missing read-only endpoint: " + endpoint);
 }
 assert.match(runtime, /method:"GET"/);
+assert.match(runtime, /value===null\|\|value===undefined/);
 assert.doesNotMatch(runtime, /method:"POST"|method:"DELETE"|\/start|\/stop|\/apply/);
 assert.match(runtime, /targetAddressSpace:"loopback"/);
 assert.match(page, /Nenhum modelo será criado ou alterado/);
