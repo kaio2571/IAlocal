@@ -9505,9 +9505,9 @@ async function refreshDownloadCenter(){
  }
  attentionCount=attention.length;
  renderDownloadHistory(history);
- for(const job of jobs){
+ for(const job of [...jobs,...attention]){
   const view=liveJobs.get(job.job_id);
-  if(view)pollJob(job,view);
+  if(view&&(job.status==="running"||job.status==="preparing"||needsWorkerTerminationDetails(job)))pollJob(job,view);
  }
  updateDownloadSummary();
  render();
