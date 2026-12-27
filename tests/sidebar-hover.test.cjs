@@ -68,7 +68,7 @@ assert.match(app, /codehub:\\s*"workflow"/, "CodeHub should use the balanced wor
 assert.match(lucideIcons[1], /workflow:\\s*'<rect x="3"/, "the CodeHub workflow glyph must be bundled locally");
 const codehubPage = fs.readFileSync(path.join(root, "pages", "codehub.html"), "utf8");
 assert.match(codehubPage, /data-page-link="codehub"[^>]*title="Codehub"/, "the CodeHub page must expose its own navigation item");
-assert.match(codehubPage, /assets\\/app\\.js\\?v=codehub-foundation-0\\.1\\.1/, "the CodeHub page must bust the shared script cache after an icon change");
+assert.ok(codehubPage.includes("../assets/app.js?v=codehub-foundation-0.1.1&engineNav=0.1.0"), "the CodeHub page must bust the shared script cache after an icon change");
 
 let sharedAppVersion = null;
 for (const file of pages) {
