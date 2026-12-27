@@ -134,6 +134,26 @@ class DatasetNormalizationTests(unittest.TestCase):
                 ]
             }))
 
+    def test_rejects_dataset_level_fields_without_an_explicit_schema(self):
+        chatml_with_tools = jsonl({
+            "messages": [
+                {"role": "user", "content": "run"},
+                {"role": "assistant", "content": "cannot execute"},
+            ],
+            "tools": [{"name": "shell"}],
+        })
+        with self.assertRaisesRegex(model_studio.ModelStudioError, "chatml_record_fields_unsupported"):
+            model_studio.normalize_jsonl(chatml_with_tools)
+        sharegpt_with_metadata = jsonl({
+            "conversations": [
+                {"from": "human", "value": "question"},
+                {"from": "gpt", "value": "answer"},
+            ],
+            "weights": [0.0, 1.0],
+        })
+        with self.assertRaisesRegex(model_studio.ModelStudioError, "sharegpt_record_fields_unsupported"):
+            model_studio.normalize_jsonl(sharegpt_with_metadata)
+
     def test_rejects_duplicate_json_keys_and_silent_semantic_fields(self):
         duplicate_key_line = '{"messages":[{"role":"user","content":"a","content":"b"},{"role":"assistant","content":"c"}]}\n'
         with self.assertRaisesRegex(model_studio.ModelStudioError, "dataset_invalid_json_line"):
