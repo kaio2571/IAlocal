@@ -138,7 +138,7 @@ for (const category of ["tts", "image"]) {
     assert.ok(item.license, item.name + " must retain license metadata");
   }
 }
-assert.equal(catalog.tts.length, 6);
+assert.equal(catalog.tts.length, 7);
 assert.equal(catalog.image.length, 13);
 assert.equal(catalog.tts.find(item => item.downloadId === "kokoro-82m").downloadSizeLabel,
   "≈135,3 MiB · GGUF Q8 + voz");
