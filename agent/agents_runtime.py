@@ -5078,7 +5078,10 @@ class _TeamOrchestrator:
                     "files_sha256": digest,
                 }
             if (
-                report.get("files_sha256") != digest
+                report.get("session_id") != session_id
+                or report.get("required") is not True
+                or report.get("engine") != "chromium"
+                or report.get("files_sha256") != digest
                 or report.get("artifact_ids") != expected_artifact_ids
                 or report.get("artifact_hashes") != expected_artifact_hashes
             ):
