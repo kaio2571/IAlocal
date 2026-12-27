@@ -53,8 +53,9 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
         workspace.install_predefined_agents()
         migration = workspace.migrate_to_team_only()
         profiles = workspace.list_agents()["agents"]
-        if len(profiles) != 5 or migration["agents_count"] != 5:
-            raise RuntimeError("benchmark_requires_exactly_five_system_roles")
+        expected_profile_count = len(agents_runtime.PREDEFINED_AGENT_PRESETS)
+        if len(profiles) != expected_profile_count or migration["agents_count"] != expected_profile_count:
+            raise RuntimeError("benchmark_requires_all_predefined_system_roles")
         profile_by_id = {item["preset_id"]: item for item in profiles}
         if set(profile_by_id) != set(agents_runtime.PREDEFINED_AGENT_PRESET_IDS):
             raise RuntimeError("predefined_agent_registry_incomplete")
@@ -92,6 +93,9 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
                 injected_steps.add(step)
                 faults_injected += 1
                 return {"content": "{deliberately malformed", "metrics": {}}
+
+            if preset_id == "testador-software":
+                return final_response()
 
             scenario = step % 3
             tool_name = "system_status" if scenario == 0 else "model_inventory"
@@ -177,6 +181,7 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
                         "pesquisador-tecnico": {"system_status", "model_inventory", "project_list", "project_search"},
                         "engenheiro-software": {"system_status", "model_inventory", "project_list", "project_status", "project_search"},
                         "analista-hardware": {"system_status", "model_inventory"},
+                        "testador-software": {"artifact_inspect", "artifact_read"},
                         "auditor-qualidade-seguranca": {
                             "system_status", "model_inventory", "project_list", "project_status",
                             "project_search", "artifact_inspect", "artifact_read",
@@ -275,7 +280,7 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
             "elapsed_seconds": round(total_elapsed, 3),
             "status": "passed" if (
                 successful_runs == steps
-                and actual_agent_count == 5
+                and actual_agent_count == expected_profile_count
                 and faults_injected == expected_faults
                 and faults_recovered == expected_faults
                 and not failures
@@ -285,7 +290,7 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
                 "Runs the internal specialist execution helper used by the shared team orchestrator.",
                 "Uses deterministic fake model responses; it does not benchmark Qwen/Ollama semantic quality or GPU inference.",
                 "One malformed first response is injected in each 100-step block to verify bounded protocol recovery.",
-                "Each checkpoint verifies internal execution counts, private storage, disabled private memory and approved shared-system tools.",
+                "Each checkpoint verifies internal execution counts, private storage, disabled private memory and each role's exact allowlisted tools.",
                 "The benchmark never edits application source code or changes user profiles.",
             ],
         }

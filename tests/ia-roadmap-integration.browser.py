@@ -216,7 +216,7 @@ def main() -> int:
                 route.fulfill(status=507, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
                 return
             payload = {
-                "success": True, "agents_count": 5, "installed_count": 5,
+                "success": True, "agents_count": 6, "installed_count": 6,
                 "removed_legacy_count": 1, "migration_applied": True,
             }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
@@ -242,10 +242,13 @@ def main() -> int:
                     {"agent_id": "1" * 32, "name": "Pesquisador Técnico", "role": "Pesquisa", "status": "completed"},
                     {"agent_id": "2" * 32, "name": "Engenheiro de Software", "role": "Engenharia", "status": "completed"},
                     {"agent_id": "3" * 32, "name": "Analista de Hardware e Recursos", "role": "Hardware", "status": "completed"},
+                    {"agent_id": "4" * 32, "name": "Testador de Software", "role": "Testes de software", "status": "completed"},
                 ],
                 "messages": [
                     {"stage": "planning", "from_agent": "Coordenador", "content": "Plano distribuído.", "created_at": "2026-12-13T02:00:01Z"},
                     {"stage": "specialist_report", "from_agent": "Pesquisador Técnico", "content": "Evidências e hipóteses.", "created_at": "2026-12-13T02:00:02Z"},
+                    {"stage": "specialist_report", "from_agent": "Engenheiro de Software", "content": "Implementação concluída.", "created_at": "2026-12-13T02:00:03Z"},
+                    {"stage": "specialist_report", "from_agent": "Testador de Software", "content": "Casos positivos, negativos e de limite revisados.", "created_at": "2026-12-13T02:00:03Z"},
                     {"stage": "peer_review", "from_agent": "Auditor de Qualidade e Segurança", "content": "Revisão sem contradições.", "created_at": "2026-12-13T02:00:04Z"},
                     {"stage": "final_fallback", "from_agent": "IAlocal · consolidação de contingência", "content": "A equipe concluiu a tarefa colaborativa.", "created_at": "2026-12-13T02:00:05Z"},
                 ],
@@ -1099,7 +1102,7 @@ def main() -> int:
             assert len(final_text.split()) <= 120, "Chat final should remain concise"
             assert "consenso da equipe" not in final_text.casefold()
             assert "VRAM" not in final_text
-            assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
+            assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 6
             assert page.locator("#agentTeamProgress").is_visible(), "A real execution must activate the team monitor"
             assert_agents_chat_layout(expect_monitor=True)
             # Exercise both sides of the 850px and 560px CSS breakpoints while
@@ -1361,7 +1364,7 @@ def main() -> int:
             details_text = page.locator("#agentTeamDetailsContent").inner_text()
             for label in ("Coordenador · planejamento e síntese", "Plano distribuído", "Contribuições dos agentes", "Revisão do Auditor", "Falhas e recuperações", "Métricas e configuração"):
                 assert label in details_text, f"Generation details section missing: {label}"
-            assert page.locator("#agentTeamTimeline .agents-team-event").count() == 4
+            assert page.locator("#agentTeamTimeline .agents-team-event").count() == len(team_sessions_fixture[-1]["messages"])
             stage_labels = page.locator("#agentTeamTimeline .agents-team-event-head span").all_text_contents()
             assert "Consolidação de contingência" in stage_labels, f"Fallback event label missing: {stage_labels}"
             page.locator("#agentTeamDetailsClose").click()

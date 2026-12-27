@@ -56,8 +56,8 @@ class AgentWorkspaceTests(unittest.TestCase):
             workspace = agents_runtime.AgentWorkspace(temporary)
             with patch.object(agents_runtime.os, "chmod", side_effect=OSError("chmod unsupported")) as chmod:
                 result = workspace.install_predefined_agents()
-            self.assertEqual(result["installed_count"], 5)
-            self.assertEqual(workspace.list_agents()["count"], 5)
+            self.assertEqual(result["installed_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
+            self.assertEqual(workspace.list_agents()["count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
             chmod.assert_not_called()
 
     def test_storage_reports_unsupported_permissions_only_when_mode_is_not_private(self):
@@ -89,9 +89,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             agents_runtime.os.chmod(agents_root, 0o755)
             workspace = agents_runtime.AgentWorkspace(temporary)
             result = workspace.install_predefined_agents()
-            self.assertEqual(result["installed_count"], 5)
+            self.assertEqual(result["installed_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
             self.assertEqual(stat.S_IMODE(agents_root.stat().st_mode), 0o700)
-            self.assertEqual(workspace.list_agents()["count"], 5)
+            self.assertEqual(workspace.list_agents()["count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
 
     def test_systemd_state_directory_is_preferred_for_agent_fallback(self):
         import hashlib
@@ -136,10 +136,10 @@ class AgentWorkspaceTests(unittest.TestCase):
                 with patch.object(workspace, "_ensure_directory", side_effect=read_only_primary):
                     installed = workspace.install_predefined_agents()
 
-                self.assertEqual(installed["installed_count"], 5)
+                self.assertEqual(installed["installed_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
                 self.assertTrue(workspace.storage_status()["fallback_active"])
                 self.assertEqual(workspace.storage_status()["backend"], "local_state_fallback")
-                self.assertEqual(workspace.list_agents()["count"], 5)
+                self.assertEqual(workspace.list_agents()["count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
                 self.assertFalse((agents_root / "Registry").exists())
                 fallback_root = workspace._fallback_root
                 self.assertTrue((fallback_root / "Agents" / "Registry").is_dir())
@@ -149,7 +149,7 @@ class AgentWorkspaceTests(unittest.TestCase):
 
                 restarted = agents_runtime.AgentWorkspace(primary)
                 self.assertTrue(restarted.storage_status()["fallback_active"])
-                self.assertEqual(restarted.list_agents()["count"], 5)
+                self.assertEqual(restarted.list_agents()["count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
 
     def test_read_only_fallback_migrates_existing_agents_without_modifying_primary(self):
         import errno
@@ -203,36 +203,36 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(workspace.storage_status()["fallback_active"])
             self.assertEqual(workspace.list_agents()["count"], 1)
 
-    def test_five_predefined_agents_install_idempotently(self):
+    def test_predefined_agents_install_idempotently(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
             first = workspace.install_predefined_agents()
-            self.assertEqual(first["installed_count"], 5)
-            self.assertEqual(first["preset_count"], 5)
+            self.assertEqual(first["installed_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
+            self.assertEqual(first["preset_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
             self.assertEqual(first["missing_count"], 0)
-            self.assertEqual(len(first["agents"]), 5)
+            self.assertEqual(len(first["agents"]), len(agents_runtime.PREDEFINED_AGENT_PRESETS))
             self.assertEqual(
                 {item["preset_id"] for item in first["agents"]},
                 set(agents_runtime.PREDEFINED_AGENT_PRESET_IDS),
             )
             second = workspace.install_predefined_agents()
             self.assertEqual(second["installed_count"], 0)
-            self.assertEqual(len(second["agents"]), 5)
-            self.assertEqual(len({item["id"] for item in second["agents"]}), 5)
+            self.assertEqual(len(second["agents"]), len(agents_runtime.PREDEFINED_AGENT_PRESETS))
+            self.assertEqual(len({item["id"] for item in second["agents"]}), len(agents_runtime.PREDEFINED_AGENT_PRESETS))
 
     def test_preset_install_preserves_custom_agents_and_fills_missing_presets(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
             custom = workspace.create_agent(self._profile("Meu agente"))["agent"]
             first = workspace.install_predefined_agents()
-            self.assertEqual(first["installed_count"], 5)
-            self.assertEqual(len(first["agents"]), 6)
+            self.assertEqual(first["installed_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
+            self.assertEqual(len(first["agents"]), len(agents_runtime.PREDEFINED_AGENT_PRESETS) + 1)
             self.assertTrue(any(item["id"] == custom["id"] for item in first["agents"]))
             preset = next(item for item in first["agents"] if item["preset_id"] == "coordenador")
             workspace.delete_agent(preset["id"])
             repaired = workspace.install_predefined_agents()
             self.assertEqual(repaired["installed_count"], 1)
-            self.assertEqual(len(repaired["agents"]), 6)
+            self.assertEqual(len(repaired["agents"]), len(agents_runtime.PREDEFINED_AGENT_PRESETS) + 1)
             self.assertTrue(any(item["preset_id"] == "coordenador" for item in repaired["agents"]))
 
     def test_team_only_migration_removes_legacy_profiles_once_and_preserves_team_history(self):
@@ -292,7 +292,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             first = workspace.migrate_to_team_only()
             self.assertTrue(first["migration_applied"])
             self.assertEqual(first["removed_legacy_count"], 2)
-            self.assertEqual(first["agents_count"], 5)
+            self.assertEqual(first["agents_count"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
             self.assertFalse(Path(temporary, "Agents", "Registry", legacy["id"] + ".json").exists())
             self.assertFalse(Path(temporary, "Agents", "Instances", legacy["id"]).exists())
             self.assertFalse(Path(temporary, "Agents", "Registry", duplicate["id"] + ".json").exists())
@@ -423,6 +423,8 @@ class AgentWorkspaceTests(unittest.TestCase):
             profiles = workspace.list_agents()["agents"]
             by_preset = {item["preset_id"]: item for item in profiles}
             selected_models = []
+            tester_reads = []
+            selected_roles = []
             html_document = (
                 "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'>"
                 "<meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -441,9 +443,53 @@ class AgentWorkspaceTests(unittest.TestCase):
                     "",
                 )
                 latest = messages[-1]["content"]
+                selected_roles.append(identity)
                 if identity == "Engenheiro de Software":
                     self.assertIn("Implemente diretamente o pedido", latest)
                     return {"content": html_document, "metrics": {"eval_count": 120}}
+                if identity == "Testador de Software":
+                    inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                    read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
+                    if latest.startswith(inspect_prefix):
+                        inspection = json.loads(latest[len(inspect_prefix):])
+                        self.assertEqual(inspection["artifact_count"], 1)
+                        artifact_id = inspection["artifacts"][0]["artifact_id"]
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_read",
+                                "arguments": {
+                                    "artifact_id": artifact_id,
+                                    "offset": 0,
+                                    "length": 3000,
+                                },
+                            }),
+                            "metrics": {},
+                        }
+                    if latest.startswith(read_prefix):
+                        read_result = json.loads(latest[len(read_prefix):])
+                        self.assertTrue(read_result["complete"])
+                        self.assertIn("Click Game", read_result["content"])
+                        tester_reads.append(read_result)
+                        return {
+                            "content": json.dumps({
+                                "action": "final",
+                                "content": (
+                                    "Análise estática concluída. Casos positivos, negativos e de limite definidos; "
+                                    "execução no navegador não realizada."
+                                ),
+                            }),
+                            "metrics": {},
+                        }
+                    self.assertIn("TESTES OBRIGATÓRIOS", latest)
+                    return {
+                        "content": json.dumps({
+                            "action": "tool",
+                            "tool": "artifact_inspect",
+                            "arguments": {},
+                        }),
+                        "metrics": {},
+                    }
                 if identity == "Auditor de Qualidade e Segurança":
                     audit = {
                         "verdict": "approve",
@@ -475,9 +521,21 @@ class AgentWorkspaceTests(unittest.TestCase):
             session = result["session"]
             self.assertTrue(result["success"])
             self.assertEqual(session["plan_source"], "policy_direct_engineer")
-            self.assertEqual(len(session["participants"]), 1)
-            self.assertEqual(session["participants"][0]["preset_id"] if "preset_id" in session["participants"][0] else session["participants"][0]["name"], "Engenheiro de Software")
-            self.assertEqual(session["participants"][0]["depends_on"], [])
+            self.assertEqual(len(session["participants"]), 2)
+            participants = session["participants"]
+            self.assertEqual(
+                [item["name"] for item in participants],
+                ["Engenheiro de Software", "Testador de Software"],
+            )
+            self.assertEqual(participants[0]["depends_on"], [])
+            self.assertEqual(participants[1]["depends_on"], [participants[0]["agent_id"]])
+            self.assertIn("casos positivos", participants[1]["output"].casefold())
+            self.assertEqual(len(tester_reads), 1)
+            self.assertLess(
+                selected_roles.index("Engenheiro de Software"),
+                selected_roles.index("Testador de Software"),
+            )
+            self.assertTrue(all(model == "qwen3.5:9b" for model in selected_models))
             self.assertTrue(all(model == "qwen3.5:9b" for model in selected_models))
             self.assertEqual(len(session["artifacts"]), 1)
             self.assertIn("addEventListener", session["artifacts"][0]["content"])
@@ -562,6 +620,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 "</main></body></html>"
             )
             artifact_reads = []
+            tester_reads = []
             selected_roles = []
 
             def identity_from(system):
@@ -583,6 +642,50 @@ class AgentWorkspaceTests(unittest.TestCase):
                     self.assertIn("não transforme a solicitação em página de vendas", latest.casefold())
                     self.assertNotIn("com a página de vendas completa", latest.casefold())
                     return {"content": html_document, "metrics": {"eval_count": 180}}
+                if identity == "Testador de Software":
+                    inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                    read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
+                    if latest.startswith(inspect_prefix):
+                        inspected = json.loads(latest[len(inspect_prefix):])
+                        self.assertEqual(inspected["artifact_count"], 1)
+                        artifact_id = inspected["artifacts"][0]["artifact_id"]
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_read",
+                                "arguments": {
+                                    "artifact_id": artifact_id,
+                                    "offset": 0,
+                                    "length": 3000,
+                                },
+                            }),
+                            "metrics": {},
+                        }
+                    if latest.startswith(read_prefix):
+                        read_result = json.loads(latest[len(read_prefix):])
+                        self.assertTrue(read_result["complete"])
+                        self.assertIn("Calculadora", read_result["content"])
+                        tester_reads.append(read_result)
+                        return {
+                            "content": json.dumps({
+                                "action": "final",
+                                "content": (
+                                    "Análise estática concluída. Requisitos mapeados para casos positivos, "
+                                    "negativos e de limite; a execução em navegador não foi realizada."
+                                ),
+                            }),
+                            "metrics": {},
+                        }
+                    self.assertIn("TESTES OBRIGATÓRIOS", latest)
+                    self.assertIn("Engenheiro de Software", latest)
+                    return {
+                        "content": json.dumps({
+                            "action": "tool",
+                            "tool": "artifact_inspect",
+                            "arguments": {},
+                        }),
+                        "metrics": {},
+                    }
                 if identity == "Auditor de Qualidade e Segurança":
                     inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
                     read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
@@ -679,8 +782,27 @@ class AgentWorkspaceTests(unittest.TestCase):
             session = result["session"]
             self.assertTrue(result["success"])
             self.assertEqual(session["plan_source"], "policy_direct_engineer")
-            self.assertEqual(len(session["participants"]), 1)
-            self.assertEqual(session["participants"][0]["name"], "Engenheiro de Software")
+            self.assertEqual(len(session["participants"]), 2)
+            participant_names = [item["name"] for item in session["participants"]]
+            self.assertEqual(
+                participant_names,
+                ["Engenheiro de Software", "Testador de Software"],
+            )
+            engineer_id = session["participants"][0]["agent_id"]
+            tester_assignment = next(
+                item for item in session["plan"]["assignments"]
+                if item["agent_id"] == session["participants"][1]["agent_id"]
+            )
+            self.assertEqual(tester_assignment["depends_on"], [engineer_id])
+            tester_profile = next(
+                item for item in workspace.list_agents()["agents"]
+                if item["preset_id"] == "testador-software"
+            )
+            self.assertEqual(
+                set(tester_profile["tools"]),
+                {"artifact_inspect", "artifact_read"},
+            )
+            self.assertIn("casos positivos", session["participants"][1]["output"])
             self.assertEqual(session["status"], "completed")
             self.assertEqual(len(session["artifacts"]), 1)
             artifact = session["artifacts"][0]
@@ -690,9 +812,19 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["reviews"][-1]["status"], "completed")
             self.assertEqual(session["reviews"][-1]["verdict"], "approve")
             self.assertTrue(session["reviews"][-1]["artifact_coverage"]["full_semantic_read_coverage"])
+            self.assertEqual(len(tester_reads), 1)
             self.assertEqual(len(artifact_reads), 1)
             self.assertIn("Engenheiro de Software", selected_roles)
+            self.assertIn("Testador de Software", selected_roles)
             self.assertIn("Auditor de Qualidade e Segurança", selected_roles)
+            self.assertLess(
+                selected_roles.index("Engenheiro de Software"),
+                selected_roles.index("Testador de Software"),
+            )
+            self.assertLess(
+                selected_roles.index("Testador de Software"),
+                selected_roles.index("Auditor de Qualidade e Segurança"),
+            )
             self.assertIn("Coordenador", selected_roles)
             saved = workspace.get_team_session(session["id"])["session"]
             self.assertEqual(saved["artifacts"][0]["sha256"], artifact["sha256"])
@@ -1452,7 +1584,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["model_execution"]["policy"], "single_shared_model_sequential_roles_v1")
             self.assertEqual(session["model_execution"]["selection_mode"], "manual")
             self.assertEqual(session["model_execution"]["requested_model"], "llama3.2:3b")
-            self.assertEqual(session["model_execution"]["configured_roles"], 5)
+            self.assertEqual(session["model_execution"]["configured_roles"], len(agents_runtime.PREDEFINED_AGENT_PRESETS))
             self.assertEqual(session["model_execution"]["max_parallel_inferences"], 1)
             self.assertEqual(session["model_execution"]["model_placement_mode"], "ollama_auto")
             self.assertEqual(session["model_execution"]["admission_context_tokens"], 8192)

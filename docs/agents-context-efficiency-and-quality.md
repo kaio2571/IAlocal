@@ -45,7 +45,7 @@ The synthesis step must never be the storage layer. It is a reducer over an alre
 
 Orchestrator-worker workflows are appropriate when the number and shape of subtasks cannot be predicted in advance, such as complex multi-file coding and broad research. They are not justified for a greeting or a one-step acknowledgement. Sparse communication research also supports limiting cross-agent communication to the links that carry useful information rather than broadcasting every report to every role.
 
-This implementation retains the configured five roles but makes the number of activated roles depend on the task. A quality/security review remains important for generated artifacts, risky changes and multi-specialist work; it should not be charged to trivial chat.
+This implementation retains the six configured roles but makes the number of activated roles depend on the task. For software deliverables, the Tester is a mandatory post-implementation stage; it remains inactive for unrelated research and conversational tasks. A quality/security review remains important for generated artifacts, risky changes and multi-specialist work; it should not be charged to trivial chat.
 
 ### Parallelism is a measured resource decision
 
