@@ -144,7 +144,7 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
         "context_tokens": 8192,
         "output_tokens": 2048,
         "memory_enabled": False,
-        "tools": ["artifact_inspect", "artifact_read"],
+        "tools": ["system_status", "model_inventory", "artifact_inspect", "artifact_read"],
     },
     {
         "preset_id": "auditor-qualidade-seguranca",
@@ -5289,6 +5289,10 @@ class _TeamOrchestrator:
                             ),
                             artifact_mode=html_artifact,
                             context_window_resolver=context_window_resolver,
+                            max_tool_calls_override=(
+                                MAX_TEAM_AUDIT_TOOL_CALLS
+                                if profile.get("preset_id") == "testador-software" else None
+                            ),
                             model_admission_snapshot=current_resource_snapshot(),
                             cancel_event=cancel_event,
                             artifact_workspace_store=artifact_workspace_store if html_artifact else None,
