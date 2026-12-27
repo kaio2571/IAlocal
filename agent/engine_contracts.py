@@ -910,21 +910,35 @@ class ResourceReservation:
         _non_negative_integer(self.ledger_generation, "reservation_ledger_generation")
 
 
-@dataclass(frozen=True)
 class ResourceLeaseGrant:
-    """Ephemeral capability returned to a worker; never persist or log the raw fencing token."""
+    """Ephemeral capability; slots prevent accidental dataclass/asdict serialization."""
 
-    reservation: ResourceReservation
-    fencing_token: str = field(repr=False, compare=False)
+    __slots__ = ("reservation", "__fencing_token", "__sealed")
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.reservation, ResourceReservation) or not self.reservation.hard:
+    def __init__(self, reservation: ResourceReservation, fencing_token: str) -> None:
+        if not isinstance(reservation, ResourceReservation) or not reservation.hard:
             raise ContractError("engine_lease_grant_requires_hard_reservation")
-        if not isinstance(self.fencing_token, str) or len(self.fencing_token) < 32:
+        if not isinstance(fencing_token, str) or len(fencing_token) < 32:
             raise ContractError("engine_lease_grant_token_invalid")
-        actual = hashlib.sha256(self.fencing_token.encode("utf-8")).hexdigest()
-        if actual != self.reservation.lease_token_sha256:
+        actual = hashlib.sha256(fencing_token.encode("utf-8")).hexdigest()
+        if actual != reservation.lease_token_sha256:
             raise ContractError("engine_lease_grant_token_hash_mismatch")
+        object.__setattr__(self, "reservation", reservation)
+        object.__setattr__(self, "_ResourceLeaseGrant__fencing_token", fencing_token)
+        object.__setattr__(self, "_ResourceLeaseGrant__sealed", True)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if getattr(self, "_ResourceLeaseGrant__sealed", False):
+            raise AttributeError("ResourceLeaseGrant is immutable")
+        object.__setattr__(self, name, value)
+
+    @property
+    def fencing_token(self) -> str:
+        """Return the ephemeral bearer token only to the admitted worker."""
+        return self.__fencing_token
+
+    def __repr__(self) -> str:
+        return f"ResourceLeaseGrant(reservation={self.reservation!r}, fencing_token=<redacted>)"
 
 
 @dataclass(frozen=True)
