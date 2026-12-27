@@ -1275,6 +1275,16 @@
             "minimum": 0
           },
           "uniqueItems": true
+        },
+        "candidate_adapter_revision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssetRevisionRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "allOf": [
@@ -1298,7 +1308,8 @@
               "environment_sha256",
               "evaluator_version",
               "repetitions",
-              "run_seeds"
+              "run_seeds",
+              "candidate_adapter_revision"
             ],
             "properties": {
               "suite_sha256": {
@@ -1364,6 +1375,9 @@
               },
               "regressions": {
                 "maxItems": 0
+              },
+              "candidate_adapter_revision": {
+                "$ref": "#/$defs/AssetRevisionRef"
               }
             }
           }
