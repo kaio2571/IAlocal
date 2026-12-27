@@ -1070,9 +1070,16 @@
         stopTeamMonitorPolling();
         state.monitorRecovered = false;
         setBusy(false);
+        void loadTeamHistory();
       }
+      state.pollFailures = 0;
     } catch {
       // The POST remains authoritative; transient polling failures must not interrupt generation.
+      // Sem POST (execução recuperada), avise depois de falhas repetidas.
+      state.pollFailures = (state.pollFailures || 0) + 1;
+      if (state.monitorRecovered && state.pollFailures === 5) {
+        setNotice("Sem resposta do Agent. Verifique se ele está ativo; o acompanhamento continua tentando.", "error");
+      }
     } finally {
       state.pollingInFlight = false;
     }
@@ -2310,6 +2317,33 @@
     }
   }
 
+  // A conexão com o POST caiu, mas o Agent pode continuar executando.
+  async function resumeAfterDisconnect(message) {
+    try {
+      let id = state.monitorSessionId;
+      if (!id) {
+        const data = await request("/v1/agents/team/sessions");
+        const found = (Array.isArray(data.sessions) ? data.sessions : []).find(item =>
+          item.message && message.startsWith(String(item.message))
+          && !(Date.parse(item.created_at || "") < state.runStartedAt - 15000));
+        id = found?.id || "";
+      }
+      if (!id) return false;
+      const saved = await request("/v1/agents/team/sessions/" + encodeURIComponent(id));
+      const session = saved.session || {};
+      const active = teamSessionIsActive(session.status);
+      if (!active && !["completed", "partial"].includes(session.status)) return false;
+      renderTeamSession(session);
+      if (active) startTeamMonitorPolling(message, id, true);
+      setNotice(active
+        ? "A conexão caiu, mas a equipe continua trabalhando. Acompanhando a execução."
+        : "A conexão caiu, mas a execução terminou e foi recuperada.", "warn");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function runTeam(event) {
     event.preventDefault();
     if (state.busy) {
@@ -2367,12 +2401,21 @@
     if (timelineCount) timelineCount.textContent = "Execução em andamento";
     const monitor = $("agentTeamMonitor");
     if (monitor) monitor.scrollTop = monitor.scrollHeight;
+    let resumed = false;
     try {
       const uploadedReferences = await uploadStagedTeamAttachments(conversationId);
       if (uploadedReferences.length) {
         renderTeamMessageAttachments($("agentTeamUserAttachments"), uploadedReferences.map(item => ({
           attachment_id: item.id, filename: item.filename, size_bytes: item.sizeBytes, sha256: item.sha256
         })));
+      }
+      if (state.cancelRequested) {
+        stopTeamMonitorPolling();
+        prompt.value = message;
+        if (result) result.hidden = true;
+        if (status) status.textContent = "Execução cancelada antes de começar.";
+        setNotice("Envio cancelado. A equipe não foi iniciada.", "warn");
+        return;
       }
       const requestBody = {
         message,
@@ -2396,10 +2439,13 @@
       renderTeamAttachmentList();
       renderTeamSession(session);
       if (state.currentConversationId) {
-        const conversationData = await request("/v1/agents/team/conversations/" + encodeURIComponent(state.currentConversationId));
-        state.currentConversation = conversationData.conversation || null;
-        renderTeamConversationHistory(state.currentConversation, session.id || "");
-        renderTeamHistory(state.teamConversations);
+        // A execução já terminou: uma falha ao recarregar não pode virar falha da equipe.
+        try {
+          const conversationData = await request("/v1/agents/team/conversations/" + encodeURIComponent(state.currentConversationId));
+          state.currentConversation = conversationData.conversation || null;
+          renderTeamConversationHistory(state.currentConversation, session.id || "");
+          renderTeamHistory(state.teamConversations);
+        } catch {}
       }
       const usedFallback = session.finalization_mode === "fallback_reports";
       if (status) status.textContent = session.status === "cancelled"
@@ -2460,6 +2506,8 @@
         if (status) status.textContent = "Execução cancelada · resultados parciais preservados.";
         await loadTeamHistory();
         setNotice("Execução cancelada. Os resultados já concluídos foram preservados em Detalhes da geração.", "warn");
+      } else if (!error.status && await resumeAfterDisconnect(message)) {
+        resumed = state.pollingEnabled;
       } else {
         if (status) status.textContent = "A execução encontrou uma falha. Verificando resultados parciais salvos…";
         if (output) {
@@ -2473,8 +2521,10 @@
         }
       }
     } finally {
-      stopTeamMonitorPolling();
-      setBusy(false);
+      if (!resumed) {
+        stopTeamMonitorPolling();
+        setBusy(false);
+      }
       renderTeamHistory(state.teamConversations);
     }
   }
