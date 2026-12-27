@@ -23,7 +23,7 @@ assert.match(app, /setupMediaModelCatalog/);
 assert.ok(app.includes('name:"Piper TTS · Cadu pt-BR"'), "Piper must expose a selectable Brazilian voice package");
 const qwenEntryStart = app.indexOf('name:"Qwen3-TTS 0.6B Base"');
 assert.ok(qwenEntryStart >= 0, "Qwen3-TTS must be visible in the catalog");
-const qwenEntryEnd = app.indexOf("\n},", qwenEntryStart);
+const qwenEntryEnd = app.indexOf("\n],\nimage:[", qwenEntryStart);
 assert.ok(qwenEntryEnd > qwenEntryStart, "Qwen3-TTS catalog entry must be complete");
 const qwenEntry = app.slice(qwenEntryStart, qwenEntryEnd);
 assert.ok(qwenEntry.includes('downloadId:"qwen3-tts-0-6b"'), "Qwen3-TTS must expose a managed download");
