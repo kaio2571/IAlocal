@@ -160,11 +160,11 @@ class ProjectRagIntegrationTests(unittest.TestCase):
             "result_limit": 3,
         }
         empty = project_rag.format_project_context(base)
-        header = empty.split("\\n[NENHUMA EVIDÊNCIA", 1)[0]
-        footer = "\\n[FIM DAS EVIDÊNCIAS RAG]\\n"
+        header = empty.split("\n[NENHUMA EVIDÊNCIA", 1)[0]
+        footer = "\n[FIM DAS EVIDÊNCIAS RAG]\n"
         reserve = (
-            "\\n[ORÇAMENTO DE CONTEXTO: 999999 trechos excedentes foram omitidos "
-            "para respeitar o limite.]\\n"
+            "\n[ORÇAMENTO DE CONTEXTO: 999999 trechos excedentes foram omitidos "
+            "para respeitar o limite.]\n"
         )
 
         def candidate(path, content, index):
@@ -185,8 +185,8 @@ class ProjectRagIntegrationTests(unittest.TestCase):
             candidate("small3.py", "evidence-three", 3),
         ]
         small_block = (
-            "\\n[FONTE: small1.py:1-1 | blob " + "a" * 40 + " | sha256 "
-            + "b" * 64 + "]\\n" + "evidence-one" + "\\n"
+            "\n[FONTE: small1.py:1-1 | blob " + "a" * 40 + " | sha256 "
+            + "b" * 64 + "]\n" + "evidence-one" + "\n"
         )
         budget = len(header) + len(footer) + len(reserve) + (3 * len(small_block)) + 1
         result = {
