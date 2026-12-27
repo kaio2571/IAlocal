@@ -4857,6 +4857,9 @@ class _TeamOrchestrator:
             runtime_report = dict(runtime_report)
             runtime_report["files_sha256"] = expected_bundle_hash
             runtime_report["artifact_ids"] = [str(item["artifact_id"]) for item in records]
+            runtime_report["artifact_hashes"] = {
+                str(item["artifact_id"]): str(item["sha256"]) for item in records
+            }
             runtime_report["tested_at"] = _now()
             runtime_report["session_id"] = session_id
             session["artifact_runtime_validation"] = runtime_report
@@ -6589,6 +6592,10 @@ class _TeamOrchestrator:
                                                 str(item.get("artifact_id") or "")
                                                 for item in session_artifact_records({})
                                             ],
+                                            "artifact_hashes": {
+                                                str(item.get("artifact_id") or ""): str(item.get("sha256") or "")
+                                                for item in session_artifact_records({})
+                                            },
                                             "tested_at": _now(),
                                             "session_id": session_id,
                                         }
