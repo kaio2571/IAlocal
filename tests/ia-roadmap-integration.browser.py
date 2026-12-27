@@ -1102,7 +1102,7 @@ def main() -> int:
             assert len(final_text.split()) <= 120, "Chat final should remain concise"
             assert "consenso da equipe" not in final_text.casefold()
             assert "VRAM" not in final_text
-            assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
+            assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 6
             assert page.locator("#agentTeamProgress").is_visible(), "A real execution must activate the team monitor"
             assert_agents_chat_layout(expect_monitor=True)
             # Exercise both sides of the 850px and 560px CSS breakpoints while
