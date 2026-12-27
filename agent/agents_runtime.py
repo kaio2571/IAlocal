@@ -1915,7 +1915,10 @@ class AgentWorkspace:
         required_task = (
             " TESTES OBRIGATÓRIOS: valide a implementação entregue pelo Engenheiro, derive casos positivos, "
             "negativos, de limite e regressão dos critérios de aceitação, registre evidências e classifique cada "
-            "verificação como execução real, análise estática ou não executada. Nunca simule execução."
+            "verificação como execução real, análise estática ou não executada. Nunca simule execução. "
+            "Para HTML interativo, execute artifact_runtime_test em Chromium isolado; para calculadoras e jogos use os testes "
+            "determinísticos integrados, e para outros aplicativos crie casos de interação e asserção. "
+            "A tarefa só pode ser considerada validada quando o relatório runtime estiver passed e corresponder ao hash atual."
         )
         if required_task.strip() not in task:
             tester_assignment["task"] = (task + required_task).strip()
@@ -1927,7 +1930,9 @@ class AgentWorkspace:
             tester_assignment["acceptance_criteria"] = [
                 "Artefato localizado por artifact_inspect e integridade conferida",
                 "Conteúdo integral lido por artifact_read antes de concluir",
-                "Casos positivos, negativos e de limite mapeados ao pedido",
+                "Testes funcionais executados em Chromium isolado quando o HTML for interativo",
+                "Calculadora: soma, subtração, multiplicação, divisão e divisão por zero exercitadas; outros domínios possuem casos de interação e asserção",
+                "Hash do relatório runtime corresponde exatamente ao hash do artefato entregue",
                 "Verificações estáticas separadas de execução em navegador",
                 "Falhas, riscos e limitações registrados com evidências",
             ]
@@ -1938,6 +1943,7 @@ class AgentWorkspace:
             tester_assignment["acceptance_criteria"] = [
                 "Requisitos mapeados para casos positivos, negativos e de limite",
                 "Código/implementação revisado após a entrega do Engenheiro",
+                "Quando houver interface interativa, execução Chromium com casos de ação e asserção observável",
                 "Execução real separada de análise estática e testes não executados",
                 "Defeitos e lacunas de cobertura registrados sem resultados inventados",
             ]
@@ -5084,6 +5090,57 @@ class _TeamOrchestrator:
                 "test_case_count": report.get("test_case_count", 0),
                 "duration_ms": report.get("duration_ms"),
                 "engine": report.get("engine", "chromium"),
+            }
+
+        def enforce_team_runtime_audit_payload(
+            payload: dict[str, Any] | None,
+            *,
+            allow_revision: bool,
+        ) -> dict[str, Any] | None:
+            gate = team_artifact_runtime_gate()
+            if not gate.get("required") or gate.get("status") == "passed":
+                return payload
+            findings = gate.get("findings", [])
+            findings = findings if isinstance(findings, list) else []
+            evidence = json.dumps({
+                "status": gate.get("status"),
+                "reason": gate.get("reason"),
+                "checks": gate.get("checks", {}),
+                "findings": findings[:12],
+                "files_sha256": gate.get("files_sha256"),
+            }, ensure_ascii=False)[:2400]
+            if allow_revision and gate.get("status") == "failed":
+                must_fix = [
+                    (
+                        str(item.get("code") or "browser_behavior_test_failed")
+                        + ": " + str(item.get("detail") or item.get("code") or "")
+                    )[:400]
+                    for item in findings if isinstance(item, dict)
+                ] or ["Corrigir os testes funcionais reprovados e repetir a execução Chromium."]
+                return {
+                    "verdict": "revise",
+                    "summary": "Os testes funcionais em Chromium reprovaram. O artefato precisa ser corrigido e testado novamente.",
+                    "findings": [
+                        {
+                            "severity": str(item.get("severity") or "error"),
+                            "title": str(item.get("code") or "Falha de teste funcional"),
+                            "evidence": str(item.get("detail") or item.get("code") or ""),
+                            "recommendation": "Corrigir o comportamento e repetir o teste funcional no mesmo artefato.",
+                        }
+                        for item in findings[:12] if isinstance(item, dict)
+                    ],
+                    "must_fix": must_fix[:12],
+                }
+            return {
+                "verdict": "blocked",
+                "summary": "A entrega não pode ser aprovada: falta evidência funcional válida e atual em Chromium, ou a repetição após a correção continuou reprovada.",
+                "findings": [{
+                    "severity": "error",
+                    "title": "Gate de teste funcional não aprovado",
+                    "evidence": evidence,
+                    "recommendation": "Executar os testes funcionais em Chromium, corrigir as falhas e comprovar o hash atual do artefato.",
+                }],
+                "must_fix": ["Comprovar que os testes funcionais Chromium passaram para o hash atual do artefato."],
             }
 
         def record_artifact_checkpoint(
