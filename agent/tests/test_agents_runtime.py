@@ -2610,7 +2610,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertIn("Detalhes da geração", session["final_output"])
             self.assertEqual(len(session["artifacts"]), 1)
             self.assertIn("<!doctype html>", session["artifacts"][0]["content"])
-            self.assertIn("jogo funcional", session["artifacts"][0]["content"])
+            self.assertIn("Jogo da cobrinha", session["artifacts"][0]["content"])
             self.assertEqual(session["artifacts"][0]["validation"]["status"], "passed")
             self.assertEqual(session["messages"][-1]["stage"], "final_fallback")
             saved = workspace.get_team_session(session["id"])["session"]
@@ -2766,7 +2766,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 )
                 if identity == "Engenheiro de Software":
                     answer = html_document
-                if identity in {"Testador de Software", "Auditor de Qualidade e Segurança"}:
+                elif identity in {"Testador de Software", "Auditor de Qualidade e Segurança"}:
                     inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
                     read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
                     if latest.startswith(inspect_prefix):
