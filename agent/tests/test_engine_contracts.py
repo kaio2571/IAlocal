@@ -855,6 +855,20 @@ class RevisedArchitectureContractTests(unittest.TestCase):
         self.assertIsInstance(coordinator, contracts.ResourceLeaseCoordinator)
         self.assertTrue(hasattr(contracts.ResourceReservation, "ledger_generation"))
 
+    def test_resource_lease_grant_keeps_fencing_token_ephemeral_and_verified(self):
+        token = "fencing-token-" + ("x" * 48)
+        reservation = contracts.ResourceReservation(
+            reservation_id="reservation-token", owner_id="job-token",
+            profile=self.resource_profile(), state="active", issued_at=self.NOW,
+            expires_at=self.LATER, hard=True,
+            lease_token_sha256=__import__("hashlib").sha256(token.encode("utf-8")).hexdigest(),
+            ledger_generation=4,
+        )
+        grant = contracts.ResourceLeaseGrant(reservation=reservation, fencing_token=token)
+        self.assertNotIn(token, repr(grant))
+        with self.assertRaisesRegex(contracts.ContractError, "token_hash_mismatch"):
+            contracts.ResourceLeaseGrant(reservation=reservation, fencing_token="wrong-token-" + ("y" * 48))
+
     def test_worker_manifest_requires_host_fingerprint_and_security_policy(self):
         worker = contracts.WorkerManifest(
             worker_id="worker-local-1", version="1.0", host_fingerprint_sha256=SHA_A,
