@@ -907,7 +907,7 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
  .engine-workspace-steps{grid-column:1;grid-row:auto;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
  .engine-workspace-step{grid-template-columns:22px minmax(0,1fr);padding:5px;min-height:58px}
  .engine-workspace-step strong{width:21px;height:21px}
- .engine-workspace-layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"graph" "structure" "details";min-height:0}
+ .engine-workspace-main-grid{grid-template-columns:minmax(0,1fr);grid-template-areas:"graph" "structure" "details";min-height:0}
  .engine-workspace-graph{grid-area:graph;min-height:430px}
  .engine-workspace-structure{grid-area:structure;width:auto}
  .engine-workspace-details{grid-area:details;width:auto}

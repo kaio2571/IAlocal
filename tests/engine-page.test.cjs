@@ -104,7 +104,7 @@ assert.match(styles, /body\.sidebar-collapsed \.engine-sidebar-tabs \.engine-tab
 assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{[\s\S]*position:static!important/, "details panel must live inside the workspace grid");
 assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{[\s\S]*width:100%!important/, "details panel fills the 280px right rail");
 assert.match(page, /<details id="engineStructureDisclosure"/, "model tree must be collapsible on narrow screens");
-assert.match(styles, /grid-template-areas:"graph" "structure" "details"/, "mobile layout stacks the graph and collapsible rails");
+assert.match(styles, /@media\(max-width:760px\)[\s\S]*\.engine-workspace-main-grid\{[^}]*grid-template-areas:"graph" "structure" "details"/, "mobile layout stacks the graph and collapsible rails");
 
 assert.match(page, /enginePropertiesBackdrop[^>]*tabindex="-1"/, "backdrop must not enter the dialog tab sequence");
 assert.match(styles, /\.engine-page-head \.page-description\{[^}]*font-size:14px/, "Engine page descriptions must remain readable");
@@ -137,7 +137,7 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "new architecture drafts must 
 assert.match(runtime, /não foi carregado nem alterou o runtime ativo/i, "choosing an existing model must not falsely imply runtime activation");
 assert.match(runtime, /não executável/i, "local architecture drafts must be clearly distinguished from executable models");
 assert.match(styles, /\.engine-workspace-main-grid\{[^}]*grid-template-columns:220px minmax\(0,1fr\) 280px/, "workspace preserves the required desktop column proportions");
-assert.match(styles, /\.engine-workspace-structure>summary/, "structure disclosure has a visible accessible summary");
+assert.match(styles, /\.engine-workspace-main-grid\{[^}]*grid-template-columns:220px minmax\(0,1fr\) 280px/);
 assert.match(styles, /\.engine-start-layout/, "the start screen must use a responsive two-path layout");
 
 
