@@ -1144,7 +1144,7 @@ class AgentWorkspace:
         }
 
     def migrate_to_team_only(self) -> dict[str, Any]:
-        """Converge o workspace legado para cinco papéis internos e conversa compartilhada.
+        """Converge o workspace legado para os papéis internos registrados e conversa compartilhada.
 
         Perfis personalizados, duplicatas de papéis e instâncias órfãs são removidos
         na primeira execução. Sessões da equipe permanecem intactas. As memórias
@@ -1198,7 +1198,7 @@ class AgentWorkspace:
                     if isinstance(profile.get("id"), str) and AGENT_ID_RE.fullmatch(profile["id"])
                 }
 
-                # O Registry deve conter somente os cinco documentos internos.
+                # O Registry deve conter somente os documentos dos papéis internos registrados.
                 # Remove JSONs inválidos, temporários e qualquer sobra do registro antigo.
                 keep_profile_names = {agent_id + ".json" for agent_id in keep_ids}
                 for registry_entry in self.registry_dir.iterdir():
@@ -1211,7 +1211,7 @@ class AgentWorkspace:
                     elif registry_entry.is_file():
                         registry_entry.unlink()
 
-                # O Instances deve conter somente os cinco diretórios de execução internos.
+                # O Instances deve conter somente os diretórios de execução dos papéis internos registrados.
                 for instance_entry in self.instances_dir.iterdir():
                     if instance_entry.name in keep_ids:
                         continue
