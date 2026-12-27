@@ -753,7 +753,7 @@ Esta seção é normativa para decisões ainda não implementadas. Ela refina as
 | RuntimeAdapter | InferenceProvider e protocolos de provider especializados | Adapter implementa capabilities; não é outra camada de execução paralela |
 | WorkerManifest | Tipo Python/schema novo | Registra identidade do worker, capacidade observada, runtimes, devices, trust e policy |
 | ExecutionRequest | Tipo Python/schema novo | Pedido imutável com provider, inputs exatos, perfil de recurso, policy, timeout e idempotency key |
-| ResourceProfile / ResourceReservation | Tipos Python/schema novos | Separam estimativa de demanda de lease físico/efetivo |
+| ResourceProfile / ResourceReservation / ResourceLeaseCoordinator | Tipos/protocol Python/schema novos | Separam estimativa de demanda, admission consultiva e lease efetivo renovável |
 | ToolContract | Tipo Python/schema novo | Liga schemas I/O, efeitos colaterais, idempotência, cancelamento e SecurityPolicy |
 | WorkflowManifest | Tipo Python/schema novo | Artefato versionado de WorkflowGraph; AgentGraph permanece no Agent Runtime |
 | ExperimentManifest | ExperimentSpec + snapshots imutáveis de provider, environment e inputs | Manifest é a visão resolvida do experimento; não cópia mutável da configuração |
@@ -799,7 +799,7 @@ A normalização usa adapters, não um denominador comum fictício:
 
 Referências: <https://developer.nvidia.com/management-library-nvml> · <https://docs.nvidia.com/deploy/nvml-api/latest/> · <https://rocm.docs.amd.com/projects/amdsmi/en/latest/how-to/amdsmi-cli-tool.html> · <https://rocm.docs.amd.com/projects/amdsmi/en/latest/reference/amdsmi-py-api.html>
 
-**Lease efetivo** exige ledger compartilhado e enforcement comum. ResourceReservation hard precisa de token/fencing, owner, TTL/expiry, geração do ledger e renovação/liberação atômicas. Treino, inferência, KV cache, model unload, media runtimes e qualquer consumidor precisam consultar o mesmo coordinator. Sem isso, o resultado continua consultivo e não pode bloquear ou desalocar recursos de terceiros. O lease expira e fencing token impede worker antigo de continuar usando recursos após recuperação.
+**Lease efetivo** exige ledger compartilhado e enforcement comum. ResourceCoordinator permanece como interface de admissão consultiva; ResourceLeaseCoordinator é a interface explícita para reserve/renew/get/release. ResourceReservation hard precisa de token/fencing, owner, TTL/expiry, geração do ledger e renovação/liberação atômicas. Treino, inferência, KV cache, model unload, media runtimes e qualquer consumidor precisam consultar o mesmo coordinator. Sem isso, o resultado continua consultivo e não pode bloquear ou desalocar recursos de terceiros. O lease expira e fencing token impede worker antigo de continuar usando recursos após recuperação.
 
 A admissão considera ainda device placement por GPU, concorrência/modelos residentes, prioridade/preempção explícita, pressão de memória do host, swap, armazenamento, temperatura, potência, fan, throttling, qualidade/idade de sensores, data locality, PCIe/NVLink/XGMI e rede distribuída.
 
@@ -838,7 +838,7 @@ PyTorch Distributed Checkpoint trabalha com arquivos por rank e oferece load-tim
 
 ### 18.6 Segurança de componentes e ferramentas
 
-SecurityPolicy é deny-by-default e expressa grants lógicos, não caminhos livres de host. A policy limita filesystem read/write por namespace de projeto/workspace/artifact; endpoints de rede permitidos (nenhum por padrão); device scopes; secret scopes concedidos por broker; RAM, VRAM, CPU threads, disco, timeout e processos; side effects, idempotency, cancellation; origem, signature/hash, provenance e versões de dependências.
+SecurityPolicy é deny-by-default e expressa grants lógicos, não caminhos livres de host. A policy limita filesystem read/write por namespace de projeto/workspace/artifact; endpoints de rede permitidos (nenhum por padrão); device scopes; secret scopes concedidos por broker; RAM, VRAM, CPU threads, bytes em disco, número máximo de processos, timeout e cancellation; side effects, idempotency; origem, signature/hash, provenance e versões de dependências.
 
 ToolContract liga schema input/output à SecurityPolicy e declara efeitos colaterais, idempotência, timeout e cancelamento. Ferramentas não recebem SQL connection, segredo global, shell genérico ou path arbitrário do modelo. O worker grava apenas em output namespace criado pelo Engine.
 
@@ -864,7 +864,7 @@ Promoção não é decidida apenas por média agregada, loss, uma única seed ou
 
 ### 18.9 Reprodutibilidade: registrar ambiente sem prometer determinismo impossível
 
-Cada job vincula ExecutionEnvironmentSnapshot com commit do código Engine/provider; Python/frameworks/bibliotecas/runtime/compiler/kernels/driver versions; OS/kernel, device fingerprints, arquitetura, topologia e firmware quando disponível; model/config/tokenizer/dataset/splits/transform hashes; recipe, precisão, quantização, batch, sequence length, parallelism; seeds, RNG state, deterministic flags e serializer version; variáveis operacionais que afetam execução, sem persistir segredos.
+Cada job vincula ExecutionEnvironmentSnapshot com commit do código Engine/provider; Python/frameworks/bibliotecas/runtime/compiladores/kernel/driver versions; OS, device fingerprints, arquitetura, topologia e firmware quando disponível; model/config/tokenizer/dataset/splits/transform hashes; recipe, precisão, quantização, batch, sequence length, parallelism; seeds, RNG state, deterministic flags e serializer version; variáveis operacionais que afetam execução, sem persistir segredos.
 
 A Engine distingue:
 - **bitwise reproducible:** provider testou e garante os mesmos bytes sob condições registradas;
