@@ -22,7 +22,8 @@ class ModelStudioEngineBridgeTests(unittest.TestCase):
     def test_import_emits_dataset_revision_and_canonical_samples(self):
         content=('{"messages":[{"role":"user","content":"Oi"},{"role":"assistant","content":"Olá"}]}\n'
                  '{"messages":[{"role":"user","content":"Explique GPU"},{"role":"assistant","content":"Memória de vídeo"}]}\n')
-        record=self.store.create(name="bridge-test",data_format="auto",content=content)
+        record=self.store.create(name="bridge-test",data_format="auto",content=content,
+                                 source="curated-source",license_name="CC-BY-4.0")
         revision,count=self.store.engine_dataset(record["dataset_id"])
         self.assertIsInstance(revision,DatasetRevisionRef)
         self.assertEqual(revision.revision,"sha256:"+revision.content_sha256)
@@ -32,6 +33,8 @@ class ModelStudioEngineBridgeTests(unittest.TestCase):
         self.assertEqual(len(samples),2)
         self.assertTrue(all(isinstance(sample,CanonicalSample) for sample in samples))
         self.assertTrue(all(sample.provenance.source_asset_id==record["dataset_id"] for sample in samples))
+        self.assertTrue(all(sample.metadata["dataset_source"]=="curated-source" for sample in samples))
+        self.assertTrue(all(sample.metadata["dataset_license"]=="CC-BY-4.0" for sample in samples))
 
     def test_bridge_rejects_content_that_does_not_match_registry_hash(self):
         from model_studio_engine_bridge import DatasetBridgeError, validate_dataset_record

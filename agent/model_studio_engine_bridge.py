@@ -76,6 +76,22 @@ def iter_canonical_samples(record: Mapping[str, Any], content: bytes) -> Iterato
             ))
         sample_seed = f"{dataset_id}:{line_number}:{line_sha}"
         sample_id = "sample-" + hashlib.sha256(sample_seed.encode("utf-8")).hexdigest()[:40]
+        dataset_metadata = {
+            "dataset_sha256": digest,
+            "source_line": line_number,
+        }
+        for metadata_key, record_key in (
+            ("dataset_name", "name"),
+            ("dataset_format", "format"),
+            ("dataset_source", "source"),
+            ("dataset_license", "license"),
+            ("dataset_created_at", "created_at"),
+        ):
+            metadata_value = record.get(record_key)
+            if metadata_value is not None:
+                if not isinstance(metadata_value, str):
+                    raise DatasetBridgeError("engine_dataset_metadata_invalid")
+                dataset_metadata[metadata_key] = metadata_value
         try:
             sample = CanonicalSample(
                 sample_id=sample_id, schema_version=1, kind=SampleKind.CONVERSATION,
@@ -85,7 +101,7 @@ def iter_canonical_samples(record: Mapping[str, Any], content: bytes) -> Iterato
                     source_sha256=line_sha, importer_provider_id="model_studio",
                     transform_ids=("normalize_jsonl_chatml_v1",),
                 ),
-                metadata={"dataset_sha256": digest, "source_line": line_number},
+                metadata=dataset_metadata,
             )
         except ContractError as exc:
             raise DatasetBridgeError("engine_dataset_canonical_sample_invalid") from exc
