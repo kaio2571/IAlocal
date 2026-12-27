@@ -95,7 +95,7 @@ def _normalize_chatml(record: dict[str, Any]) -> dict[str, Any]:
             raise ModelStudioError("chatml_message_must_be_object")
         role = item.get("role")
         content = item.get("content")
-        if role not in ROLES:
+        if not isinstance(role, str) or role not in ROLES:
             raise ModelStudioError("chatml_role_unsupported")
         if not isinstance(content, str):
             raise ModelStudioError("chatml_content_must_be_text")
