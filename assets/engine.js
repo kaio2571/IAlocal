@@ -2,7 +2,8 @@
 (() => {
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = {"X-IAlocal-Client":"web-v1"};
-  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,workspaceMode:"simple",sessionDrafts:[],selectedDraftTemplate:"blank",resourceHistory:[],architectureInspecting:"",architectureInspectedName:"",architectureInspection:null,architectureInspectionAt:null,graphView:{x:0,y:0,scale:1},graphDetailsExpanded:false};
+  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,workspaceMode:"simple",sessionDrafts:[],selectedDraftTemplate:"blank",resourceHistory:[],architectureInspecting:"",architectureInspectedName:"",architectureInspection:null,architectureInspectionAt:null,architectureInspectionCache:new Map(),architectureRequestId:0,treeSearch:"",treeGroupOpen:{entry:true,blocks:true,output:true},treeHidden:false,bottomDockSize:"compact",resourceSampleAt:null,graphView:{x:0,y:0,scale:1},graphDetailsExpanded:false};
+  const ARCHITECTURE_INSPECTION_TTL_MS=300000;
   const $ = id => document.getElementById(id);
 
   const graphNodeProfiles={
@@ -58,7 +59,23 @@
     diffusion:"Difusão"
   };
   function propertySourceLabel(source){
-    return ({reported:"Inventário local",profile:"Perfil arquitetural",structural:"Estrutura do grafo",global:"Telemetria global",unavailable:"Indisponível"})[source]||"Indisponível";
+    const normalized=({reported:"verified",global:"verified",structural:"conceptual"})[source]||source;
+    return ({verified:"Verificado · Agent/runtime",profile:"Perfil arquitetural",conceptual:"Perfil · fluxo conceitual",unavailable:"Indisponível",disconnected:"Desconectado"})[normalized]||"Indisponível";
+  }
+  function modelArchitectureProfile(model){
+    const profile=model&&model.architecture_profile;
+    if(!profile||typeof profile!=="object"||Array.isArray(profile))return null;
+    if(typeof profile.architecture_id!=="string"||!profile.dimensions||typeof profile.dimensions!=="object"||Array.isArray(profile.dimensions))return null;
+    if(!profile.traits||typeof profile.traits!=="object"||Array.isArray(profile.traits))return null;
+    if(!profile.memory_profile||typeof profile.memory_profile!=="object"||Array.isArray(profile.memory_profile))return null;
+    return profile;
+  }
+  function hasInspectableArchitectureProfile(model){
+    const profile=modelArchitectureProfile(model);
+    if(!profile)return false;
+    if(profile.confidence==="high"||profile.confidence==="medium")return true;
+    const dimensions=Object.entries(profile.dimensions).some(([key,value])=>key!=="topology_source"&&value!==null&&value!==undefined&&value!=="");
+    return dimensions||Object.values(profile.traits).some(value=>value===true);
   }
   function propertyValueText(value){
     if(value===null||value===undefined||value==="")return "Indisponível";
@@ -110,12 +127,12 @@
   function modelInventoryRows(model){
     if(!model)return [unavailableProperty("Modelo","O Agent não reportou os metadados deste modelo.")];
     const candidates=[
-      {label:"Backend",value:model.backend||model.provider,source:"reported"},
-      {label:"Família",value:model.family||model.architecture,source:"reported"},
-      {label:"Disponibilidade",value:model.ready===true?"Disponível no inventário":model.ready===false?"Não pronto":null,source:"reported",hint:"Disponibilidade não significa que o modelo esteja carregado."},
-      {label:"Tamanho em disco",value:Number(model.size_bytes)>0?formatBytes(model.size_bytes):null,source:"reported"},
-      {label:"Tamanho de parâmetros",value:model.parameter_size||null,source:"reported"},
-      {label:"Quantização",value:model.quantization||null,source:"reported"}
+      {label:"Backend",value:model.backend||model.provider,source:"verified"},
+      {label:"Família",value:model.family||model.architecture,source:"verified"},
+      {label:"Disponibilidade",value:model.ready===true?"Disponível no inventário":model.ready===false?"Não pronto":null,source:"verified",hint:"Disponibilidade não significa que o modelo esteja carregado."},
+      {label:"Tamanho em disco",value:Number(model.size_bytes)>0?formatBytes(model.size_bytes):null,source:"verified"},
+      {label:"Tamanho de parâmetros",value:model.parameter_size||null,source:"verified"},
+      {label:"Quantização",value:model.quantization||null,source:"verified"}
     ];
     const rows=candidates.filter(row=>row.value!==null&&row.value!==undefined&&row.value!=="");
     return rows;
@@ -164,10 +181,10 @@
     const config=workspaceNodeProfile(key);
     if(!config)return [unavailableProperty("Operação")];
     const rows=[
-      {label:"Operação",value:config.operation,source:"structural"},
-      {label:"Função no fluxo",value:config.role,source:"structural"}
+      {label:"Operação",value:config.operation,source:"conceptual"},
+      {label:"Função no fluxo",value:config.role,source:"conceptual"}
     ];
-    const dimensions=model&&model.architecture_profile&&model.architecture_profile.dimensions||{};
+    const dimensions=modelArchitectureProfile(model)&&modelArchitectureProfile(model).dimensions||{};
     if(key==="prefill"){
       if(dimensions.context_length)rows.push({label:"Contexto máximo declarado",value:dimensions.context_length,source:"profile",hint:"Limite de arquitetura/configuração, não o contexto ativo desta sessão."});
     }else if(key==="tokenizer"){
@@ -178,12 +195,12 @@
       if(dimensions.vocabulary_size)rows.push({label:"Dimensão de saída / vocabulário",value:dimensions.vocabulary_size,source:"profile"});
     }else if(key==="mlp"){
       if(dimensions.feed_forward_length)rows.push({label:"Dimensão intermediária FFN",value:dimensions.feed_forward_length,source:"profile"});
-      if(model&&model.architecture_profile&&model.architecture_profile.traits&&model.architecture_profile.traits.mixture_of_experts&&dimensions.expert_count){
+      if(modelArchitectureProfile(model)&&modelArchitectureProfile(model).traits&&modelArchitectureProfile(model).traits.mixture_of_experts&&dimensions.expert_count){
         rows.push({label:"Experts",value:dimensions.expert_count,source:"profile"});
         if(dimensions.experts_per_token)rows.push({label:"Experts por token",value:dimensions.experts_per_token,source:"profile"});
       }
     }else if(key==="attention"){
-      const dimensions=model&&model.architecture_profile&&model.architecture_profile.dimensions||{};
+      const dimensions=modelArchitectureProfile(model)&&modelArchitectureProfile(model).dimensions||{};
       const mappings=[
         ["attention_heads","Cabeças de atenção"],
         ["kv_heads","Cabeças Key/Value"],
@@ -258,13 +275,13 @@
     setText("engineSelectedNode",title);
     renderInspectedModelOptions();
     const generalRows=[
-      {label:"Identificador",value:key,source:"structural"},
+      {label:"Identificador",value:key,source:"conceptual"},
       {label:"Edição",value:"Somente leitura",source:"unavailable",hint:"Não há operação de mutação conectada a este item."}
     ];
     const isDraft=state.workspace&&state.workspace.kind==="draft";
     const modelRows=isDraft?[
-      {label:"Tipo de projeto",value:"Rascunho conceitual local",source:"structural"},
-      {label:"Execução",value:"Não executável",source:"structural"},
+      {label:"Tipo de projeto",value:"Rascunho conceitual local",source:"conceptual"},
+      {label:"Execução",value:"Não executável",source:"conceptual"},
       unavailableProperty("Pesos","O rascunho não contém pesos de modelo.")
     ]:modelInventoryRows(model);
     const architectureRows=isDraft?[unavailableProperty("Perfil arquitetural","O rascunho não possui perfil de modelo associado.")]:modelArchitectureRows(model);
@@ -277,8 +294,8 @@
     ];
     setHtml("enginePropertiesGroups",groups.join(""));
     const advanced=[
-      {label:"Nó",value:key,source:"structural"},
-      {label:"Representação",value:isDraft?"Etapa conceitual":"Etapa estrutural genérica",source:"structural"},
+      {label:"Nó",value:key,source:"conceptual"},
+      {label:"Representação",value:isDraft?"Etapa conceitual":"Etapa estrutural genérica",source:"conceptual"},
       {label:"Contrato formal",value:"Indisponível",source:"unavailable",hint:"No registered ComponentManifest is attached to this graph node."},
       {label:"Vínculo de componente",value:"Indisponível",source:"unavailable",hint:"No registered ComponentManifest is attached to this graph node."},
       {label:"Persistência de configuração",value:"Indisponível",source:"unavailable",hint:"No architecture mutation or operation-config endpoint is connected."}
