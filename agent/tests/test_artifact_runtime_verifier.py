@@ -130,13 +130,22 @@ class ArtifactRuntimeVerifierTests(unittest.TestCase):
             "filename": "index.html",
             "content": "<!doctype html><html><body><button id='go'>Run</button></body></html>",
         }]
-        cases = [{
-            "name": "button updates result",
-            "steps": [
-                {"action": "click", "selector": "#go"},
-                {"action": "expect_text", "selector": "#result", "expected": "Done"},
-            ],
-        }]
+        cases = [
+            {
+                "name": "button updates result",
+                "steps": [
+                    {"action": "click", "selector": "#go"},
+                    {"action": "expect_text", "selector": "#result", "expected": "Done"},
+                ],
+            },
+            {
+                "name": "result remains visible",
+                "steps": [
+                    {"action": "click", "selector": "#go"},
+                    {"action": "expect_visible", "selector": "#result"},
+                ],
+            },
+        ]
         with mock.patch.object(runtime, "_candidate_python_paths", return_value=[]):
             report = runtime.verify_artifact_bundle(
                 files,
