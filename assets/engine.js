@@ -423,7 +423,7 @@
       '<div class="engine-start-resource-metric"><span>RAM disponível</span><strong>'+escapeHtml(ram)+'</strong><small>'+escapeHtml(ramDetail)+'</small></div>'+
       '<div class="engine-start-resource-metric"><span>Modelos prontos</span><strong>'+escapeHtml(modelValue)+'</strong><small>Disponibilidade declarada pelo inventário</small></div>';
   }
-  function renderResources() {  function renderResources() {
+  function renderResources() {
     const item=state.resources;
     if(!item){
       setHtml("engineResourceSummary",'<div class="engine-empty">Telemetria indisponível. Verifique a conexão do Agent.</div>');
@@ -741,7 +741,7 @@
       '<div class="engine-graph-draft-template-note"><strong>Mapa conceitual, não grafo executável.</strong><span>Estas etapas são referências de planejamento. Nenhuma operação foi conectada, compilada ou enviada ao Agent.</span></div>'+
       '<small class="engine-graph-draft-note">Rascunho local · nodes: 0 · edges: 0 · sem pesos ou treinamento.</small>';
   }
-  function loadEngineWindowLayout()  function loadEngineWindowLayout(){
+  function loadEngineWindowLayout(){
     const initial={minimized:{assets:false,inspector:false,console:false,profiler:false},maximized:null};
     try{
       const saved=JSON.parse(window.sessionStorage.getItem("ialocal.engine.window-layout.v1")||"null");
@@ -832,7 +832,7 @@
       else connection.textContent="Consultando Agent e inventário local…";
     }
   }
-  function setEngineWorkspaceVisible(visible)  function setEngineWorkspaceVisible(visible){
+  function setEngineWorkspaceVisible(visible){
     const start=$("engineStartScreen"),workspace=$("engineWorkspaceContent");
     const operational=$("engineOperationalBar"),notice=$("engineNotice");
     if(start)start.hidden=visible;
@@ -874,7 +874,7 @@
     applyEngineWindowLayout();
     activateTab("overview");
   }
-  function returnToEngineStart()  function returnToEngineStart(){
+  function returnToEngineStart(){
     state.workspace=null;
     state.selectedNode=null;
     state.inspectedModelName="";
@@ -912,7 +912,7 @@
     openEngineWorkspace({kind:"draft",id:draft.id,name:draft.name,persisted:persisted,draft:draft});
     return draft;
   }
-  function renderEngineWindowDock()  function renderEngineWindowDock(){
+  function renderEngineWindowDock(){
     const dock=$("engineWindowDock"),items=$("engineWindowDockItems");
     if(!dock||!items||!state.windowLayout)return;
     const minimized=Object.keys(ENGINE_WINDOW_NAMES).filter(key=>state.windowLayout.minimized[key]);
