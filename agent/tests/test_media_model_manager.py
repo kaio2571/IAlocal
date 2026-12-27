@@ -1027,9 +1027,11 @@ class VerifiedVoiceAdapterGateTests(unittest.TestCase):
                     {"path": "speech_tokenizer/model.safetensors", "size_bytes": 682_000_000},
                 ],
             }
-            with mock.patch.object(manager, "_inspect", return_value=inspected) as inspect, \\
-                 mock.patch.object(media.shutil, "disk_usage", return_value=SimpleNamespace(free=10 * 1024**3)), \\
-                 mock.patch.object(media.subprocess, "Popen", return_value=process) as popen:
+            with (
+                mock.patch.object(manager, "_inspect", return_value=inspected) as inspect,
+                mock.patch.object(media.shutil, "disk_usage", return_value=SimpleNamespace(free=10 * 1024**3)),
+                mock.patch.object(media.subprocess, "Popen", return_value=process) as popen,
+            ):
                 result = manager.start("tts", "qwen3-tts-0-6b")
 
             target = root / "Models" / "Downloads" / "TTS" / "qwen3-tts-0-6b"
