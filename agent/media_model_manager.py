@@ -319,106 +319,6 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
         raise
 
 
-
-@contextmanager
-def _job_state_lock(path: Path):
-    """Serialize read/modify/write operations across the Agent and worker processes."""
-    path = Path(path)
-    lock_path = path.with_name(path.name + ".lock")
-    flags = os.O_CREAT | os.O_RDWR
-    if hasattr(os, "O_CLOEXEC"):
-        flags |= os.O_CLOEXEC
-    if hasattr(os, "O_NOFOLLOW"):
-        flags |= os.O_NOFOLLOW
-    try:
-        descriptor = os.open(str(lock_path), flags, 0o600)
-    except OSError:
-        raise RuntimeError("media_job_state_lock_unavailable") from None
-    try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            raise RuntimeError("media_job_state_lock_unsafe")
-        os.fchmod(descriptor, 0o600)
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
-        yield
-    finally:
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_UN)
-        finally:
-            os.close(descriptor)
-
-
-def _update_job_state(
-    path: Path,
-    updates: dict[str, Any],
-    *,
-    expected_status: str | tuple[str, ...] | None = None,
-    expected_fields: dict[str, Any] | None = None,
-) -> tuple[dict[str, Any], bool]:
-    """Atomically merge job fields without losing another process's updates."""
-    with _job_state_lock(path):
-        try:
-            state = json.loads(Path(path).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raise RuntimeError("media_download_state_corrupt") from None
-        if not isinstance(state, dict):
-            raise RuntimeError("media_download_state_corrupt")
-        if expected_status is not None:
-            expected = (expected_status,) if isinstance(expected_status, str) else expected_status
-            if state.get("status") not in expected:
-                return state, False
-        if expected_fields and any(state.get(key) != value for key, value in expected_fields.items()):
-            return state, False
-        state.update(updates)
-        _write_json(Path(path), state)
-        return state, True
-
-
-def _watch_download_process(process: subprocess.Popen[Any], state_path: Path) -> None:
-    """Record worker exits that happen outside its Python exception handler (e.g. OOM/SIGKILL)."""
-    try:
-        return_code = process.wait()
-    except Exception:
-        return
-    if return_code < 0:
-        signal_number = -return_code
-        try:
-            signal_name = signal.Signals(signal_number).name
-        except ValueError:
-            signal_name = "SIG" + str(signal_number)
-        updates = {
-            "status": "interrupted",
-            "stage": "interrupted",
-            "stage_label": "Download interrompido",
-            "error": "worker_terminated_by_signal",
-            "worker_exit_code": return_code,
-            "worker_termination_signal": signal_name,
-            "progress_indeterminate": False,
-            "updated_at": _now(),
-        }
-    else:
-        updates = {
-            "status": "failed",
-            "stage": "failed",
-            "stage_label": "Download falhou",
-            "error": "media_download_worker_exit_without_terminal_state" if return_code == 0
-                else "media_download_worker_exit_nonzero",
-            "worker_exit_code": return_code,
-            "progress_indeterminate": False,
-            "updated_at": _now(),
-        }
-    try:
-        _, updated = _update_job_state(state_path, updates, expected_status="running")
-        if not updated:
-            # Status polling may have recorded a generic interruption first. Preserve
-            # its terminal state while enriching it with the exact worker signal/exit.
-            _update_job_state(
-                state_path, updates,
-                expected_status="interrupted",
-                expected_fields={"error": "process_ended_unexpectedly"},
-            )
-    except (OSError, RuntimeError):
-        pass
-
 def _process_alive(pid: int) -> bool:
     if pid <= 0:
         return False
@@ -849,20 +749,22 @@ class MediaDownloadManager:
                 if existing.get("category") == category and existing.get("model_id") == model_id:
                     return {**existing, "already_running": True}
             elif existing_status == "running":
-                existing, _ = _update_job_state(path, {
+                existing.update({
                     "status": "interrupted", "error": "process_ended_unexpectedly",
                     "stage": "interrupted", "progress_indeterminate": False,
                     "updated_at": _now(),
-                }, expected_status="running")
+                })
+                _write_json(path, existing)
             else:
-                existing, _ = _update_job_state(path, {
+                existing.update({
                     "status": "downloaded_unprepared", "stage": "unprepared",
                     "stage_label": "Preparação interrompida",
                     "stage_message": "A preparação foi encerrada sem concluir a ativação. Os arquivos baixados foram preservados.",
                     "preparation_reason": "voice_prepare_process_ended",
                     "activated": False, "progress_indeterminate": False,
                     "updated_at": _now(),
-                }, expected_status="preparing")
+                })
+                _write_json(path, existing)
         if running_count >= MAX_CONCURRENT_DOWNLOADS:
             raise RuntimeError("media_download_concurrency_limit")
 
@@ -1009,22 +911,19 @@ class MediaDownloadManager:
             raise RuntimeError("media_download_start_failed") from None
         finally:
             log_handle.close()
-        # The worker can publish progress before Popen returns. Merge PID metadata
-        # under the per-job interprocess lock so neither side can erase the other's fields.
-        current_state, _ = _update_job_state(state_path, {
-            "pid": process.pid,
-            # start_new_session=True makes the worker PID both process-group and session ID.
-            "process_group_id": process.pid,
-            "process_session_id": process.pid,
-            "updated_at": _now(),
-        })
-        if callable(getattr(process, "wait", None)):
-            threading.Thread(
-                target=_watch_download_process,
-                args=(process, state_path),
-                name="ialocal-download-watch-" + job_id[:8],
-                daemon=True,
-            ).start()
+        # The worker may start writing progress or even finish before Popen
+        # returns. Merge the PID into the latest durable state instead of
+        # overwriting a newer status with the original "running" snapshot.
+        try:
+            current_state = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            current_state = dict(initial)
+        current_state["pid"] = process.pid
+        # start_new_session=True makes the worker PID both process-group and session ID.
+        current_state["process_group_id"] = process.pid
+        current_state["process_session_id"] = process.pid
+        current_state["updated_at"] = _now()
+        _write_json(state_path, current_state)
         return {**current_state, "available_bytes": free_bytes, "already_running": False}
 
     def start(self, category: str, model_id: str, token: str = "") -> dict[str, Any]:
@@ -1112,11 +1011,12 @@ class MediaDownloadManager:
         if state.get("status") == "running":
             pid = int(state.get("pid") or 0)
             if pid and not _managed_download_alive(state):
-                state, _ = _update_job_state(path, {
+                state.update({
                     "status": "interrupted", "error": "process_ended_unexpectedly",
                     "stage": "interrupted", "stage_label": "Download interrompido",
                     "progress_indeterminate": False, "updated_at": _now(),
-                }, expected_status="running")
+                })
+                _write_json(path, state)
             else:
                 # Progress is written by the transfer worker. Never rescan a multi-GB
                 # model directory on every status poll just to redraw the UI.
@@ -1126,7 +1026,7 @@ class MediaDownloadManager:
         if state.get("status") == "preparing":
             pid = int(state.get("prepare_pid") or 0)
             if pid and not _process_alive(pid):
-                state, _ = _update_job_state(path, {
+                state.update({
                     "status": "downloaded_unprepared",
                     "stage": "unprepared",
                     "stage_label": "Preparação interrompida",
@@ -1134,7 +1034,8 @@ class MediaDownloadManager:
                     "stage_message": "O processo de preparação foi encerrado sem recibo de ativação. O download original foi preservado.",
                     "activated": False,
                     "updated_at": _now(),
-                }, expected_status="preparing")
+                })
+                _write_json(path, state)
         if state.get("status") == "completed":
             category_folder = _category_folder(str(state.get("category") or ""))
             registry = self.root / "Models" / "Registry" / category_folder / (state["model_id"] + ".json")
@@ -1439,22 +1340,24 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
                 if not force and now - last_write < 0.35 and aggregate - last_bytes < 1024 * 1024:
                     return
                 try:
-                    _, updated = _update_job_state(state_path, {
-                        "stage": "download",
-                        "stage_label": "Baixando modelo",
-                        "stage_progress": round(percent, 1),
-                        "download_progress": round(percent, 1),
-                        "progress": round(percent, 1),
-                        "downloaded_bytes": aggregate,
-                        "progress_indeterminate": False,
-                        "progress_schema_version": 2,
-                        "stage_message": f"Arquivo(s) do repositório {source_index}/{source_count}: {source_repo}",
-                        "updated_at": _now(),
-                    }, expected_status="running")
-                except (OSError, RuntimeError):
+                    current_state = json.loads(state_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
                     return
-                if not updated:
+                if current_state.get("status") != "running":
                     return
+                current_state.update({
+                    "stage": "download",
+                    "stage_label": "Baixando modelo",
+                    "stage_progress": round(percent, 1),
+                    "download_progress": round(percent, 1),
+                    "progress": round(percent, 1),
+                    "downloaded_bytes": aggregate,
+                    "progress_indeterminate": False,
+                    "progress_schema_version": 2,
+                    "stage_message": f"Arquivo(s) do repositório {source_index}/{source_count}: {source_repo}",
+                    "updated_at": _now(),
+                })
+                _write_json(state_path, current_state)
                 last_write = now
                 last_bytes = aggregate
 
@@ -1606,7 +1509,7 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
             for item in source_repositories
         ]
         final_bytes = total_bytes or int(state.get("downloaded_bytes") or 0)
-        _, completed = _update_job_state(state_path, {
+        state.update({
             "status": "completed", "stage": "download_complete",
             "stage_label": "Download concluído",
             "stage_progress": 100.0, "download_progress": 100.0,
@@ -1619,11 +1522,16 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
                 "verified_file_count": int(manifest.get("file_count") or 0),
                 "source_repositories": source_verifications,
             },
-        }, expected_status="running")
-        # A concurrent cancellation owns the terminal state and must not be overwritten.
-        return 0 if completed else 1
+        })
+        _write_json(state_path, state)
+        return 0
     except Exception as exc:
         try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            # Cancellation owns the terminal transition; a worker exception must
+            # never replace a confirmed cancellation with a failure.
+            if state.get("status") == "cancelled":
+                return 1
             name = type(exc).__name__
             error = (
                 "media_download_artifacts_incomplete"
@@ -1640,15 +1548,11 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
                     "GatedRepoError", "RepositoryNotFoundError", "HfHubHTTPError"
                 } else "media_download_failed"
             )
-            safe_message = re.sub(r"hf_[A-Za-z0-9]{10,}", "[redacted]", str(exc))[:500]
-            # Cancellation owns the terminal transition; the status guard prevents
-            # this exception path from replacing a confirmed cancellation.
-            _update_job_state(state_path, {
+            state.update({
                 "status": "failed", "stage": "failed", "stage_label": "Download falhou",
-                "error": error, "worker_error_type": name[:120],
-                "worker_error_message": safe_message,
-                "progress_indeterminate": False, "updated_at": _now(),
-            }, expected_status="running")
+                "error": error, "progress_indeterminate": False, "updated_at": _now(),
+            })
+            _write_json(state_path, state)
         except Exception:
             pass
         return 1
