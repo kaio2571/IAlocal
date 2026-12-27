@@ -166,6 +166,10 @@ class ProjectRagIntegrationTests(unittest.TestCase):
             "\n[ORÇAMENTO DE CONTEXTO: 999999 trechos excedentes foram omitidos "
             "para respeitar o limite.]\n"
         )
+        empty_reserve = (
+            "\n[NENHUMA EVIDÊNCIA FOI RECUPERADA PARA ESTA CONSULTA. "
+            "Isso não demonstra que a funcionalidade inexiste no repositório.]\n"
+        )
 
         def candidate(path, content, index):
             return {
@@ -191,7 +195,10 @@ class ProjectRagIntegrationTests(unittest.TestCase):
             )
             for item in items[1:]
         ]
-        budget = len(header) + len(footer) + len(reserve) + sum(map(len, small_blocks)) + 1
+        budget = (
+            len(header) + len(footer) + len(reserve) + len(empty_reserve)
+            + sum(map(len, small_blocks)) + 1
+        )
         result = {
             **base,
             "results": items[:3],
@@ -202,7 +209,7 @@ class ProjectRagIntegrationTests(unittest.TestCase):
 
         self.assertLessEqual(len(rendered), budget)
         self.assertNotIn("oversized.py", rendered)
-        self.assertIn("1 trechos excedentes", rendered)
+        self.assertIn("1 trecho não coube", rendered)
         positions = [
             rendered.index("small1.py"),
             rendered.index("small3.py"),
