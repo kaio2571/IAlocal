@@ -526,16 +526,20 @@ def _backend_readiness(probe: dict[str, Any]) -> dict[str, Any]:
     packages = probe.get("package_versions") or {}
 
     if gfx1010 and is_linux:
-        qlora_state = "blocked_for_detected_target"
+        qlora_state = "not_validated_for_detected_target"
         qlora_reason = (
-            "A matriz oficial de wheels ROCm do bitsandbytes não lista gfx1010; "
-            "a RX 5700 XT não consta na matriz Radeon de produção do ROCm. "
-            "Não habilitar QLoRA neste host sem um backend validado."
+            "A documentação atual do bitsandbytes lista wheels Linux ROCm 7.14.0 e 10.0.0 "
+            "com alvo gfx1010, e a matriz TheRock marca esse alvo como Release Ready. "
+            "Isso torna QLoRA um candidato técnico, mas o ROCm Radeon 7.2.1 de produção "
+            "não lista a RX 5000 e este host ainda não passou por testes de operação NF4, "
+            "backpropagation, optimizer e loss finita. A compatibilidade da pilha instalada "
+            "continua sem homologação."
         )
-        unsloth_state = "blocked_for_detected_target"
+        unsloth_state = "not_validated_for_detected_target"
         unsloth_reason = (
-            "A evidência disponível para RX 5700 XT descreve patches específicos de Windows; "
-            "o fluxo Linux bare-metal permanece sem validação."
+            "Há evidência de LoRA/QLoRA da RX 5700 XT no Windows com uma pilha ROCm específica. "
+            "O próprio rastreador do Unsloth declara Linux bare-metal não testado; WSL2 não é "
+            "uma prova substituta. Não presumir suporte no Arch Linux."
         )
     else:
         qlora_state = "not_validated_for_detected_target"
