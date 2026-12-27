@@ -1672,7 +1672,7 @@ class EvaluationMetric:
     direction: str
     sample_count: int
     evidence_sha256: str | None = None
-    decision_role: str = "informational"
+    decision_role: str | None = None
     baseline_value: float | None = None
     delta: float | None = None
     confidence_lower: float | None = None
@@ -1687,8 +1687,12 @@ class EvaluationMetric:
         candidate_value = _finite_number(self.value, "evaluation_metric_value")
         if self.direction not in {"higher_is_better", "lower_is_better", "informational"}:
             raise ContractError("engine_invalid_metric_direction")
-        if self.decision_role not in {"objective", "guardrail", "informational"}:
+        role = self.decision_role
+        if role is None:
+            role = "informational" if self.direction == "informational" else "objective"
+        if role not in {"objective", "guardrail", "informational"}:
             raise ContractError("engine_invalid_metric_decision_role")
+        object.__setattr__(self, "decision_role", role)
         _positive_integer(self.sample_count, "evaluation_sample_count")
         _positive_integer(self.replicate_count, "evaluation_replicate_count")
         _sha256(self.evidence_sha256, "evaluation_evidence_sha256", optional=True)
