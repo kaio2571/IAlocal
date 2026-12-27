@@ -9326,6 +9326,10 @@ function errorMessage(code){
  return messages[code]||("Falha no download: "+String(code||"erro desconhecido"));
 }
 function terminalStatus(status){return ["completed","ready","failed","interrupted","cancelled","downloaded_unprepared","downloaded","uninstalled"].includes(status);}
+function needsWorkerTerminationDetails(data={}){
+ return data.status==="interrupted"&&data.error==="process_ended_unexpectedly"
+  &&data.worker_exit_code==null&&!data.worker_termination_signal;
+}
 function createJobView(data,itemName="",button=null){
  if(!jobsRoot||!data.job_id)return null;
  let view=liveJobs.get(data.job_id);
@@ -9540,6 +9544,23 @@ async function pollJob(job,view){
     const backoff=Math.min(8000,1800*Math.pow(2,Math.min(failedPolls-1,2)));
     retryDelay=backoff;
     view.detail.textContent="Sem atualização no momento. Tentando reconectar; o Agent mantém o estado local do download. ("+String(error.message||"falha de conexão")+")";
+   }
+  }
+  // The API poll can observe an exited worker just before the process watcher
+  // persists its exit code/signal. Recheck briefly so the UI does not freeze on
+  // the generic process_ended_unexpectedly state.
+  for(let attempt=0;attempt<3&&needsWorkerTerminationDetails(current);attempt++){
+   await sleep(300);
+   try{
+    const response=await fetch(jobsUrl+"/"+encodeURIComponent(current.job_id),{
+     method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+     headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"
+    });
+    if(!response.ok)break;
+    const data=await response.json();
+    current=data;updateJobView(view,data);
+   }catch{
+    break;
    }
   }
   if(current.status==="ready"){
