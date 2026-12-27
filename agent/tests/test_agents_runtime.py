@@ -665,6 +665,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             artifact_reads = []
             tester_reads = []
             tester_expected_artifact_ids = []
+            tester_runtime_reports = []
             selected_roles = []
 
             def identity_from(system):
@@ -688,14 +689,28 @@ class AgentWorkspaceTests(unittest.TestCase):
                     return {"content": html_document, "metrics": {"eval_count": 180}}
                 if identity == "Testador de Software":
                     inspect_prefix = "RESULTADO DA FERRAMENTA artifact_inspect: "
+                    runtime_prefix = "RESULTADO DA FERRAMENTA artifact_runtime_test: "
                     read_prefix = "RESULTADO DA FERRAMENTA artifact_read: "
                     if latest.startswith(inspect_prefix):
                         inspected = json.loads(latest[len(inspect_prefix):])
                         self.assertEqual(inspected["artifact_count"], 1)
                         artifact_id = inspected["artifacts"][0]["artifact_id"]
                         tester_expected_artifact_ids.append(artifact_id)
-                        # Simulate a small model corrupting the copied UUID. A single-file
-                        # session must still resolve safely within its own artifact scope.
+                        return {
+                            "content": json.dumps({
+                                "action": "tool",
+                                "tool": "artifact_runtime_test",
+                                "arguments": {"test_cases": []},
+                            }),
+                            "metrics": {},
+                        }
+                    if latest.startswith(runtime_prefix):
+                        runtime_result = json.loads(latest[len(runtime_prefix):])
+                        self.assertEqual(runtime_result["status"], "passed")
+                        self.assertEqual(runtime_result["checks"]["calculator_addition_7_plus_8"], "passed")
+                        tester_runtime_reports.append(runtime_result)
+                        # Deliberately corrupt the copied UUID. The single-artifact
+                        # session resolver must read the canonical file and verify SHA-256.
                         return {
                             "content": json.dumps({
                                 "action": "tool",
@@ -790,21 +805,44 @@ class AgentWorkspaceTests(unittest.TestCase):
                 raise AssertionError("Unexpected team role/call: " + identity + " / " + latest[:100])
 
             try:
-                result = workspace.run_team(
-                    message,
-                    available_models=[{
-                        "name": "qwen3.5:4b",
-                        "ready": True,
-                        "size_bytes": 3_100_000_000,
-                        "backend": "ollama",
-                    }],
-                    generate=fake_generate,
-                    resource_snapshot={
-                        "cpu": {"logical_threads": 12},
-                        "memory": {"available_bytes": 15 * 1024**3},
-                        "gpus": [],
-                    },
-                )
+                def fake_browser_verifier(files, **kwargs):
+                    return {
+                        "status": "passed",
+                        "required": True,
+                        "engine": "chromium",
+                        "checks": {
+                            "calculator_addition_7_plus_8": "passed",
+                            "calculator_subtraction_9_minus_4": "passed",
+                            "calculator_multiplication_6_times_7": "passed",
+                            "calculator_division_8_by_2": "passed",
+                            "calculator_division_by_zero": "passed",
+                        },
+                        "findings": [],
+                        "files_sha256": agents_runtime.artifact_runtime_verifier._files_digest(files),
+                        "test_case_count": 0,
+                        "duration_ms": 34.2,
+                    }
+
+                with patch.object(
+                    agents_runtime.artifact_runtime_verifier,
+                    "verify_artifact_bundle",
+                    side_effect=fake_browser_verifier,
+                ):
+                    result = workspace.run_team(
+                        message,
+                        available_models=[{
+                            "name": "qwen3.5:4b",
+                            "ready": True,
+                            "size_bytes": 3_100_000_000,
+                            "backend": "ollama",
+                        }],
+                        generate=fake_generate,
+                        resource_snapshot={
+                            "cpu": {"logical_threads": 12},
+                            "memory": {"available_bytes": 15 * 1024**3},
+                            "gpus": [],
+                        },
+                    )
             except agents_runtime.AgentWorkspaceError as exc:
                 session_id = (exc.diagnostics or {}).get("session_id")
                 saved_session = (
@@ -862,6 +900,12 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(session["reviews"][-1]["artifact_coverage"]["full_semantic_read_coverage"])
             self.assertEqual(len(tester_reads), 1)
             self.assertEqual(len(tester_expected_artifact_ids), 1)
+            self.assertEqual(len(tester_runtime_reports), 1)
+            self.assertEqual(session["artifact_runtime_validation"]["status"], "passed")
+            self.assertEqual(
+                session["artifact_runtime_validation"]["checks"]["calculator_division_by_zero"],
+                "passed",
+            )
             self.assertEqual(len(artifact_reads), 1)
             self.assertIn("Engenheiro de Software", selected_roles)
             self.assertIn("Testador de Software", selected_roles)
