@@ -7,7 +7,7 @@
 <meta name="description" content="Painel central do IAlocal Engine: modelos, runtimes, recursos e orquestração local.">
 <title>IAlocal — IA Engine</title>
 <link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0&engine=0.1.0">
-<link rel="stylesheet" href="../assets/engine.css?v=0.8.3-inspector-graph.1">
+<link rel="stylesheet" href="../assets/engine.css?v=0.8.4-workspace-integration.1">
 </head>
 <body data-page="engine">
 <div class="app-shell">
@@ -172,7 +172,8 @@
         <nav id="engineWorkspaceSteps" class="engine-workspace-steps" aria-label="Etapas do IA Engine"></nav>
         <div class="engine-workspace-toolbar-actions">
           <span id="engineWorkspaceFreshness" class="engine-workspace-freshness" role="status">Inventário pendente</span>
-          <span class="engine-workspace-data-mode">Leitura direta · arquitetura sob demanda</span>
+          <span id="engineWorkspaceInspectionStatus" class="engine-workspace-data-mode" data-state="idle" role="status">Ollama /api/show: sob demanda · não consultado</span>
+          <span id="engineWorkspaceLastUpdated" class="engine-workspace-data-mode">Agent: aguardando · /api/show: —</span>
           <span id="engineWorkspaceAgentStatus" class="engine-workspace-agent-status" data-state="loading" role="status">Verificando Agent</span>
           <button id="engineWorkspaceModeToggle" class="engine-workspace-mode" type="button" aria-pressed="false">Simples</button>
           <button id="engineWorkspaceRefresh" class="engine-workspace-refresh" type="button"><span aria-hidden="true">↻</span> Atualizar</button>
@@ -251,7 +252,7 @@
           <button type="button" role="tab" data-engine-workspace-tab="resources" aria-selected="true">Recursos</button>
           <button type="button" role="tab" data-engine-workspace-tab="console" aria-selected="false">Console</button>
           <button type="button" role="tab" data-engine-workspace-tab="profiler" aria-selected="false">Profiler</button>
-          <button type="button" data-engine-open-tab="studio">Datasets ↗</button>
+          <button type="button" role="tab" data-engine-workspace-tab="datasets" aria-selected="false">Datasets</button>
         </nav>
         <section id="engineWorkspaceResources" class="engine-workspace-bottom-panel" role="tabpanel" aria-label="Recursos">
           <div class="engine-workspace-resource-grid">
@@ -285,6 +286,10 @@
         </section>
         <section id="engineWorkspaceProfiler" class="engine-workspace-bottom-panel" role="tabpanel" aria-label="Profiler" hidden>
           <p>Sem trace de kernels por requisição. Tempos por camada e energia individual não são estimados.</p><span class="engine-workspace-state">Sem trace</span>
+        </section>
+        <section id="engineWorkspaceDatasets" class="engine-workspace-bottom-panel" role="tabpanel" aria-label="Datasets" hidden>
+          <p id="engineWorkspaceDatasetsSummary">Consultando o inventário de datasets do Model Studio…</p>
+          <button type="button" class="engine-workspace-detail-button" data-engine-open-tab="studio">Abrir Model Studio ↗</button>
         </section>
       </section>
     </div>
@@ -369,7 +374,7 @@
 </div>
 </div>
 <script src="../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0" defer></script>
-<script src="../assets/engine.js?v=0.5.3-inspector-graph.1" defer></script>
+<script src="../assets/engine.js?v=0.5.4-workspace-integration.1" defer></script>
 <script src="../assets/model-studio.js?v=0.1.0" defer></script>
 </body>
 </html>
