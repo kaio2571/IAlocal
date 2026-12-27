@@ -135,7 +135,7 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
             "Inspecione o artefato com artifact_inspect e leia seu conteúdo integral com artifact_read. "
             "Depois, para qualquer HTML interativo, execute obrigatoriamente artifact_runtime_test: ele abre o "
             "artefato real em Chromium isolado, bloqueia rede externa e executa os testes determinísticos do domínio "
-            "quando disponíveis. Para outros aplicativos interativos, derive de 2 a 5 casos declarativos a partir do "
+            "quando disponíveis. Para outras interfaces HTML interativas, derive de 2 a 5 casos declarativos a partir do "
             "HTML lido: cada caso precisa realizar pelo menos uma interação e verificar o resultado observável. Use "
             "seletores CSS estáveis que existam no código; prefira IDs, data-testid, labels ou atributos acessíveis. "
             "Não invente seletores nem declare aprovação se não conseguir formular testes válidos. A ferramenta aceita "
