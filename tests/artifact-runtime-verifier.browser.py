@@ -95,6 +95,83 @@ CALCULATOR_HTML = """<!doctype html>
 
 
 
+BROKEN_STATE_CALCULATOR_HTML = """<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calculator regression</title></head>
+<body>
+  <div id="display">0</div>
+  <button onclick="calculator.clear()">AC</button>
+  <button onclick="calculator.appendNumber(7)">7</button>
+  <button onclick="calculator.appendNumber(8)">8</button>
+  <button onclick="calculator.appendNumber(9)">9</button>
+  <button onclick="calculator.appendNumber(6)">6</button>
+  <button onclick="calculator.appendNumber(4)">4</button>
+  <button onclick="calculator.appendOperator('+')">+</button>
+  <button onclick="calculator.appendOperator('-')">-</button>
+  <button onclick="calculator.appendOperator('*')">×</button>
+  <button onclick="calculator.appendOperator('/')">÷</button>
+  <button onclick="calculator.calculate()">=</button>
+  <script>
+    class Calculator {
+      constructor() {
+        this.displayElement = document.getElementById("display");
+        this.currentValue = "0";
+        this.previousValue = null;
+        this.operator = null;
+        this.wasOperationPerformed = false;
+      }
+      updateDisplay() {
+        this.displayElement.textContent = parseFloat(this.currentValue).toLocaleString("pt-BR");
+      }
+      appendNumber(number) {
+        if (this.currentValue === "0" || this.currentValue === "Error") {
+          this.currentValue = number.toString();
+        } else {
+          this.currentValue += number.toString();
+        }
+        this.updateDisplay();
+      }
+      appendOperator(operator) {
+        this.previousValue = this.currentValue;
+        this.operator = operator;
+        this.wasOperationPerformed = true;
+      }
+      calculate() {
+        if (this.operator === null || this.previousValue === null) return;
+        const prev = parseFloat(this.previousValue);
+        const current = parseFloat(this.currentValue);
+        let result;
+        if (this.operator === "+") result = prev + current;
+        else if (this.operator === "-") result = prev - current;
+        else if (this.operator === "*") result = prev * current;
+        else if (this.operator === "/") {
+          if (current === 0) {
+            this.currentValue = "Erro: Divisão por zero";
+            this.updateDisplay();
+            return;
+          }
+          result = prev / current;
+        }
+        this.currentValue = String(result);
+        this.previousValue = null;
+        this.operator = null;
+        this.wasOperationPerformed = false;
+        this.updateDisplay();
+      }
+      clear() {
+        this.currentValue = "0";
+        this.previousValue = null;
+        this.operator = null;
+        this.wasOperationPerformed = false;
+        this.updateDisplay();
+      }
+    }
+    const calculator = new Calculator();
+  </script>
+</body>
+</html>"""
+
+
 CLICK_COUNTER_HTML = """<!doctype html>
 <html lang="pt-BR">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contador</title></head>
@@ -241,6 +318,32 @@ def main() -> int:
     }:
         print("BROWSER DID NOT REPORT THE EXPECTED CALCULATOR FAILURE:")
         print(json.dumps(invalid, ensure_ascii=False, indent=2))
+        return 1
+
+    broken_user_calculator = artifact_runtime_verifier.verify_artifact_bundle(
+        [{"filename": "index.html", "content": BROKEN_STATE_CALCULATOR_HTML}],
+        messages=[{
+            "role": "user",
+            "content": "me gere uma calculadora em html",
+        }],
+        timeout_seconds=25,
+    )
+    broken_calculator_codes = {
+        item.get("code") for item in broken_user_calculator.get("findings", [])
+    }
+    required_broken_calculator_codes = {
+        "calculator_addition_7_plus_8_failed",
+        "calculator_subtraction_9_minus_4_failed",
+        "calculator_multiplication_6_times_7_failed",
+        "calculator_division_8_by_2_failed",
+        "calculator_division_by_zero_unsafe",
+    }
+    if (
+        broken_user_calculator.get("status") != "failed"
+        or not required_broken_calculator_codes.issubset(broken_calculator_codes)
+    ):
+        print("UPLOADED-CALCULATOR STATE REGRESSION WAS NOT REJECTED:")
+        print(json.dumps(broken_user_calculator, ensure_ascii=False, indent=2))
         return 1
 
     game_messages = [{
