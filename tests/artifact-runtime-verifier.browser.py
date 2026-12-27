@@ -95,6 +95,25 @@ CALCULATOR_HTML = """<!doctype html>
 
 
 
+CLICK_COUNTER_HTML = """<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contador</title></head>
+<body>
+  <main>
+    <output id="count" aria-live="polite">0</output>
+    <button id="increment" type="button">Incrementar</button>
+  </main>
+  <script>
+    let count = 0;
+    document.getElementById("increment").addEventListener("click", () => {
+      count += 1;
+      document.getElementById("count").textContent = String(count);
+    });
+  </script>
+</body>
+</html>"""
+
+
 TIC_TAC_TOE_HTML = """<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -269,7 +288,47 @@ def main() -> int:
         print(json.dumps(invalid_game, ensure_ascii=False, indent=2))
         return 1
 
-    print("Generated artifact Chromium acceptance passed: valid calculator and tic-tac-toe accepted; broken arithmetic and game logic rejected.")
+    generic_messages = [{
+        "role": "user",
+        "content": "Crie um contador interativo em HTML.",
+    }]
+    generic_cases = [{
+        "name": "increment counter",
+        "steps": [
+            {"action": "click", "selector": "#increment"},
+            {"action": "expect_text", "selector": "#count", "expected": "1"},
+        ],
+    }]
+    generic_valid = artifact_runtime_verifier.verify_artifact_bundle(
+        [{"filename": "index.html", "content": CLICK_COUNTER_HTML}],
+        messages=generic_messages,
+        test_cases=generic_cases,
+        require_behavioral_tests=True,
+        timeout_seconds=25,
+    )
+    if generic_valid.get("status") != "passed" or (
+        generic_valid.get("checks", {}).get("behavior_01_increment_counter") != "passed"
+    ):
+        print("GENERIC DECLARATIVE BROWSER TEST FAILED:")
+        print(json.dumps(generic_valid, ensure_ascii=False, indent=2))
+        return 1
+
+    generic_broken = CLICK_COUNTER_HTML.replace("count += 1;", "count += 2;")
+    generic_invalid = artifact_runtime_verifier.verify_artifact_bundle(
+        [{"filename": "index.html", "content": generic_broken}],
+        messages=generic_messages,
+        test_cases=generic_cases,
+        require_behavioral_tests=True,
+        timeout_seconds=25,
+    )
+    if generic_invalid.get("status") != "failed" or "browser_behavior_test_failed" not in {
+        item.get("code") for item in generic_invalid.get("findings", [])
+    }:
+        print("BROKEN GENERIC INTERACTION WAS NOT REJECTED:")
+        print(json.dumps(generic_invalid, ensure_ascii=False, indent=2))
+        return 1
+
+        print("Generated artifact Chromium acceptance passed: valid calculator and tic-tac-toe accepted; broken arithmetic and game logic rejected.")
     return 0
 
 
