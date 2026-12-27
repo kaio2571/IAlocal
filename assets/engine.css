@@ -764,3 +764,14 @@ body.engine-window-maximized-open{overflow:hidden}
 @media(prefers-reduced-motion:reduce){
   .engine-start-screen *{scroll-behavior:auto!important;transition:none!important}
 }
+
+/* Keep the disclosure summary semantic: only phrasing content and its heading. */
+.engine-start-create-summary{display:block;padding:18px 104px 18px 18px}
+.engine-start-create-summary h3{margin:5px 0;color:#f2f4f6;font-size:20px;line-height:1.3}
+.engine-start-create-description{display:block;color:#c2c8cf;font-size:13px;line-height:1.5}
+.engine-start-create-summary .engine-start-step{position:absolute;top:50%;right:58px;margin:0;transform:translateY(-50%)}
+.engine-start-import-card>img{filter:invert(1)}
+@media(max-width:760px){
+ .engine-start-create-summary{padding:14px 100px 14px 14px}
+ .engine-start-create-summary h3{font-size:18px}
+}
