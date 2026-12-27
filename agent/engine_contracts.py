@@ -1665,19 +1665,64 @@ class ProvenanceEdge:
 
 @dataclass(frozen=True)
 class EvaluationMetric:
+    """Candidate metric plus paired baseline delta and uncertainty when available."""
+
     name: str
     value: float
     direction: str
     sample_count: int
     evidence_sha256: str | None = None
+    decision_role: str = "informational"
+    baseline_value: float | None = None
+    delta: float | None = None
+    confidence_lower: float | None = None
+    confidence_upper: float | None = None
+    confidence_level: float | None = None
+    standard_error: float | None = None
+    replicate_count: int = 1
+    non_inferiority_margin: float | None = None
 
     def __post_init__(self) -> None:
         _slug(self.name, "evaluation_metric_name")
-        _finite_number(self.value, "evaluation_metric_value")
+        candidate_value = _finite_number(self.value, "evaluation_metric_value")
         if self.direction not in {"higher_is_better", "lower_is_better", "informational"}:
             raise ContractError("engine_invalid_metric_direction")
+        if self.decision_role not in {"objective", "guardrail", "informational"}:
+            raise ContractError("engine_invalid_metric_decision_role")
         _positive_integer(self.sample_count, "evaluation_sample_count")
+        _positive_integer(self.replicate_count, "evaluation_replicate_count")
         _sha256(self.evidence_sha256, "evaluation_evidence_sha256", optional=True)
+
+        comparison_fields = (
+            self.baseline_value, self.delta, self.confidence_lower, self.confidence_upper,
+            self.confidence_level, self.standard_error,
+        )
+        supplied = tuple(value is not None for value in comparison_fields)
+        if any(supplied) and not all(supplied):
+            raise ContractError("engine_evaluation_comparison_evidence_incomplete")
+        if all(supplied):
+            baseline = _finite_number(self.baseline_value, "evaluation_baseline_value")
+            delta = _finite_number(self.delta, "evaluation_delta")
+            lower = _finite_number(self.confidence_lower, "evaluation_confidence_lower")
+            upper = _finite_number(self.confidence_upper, "evaluation_confidence_upper")
+            level = _finite_number(self.confidence_level, "evaluation_confidence_level", minimum=0.000001)
+            standard_error = _finite_number(self.standard_error, "evaluation_standard_error", minimum=0.0)
+            if level >= 1.0 or lower > upper or not lower <= delta <= upper:
+                raise ContractError("engine_evaluation_confidence_interval_invalid")
+            if not math.isclose(candidate_value - baseline, delta, rel_tol=1e-6, abs_tol=1e-9):
+                raise ContractError("engine_evaluation_delta_mismatch")
+            if self.replicate_count < 2:
+                raise ContractError("engine_evaluation_interval_requires_replicates")
+            if standard_error < 0:
+                raise ContractError("engine_evaluation_standard_error_invalid")
+        if self.decision_role == "guardrail":
+            _finite_number(self.non_inferiority_margin, "evaluation_non_inferiority_margin", minimum=0.0)
+        elif self.non_inferiority_margin is not None:
+            raise ContractError("engine_non_inferiority_margin_only_applies_to_guardrails")
+        if self.direction == "informational" and self.decision_role != "informational":
+            raise ContractError("engine_informational_metric_cannot_gate_promotion")
+        if self.decision_role == "informational" and self.direction != "informational":
+            raise ContractError("engine_decision_metric_requires_direction")
 
 
 @dataclass(frozen=True)
@@ -1690,6 +1735,14 @@ class EvaluationReport:
     metrics: tuple[EvaluationMetric, ...]
     regressions: tuple[str, ...] = ()
     reviewer: str | None = None
+    suite_sha256: str | None = None
+    holdout_sha256: str | None = None
+    prompt_template_sha256: str | None = None
+    generation_config_sha256: str | None = None
+    environment_sha256: str | None = None
+    evaluator_version: str | None = None
+    repetitions: int = 1
+    run_seeds: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         _identifier(self.report_id, "evaluation_report_id")
@@ -1705,10 +1758,66 @@ class EvaluationReport:
         object.__setattr__(self, "regressions", regressions)
         if len({item.name for item in metrics}) != len(metrics):
             raise ContractError("engine_duplicate_evaluation_metric")
-        if decision == EvaluationDecision.PROMOTE and (
-            not metrics or regressions or any(item.evidence_sha256 is None for item in metrics)
+        for field_name in (
+            "suite_sha256", "holdout_sha256", "prompt_template_sha256",
+            "generation_config_sha256", "environment_sha256",
         ):
-            raise ContractError("engine_promotion_requires_evidence_metrics_without_regressions")
+            _sha256(getattr(self, field_name), "evaluation_" + field_name, optional=True)
+        if self.evaluator_version is not None and (
+            not isinstance(self.evaluator_version, str) or not self.evaluator_version.strip()
+        ):
+            raise ContractError("engine_invalid_evaluator_version")
+        _positive_integer(self.repetitions, "evaluation_repetitions")
+        seeds = tuple(self.run_seeds)
+        if any(isinstance(seed, bool) or not isinstance(seed, int) or seed < 0 for seed in seeds):
+            raise ContractError("engine_invalid_evaluation_run_seed")
+        if seeds and (len(seeds) != self.repetitions or len(set(seeds)) != len(seeds)):
+            raise ContractError("engine_evaluation_run_seeds_must_be_unique_and_match_repetitions")
+        object.__setattr__(self, "run_seeds", seeds)
+        if decision == EvaluationDecision.PROMOTE:
+            inputs_complete = all(getattr(self, name) is not None for name in (
+                "suite_sha256", "holdout_sha256", "prompt_template_sha256",
+                "generation_config_sha256", "environment_sha256",
+            )) and bool(self.evaluator_version)
+            objectives = [metric for metric in metrics if metric.decision_role == "objective"]
+            gates_valid = bool(objectives)
+            for metric in metrics:
+                if metric.evidence_sha256 is None:
+                    gates_valid = False
+                    break
+                if metric.decision_role == "informational":
+                    continue
+                if (
+                    metric.baseline_value is None or metric.delta is None
+                    or metric.confidence_lower is None or metric.confidence_upper is None
+                    or metric.standard_error is None or metric.replicate_count != self.repetitions
+                ):
+                    gates_valid = False
+                    break
+                if metric.decision_role == "objective":
+                    significant = (
+                        metric.confidence_lower > 0
+                        if metric.direction == "higher_is_better"
+                        else metric.confidence_upper < 0
+                    )
+                    if not significant:
+                        gates_valid = False
+                        break
+                elif metric.decision_role == "guardrail":
+                    margin = metric.non_inferiority_margin
+                    non_inferior = (
+                        metric.confidence_lower >= -margin
+                        if metric.direction == "higher_is_better"
+                        else metric.confidence_upper <= margin
+                    )
+                    if not non_inferior:
+                        gates_valid = False
+                        break
+            if (
+                not inputs_complete or self.repetitions < 2 or not metrics
+                or regressions or not gates_valid
+            ):
+                raise ContractError("engine_promotion_requires_reproducible_statistical_evidence")
         if decision == EvaluationDecision.HUMAN_REVIEW and not self.reviewer:
             raise ContractError("engine_human_review_requires_reviewer")
 
