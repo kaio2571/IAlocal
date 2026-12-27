@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ialocal.local/schemas/engine/contracts/v1",
   "title": "IAlocal IA Engine Core Contracts v1 (additive architecture revision 1.1)",
-  "description": "Backward-compatible additive contracts for immutable assets, lifecycle dimensions, capabilities, security, workers, resource leases, execution, training, checkpoints, architectures and telemetry. Cross-field and temporal invariants remain enforced by the typed Python validators.",
+  "description": "Additive typed contracts for core lifecycle, components, capabilities, security, workers, resource leases, execution, training, checkpoints, architectures, telemetry and evidence-based evaluation. Cross-field and temporal invariants are enforced by Python validators.",
   "$defs": {
     "sha256": {
       "type": "string",
@@ -878,7 +878,16 @@
         "value",
         "direction",
         "sample_count",
-        "evidence_sha256"
+        "evidence_sha256",
+        "decision_role",
+        "baseline_value",
+        "delta",
+        "confidence_lower",
+        "confidence_upper",
+        "confidence_level",
+        "standard_error",
+        "replicate_count",
+        "non_inferiority_margin"
       ],
       "properties": {
         "name": {
@@ -907,8 +916,242 @@
               "type": "null"
             }
           ]
+        },
+        "decision_role": {
+          "enum": [
+            "objective",
+            "guardrail",
+            "informational"
+          ]
+        },
+        "baseline_value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "delta": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "confidence_lower": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "confidence_upper": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "confidence_level": {
+          "anyOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "standard_error": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "replicate_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "non_inferiority_margin": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "decision_role": {
+                "const": "objective"
+              }
+            },
+            "required": [
+              "decision_role"
+            ]
+          },
+          "then": {
+            "properties": {
+              "direction": {
+                "enum": [
+                  "higher_is_better",
+                  "lower_is_better"
+                ]
+              },
+              "baseline_value": {
+                "type": "number"
+              },
+              "delta": {
+                "type": "number"
+              },
+              "confidence_lower": {
+                "type": "number"
+              },
+              "confidence_upper": {
+                "type": "number"
+              },
+              "confidence_level": {
+                "type": "number"
+              },
+              "standard_error": {
+                "type": "number"
+              },
+              "replicate_count": {
+                "minimum": 2
+              }
+            },
+            "required": [
+              "baseline_value",
+              "delta",
+              "confidence_lower",
+              "confidence_upper",
+              "confidence_level",
+              "standard_error"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "decision_role": {
+                "const": "guardrail"
+              }
+            },
+            "required": [
+              "decision_role"
+            ]
+          },
+          "then": {
+            "properties": {
+              "direction": {
+                "enum": [
+                  "higher_is_better",
+                  "lower_is_better"
+                ]
+              },
+              "baseline_value": {
+                "type": "number"
+              },
+              "delta": {
+                "type": "number"
+              },
+              "confidence_lower": {
+                "type": "number"
+              },
+              "confidence_upper": {
+                "type": "number"
+              },
+              "confidence_level": {
+                "type": "number"
+              },
+              "standard_error": {
+                "type": "number"
+              },
+              "replicate_count": {
+                "minimum": 2
+              },
+              "non_inferiority_margin": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "baseline_value",
+              "delta",
+              "confidence_lower",
+              "confidence_upper",
+              "confidence_level",
+              "standard_error",
+              "non_inferiority_margin"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "decision_role": {
+                "const": "informational"
+              }
+            },
+            "required": [
+              "decision_role"
+            ]
+          },
+          "then": {
+            "properties": {
+              "direction": {
+                "const": "informational"
+              },
+              "baseline_value": {
+                "type": "null"
+              },
+              "delta": {
+                "type": "null"
+              },
+              "confidence_lower": {
+                "type": "null"
+              },
+              "confidence_upper": {
+                "type": "null"
+              },
+              "confidence_level": {
+                "type": "null"
+              },
+              "standard_error": {
+                "type": "null"
+              },
+              "non_inferiority_margin": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
     },
     "EvaluationReport": {
       "type": "object",
@@ -921,7 +1164,15 @@
         "decision",
         "metrics",
         "regressions",
-        "reviewer"
+        "reviewer",
+        "suite_sha256",
+        "holdout_sha256",
+        "prompt_template_sha256",
+        "generation_config_sha256",
+        "environment_sha256",
+        "evaluator_version",
+        "repetitions",
+        "run_seeds"
       ],
       "properties": {
         "report_id": {
@@ -968,6 +1219,79 @@
               "type": "null"
             }
           ]
+        },
+        "suite_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "holdout_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prompt_template_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generation_config_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "environment_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evaluator_version": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repetitions": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "run_seeds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "uniqueItems": true
         }
       },
       "allOf": [
@@ -983,14 +1307,67 @@
             ]
           },
           "then": {
+            "required": [
+              "suite_sha256",
+              "holdout_sha256",
+              "prompt_template_sha256",
+              "generation_config_sha256",
+              "environment_sha256",
+              "evaluator_version"
+            ],
             "properties": {
+              "suite_sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "holdout_sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "prompt_template_sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "generation_config_sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "environment_sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "evaluator_version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "repetitions": {
+                "type": "integer",
+                "minimum": 2
+              },
+              "run_seeds": {
+                "type": "array",
+                "minItems": 2,
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "uniqueItems": true
+              },
               "metrics": {
                 "type": "array",
                 "minItems": 1,
+                "contains": {
+                  "properties": {
+                    "decision_role": {
+                      "const": "objective"
+                    }
+                  },
+                  "required": [
+                    "decision_role"
+                  ]
+                },
                 "items": {
                   "properties": {
                     "evidence_sha256": {
                       "$ref": "#/$defs/sha256"
+                    },
+                    "replicate_count": {
+                      "minimum": 2
                     }
                   },
                   "required": [
