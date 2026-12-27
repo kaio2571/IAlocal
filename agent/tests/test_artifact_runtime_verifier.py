@@ -160,6 +160,29 @@ class ArtifactRuntimeVerifierTests(unittest.TestCase):
             {item["code"] for item in report["findings"]},
         )
 
+    def test_generic_interactive_html_rejects_single_test_case(self):
+        files = [{
+            "filename": "index.html",
+            "content": "<!doctype html><html><body><button id='go'>Run</button><output id='result'>0</output></body></html>",
+        }]
+        report = runtime.verify_artifact_bundle(
+            files,
+            messages=[{"role": "user", "content": "Create an interactive HTML tool"}],
+            test_cases=[{
+                "name": "one click",
+                "steps": [
+                    {"action": "click", "selector": "#go"},
+                    {"action": "expect_text", "selector": "#result", "expected": "1"},
+                ],
+            }],
+            require_behavioral_tests=True,
+        )
+        self.assertEqual(report["status"], "failed")
+        self.assertIn(
+            "browser_behavioral_test_case_count_invalid",
+            {item["code"] for item in report["findings"]},
+        )
+
     def test_declarative_browser_tests_reject_arbitrary_code_actions(self):
         files = [{
             "filename": "index.html",
