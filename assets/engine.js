@@ -235,7 +235,7 @@
     setText("engineContextModels",state.models?models.length+" no inventário":"Indisponível");
     setText("engineContextRuntimes",known?active+" / "+rows.length+" ativos":"Indisponível");
     setText("engineContextDevice",gpus.length?getGpuLabel(gpus[0]):"Não identificado");
-    setText("engineContextSession","Sem sessão ativa");
+    setText("engineContextSession","Sem telemetria de sessão");
   }
   const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
   const formatBytes = value => {
