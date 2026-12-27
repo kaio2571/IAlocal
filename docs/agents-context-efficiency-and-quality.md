@@ -99,3 +99,8 @@ Do not combine prompt tokens/s with output tokens/s. They measure different phas
 - [Lost in the Middle: How Language Models Use Long Contexts](https://arxiv.org/abs/2307.03172)
 - [Improving Multi-Agent Debate with Sparse Communication Topology](https://arxiv.org/abs/2406.11776)
 - [Ollama issue #2503: RX 5700 XT / gfx1010 ROCm support status](https://github.com/ollama/ollama/issues/2503)
+
+
+## Functional quality gate for interactive artifacts
+
+The sequential team routes interactive HTML artifacts through the existing isolated Chromium verifier instead of treating static structure inspection as a functional test. The Testador must inspect and read the full session artifact, then invoke the declarative `artifact_runtime_test` tool. Known calculator and Tic-Tac-Toe tasks use deterministic domain suites; other interfaces require bounded interaction-and-assertion cases. Arbitrary JavaScript/Python test payloads are rejected. Reports include executed checks and are bound to the artifact SHA-256. Missing, unavailable, stale or failing runtime evidence blocks Auditor approval. When the Engineer repairs the artifact, the same cases are rerun before the second audit.
