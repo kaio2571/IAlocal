@@ -215,6 +215,36 @@ class CoreRecordTests(unittest.TestCase):
         )
         self.assertEqual(manifest.method, contracts.AdapterMethod.LORA)
         self.assertEqual(manifest.framework_versions["peft"], "0.18.0")
+        with self.assertRaisesRegex(contracts.ContractError, "adapter_qlora_requires_4bit"):
+            contracts.AdapterManifest(
+                adapter_id="adapter-qlora-invalid",
+                revision="r1",
+                method="qlora",
+                format="peft_safetensors",
+                base_model=model_identity(),
+                weights=artifact_ref(),
+                dataset=dataset_ref(),
+                recipe_sha256=SHA_B,
+                target_modules=("q_proj",),
+                rank=8,
+                alpha=16,
+            )
+        qlora = contracts.AdapterManifest(
+            adapter_id="adapter-qlora",
+            revision="r1",
+            method="qlora",
+            format="peft_safetensors",
+            base_model=model_identity(),
+            weights=artifact_ref(),
+            dataset=dataset_ref(),
+            recipe_sha256=SHA_B,
+            target_modules=("q_proj",),
+            rank=8,
+            alpha=16,
+            quantization="nf4",
+            precision="fp16",
+        )
+        self.assertEqual(qlora.quantization, "nf4")
         with self.assertRaises(TypeError):
             manifest.framework_versions["peft"] = "changed"
 
@@ -296,16 +326,64 @@ class CoreRecordTests(unittest.TestCase):
         with self.assertRaisesRegex(contracts.ContractError, "invalid_job_transition"):
             contracts.validate_job_transition("cancelled", "queued")
 
-    def test_provenance_rejects_self_edge(self):
-        with self.assertRaisesRegex(contracts.ContractError, "self_edge"):
-            contracts.ProvenanceEdge(
-                source_asset_id="same",
-                target_asset_id="same",
-                relation="derived_from",
+    def test_asset_revision_records_pin_artifacts_and_parent_revisions(self):
+        source = contracts.AssetRevisionRef("source-docs", "rev-1", SHA_A)
+        derived = contracts.AssetRevisionRef("dataset-canonical", "rev-2", SHA_B)
+        record = contracts.AssetRevisionRecord(
+            ref=derived,
+            artifacts=(artifact_ref(),),
+            created_at="2026-12-27T12:00:00+00:00",
+            parent_revisions=(source,),
+            metadata={"transform": "normalize-chat"},
+        )
+        self.assertEqual(record.parent_revisions[0].revision, "rev-1")
+        with self.assertRaisesRegex(contracts.ContractError, "self_parent"):
+            contracts.AssetRevisionRecord(
+                ref=derived,
+                artifacts=(artifact_ref(),),
+                created_at="2026-12-27T12:00:00+00:00",
+                parent_revisions=(derived,),
             )
 
+    def test_provenance_edges_link_exact_asset_revisions(self):
+        source = contracts.AssetRevisionRef("source-docs", "rev-1", SHA_A)
+        target = contracts.AssetRevisionRef("dataset-canonical", "rev-2", SHA_B)
+        edge = contracts.ProvenanceEdge(source=source, target=target, relation="derived_from")
+        self.assertEqual(edge.source.revision, "rev-1")
+        with self.assertRaisesRegex(contracts.ContractError, "self_edge"):
+            contracts.ProvenanceEdge(source=source, target=source, relation="derived_from")
+
+    def test_experiment_event_hash_chain_detects_tampering(self):
+        first_fields = {
+            "event_id": "event-001",
+            "aggregate_type": "experiment",
+            "aggregate_id": "exp-001",
+            "sequence": 1,
+            "event_type": "experiment_created",
+            "occurred_at": "2026-12-27T12:00:00+00:00",
+            "payload": {"project_id": "project-001", "seed": 42},
+        }
+        first_hash = contracts.EngineEvent.calculate_sha256(**first_fields)
+        first = contracts.EngineEvent(**first_fields, event_sha256=first_hash)
+        self.assertEqual(first.event_sha256, first_hash)
+        with self.assertRaisesRegex(contracts.ContractError, "event_hash_mismatch"):
+            contracts.EngineEvent(**first_fields, payload={"project_id": "tampered"}, event_sha256=first_hash)
+        second_fields = {
+            "event_id": "event-002",
+            "aggregate_type": "experiment",
+            "aggregate_id": "exp-001",
+            "sequence": 2,
+            "event_type": "job_queued",
+            "occurred_at": "2026-12-27T12:01:00+00:00",
+            "payload": {"job_id": "job-001"},
+            "previous_event_sha256": first_hash,
+        }
+        second_hash = contracts.EngineEvent.calculate_sha256(**second_fields)
+        second = contracts.EngineEvent(**second_fields, event_sha256=second_hash)
+        self.assertEqual(second.previous_event_sha256, first.event_sha256)
+
     def test_evaluation_promotion_requires_metrics_and_no_regressions(self):
-        with self.assertRaisesRegex(contracts.ContractError, "requires_metrics"):
+        with self.assertRaisesRegex(contracts.ContractError, "requires_evidence_metrics"):
             contracts.EvaluationReport(
                 report_id="report-001",
                 experiment_id="exp-001",
@@ -314,7 +392,7 @@ class CoreRecordTests(unittest.TestCase):
                 decision="promote",
                 metrics=(),
             )
-        with self.assertRaisesRegex(contracts.ContractError, "requires_metrics"):
+        with self.assertRaisesRegex(contracts.ContractError, "requires_evidence_metrics"):
             contracts.EvaluationReport(
                 report_id="report-002",
                 experiment_id="exp-001",
@@ -331,6 +409,39 @@ class CoreRecordTests(unittest.TestCase):
                 ),
                 regressions=("tool_use_regression",),
             )
+
+    def test_evaluation_promotion_requires_metric_evidence(self):
+        metric = contracts.EvaluationMetric(
+            name="instruction_accuracy",
+            value=0.91,
+            direction="higher_is_better",
+            sample_count=100,
+        )
+        with self.assertRaisesRegex(contracts.ContractError, "requires_evidence_metrics"):
+            contracts.EvaluationReport(
+                report_id="report-no-evidence",
+                experiment_id="exp-001",
+                baseline_model=model_identity(),
+                candidate_adapter_id="adapter-001",
+                decision="promote",
+                metrics=(metric,),
+            )
+        approved_metric = contracts.EvaluationMetric(
+            name="instruction_accuracy",
+            value=0.91,
+            direction="higher_is_better",
+            sample_count=100,
+            evidence_sha256=SHA_A,
+        )
+        report = contracts.EvaluationReport(
+            report_id="report-promotable",
+            experiment_id="exp-001",
+            baseline_model=model_identity(),
+            candidate_adapter_id="adapter-001",
+            decision="promote",
+            metrics=(approved_metric,),
+        )
+        self.assertEqual(report.decision, contracts.EvaluationDecision.PROMOTE)
 
     def test_human_review_requires_reviewer(self):
         with self.assertRaisesRegex(contracts.ContractError, "requires_reviewer"):
@@ -508,6 +619,14 @@ class CompatibilityTests(unittest.TestCase):
         self.assertEqual(result.status, contracts.CompatibilityStatus.UNKNOWN)
         self.assertTrue(any(item.startswith("missing_fingerprint:") for item in result.warnings))
 
+    def test_base_identity_report_id_changes_when_revision_changes(self):
+        baseline = model_identity(revision="revision-1")
+        candidate = model_identity(revision="revision-2")
+        self.assertNotEqual(
+            contracts.compare_base_models(baseline, baseline).report_id,
+            contracts.compare_base_models(baseline, candidate).report_id,
+        )
+
     def test_base_weight_mismatch_is_incompatible(self):
         different = model_identity(weights_sha256="d" * 64)
         result = contracts.compare_base_models(model_identity(), different)
@@ -546,6 +665,10 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(payload["$schema"], "https://json-schema.org/draft/2020-12/schema")
         expected = {
             "ArtifactRef",
+            "AssetDescriptor",
+            "AssetRevisionRef",
+            "AssetRevisionRecord",
+            "EngineEvent",
             "ModelIdentity",
             "DatasetRevisionRef",
             "CanonicalProvenance",
