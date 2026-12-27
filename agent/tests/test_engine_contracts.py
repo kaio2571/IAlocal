@@ -404,7 +404,7 @@ class CanonicalDataTests(unittest.TestCase):
             modality="image",
             artifact=artifact_ref(),
         )
-        self.assertIs(segment.artifact, not None)
+        self.assertIsNotNone(segment.artifact)
 
     def test_structured_tool_call_is_data_not_executable_code(self):
         segment = contracts.CanonicalSegment(
