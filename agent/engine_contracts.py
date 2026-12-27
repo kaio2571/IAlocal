@@ -49,6 +49,27 @@ class AssetKind(_ContractEnum):
     BENCHMARK = "benchmark"
 
 
+class SampleKind(_ContractEnum):
+    CONVERSATION = "conversation"
+    INSTRUCTION = "instruction"
+    COMPLETION = "completion"
+    PREFERENCE_PAIR = "preference_pair"
+    CODE = "code"
+    DOCUMENT = "document"
+    CLASSIFICATION = "classification"
+    MULTIMODAL = "multimodal"
+
+
+class ContentModality(_ContractEnum):
+    TEXT = "text"
+    CODE = "code"
+    IMAGE = "image"
+    AUDIO = "audio"
+    VIDEO = "video"
+    STRUCTURED = "structured"
+    TOOL_CALL = "tool_call"
+
+
 class AdapterMethod(_ContractEnum):
     LORA = "lora"
     QLORA = "qlora"
@@ -207,6 +228,138 @@ class ModelIdentity:
         _sha256(self.config_sha256, "config_sha256", optional=True)
         _sha256(self.tokenizer_sha256, "tokenizer_sha256", optional=True)
         _sha256(self.weights_sha256, "weights_sha256", optional=True)
+
+
+def _freeze_json(value: Any, *, depth: int = 0, counter: list[int] | None = None) -> Any:
+    """Defensively freeze bounded JSON metadata; never retain caller-owned containers."""
+    if counter is None:
+        counter = [0]
+    counter[0] += 1
+    if depth > 16 or counter[0] > 2048:
+        raise ContractError("engine_json_metadata_too_complex")
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ContractError("engine_json_metadata_non_finite_number")
+        return value
+    if isinstance(value, Mapping):
+        frozen: dict[str, Any] = {}
+        for key, item in value.items():
+            if not isinstance(key, str) or not key or len(key) > 256:
+                raise ContractError("engine_json_metadata_invalid_key")
+            frozen[key] = _freeze_json(item, depth=depth + 1, counter=counter)
+        return MappingProxyType(frozen)
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+        return tuple(_freeze_json(item, depth=depth + 1, counter=counter) for item in value)
+    raise ContractError("engine_json_metadata_invalid_value")
+
+
+@dataclass(frozen=True)
+class CanonicalProvenance:
+    """Source and transformation lineage for one canonical sample."""
+
+    source_asset_id: str
+    source_record_id: str
+    source_sha256: str
+    importer_provider_id: str
+    transform_ids: tuple[str, ...] = ()
+    generated_by_model: ModelIdentity | None = None
+    generation_prompt_sha256: str | None = None
+
+    def __post_init__(self) -> None:
+        _identifier(self.source_asset_id, "sample_source_asset_id")
+        _identifier(self.source_record_id, "sample_source_record_id")
+        _sha256(self.source_sha256, "sample_source_sha256")
+        _slug(self.importer_provider_id, "sample_importer_provider_id")
+        object.__setattr__(self, "transform_ids", _string_tuple(self.transform_ids, "sample_transform_ids"))
+        _sha256(self.generation_prompt_sha256, "generation_prompt_sha256", optional=True)
+        if self.generated_by_model is not None:
+            if not isinstance(self.generated_by_model, ModelIdentity):
+                raise ContractError("engine_invalid_generated_by_model")
+            if self.generation_prompt_sha256 is None:
+                raise ContractError("engine_synthetic_sample_requires_prompt_fingerprint")
+        elif self.generation_prompt_sha256 is not None:
+            raise ContractError("engine_prompt_fingerprint_requires_generator")
+
+
+@dataclass(frozen=True)
+class CanonicalSegment:
+    """One ordered text, code, structured or media segment in a sample."""
+
+    segment_id: str
+    sequence_index: int
+    modality: ContentModality | str
+    content: str | None = None
+    artifact: ArtifactRef | None = None
+    structured_data: Mapping[str, Any] | None = None
+    speaker: str | None = None
+    label: str | None = None
+
+    def __post_init__(self) -> None:
+        _identifier(self.segment_id, "canonical_segment_id")
+        _non_negative_integer(self.sequence_index, "canonical_segment_sequence")
+        modality = ContentModality.parse(self.modality, "canonical_segment_modality")
+        object.__setattr__(self, "modality", modality)
+        if self.speaker is not None and self.speaker not in {"system", "user", "assistant", "tool", "document", "unknown"}:
+            raise ContractError("engine_invalid_canonical_segment_speaker")
+        if self.label is not None and self.label not in {"chosen", "rejected", "context", "reference"}:
+            raise ContractError("engine_invalid_canonical_segment_label")
+        payload_count = sum(value is not None for value in (self.content, self.artifact, self.structured_data))
+        if payload_count != 1:
+            raise ContractError("engine_canonical_segment_requires_one_payload")
+        if modality in {ContentModality.TEXT, ContentModality.CODE}:
+            if not isinstance(self.content, str) or not self.content.strip():
+                raise ContractError("engine_text_segment_requires_content")
+        elif modality in {ContentModality.IMAGE, ContentModality.AUDIO, ContentModality.VIDEO}:
+            if not isinstance(self.artifact, ArtifactRef):
+                raise ContractError("engine_media_segment_requires_artifact")
+        elif modality in {ContentModality.STRUCTURED, ContentModality.TOOL_CALL}:
+            if not isinstance(self.structured_data, Mapping):
+                raise ContractError("engine_structured_segment_requires_object")
+            object.__setattr__(self, "structured_data", _freeze_json(self.structured_data))
+
+
+@dataclass(frozen=True)
+class CanonicalSample:
+    """Universal sample envelope; source formats are projections, not storage formats."""
+
+    sample_id: str
+    schema_version: int
+    kind: SampleKind | str
+    segments: tuple[CanonicalSegment, ...]
+    provenance: CanonicalProvenance
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        _identifier(self.sample_id, "canonical_sample_id")
+        _positive_integer(self.schema_version, "canonical_sample_schema_version")
+        kind = SampleKind.parse(self.kind, "canonical_sample_kind")
+        object.__setattr__(self, "kind", kind)
+        segments = tuple(self.segments)
+        if not segments or any(not isinstance(item, CanonicalSegment) for item in segments):
+            raise ContractError("engine_canonical_sample_requires_segments")
+        if len({item.segment_id for item in segments}) != len(segments):
+            raise ContractError("engine_canonical_sample_duplicate_segment_id")
+        indexes = [item.sequence_index for item in segments]
+        if sorted(indexes) != list(range(len(segments))):
+            raise ContractError("engine_canonical_sample_sequence_must_be_contiguous")
+        if kind == SampleKind.CONVERSATION and not any(
+            item.speaker in {"user", "assistant"} for item in segments
+        ):
+            raise ContractError("engine_conversation_requires_user_or_assistant")
+        if kind == SampleKind.PREFERENCE_PAIR:
+            labels = {item.label for item in segments}
+            if not {"chosen", "rejected"}.issubset(labels):
+                raise ContractError("engine_preference_pair_requires_chosen_and_rejected")
+        if kind == SampleKind.CODE and not any(item.modality == ContentModality.CODE for item in segments):
+            raise ContractError("engine_code_sample_requires_code_segment")
+        if not isinstance(self.provenance, CanonicalProvenance):
+            raise ContractError("engine_canonical_sample_provenance_required")
+        if not isinstance(self.metadata, Mapping):
+            raise ContractError("engine_canonical_sample_metadata_must_be_object")
+        object.__setattr__(self, "segments", segments)
+        object.__setattr__(self, "metadata", _freeze_json(self.metadata))
 
 
 @dataclass(frozen=True)
