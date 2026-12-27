@@ -85,9 +85,9 @@ assert.match(runtime, /function applyNodePropertySearch/, "property search must 
 assert.match(runtime, /No registered ComponentManifest is attached to this graph node/, "the inspector must not imply a component manifest is bound to a structural node");
 assert.doesNotMatch(runtime, /graphContracts|engineNodeSchemaForm|loadEngineSchema|validateJsonSchema/, "the generic schema form must be removed from the node inspector");
 assert.match(runtime, /No architecture mutation or operation-config endpoint is connected/, "read-only state must be explicit while architecture editing has no backing API");
-assert.match(styles, /\\.engine-property-group/);
-assert.match(styles, /\\.engine-properties-search/);
-assert.match(styles, /\\.engine-properties-model-context/);
-assert.match(styles, /\\.engine-properties-edit-note/);
+assert.match(styles, /\.engine-property-group/);
+assert.match(styles, /\.engine-properties-search/);
+assert.match(styles, /\.engine-properties-model-context/);
+assert.match(styles, /\.engine-properties-edit-note/);
 
 console.log("IA Engine page contracts: PASS");
