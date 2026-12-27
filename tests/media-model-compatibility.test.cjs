@@ -21,7 +21,9 @@ assert.match(app, /MODEL_STORE_CATALOG/);
 assert.match(app, /MEDIA_MODEL_CATALOG/);
 assert.match(app, /setupMediaModelCatalog/);
 assert.ok(app.includes('name:"Piper TTS · Cadu pt-BR"'), "Piper must expose a selectable Brazilian voice package");
-assert.equal((app.match(/\{name:"(?:Piper TTS · Cadu pt-BR|Piper TTS · Edresson pt-BR|Piper TTS · Faber pt-BR|Kokoro TTS · pf_dora|Kokoro TTS · pm_alex|Kokoro TTS · pm_santa)"/g) || []).length, 6);
+assert.ok(app.includes('name:"Qwen3-TTS 0.6B Base"') && app.includes("downloadDisabledReason:"),
+  "Qwen3-TTS must be visible in the catalog with installation disabled until an adapter exists");
+assert.equal((app.match(/\{name:"(?:Piper TTS · Cadu pt-BR|Piper TTS · Edresson pt-BR|Piper TTS · Faber pt-BR|Kokoro TTS · pf_dora|Kokoro TTS · pm_alex|Kokoro TTS · pm_santa|Qwen3-TTS 0.6B Base)"/g) || []).length, 7);
 assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|DreamShaper 8 LCM|Realistic Vision V6\.0|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\.0|PixArt-Sigma|Playground v2\.5|FLUX\.1 Schnell|FLUX\.1 Dev|Stable Diffusion 3\.5 Medium|Chroma1-HD · FP8 Mixed|Chroma1-HD · GGUF Q4_K_S)"/g) || []).length, 13);
 for (const model of ["qwen2.5-coder:3b", "starcoder2:3b", "deepseek-coder:1.3b"]) {
   assert.ok(app.includes('name:"' + model + '"'), model + " must be available in the Ollama coding catalog");
@@ -48,6 +50,8 @@ assert.match(store, /compat-engine-0.2.0/);
 assert.match(modelDetailPage, /compat-engine-0.2.0/);
 assert.match(store, /app\.js\?v=nanbeige43-catalog-0\.1\.0/);
 assert.match(modelDetailPage, /app\.js\?v=nanbeige43-catalog-0\.1\.0/);
+assert.match(store, /qwen3TtsCatalog=0\.1\.0/);
+assert.match(modelDetailPage, /qwen3TtsCatalog=0\.1\.0/);
 assert.match(store, /app\.css\?v=store-download-history-responsive-0\.1\.0/);
 assert.match(modelDetailPage, /app\.css\?v=store-unified-cards-0\.2\.0/);
 assert.match(store, /13 opções/);
@@ -134,7 +138,7 @@ for (const category of ["tts", "image"]) {
     assert.ok(item.license, item.name + " must retain license metadata");
   }
 }
-assert.equal(catalog.tts.length, 6);
+assert.equal(catalog.tts.length, 7);
 assert.equal(catalog.image.length, 13);
 assert.equal(catalog.tts.find(item => item.downloadId === "kokoro-82m").downloadSizeLabel,
   "≈135,3 MiB · GGUF Q8 + voz");

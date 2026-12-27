@@ -1770,7 +1770,7 @@ def main() -> int:
             assert any(call["method"] == "GET" and call["path"] == "/v1/models/media/installed" for call in calls), (
                 "The store must resolve the Agent's local TTS inventory before enabling download controls"
             )
-            assert tts_cards.count() == 6, "TTS catalog must show only six packages supported by the local download lifecycle"
+            assert tts_cards.count() == 7, "TTS catalog must show six managed packages plus the Qwen3-TTS informational entry"
             managed_voices = (
                 "Piper TTS · Cadu pt-BR",
                 "Piper TTS · Edresson pt-BR",
@@ -1787,7 +1787,15 @@ def main() -> int:
                 assert not voice_download.is_disabled(), f"{voice_name} must be downloadable through the local Agent"
                 assert voice_download.inner_text().strip() == "Baixar modelo", f"{voice_name} must use the shared Baixar modelo action"
 
-            for retired_name in ("eSpeak NG", "XTTS-v2", "F5-TTS", "GPT-SoVITS", "Qwen3-TTS 0.6B", "CosyVoice 3", "Fish Speech S2 Pro"):
+            qwen_card = tts_cards.filter(has_text="Qwen3-TTS 0.6B Base")
+            qwen_card.wait_for(state="visible", timeout=10000)
+            qwen_download = qwen_card.locator("button.media-model-download")
+            assert qwen_download.count() == 1 and qwen_download.is_visible()
+            assert qwen_download.is_disabled(), "Qwen3-TTS is catalogued but must not expose an unmanaged download"
+            assert qwen_download.inner_text().strip() == "Download não habilitado"
+            assert "adaptador Qwen3-TTS" in qwen_download.get_attribute("title")
+
+            for retired_name in ("eSpeak NG", "XTTS-v2", "F5-TTS", "GPT-SoVITS", "CosyVoice 3", "Fish Speech S2 Pro"):
                 assert page.locator("#ttsModelList .media-model-card").filter(has_text=retired_name).count() == 0, f"{retired_name} must not appear as an unsupported TTS option"
 
             image_card = page.locator("#imageModelList .media-model-card").filter(has_text="Stable Diffusion 1.5")

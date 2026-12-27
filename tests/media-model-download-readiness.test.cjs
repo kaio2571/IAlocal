@@ -29,10 +29,22 @@ const expected = [
 ];
 
 const rows = tts.split(/\r?\n/).filter(line => line.trim().startsWith("{name:"));
-assert.equal(rows.length, expected.length, "the visible TTS catalog must contain only six managed voice packages");
-assert.equal(rows.length, 6);
-assert.doesNotMatch(tts, /downloadDisabledReason|Download não habilitado/,
-  "the visible TTS catalog must not contain disabled download cards");
+assert.equal(rows.length, expected.length + 1, "the visible TTS catalog must include six managed voices and Qwen3-TTS");
+assert.equal(rows.length, 7);
+const qwenRow = rows.find(line => line.includes('name:"Qwen3-TTS 0.6B Base"'));
+assert.ok(qwenRow, "Qwen3-TTS 0.6B Base must appear in the TTS catalog");
+assert.ok(qwenRow.includes('brand:"qwen-tts"'));
+assert.ok(!qwenRow.includes("downloadId:"), "Qwen3-TTS must not advertise an unsupported download action");
+assert.ok(qwenRow.includes("downloadDisabledReason:"), "Qwen3-TTS must explain why download is not yet enabled");
+assert.ok(qwenRow.includes('license:"Apache-2.0"'));
+assert.ok(qwenRow.includes('parameters:"600 milhões"'));
+assert.ok(qwenRow.includes('architecture:"Qwen3-TTS · 12 Hz"'));
+assert.ok(qwenRow.includes("ramGb:8"), "the catalog must publish the tested RAM estimate");
+assert.ok(!manager.includes('"qwen3-tts-0.6b": {'), "Qwen3-TTS must not be allowlisted for managed download before its runtime adapter exists");
+assert.doesNotMatch(voice.slice(voice.indexOf("SUPPORTED_ADAPTERS = {"), voice.indexOf("\n}", voice.indexOf("SUPPORTED_ADAPTERS = {"))), /qwen3-tts/, "Qwen3-TTS must not be added to the validated runtime adapter allowlist yet");
+for (const row of rows.filter(line => line !== qwenRow)) {
+  assert.ok(row.includes("downloadId:"), "the six managed voices keep their download actions");
+}
 
 const adapterStart = voice.indexOf("SUPPORTED_ADAPTERS = {");
 const adapterEnd = voice.indexOf("\n}", adapterStart);
@@ -51,7 +63,7 @@ for (const [name, id, adapter] of expected) {
 
 for (const removed of [
   "eSpeak NG", "XTTS-v2", "F5-TTS", "GPT-SoVITS",
-  "Qwen3-TTS 0.6B", "CosyVoice 3", "Fish Speech S2 Pro",
+  "CosyVoice 3", "Fish Speech S2 Pro",
 ]) {
   assert.ok(!tts.includes('name:"' + removed + '"'), removed + " must no longer appear as a disabled TTS option");
 }
@@ -62,9 +74,9 @@ assert.match(app, /function mediaDownloadProgressModel\(data=\{\}\)/,
   "downloads and voice preparation must keep the shared lifecycle progress model");
 assert.match(app, /const stage=number\(data\.stage_progress\)/,
   "voice preparation progress must use the current stage percentage");
-assert.match(store, /6 modelos de voz com download gerenciado/,
-  "the store heading must describe the six directly downloadable and preparable voice packages");
-assert.match(store, /6 opções/, "the visible TTS count must match the managed catalog");
+assert.match(store, /7 modelos de voz: 6 com download gerenciado e preparação automática pelo IAlocal Agent, mais 1 referência informativa/,
+  "the store heading must distinguish six managed voice packages from one informational entry");
+assert.match(store, /7 opções/, "the visible TTS count must match the catalog");
 const visionStart = catalog.indexOf("vision:[");
 assert.ok(visionStart >= 0, "Qwen3-VL vision models must have a dedicated catalog category");
 const visionEnd = catalog.indexOf("\n};", visionStart);
