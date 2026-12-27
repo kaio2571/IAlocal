@@ -1,6 +1,6 @@
 # Runtime de agentes — equipe colaborativa local
 
-**Contrato vigente:** IAlocal Agent **0.31.93** · manifesto **1.1.3**.
+**Contrato vigente:** IAlocal Agent **0.31.94** · manifesto **1.1.4**.
 
 ## Modelo de interação
 
