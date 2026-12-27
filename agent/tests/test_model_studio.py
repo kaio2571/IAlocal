@@ -67,6 +67,14 @@ class DatasetNormalizationTests(unittest.TestCase):
         self.assertEqual(stored["messages"][0]["content"], "Explique\n\nInput:\nRAG")
         self.assertEqual(stored["messages"][1]["role"], "assistant")
 
+    def test_alpaca_system_prompt_is_preserved(self):
+        result = model_studio.normalize_jsonl(
+            jsonl({"system": "Seja conciso", "instruction": "Explique", "output": "RAG"}),
+            "alpaca",
+        )
+        stored = json.loads(result["canonical_jsonl"].decode("utf-8"))
+        self.assertEqual(stored["messages"][0], {"role": "system", "content": "Seja conciso"})
+
     def test_normalizes_sharegpt_aliases(self):
         record = {
             "conversations": [
@@ -125,6 +133,27 @@ class DatasetNormalizationTests(unittest.TestCase):
                     {"role": "assistant", "content": "resposta"},
                 ]
             }))
+
+    def test_rejects_duplicate_json_keys_and_silent_semantic_fields(self):
+        duplicate_key_line = '{"messages":[{"role":"user","content":"a","content":"b"},{"role":"assistant","content":"c"}]}\n'
+        with self.assertRaisesRegex(model_studio.ModelStudioError, "dataset_invalid_json_line"):
+            model_studio.normalize_jsonl(duplicate_key_line)
+        chatml_with_tool_metadata = jsonl({
+            "messages": [
+                {"role": "assistant", "content": "call", "tool_calls": [{"name": "x"}]},
+                {"role": "user", "content": "continue"},
+            ]
+        })
+        with self.assertRaisesRegex(model_studio.ModelStudioError, "chatml_message_fields_unsupported"):
+            model_studio.normalize_jsonl(chatml_with_tool_metadata)
+        sharegpt_with_weight = jsonl({
+            "conversations": [
+                {"from": "human", "value": "question"},
+                {"from": "gpt", "value": "answer", "loss": False},
+            ]
+        })
+        with self.assertRaisesRegex(model_studio.ModelStudioError, "sharegpt_message_fields_unsupported"):
+            model_studio.normalize_jsonl(sharegpt_with_weight)
 
     def test_rejects_invalid_json_and_empty_dataset(self):
         with self.assertRaisesRegex(model_studio.ModelStudioError, "dataset_invalid_json_line"):
@@ -202,7 +231,7 @@ class DatasetStoreTests(unittest.TestCase):
 
 
 class CompatibilityTests(unittest.TestCase):
-    def test_rdna1_linux_blocks_unvalidated_unsloth_and_qlora(self):
+    def test_rdna1_linux_keeps_unsloth_and_qlora_unvalidated(self):
         probe = {
             "platform": "Linux",
             "gpu_targets": ["gfx1010"],
