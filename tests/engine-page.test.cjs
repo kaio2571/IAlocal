@@ -43,7 +43,9 @@ for (const endpoint of ["/v1/engine/model-studio/status", "/v1/engine/model-stud
   assert.ok(agent.includes(endpoint), "missing Model Studio endpoint allowlist: " + endpoint);
 }
 assert.ok(manifest.agent_python_modules.includes("model_studio.py"));
-assert.equal(manifest.agent_version, "0.31.93");
+assert.ok(manifest.agent_python_modules.includes("engine_contracts.py"));
+assert.ok(manifest.agent_support_files.includes("engine-contracts-v1.schema.json"));
+assert.equal(manifest.agent_version, "0.31.94");
 assert.match(page, /não inicia, interrompe ou troca runtimes/i);
 assert.match(styles, /@media\(max-width:760px\)/);
 assert.match(styles, /\.engine-tabs/);
