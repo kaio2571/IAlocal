@@ -1218,3 +1218,10 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 .engine-svg-node-provenance{fill:#aebbc7;font-size:9px;font-weight:750;letter-spacing:.045em}
 .engine-svg-node[data-provenance="profile"] .engine-svg-node-provenance{fill:#d6bd83}
 .engine-svg-node[data-provenance="profile"] rect{stroke:#746244}
+
+.engine-workspace-model-picker{display:flex;align-items:center;gap:6px;min-width:0;max-width:min(260px,100%);color:#aebbc7;font-size:10px}
+.engine-workspace-model-picker[hidden]{display:none}
+.engine-workspace-model-picker>span{flex:0 0 auto;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.engine-workspace-model-picker select{min-width:90px;max-width:210px;min-height:30px;padding:5px 24px 5px 8px;border:1px solid #46515d;border-radius:5px;background:#161d24;color:#edf2f6;font-size:11px}
+.engine-workspace-model-picker select:focus-visible{outline:2px solid #9aa9b7;outline-offset:2px}
+@media(max-width:760px){.engine-workspace-model-picker{flex:1 1 100%;max-width:100%}.engine-workspace-model-picker select{flex:1 1 auto;max-width:none}}
