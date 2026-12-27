@@ -323,7 +323,7 @@
 /* Property inspector is a real viewport-level drawer, not a child-sized overlay. */
 .engine-properties-backdrop{position:fixed;inset:0;z-index:39;display:block;margin:0;padding:0;border:0;background:rgba(0,0,0,.48);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);cursor:default}
 .engine-properties-backdrop[hidden]{display:none}
-.engine-properties-panel{position:fixed;z-index:40;top:76px;right:18px;bottom:16px;display:grid;grid-template-rows:auto auto auto auto minmax(120px,1fr) auto auto auto;gap:12px;width:clamp(340px,36vw,500px);height:calc(100dvh - 92px);max-height:min(820px,calc(100dvh - 92px));min-height:0;box-sizing:border-box;overflow:hidden;padding:18px;background:rgba(19,22,25,.985);border:1px solid rgba(255,255,255,.24);border-radius:10px;box-shadow:0 22px 70px rgba(0,0,0,.48);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);transform:translateX(14px);opacity:0;transition:transform .18s ease,opacity .18s ease}
+.engine-properties-panel{position:fixed;z-index:40;top:76px;right:18px;bottom:16px;display:grid;grid-template-rows:auto auto auto auto minmax(0,1fr) auto auto auto;gap:12px;width:clamp(340px,36vw,500px);height:calc(100dvh - 92px);max-height:min(820px,calc(100dvh - 92px));min-height:0;box-sizing:border-box;overflow:hidden;padding:18px;background:rgba(19,22,25,.985);border:1px solid rgba(255,255,255,.24);border-radius:10px;box-shadow:0 22px 70px rgba(0,0,0,.48);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);transform:translateX(14px);opacity:0;transition:transform .18s ease,opacity .18s ease}
 .engine-properties-panel[hidden]{display:none}
 .engine-properties-panel.is-open{transform:translateX(0);opacity:1}
 .engine-properties-heading h3{font-size:18px}
