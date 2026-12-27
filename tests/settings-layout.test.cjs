@@ -95,6 +95,17 @@ assert.match(css, /\.settings-persistence-copy-button/);
 assert.match(html, /id="settingsPersistenceCard"/);
 assert.match(html, /id="settingsPersistenceCopy"/);
 assert.match(html, /id="selfUpdatePanel"/);
+assert.ok(html.includes("selfUpdate=diagnostics-0.1.0"),
+  "the setup page must bypass a cached bundle after self-update diagnostics change");
+assert.ok(app.includes("failure.httpStatus=response.status"),
+  "update-check failures must retain the local HTTP status");
+assert.ok(app.includes("error.httpStatus===404"),
+  "only a real missing endpoint must be classified as a legacy Agent");
+assert.ok(app.includes("update_check_failed"));
+assert.ok(app.includes("Falha na verificação"),
+  "a backend check failure must not tell the user to reinstall an already installed updater");
+assert.ok(!app.includes("/HTTP 404|not_found|update_check_failed/i"),
+  "generic update-check errors must not be conflated with a missing updater");
 assert.match(html, /id="setupInstallPanel"/);
 assert.match(html, /assets\/app\.css\?v=environment-provisioner-0\.4\.0/);
 
