@@ -726,11 +726,12 @@
     if(!target)return;
     const outline=Array.isArray(draft&&draft.conceptual_outline)?draft.conceptual_outline.filter(item=>item&&typeof item.stage==="string"):[];
     const name=String(draft&&draft.name||"Rascunho local");
+    setText("engineGraphDraftTitle",name);
     if(!outline.length){
-      target.innerHTML='<span class="engine-kicker">RASCUNHO LOCAL</span><h3 id="engineGraphDraftTitle">'+escapeHtml(name)+'</h3><p>Este projeto está vazio. Nenhuma operação ou conexão foi adicionada.</p><button type="button" class="engine-graph-draft-empty" data-engine-node="draft-root" aria-pressed="false"><strong>Rascunho vazio</strong><small>Selecione para consultar os detalhes do projeto.</small></button><small class="engine-graph-draft-note">Conceitual · sem pesos · não executável.</small>';
+      target.innerHTML='<span class="engine-kicker">RASCUNHO LOCAL</span><h3>'+escapeHtml(name)+'</h3><p>Este projeto está vazio. Nenhuma operação ou conexão foi adicionada.</p><button type="button" class="engine-graph-draft-empty" data-engine-node="draft-root" aria-pressed="false"><strong>Rascunho vazio</strong><small>Selecione para consultar os detalhes do projeto.</small></button><small class="engine-graph-draft-note">Conceitual · sem pesos · não executável.</small>';
       return;
     }
-    target.innerHTML='<span class="engine-kicker">MAPA CONCEITUAL</span><h3 id="engineGraphDraftTitle">'+escapeHtml(name)+'</h3><p>Etapas de referência para planejamento. Não são operações conectadas nem um grafo executável.</p><div class="engine-graph-draft-outline" aria-label="Etapas conceituais">'+outline.map((item,index)=>
+    target.innerHTML='<span class="engine-kicker">MAPA CONCEITUAL</span><h3>'+escapeHtml(name)+'</h3><p>Etapas de referência para planejamento. Não são operações conectadas nem um grafo executável.</p><div class="engine-graph-draft-outline" aria-label="Etapas conceituais">'+outline.map((item,index)=>
       '<button type="button" class="engine-graph-draft-stage" data-engine-node="draft-stage-'+index+'" aria-pressed="false"><span>'+String(index+1).padStart(2,"0")+'</span><strong>'+escapeHtml(item.stage)+'</strong><small>'+escapeHtml(item.detail||"Etapa conceitual")+'</small></button>'
     ).join("")+'</div><div class="engine-graph-draft-template-note"><strong>Rascunho conceitual, não executável.</strong><span>Não contém pesos, operações compiladas ou configuração de runtime.</span></div>';
   }
