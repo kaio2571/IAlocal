@@ -1179,8 +1179,9 @@ def format_project_context(result: dict[str, Any]) -> str:
 
     if omitted:
         notice = (
-            f"\n[ORÇAMENTO DE CONTEXTO: {omitted} trechos excedentes foram omitidos "
-            "para respeitar o limite.]\n"
+            f"\n[ORÇAMENTO DE CONTEXTO: {omitted} "
+            + ("trecho não coube" if omitted == 1 else "trechos não couberam")
+            + " no limite de contexto.]\n"
         )
         header += notice
 
