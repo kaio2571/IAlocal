@@ -6,13 +6,14 @@
 
 A página **Agentes** é a interface única para iniciar e retomar conversas com a equipe interna. O Coordenador planeja um DAG, distribui atribuições, acompanha os especialistas, solicita revisão independente e consolida o resultado. O quadro compartilhado registra plano, participantes, dependências, relatórios, ferramentas, revisão, checkpoints e falhas.
 
-Os cinco papéis internos são:
+Os seis papéis internos são:
 
 | Papel | Responsabilidade | Ferramentas específicas |
 |---|---|---|
 | Coordenador | Planejamento, distribuição e síntese | Estado local, inventário e leitura do CodeHub/RAG |
 | Pesquisador Técnico | Requisitos, evidências e análise do projeto | Lista e busca no RAG local do CodeHub |
 | Engenheiro de Software | Implementação e correção | Estado do projeto e busca no RAG local |
+| Testador de Software | Testes, análise estática e cobertura dos critérios de aceitação após a implementação | Inspeção e leitura verificável dos artefatos da sessão |
 | Analista de Hardware e Recursos | Capacidade local e restrições de execução | CPU, RAM, GPUs e inventário de modelos |
 | Auditor de Qualidade e Segurança | Revisão adversarial e consistência | Estado do projeto, RAG, varredura e leitura integral dos artefatos |
 
@@ -28,15 +29,16 @@ Ao encerrar a sessão, o runtime fecha a admissão de novas chamadas, aguarda **
 
 ## DAG e execução
 
-1. **Bootstrap:** prepara os cinco papéis internos, faz a migração legada protegida e disponibiliza as conversas existentes.
-2. **Seleção, planejamento e admissão única:** a interface oferece `Automático` ou um modelo Ollama instalado e pronto, consultado em `/v1/chat/models`. A escolha manual é enviada como `model` em `POST /v1/agents/team/run`; `auto` mantém a seleção por capacidade. O backend valida o identificador contra o inventário atual e executa a admissão de recursos uma vez, considerando o maior contexto configurado entre os cinco papéis. Se um modelo manual não estiver disponível ou não couber na margem de memória, a sessão falha com diagnóstico; não há troca silenciosa para outro modelo. A escolha fica registrada em `session.model_execution.selection_mode` e `session.shared_model`; um modelo por perfil não pode substituir a escolha.
+1. **Bootstrap:** prepara os seis papéis internos, faz a migração legada protegida e disponibiliza as conversas existentes.
+2. **Seleção, planejamento e admissão única:** a interface oferece `Automático` ou um modelo Ollama instalado e pronto, consultado em `/v1/chat/models`. A escolha manual é enviada como `model` em `POST /v1/agents/team/run`; `auto` mantém a seleção por capacidade. O backend valida o identificador contra o inventário atual e executa a admissão de recursos uma vez, considerando o maior contexto configurado entre os seis papéis. Se um modelo manual não estiver disponível ou não couber na margem de memória, a sessão falha com diagnóstico; não há troca silenciosa para outro modelo. A escolha fica registrada em `session.model_execution.selection_mode` e `session.shared_model`; um modelo por perfil não pode substituir a escolha.
 3. **Escalonamento híbrido do DAG:** o scheduler identifica o conjunto de atribuições prontas cujas dependências foram concluídas. Ele cria uma onda com até o limite efetivo de inferências; nós independentes podem executar juntos, e cada barreira de dependência aguarda os produtores. Se o limite efetivo for 1, a mesma política de DAG é executada serialmente. Os resultados são persistidos em ordem determinística do planejador, independentemente da ordem de conclusão das threads.
-4. **Quadro compartilhado:** os cinco papéis mantêm instruções, ferramentas, temperaturas e limites de contexto próprios, mas todas as inferências usam o mesmo modelo admitido. Os estados e resultados são persistidos com revisão incremental.
-5. **Revisão:** o Auditor usa o mesmo modelo compartilhado para revisar relatórios e evidências; para artefatos, dispõe de varredura determinística completa e leitura por intervalos com hashes.
-6. **Correção:** quando o Auditor solicita correções obrigatórias de software, o Engenheiro recebe uma rodada limitada usando o modelo compartilhado, e o Auditor pode reavaliar com o mesmo modelo.
-7. **Síntese:** o Coordenador usa o modelo compartilhado para produzir a resposta final. Se a síntese falhar, os relatórios e resultados disponíveis são preservados e a sessão é marcada como parcial.
+4. **Quadro compartilhado:** os seis papéis mantêm instruções, ferramentas, temperaturas e limites de contexto próprios, mas todas as inferências usam o mesmo modelo admitido. Os estados e resultados são persistidos com revisão incremental.
+5. **Testes de software:** quando o pedido exige implementação, o Testador entra obrigatoriamente depois do Engenheiro por uma aresta `depends_on`. Ele recebe a entrega, mapeia critérios para casos positivos, negativos, de limite e regressão e registra defeitos. Para HTML persistido, usa `artifact_inspect` e `artifact_read` até cobrir o conteúdo integral. A análise estática é identificada separadamente de testes realmente executados; o papel não recebe shell nem navegador de execução.
+6. **Revisão independente:** depois das etapas do DAG, o Auditor usa o mesmo modelo compartilhado para revisar relatórios, evidências e o parecer do Testador; para artefatos, dispõe de varredura determinística completa e leitura por intervalos com hashes.
+7. **Correção:** quando o Auditor solicita correções obrigatórias de software, o Engenheiro recebe uma rodada limitada usando o modelo compartilhado, e o Auditor pode reavaliar com o mesmo modelo.
+8. **Síntese:** o Coordenador usa o modelo compartilhado para produzir a resposta final. Se a síntese falhar, os relatórios e resultados disponíveis são preservados e a sessão é marcada como parcial.
 
-A política é **um único modelo compartilhado por sessão e cinco papéis especializados**. Os papéis continuam sendo configurações distintas (instruções, ferramentas, temperatura e orçamento de contexto/saída), não cinco modelos independentes. A execução usa ondas sobre o DAG: somente tarefas sem dependência entre si podem compartilhar uma onda; engenharia que depende de pesquisa aguarda a pesquisa; auditoria aguarda os especialistas; síntese aguarda a auditoria e as contribuições disponíveis. A concorrência lógica do DAG não significa concorrência ilimitada de inferência. O escalonador respeita slots explícitos do Ollama e capacidade adicional de KV; não usa quantidade de threads ou TFLOPS como substituto de memória. A admissão inicial escolhe um único modelo com o maior contexto necessário e cada etapa confirma que o mesmo modelo continua disponível e dentro do orçamento atualizado.
+A política é **um único modelo compartilhado por sessão e seis papéis internos**, com até quatro especialistas no DAG, mais Coordenador e Auditor. Os papéis continuam sendo configurações distintas (instruções, ferramentas, temperatura e orçamento de contexto/saída), não cinco modelos independentes. A execução usa ondas sobre o DAG: somente tarefas sem dependência entre si podem compartilhar uma onda; engenharia que depende de pesquisa aguarda a pesquisa; o Testador aguarda o Engenheiro em tarefas de software; auditoria aguarda todos os especialistas; síntese aguarda a auditoria e as contribuições disponíveis. A concorrência lógica do DAG não significa concorrência ilimitada de inferência. O escalonador respeita slots explícitos do Ollama e capacidade adicional de KV; não usa quantidade de threads ou TFLOPS como substituto de memória. A admissão inicial escolhe um único modelo com o maior contexto necessário e cada etapa confirma que o mesmo modelo continua disponível e dentro do orçamento atualizado.
 
 ## Seletor do modelo compartilhado
 
@@ -80,7 +82,7 @@ A listagem de backups recalcula SHA-256. A restauração verifica manifesto, tam
 
 ## Persistência e histórico
 
-- AI/Agents/Registry/: os cinco perfis internos.
+- AI/Agents/Registry/: os seis perfis internos.
 - AI/Agents/Instances/: estado técnico e registros de execução.
 - AI/Agents/Teams/<session-id>.json: sessão, DAG, relatórios, revisão, síntese e falhas.
 - AI/Agents/Teams/<conversation-id>.json: mensagens e execuções associadas à conversa.
@@ -93,7 +95,7 @@ Os GETs de histórico e polling são somente leitura; não fazem probes de escri
 
 | Método | Rota | Função |
 |---|---|---|
-| POST | /v1/agents/team/bootstrap | Migração protegida e sincronização idempotente dos cinco papéis; JSON vazio |
+| POST | /v1/agents/team/bootstrap | Migração protegida e sincronização idempotente dos seis papéis; JSON vazio |
 | POST | /v1/agents/team/run | Executa uma sessão; aceita message, opcionalmente conversation_id e model (auto ou um modelo Ollama pronto) |
 | GET | /v1/agents/team/conversations?limit=50&cursor=... | Lista a página de conversas |
 | GET | /v1/agents/team/conversations/<id> | Recupera uma conversa |
