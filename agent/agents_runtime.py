@@ -5063,6 +5063,11 @@ class _TeamOrchestrator:
 
             report = session.get("artifact_runtime_validation")
             digest = artifact_runtime_verifier._files_digest(files)
+            expected_artifact_ids = [str(item.get("artifact_id") or "") for item in records]
+            expected_artifact_hashes = {
+                str(item.get("artifact_id") or ""): str(item.get("sha256") or "")
+                for item in records
+            }
             if not isinstance(report, dict):
                 return {
                     "required": True,
@@ -5072,7 +5077,11 @@ class _TeamOrchestrator:
                     "findings": [{"severity": "error", "code": "runtime_test_evidence_missing"}],
                     "files_sha256": digest,
                 }
-            if report.get("files_sha256") != digest:
+            if (
+                report.get("files_sha256") != digest
+                or report.get("artifact_ids") != expected_artifact_ids
+                or report.get("artifact_hashes") != expected_artifact_hashes
+            ):
                 return {
                     "required": True,
                     "status": "blocked",
