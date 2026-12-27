@@ -1,0 +1,49 @@
+name: Kokoro pf_dora end-to-end install
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "agent/media_model_manager.py"
+      - "agent/voice_install_manager.py"
+      - "agent/voice_runtime_server.py"
+      - "agent/tests/kokoro_install_smoke.py"
+      - ".github/workflows/kokoro-install-smoke.yml"
+  push:
+    branches: [main]
+    paths:
+      - "agent/media_model_manager.py"
+      - "agent/voice_install_manager.py"
+      - "agent/voice_runtime_server.py"
+      - "agent/tests/kokoro_install_smoke.py"
+      - ".github/workflows/kokoro-install-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kokoro-pm-alex:
+    name: Download, build, activate and synthesize pf_dora
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install native Kokoro build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake git pkg-config libespeak-ng-dev
+          pkg-config --modversion espeak-ng
+          cmake --version
+          c++ --version
+
+      - name: Run real Agent download, pinned C++ build and pt-BR synthesis
+        run: python agent/tests/kokoro_install_smoke.py
