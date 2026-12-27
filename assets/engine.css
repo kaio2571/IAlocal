@@ -207,7 +207,7 @@
 .engine-operational-item>span{font-size:8px;letter-spacing:.12em;font-weight:700;color:var(--engine-muted)}
 .engine-operational-item>strong{font-size:11px;font-weight:600;color:var(--engine-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .engine-workbench-grid{position:relative}
-.engine-properties-panel{position:absolute;z-index:8;top:0;right:0;bottom:0;display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto auto;gap:10px;width:min(38%,480px);min-width:300px;max-height:100%;box-sizing:border-box;overflow:auto;padding:14px;background:rgba(19,22,25,.97);border:1px solid rgba(255,255,255,.2);border-radius:8px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transform:translateX(12px);opacity:0;transition:transform .18s ease,opacity .18s ease}
+.engine-properties-panel{position:absolute;z-index:8;top:0;right:0;bottom:0;display:grid;grid-template-rows:auto auto auto auto minmax(0,1fr) auto auto auto;gap:10px;width:min(38%,480px);min-width:300px;max-height:100%;box-sizing:border-box;overflow:auto;padding:14px;background:rgba(19,22,25,.97);border:1px solid rgba(255,255,255,.2);border-radius:8px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transform:translateX(12px);opacity:0;transition:transform .18s ease,opacity .18s ease}
 .engine-properties-panel[hidden]{display:none}
 .engine-properties-panel.is-open{transform:translateX(0);opacity:1}
 .engine-properties-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;min-width:0}
@@ -224,7 +224,7 @@
 .engine-properties-model-context label{font-size:9px;color:#d5dbe1;font-weight:650}
 .engine-properties-model-context select{width:100%;min-width:0;padding:7px 8px;border:1px solid rgba(255,255,255,.2);border-radius:5px;background:#111416;color:var(--engine-text);font:inherit;font-size:10px}
 .engine-properties-model-context small{font-size:9px;line-height:1.4;color:var(--engine-muted)}
-.engine-properties-groups{display:grid;align-content:start;gap:6px;min-height:0;overflow:visible}
+.engine-properties-groups{display:grid;align-content:start;gap:6px;min-height:0;overflow:auto;scrollbar-gutter:stable}
 .engine-property-group,.engine-properties-advanced{min-width:0;border:1px solid rgba(255,255,255,.14);border-radius:7px;background:rgba(255,255,255,.025);overflow:hidden}
 .engine-property-group[hidden],.engine-property-row[hidden],.engine-properties-advanced[hidden]{display:none}
 .engine-property-group>summary,.engine-properties-advanced>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:34px;padding:0 9px;color:#e6e9ed;font-size:10px;font-weight:700;list-style:none;cursor:pointer}
