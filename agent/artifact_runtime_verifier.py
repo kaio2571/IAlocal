@@ -138,21 +138,252 @@ def _has_playwright(python: Path) -> bool:
     return probe.returncode == 0
 
 
+MAX_RUNTIME_TEST_CASES = 12
+MAX_RUNTIME_TEST_STEPS = 16
+MAX_RUNTIME_TEST_TOTAL_STEPS = 80
+MAX_RUNTIME_TEST_SELECTOR_CHARS = 240
+MAX_RUNTIME_TEST_VALUE_CHARS = 512
+_RUNTIME_TEST_ACTIONS = frozenset({
+    "click", "fill", "select_option", "check", "uncheck", "press",
+    "expect_text", "expect_value", "expect_visible", "expect_hidden",
+    "expect_count", "expect_attribute",
+})
+_RUNTIME_TEST_ACTION_SELECTOR_RE = re.compile(r"^[A-Za-z0-9_#.\\-\\[\\]=\"' :>+~*(),]+$")
+_RUNTIME_TEST_ATTRIBUTE_RE = re.compile(r"^[A-Za-z_:][A-Za-z0-9_.:-]{0,63}$")
+
+
+def _normalize_runtime_test_cases(
+    test_cases: Any,
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Accept only declarative browser actions; never accept JavaScript or Python source."""
+    if test_cases is None:
+        return [], None
+    if not isinstance(test_cases, list) or len(test_cases) > MAX_RUNTIME_TEST_CASES:
+        return [], "browser_probe_invalid_test_cases"
+
+    normalized: list[dict[str, Any]] = []
+    total_steps = 0
+    names: set[str] = set()
+    for case in test_cases:
+        if not isinstance(case, dict) or set(case) != {"name", "steps"}:
+            return [], "browser_probe_invalid_test_case"
+        name = case.get("name")
+        steps = case.get("steps")
+        if (
+            not isinstance(name, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}", name)
+            or name.casefold() in names
+            or not isinstance(steps, list)
+            or not 1 <= len(steps) <= MAX_RUNTIME_TEST_STEPS
+        ):
+            return [], "browser_probe_invalid_test_case"
+        names.add(name.casefold())
+        total_steps += len(steps)
+        if total_steps > MAX_RUNTIME_TEST_TOTAL_STEPS:
+            return [], "browser_probe_test_step_limit_exceeded"
+
+        clean_steps: list[dict[str, Any]] = []
+        has_action = False
+        has_assertion = False
+        for step in steps:
+            if not isinstance(step, dict) or set(step) - {
+                "action", "selector", "value", "expected", "mode", "attribute", "count",
+            }:
+                return [], "browser_probe_invalid_test_step"
+            action = step.get("action")
+            selector = step.get("selector")
+            if (
+                action not in _RUNTIME_TEST_ACTIONS
+                or not isinstance(selector, str)
+                or not selector.strip()
+                or len(selector) > MAX_RUNTIME_TEST_SELECTOR_CHARS
+                or not _RUNTIME_TEST_ACTION_SELECTOR_RE.fullmatch(selector)
+            ):
+                return [], "browser_probe_invalid_test_step"
+            clean: dict[str, Any] = {"action": action, "selector": selector.strip()}
+            if action in {"click", "fill", "select_option", "check", "uncheck", "press"}:
+                has_action = True
+            else:
+                has_assertion = True
+
+            if action in {"fill", "select_option", "press"}:
+                value = step.get("value")
+                if not isinstance(value, str) or len(value) > MAX_RUNTIME_TEST_VALUE_CHARS:
+                    return [], "browser_probe_invalid_test_step"
+                if action == "press" and not re.fullmatch(
+                    r"[A-Za-z0-9 _.+-]{1,24}", value
+                ):
+                    return [], "browser_probe_invalid_test_step"
+                clean["value"] = value
+
+            if action in {"expect_text", "expect_value"}:
+                expected = step.get("expected")
+                mode = step.get("mode", "equals")
+                if (
+                    not isinstance(expected, str)
+                    or len(expected) > MAX_RUNTIME_TEST_VALUE_CHARS
+                    or mode not in {"equals", "contains"}
+                ):
+                    return [], "browser_probe_invalid_test_step"
+                clean["expected"] = expected
+                clean["mode"] = mode
+
+            if action == "expect_attribute":
+                attribute = step.get("attribute")
+                expected = step.get("expected")
+                if (
+                    not isinstance(attribute, str)
+                    or not _RUNTIME_TEST_ATTRIBUTE_RE.fullmatch(attribute)
+                    or not isinstance(expected, str)
+                    or len(expected) > MAX_RUNTIME_TEST_VALUE_CHARS
+                ):
+                    return [], "browser_probe_invalid_test_step"
+                clean["attribute"] = attribute
+                clean["expected"] = expected
+
+            if action == "expect_count":
+                count = step.get("count")
+                if type(count) is not int or not 0 <= count <= 50:
+                    return [], "browser_probe_invalid_test_step"
+                clean["count"] = count
+            clean_steps.append(clean)
+
+        # A useful behavioural test must change the UI and then assert an outcome.
+        if not has_action or not has_assertion:
+            return [], "browser_probe_test_case_requires_action_and_assertion"
+        normalized.append({"name": name, "steps": clean_steps})
+    return normalized, None
+
+
+def _run_declarative_runtime_tests(
+    page: Any,
+    test_cases: list[dict[str, Any]],
+    checks: dict[str, Any],
+    findings: list[dict[str, str]],
+) -> None:
+    """Execute bounded CSS-locator actions and assertions in the already isolated page."""
+    for case_index, case in enumerate(test_cases, start=1):
+        case_name = str(case.get("name") or "case")
+        slug = re.sub(r"[^a-z0-9]+", "_", case_name.casefold()).strip("_")[:32] or "case"
+        check_name = f"behavior_{case_index:02d}_{slug}"
+        case_error: str | None = None
+        for step_index, step in enumerate(case.get("steps", []), start=1):
+            action = step["action"]
+            selector = step["selector"]
+            try:
+                locator = page.locator(selector)
+                if action == "expect_count":
+                    actual_count = locator.count()
+                    if actual_count != step["count"]:
+                        raise AssertionError(
+                            f"expected {step['count']} elements, received {actual_count}"
+                        )
+                    continue
+
+                count = locator.count()
+                if action == "expect_hidden" and count == 0:
+                    continue
+                if count != 1:
+                    raise AssertionError(f"selector matched {count} elements; expected exactly one")
+
+                if action == "click":
+                    locator.click(timeout=2500)
+                elif action == "fill":
+                    locator.fill(step["value"], timeout=2500)
+                elif action == "select_option":
+                    locator.select_option(step["value"], timeout=2500)
+                elif action == "check":
+                    locator.check(timeout=2500)
+                elif action == "uncheck":
+                    locator.uncheck(timeout=2500)
+                elif action == "press":
+                    locator.press(step["value"], timeout=2500)
+                elif action == "expect_text":
+                    actual = locator.inner_text(timeout=2500).strip()
+                    expected = step["expected"]
+                    matches = actual == expected if step["mode"] == "equals" else expected in actual
+                    if not matches:
+                        raise AssertionError(
+                            f"expected text {step['mode']} {expected!r}, received {actual[:160]!r}"
+                        )
+                elif action == "expect_value":
+                    actual = locator.input_value(timeout=2500)
+                    expected = step["expected"]
+                    matches = actual == expected if step["mode"] == "equals" else expected in actual
+                    if not matches:
+                        raise AssertionError(
+                            f"expected value {step['mode']} {expected!r}, received {actual[:160]!r}"
+                        )
+                elif action == "expect_visible":
+                    if not locator.is_visible():
+                        raise AssertionError("expected element to be visible")
+                elif action == "expect_hidden":
+                    if locator.is_visible():
+                        raise AssertionError("expected element to be hidden")
+                elif action == "expect_attribute":
+                    actual = locator.get_attribute(step["attribute"])
+                    if actual != step["expected"]:
+                        raise AssertionError(
+                            f"attribute {step['attribute']} expected {step['expected']!r}, received {actual!r}"
+                        )
+            except Exception as exc:
+                case_error = (
+                    f"step {step_index} ({action}, {selector}): "
+                    + type(exc).__name__ + ": " + str(exc)[:220]
+                )
+                break
+
+        checks[check_name] = "failed" if case_error else "passed"
+        if case_error:
+            findings.append({
+                "severity": "error",
+                "code": "browser_behavior_test_failed",
+                "detail": case_name[:64] + " · " + case_error[:280],
+            })
+
+
 def verify_artifact_bundle(
     files: list[dict[str, str]],
     *,
     messages: list[dict[str, Any]] | None = None,
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
+    test_cases: list[dict[str, Any]] | None = None,
+    require_behavioral_tests: bool = False,
 ) -> dict[str, Any]:
-    """Run a hermetic Chromium probe, or explicitly fail closed if it is unavailable."""
-    required = runtime_verification_required(files, messages)
+    """Run isolated Chromium smoke, domain and declarative interaction tests."""
+    if not isinstance(require_behavioral_tests, bool):
+        raise ValueError("invalid_browser_behavioral_test_requirement")
+    normalized_cases, case_error = _normalize_runtime_test_cases(test_cases)
+    required = runtime_verification_required(files, messages) or bool(normalized_cases)
     report: dict[str, Any] = {
         "status": "not_required" if not required else "unavailable",
         "required": required,
         "engine": "chromium",
         "checks": {},
         "findings": [],
+        "test_case_count": len(normalized_cases),
     }
+    if case_error:
+        report.update(status="failed", findings=[{
+            "severity": "error", "code": case_error,
+        }])
+        return report
+    known_domain_probe = (
+        any(
+            word in _normalize_text(str(item.get("content") or ""))
+            for item in (messages or [])
+            if isinstance(item, dict) and item.get("role") == "user"
+            for word in ("calculadora", "calculator")
+        )
+        or tic_tac_toe_requested(messages)
+    )
+    if required and require_behavioral_tests and not known_domain_probe and not normalized_cases:
+        report.update(status="failed", findings=[{
+            "severity": "error",
+            "code": "browser_behavioral_tests_missing",
+            "detail": "Interactive HTML requires at least one declarative action-and-assertion test case.",
+        }])
+        return report
     if not required:
         return report
     if not isinstance(files, list) or not 1 <= len(files) <= MAX_FILES:
@@ -221,6 +452,7 @@ def verify_artifact_bundle(
             for word in ("calculadora", "calculator")
         ),
         "tic_tac_toe": tic_tac_toe_requested(messages),
+        "test_cases": normalized_cases,
         "timeout_seconds": max(8, min(int(timeout_seconds), 50)),
     }
     script = Path(__file__).resolve()
@@ -362,6 +594,7 @@ def _probe_main() -> int:
             entry,
             calculator=payload.get("calculator") is True,
             tic_tac_toe=payload.get("tic_tac_toe") is True,
+            test_cases=payload.get("test_cases") if isinstance(payload.get("test_cases"), list) else [],
             timeout_seconds=max(8, min(int(payload.get("timeout_seconds") or 20), 50)),
         )
         sys.stdout.write(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
@@ -382,6 +615,7 @@ def _run_playwright_probe(
     *,
     calculator: bool,
     tic_tac_toe: bool = False,
+    test_cases: list[dict[str, Any]] | None = None,
     timeout_seconds: int,
 ) -> dict[str, Any]:
     import time
@@ -854,6 +1088,11 @@ def _run_playwright_probe(
                                     "tic_tac_toe_interaction_failed",
                                     type(exc).__name__ + ": " + str(exc),
                                 )
+
+                    if test_cases:
+                        _run_declarative_runtime_tests(
+                            page, test_cases, checks, findings,
+                        )
 
                     if blocked_network:
                         findings.append({
