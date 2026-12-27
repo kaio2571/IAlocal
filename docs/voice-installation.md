@@ -21,6 +21,7 @@ Other TTS entries remain informational catalog references. Their automatic downl
 3. The installer validates the package and uses Linux `renameat2(RENAME_EXCHANGE)` to atomically exchange the active application directory. The previous release is moved into `Agents/ialocal-agent/releases/` for rollback. If atomic exchange is unavailable, activation fails closed and the current installation is kept.
 4. The separate `MediaDownloader` virtual environment is created by the main installer. It contains `huggingface_hub`, not the voice runtime.
 5. The selected model's allowlisted files are downloaded into `Models/Downloads/TTS/<model-id>`. Job state and receipts are stored separately.
+5a. Hugging Face Xet-backed files are inspected at the pinned repository revision. When `model_info()` omits LFS digests, the Agent resolves each allowlisted file's HEAD metadata and requires a supported SHA-256 ETag before downloading; file size alone is never accepted as integrity proof.
 6. The VoiceInstallManager prepares the adapter in an isolated environment or a pinned local source tree. Heavy voice preparation is serialized.
 7. Preparation is only marked ready after required artifacts, smoke checks, benchmarks and registration succeed. Failed preparation preserves the downloaded source files and leaves the model unactivated.
 8. The Agent starts the active TTS process on demand on loopback. The browser consumes NDJSON audio events and streams them into an AudioContext.
