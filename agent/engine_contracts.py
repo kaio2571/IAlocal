@@ -1750,6 +1750,7 @@ class EvaluationReport:
     baseline_model: ModelIdentity
     candidate_adapter_id: str
     decision: EvaluationDecision | str
+    candidate_adapter_revision: AssetRevisionRef | None = None
     metrics: tuple[EvaluationMetric, ...]
     regressions: tuple[str, ...] = ()
     reviewer: str | None = None
@@ -1766,6 +1767,11 @@ class EvaluationReport:
         _identifier(self.report_id, "evaluation_report_id")
         _identifier(self.experiment_id, "evaluation_experiment_id")
         _identifier(self.candidate_adapter_id, "evaluation_candidate_adapter_id")
+        if self.candidate_adapter_revision is not None:
+            if not isinstance(self.candidate_adapter_revision, AssetRevisionRef):
+                raise ContractError("engine_evaluation_candidate_revision_invalid")
+            if self.candidate_adapter_revision.asset_id != self.candidate_adapter_id:
+                raise ContractError("engine_evaluation_candidate_revision_id_mismatch")
         decision = EvaluationDecision.parse(self.decision, "evaluation_decision")
         object.__setattr__(self, "decision", decision)
         metrics = tuple(self.metrics)
@@ -1832,8 +1838,8 @@ class EvaluationReport:
                         gates_valid = False
                         break
             if (
-                not inputs_complete or self.repetitions < 2
-                or len(seeds) != self.repetitions or not metrics
+                not inputs_complete or self.candidate_adapter_revision is None
+                or self.repetitions < 2 or len(seeds) != self.repetitions or not metrics
                 or regressions or not gates_valid
             ):
                 raise ContractError("engine_promotion_requires_reproducible_statistical_evidence")
