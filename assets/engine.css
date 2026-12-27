@@ -934,3 +934,6 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
  .engine-workspace-bottom-tabs button{min-width:0;padding:6px 3px;font-size:13px;overflow-wrap:anywhere}
 }
 @media(prefers-reduced-motion:reduce){.engine-workspace *{scroll-behavior:auto!important;transition:none!important}}
+
+.engine-workspace .engine-kicker{font-size:13px;color:#c2c9d1;letter-spacing:.06em}
+.engine-workspace .engine-empty{color:#c2c9d1;font-size:13px;line-height:1.45}

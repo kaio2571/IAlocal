@@ -9,9 +9,9 @@
     input:{kind:"Etapa de entrada",role:"Recebe o payload da solicitação antes do processamento.",operation:"Entrada de solicitação",details:"O formato efetivo do payload não é descrito pela topologia estrutural atual."},
     tokenizer:{kind:"Etapa de tokenização",role:"Converte texto em IDs de tokens usando o tokenizer associado ao modelo.",operation:"Tokenização",details:"Vocabulário, regras e arquivos do tokenizer não são expostos pelo inventário resumido."},
     prefill:{kind:"Etapa de prefill",role:"Processa o contexto inicial e prepara o caminho de atenção/KV cache.",operation:"Prefill de contexto",details:"O estado real do KV cache por etapa não é fornecido por esta topologia."},
-    transformer:{kind:"Bloco arquitetural",role:"Agrupa as operações centrais repetidas pela arquitetura Transformer.",operation:"Transformer block stack",details:"O perfil arquitetural pode informar contagem de blocos e características, quando detectadas."},
-    attention:{kind:"Operação neural",role:"Relaciona tokens de consulta, chave e valor para combinar contexto.",operation:"Attention",details:"Cabeças e dimensões são exibidas somente quando o perfil do modelo as reporta."},
-    mlp:{kind:"Operação neural",role:"Representa a sub-rede feed-forward dentro de um bloco Transformer.",operation:"Feed-forward / MLP",details:"Dimensões de entrada/intermediária/saída, ativação e bias exigem configuração de camada; o inventário atual não fornece esses parâmetros."},
+    transformer:{kind:"Bloco arquitetural",role:"Agrupa as operações centrais repetidas pela arquitetura Transformer.",operation:"Blocos Transformer",details:"O perfil arquitetural pode informar contagem de blocos e características, quando detectadas."},
+    attention:{kind:"Operação neural",role:"Relaciona tokens de consulta, chave e valor para combinar contexto.",operation:"Atenção",details:"Cabeças e dimensões são exibidas somente quando o perfil do modelo as reporta."},
+    mlp:{kind:"Operação neural",role:"Representa a sub-rede feed-forward dentro de um bloco Transformer.",operation:"MLP feed-forward",details:"Dimensões de entrada/intermediária/saída, ativação e bias exigem configuração de camada; o inventário atual não fornece esses parâmetros."},
     decode:{kind:"Etapa de geração",role:"Executa os passos autorregressivos após o processamento inicial do contexto.",operation:"Autoregressive decode",details:"Tokens por etapa e temporização do decode não são expostos sem trace de execução."},
     output:{kind:"Etapa de saída",role:"Entrega a resposta produzida ao consumidor da solicitação.",operation:"Resposta",details:"O schema de resposta não está conectado a este nó estrutural."}
   };
@@ -45,7 +45,7 @@
     diffusion:"Difusão"
   };
   function propertySourceLabel(source){
-    return ({reported:"Inventário local",profile:"Perfil arquitetural",structural:"Estrutura do grafo",global:"Telemetria global",unavailable:"Não informado"})[source]||"Não informado";
+    return ({reported:"Inventário local",profile:"Perfil arquitetural",structural:"Estrutura do grafo",global:"Telemetria global",unavailable:"Indisponível"})[source]||"Indisponível";
   }
   function propertyValueText(value){
     if(value===null||value===undefined||value==="")return "Indisponível";
@@ -94,7 +94,7 @@
     }
   }
   function modelInventoryRows(model){
-    if(!model)return [{label:"Modelo",value:"Selecione um modelo no inventário acima para consultar seus metadados.",source:"unavailable"}];
+    if(!model)return [unavailableProperty("Modelo","O Agent não reportou os metadados deste modelo.")];
     const rows=[
       {label:"Backend",value:model.backend||model.provider,source:model.backend||model.provider?"reported":"unavailable"},
       {label:"Família",value:model.family||model.architecture,source:model.family||model.architecture?"reported":"unavailable"},
@@ -111,12 +111,12 @@
     if(!profile){
       const family=model.family||model.architecture;
       return [
-        {label:"Família arquitetural",value:family||"Não informada",source:family?"reported":"unavailable"},
+        {label:"Família arquitetural",value:family||"Indisponível",source:family?"reported":"unavailable"},
         unavailableProperty("Perfil arquitetural","O endpoint de inventário não retornou architecture_profile para este modelo.")
       ];
     }
     const rows=[
-      {label:"Architecture ID",value:profile.architecture_id,source:"profile"},
+      {label:"ID da arquitetura",value:profile.architecture_id,source:"profile"},
       {label:"Família arquitetural",value:profile.architecture_family,source:"profile"},
       {label:"Classe do modelo",value:profile.model_class,source:"profile"},
       {label:"Confiança da detecção",value:profile.confidence,source:"profile"},
@@ -139,15 +139,16 @@
     return rows;
   }
   function operationRows(key,model){
-    const config=graphNodeProfiles[key];
+    const config=workspaceNodeProfile(key);
+    if(!config)return [unavailableProperty("Operação")];
     const rows=[
       {label:"Operação",value:config.operation,source:"structural"},
       {label:"Função no fluxo",value:config.role,source:"structural"},
       {label:"Configuração específica",value:config.details,source:"unavailable"}
     ];
     if(key==="mlp"){
-      rows.push(unavailableProperty("Input / Hidden / Output Size","O perfil arquitetural público não expõe dimensões tensoriais específicas da MLP."));
-      rows.push(unavailableProperty("Activation / Bias / Dropout","Não há configuração de camada MLP vinculada ao nó."));
+      rows.push(unavailableProperty("Dimensões de entrada / ocultas / saída","O perfil arquitetural público não expõe dimensões tensoriais específicas da MLP."));
+      rows.push(unavailableProperty("Ativação / bias / dropout","Não há configuração de camada MLP vinculada ao nó."));
     }else if(key==="attention"){
       const dimensions=model&&model.architecture_profile&&model.architecture_profile.dimensions||{};
       const mappings=[
@@ -221,9 +222,9 @@
     const advanced=[
       {label:"Nó",value:key,source:"structural"},
       {label:"Representação",value:isDraft?"Etapa conceitual":"Etapa estrutural genérica",source:"structural"},
-      {label:"Contrato formal",value:"Indisponível",source:"unavailable"},
-      {label:"Vínculo de componente",value:"Indisponível",source:"unavailable"},
-      {label:"Persistência de configuração",value:"Indisponível",source:"unavailable"}
+      {label:"Contrato formal",value:"Indisponível",source:"unavailable",hint:"No registered ComponentManifest is attached to this graph node."},
+      {label:"Vínculo de componente",value:"Indisponível",source:"unavailable",hint:"No registered ComponentManifest is attached to this graph node."},
+      {label:"Persistência de configuração",value:"Indisponível",source:"unavailable",hint:"No architecture mutation or operation-config endpoint is connected."}
     ];
     setHtml("enginePropertiesAdvancedContent",advanced.map(propertyRowMarkup).join(""));
     const search=$("enginePropertiesSearch");
@@ -491,7 +492,7 @@
     const hasOutline=!!(draft&&Array.isArray(draft.conceptual_outline)&&draft.conceptual_outline.length);
     setText("engineWorkspaceKind",workspace.kind==="model"?"MODELO / INSPEÇÃO":"RASCUNHO LOCAL / CONCEITUAL");
     setText("engineWorkspaceName",name);setText("engineDetailsModelName",name);
-    setText("engineWorkspaceDescription",workspace.kind==="model"?"Inspeção somente leitura. Pesos não foram carregados e o runtime ativo não foi alterado.":"Rascunho local — conceitual, sem pesos e não executável.");
+    setText("engineWorkspaceDescription",workspace.kind==="model"?"Inspeção somente leitura. O modelo não foi carregado nem alterou o runtime ativo; pesos não foram carregados.":"Rascunho local — conceitual, sem pesos e não executável.");
     const pipeline=$("engineGraphPipeline"),draftCanvas=$("engineGraphDraft"),genericNotice=$("engineGraphGenericNotice");
     if(pipeline)pipeline.hidden=workspace.kind==="draft";
     if(draftCanvas)draftCanvas.hidden=workspace.kind!=="draft";
@@ -590,17 +591,8 @@
     setText("engineLastUpdated",stamp);
     setText("engineActivity","Última consulta: "+stamp+". Inspeção somente leitura; nenhuma ação de execução é simulada.");
   }
-  function renderAll() {
-    renderConnection();renderResources();renderRuntimes();renderModels();renderEngineStartScreen();renderCapabilities();renderMetrics();renderAssetBrowser();renderInspector();renderOperationalContext();if(state.selectedNode)renderNodeProperties(state.selectedNode);renderEngineWindowDock();
-    const notice=$("engineNotice");
-    const ok=!!state.health;
-    if(notice){notice.dataset.state=ok?"ok":"error";notice.textContent=ok?"Conexão com o Agent verificada. Os dados são consultados diretamente dos endpoints locais existentes.":"Não foi possível confirmar o Agent. Algumas áreas podem estar indisponíveis; nenhum valor será estimado.";}
-    const stamp=state.lastUpdated?new Date(state.lastUpdated).toLocaleString():"—";
-    setText("engineLastUpdated",stamp);
-    setText("engineActivity","Última consulta: "+stamp+". Runtime e modelos permanecem em modo de inspeção; nenhuma ação de execução é simulada.");
-  }
-  async function refreshAll() {
-    const button=$("engineRefresh"),notice=$("engineNotice");
+  async function refreshAll() {  async function refreshAll() {
+    const button=state.workspace?$("engineWorkspaceRefresh"):$("engineRefresh"),notice=$("engineNotice");
     if(button){button.disabled=true;button.textContent="Consultando…";}
     if(notice){notice.dataset.state="loading";notice.textContent="Consultando saúde, inventário, runtimes e recursos…";}
     const paths=[
@@ -614,7 +606,7 @@
     }
     state.lastUpdated=Date.now();
     renderAll();
-    if(button){button.disabled=false;button.innerHTML='<span aria-hidden="true">↻</span> Atualizar dados';}
+    if(button){button.disabled=false;button.innerHTML=state.workspace?'<span aria-hidden="true">↻</span> Atualizar':'<span aria-hidden="true">↻</span> Atualizar dados';}
   }
   async function refreshResources() {
     const [result,hardwareResult]=await Promise.all([
@@ -624,6 +616,7 @@
     if(result.ok){state.resources=result.data;renderResources();renderMetrics();renderInspector();}
     if(hardwareResult.ok)state.hardware=hardwareResult.data;
     else state.hardware=null;
+    renderInspector();
     renderEngineStartScreen();
   }
   function activateTab(name) {
