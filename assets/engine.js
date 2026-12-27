@@ -386,7 +386,7 @@
     if(!Number.isFinite(bytes)||bytes<=0)return {label:"Indisponível",tone:"unknown"};
     const gpu=snapshot.gpu,ram=snapshot.ramAvailable;
     const vramFree=gpu?gpu.memory.free:null;
-    if(!gpu||vramFree===null)return {label:"Indisponível",tone:"unknown"};
+    if(!gpu||vramFree===null)return {label:"Indisponível",tone:"unknown",detail:"VRAM livre não reportada."};
     if(bytes<=vramFree)return {label:"Cabe na VRAM",tone:"fits"};
     if(ram!==null&&bytes<=vramFree+ram)return {label:"VRAM + RAM",tone:"partial"};
     if(ram!==null)return {label:"Não cabe",tone:"blocked"};
