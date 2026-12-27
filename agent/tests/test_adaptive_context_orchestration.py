@@ -247,6 +247,77 @@ class AdaptiveContextResolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "resolved")
         self.assertEqual(result["candidate"]["project_id"], "project-alpha")
 
+    def test_at_mention_resolves_project_without_development_keywords(self):
+        result = self.resolver([make_project()]).resolve(
+            "conversation-at-mention",
+            [{"role": "user", "content": "@Alpha IAlocal"}],
+        )
+        self.assertEqual(result["status"], "resolved")
+        self.assertEqual(result["candidate"]["project_id"], "project-alpha")
+
+    def test_at_mention_accepts_hyphenated_project_alias(self):
+        result = self.resolver([make_project()]).resolve(
+            "conversation-at-hyphen",
+            [{"role": "user", "content": "@Alpha-IAlocal"}],
+        )
+        self.assertEqual(result["status"], "resolved")
+        self.assertEqual(result["candidate"]["project_id"], "project-alpha")
+
+    def test_at_mention_prefers_longest_project_label_over_prefix(self):
+        result = self.resolver([
+            make_project("project-alpha-short", "Alpha"),
+            make_project("project-alpha-full", "Alpha IAlocal"),
+        ]).resolve(
+            "conversation-at-longest",
+            [{"role": "user", "content": "@Alpha IAlocal"}],
+        )
+        self.assertEqual(result["status"], "resolved")
+        self.assertEqual(result["candidate"]["project_id"], "project-alpha-full")
+
+    def test_multiple_at_mentions_return_ambiguous_without_scanning(self):
+        service = FakeCodehub([
+            make_project("project-alpha", "Alpha"),
+            make_project("project-beta", "Beta"),
+        ])
+        resolver = adaptive_context_resolver.AdaptiveContextResolver(
+            service, self.contexts, self.graph
+        )
+        result = resolver.resolve(
+            "conversation-at-multiple",
+            [{"role": "user", "content": "@Alpha e @Beta"}],
+        )
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["reason"], "multiple_explicit_project_mentions")
+        self.assertEqual(service.project_calls, [])
+
+    def test_unknown_at_mention_does_not_enable_project_context(self):
+        service = FakeCodehub([make_project()])
+        resolver = adaptive_context_resolver.AdaptiveContextResolver(
+            service, self.contexts, self.graph
+        )
+        result = resolver.resolve(
+            "conversation-at-unknown",
+            [{"role": "user", "content": "@UnknownProject"}],
+        )
+        self.assertEqual(result["status"], "skipped")
+        self.assertEqual(result["reason"], "no_development_intent")
+        self.assertEqual(service.project_calls, [])
+
+    def test_at_mention_switches_away_from_an_existing_project_binding(self):
+        self.contexts.bind_conversation(
+            "conversation-at-switch", "project-alpha", "worktree-project-alpha",
+            confidence=0.96, source="evidence_match",
+        )
+        result = self.resolver([
+            make_project("project-alpha", "Alpha"),
+            make_project("project-beta", "Beta"),
+        ]).resolve(
+            "conversation-at-switch",
+            [{"role": "user", "content": "@Beta"}],
+        )
+        self.assertEqual(result["status"], "resolved")
+        self.assertEqual(result["candidate"]["project_id"], "project-beta")
+
     def test_ambiguous_projects_are_not_selected_by_recency(self):
         result = self.resolver([
             make_project("project-alpha", "Alpha"),

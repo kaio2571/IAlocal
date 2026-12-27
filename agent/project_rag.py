@@ -150,6 +150,102 @@ def _index_exclusion_reason(path: str) -> str | None:
     return None
 
 
+# Weighted Portuguese-to-English expansion for English-heavy source code.
+# Keep the original Portuguese terms at full weight and use translations only
+# as secondary retrieval hints.
+_PT_EN: dict[str, tuple[str, ...]] = {
+    "agente": ("agent",),
+    "equipe": ("team",),
+    "execucao": ("run", "execution"),
+    "cancelar": ("cancel",),
+    "memoria": ("memory",),
+    "conversa": ("conversation", "chat"),
+    "recuperada": ("retrieve",),
+    "baixar": ("download",),
+    "modelo": ("model",),
+    "ferramenta": ("tool",),
+    "aprovacao": ("approval", "approve"),
+    "atualiza": ("update",),
+    "atualizacao": ("update",),
+    "configuracao": ("settings", "config"),
+    "configuracoes": ("settings", "config"),
+    "usuario": ("user",),
+    "ventoinha": ("fan",),
+    "ventoinhas": ("fan",),
+    "temperatura": ("temperature", "thermal"),
+    "carga": ("load",),
+    "energia": ("power",),
+    "limite": ("limit",),
+    "imagem": ("image",),
+    "geracao": ("generation",),
+    "integridade": ("integrity",),
+    "arquivo": ("file",),
+    "arquivos": ("file",),
+    "orcamento": ("budget",),
+    "contexto": ("context",),
+    "acesso": ("access", "auth"),
+    "verificado": ("verify", "authorize"),
+    "requisicao": ("request",),
+    "requisicoes": ("request",),
+    "pedaco": ("chunk",),
+    "pedacos": ("chunk",),
+    "indice": ("index",),
+    "divididos": ("split", "chunk"),
+    "limpeza": ("clean", "guard"),
+    "resposta": ("response", "answer"),
+    "repetida": ("repeat", "loop"),
+    "inspecao": ("inspect",),
+    "cabecalho": ("header",),
+    "instalacao": ("install",),
+    "instalar": ("install",),
+    "voz": ("voice",),
+    "fala": ("speech", "voice"),
+    "envio": ("upload", "send"),
+    "anexo": ("attachment",),
+    "anexos": ("attachment",),
+    "partes": ("chunk", "part"),
+    "servidor": ("server",),
+    "busca": ("search", "retrieval"),
+    "erro": ("error",),
+    "senha": ("password", "secret"),
+    "projeto": ("project",),
+    "controle": ("control",),
+    "recurso": ("resource",),
+    "recursos": ("resource",),
+    "desempenho": ("performance",),
+    "velocidade": ("speed",),
+    "uso": ("usage",),
+}
+
+# Translate phrases where a single word would be dangerously ambiguous.
+# In particular, "vídeo" alone must not become "GPU".
+_PT_EN_PHRASES: dict[str, tuple[str, ...]] = {
+    "placa de video": ("gpu",),
+    "placa grafica": ("gpu",),
+    "memoria ram": ("ram", "memory"),
+    "uso de memoria": ("memory", "usage"),
+    "geracao de imagem": ("image", "generation"),
+}
+_EXPANSION_WEIGHT = 0.7
+
+
+def _query_terms(query: str) -> dict[str, float]:
+    """Return original query terms plus lower-weight technical translations."""
+    terms = {token: 1.0 for token in _tokens(query)}
+    normalized_query = _normalize(query)
+    for phrase, translations in _PT_EN_PHRASES.items():
+        if re.search(
+            r"(?<![a-z0-9])" + re.escape(phrase) + r"(?![a-z0-9])",
+            normalized_query,
+        ):
+            for token in translations:
+                terms.setdefault(token, _EXPANSION_WEIGHT)
+    for token in list(terms):
+        for translated in _PT_EN.get(token, ()):
+            terms.setdefault(translated, _EXPANSION_WEIGHT)
+    return terms
+
+
 def _chunks(path: str, blob_oid: str, raw: bytes) -> list[dict[str, Any]]:
     """Index bounded, source-faithful structural chunks with contextual BM25 terms."""
     if not raw or b"\x00" in raw:
@@ -815,8 +911,8 @@ class ProjectRagIndex:
     def _rank(
         rows: list[sqlite3.Row], query: str, limit: int
     ) -> list[dict[str, Any]]:
-        query_tokens = list(dict.fromkeys(_tokens(query)))
-        if not rows or not query_tokens:
+        query_terms = _query_terms(query)
+        if not rows or not query_terms:
             return []
         token_counters: list[Counter[str]] = []
         document_frequency: Counter[str] = Counter()
@@ -828,7 +924,7 @@ class ProjectRagIndex:
                 counts = Counter(_tokens(str(row["content"])))
             token_counters.append(counts)
             total_length += max(1, int(row["token_count"]))
-            for token in query_tokens:
+            for token in query_terms:
                 if counts.get(token, 0):
                     document_frequency[token] += 1
         document_count = len(rows)
@@ -838,16 +934,16 @@ class ProjectRagIndex:
         for row, counts in zip(rows, token_counters):
             doc_len = max(1, int(row["token_count"]))
             score = 0.0
-            for token in query_tokens:
+            for token, weight in query_terms.items():
                 tf = counts.get(token, 0)
                 if not tf:
                     continue
                 df = document_frequency[token]
                 inverse = math.log(1.0 + (document_count - df + 0.5) / (df + 0.5))
                 denominator = tf + 1.2 * (0.25 + 0.75 * doc_len / average_length)
-                score += inverse * (tf * 2.2) / denominator
+                score += weight * inverse * (tf * 2.2) / denominator
                 if token in _tokens(str(row["path"])):
-                    score += inverse * 0.9
+                    score += weight * inverse * 0.9
             normalized_content = _normalize(str(row["content"]))
             if len(query_normalized) >= 5 and query_normalized in normalized_content:
                 score += 1.25
@@ -932,13 +1028,16 @@ class ProjectRagIndex:
         }
         if reranking_enabled and len(results) > 1:
             try:
+                # Keep the complete bounded candidate pool through reranking.
+                # Context selection happens later, against the actual character
+                # budget; LiTM is intentionally deferred until after that cut.
                 results, rerank_meta = rag_reranker.rerank_pipeline(
                     query,
                     results,
-                    limit=limit,
+                    limit=candidate_limit,
                     lambda_mult=0.75,
                     apply_mmr=True,
-                    apply_litm=True,
+                    apply_litm=False,
                     text_key="content",
                     score_key="fusion_score" if retriever == "hybrid_project" else "score",
                 )
@@ -950,14 +1049,18 @@ class ProjectRagIndex:
                     "litm_applied": False,
                     "error": type(exc).__name__,
                 }
-                results = results[:limit]
-        else:
-            results = results[:limit]
+                results = results[:candidate_limit]
+
+        context_candidates = results[:candidate_limit]
 
         return {
             **metadata,
             "project_id": project_id,
-            "results": results,
+            # Preserve the public result limit while retaining a bounded pool
+            # for context-budget selection and post-selection LiTM ordering.
+            "results": context_candidates[:limit],
+            "context_candidates": context_candidates,
+            "result_limit": limit,
             "retriever": retriever,
             "semantic": semantic_metadata,
             "semantic_fallback": semantic_fallback,
@@ -967,10 +1070,20 @@ class ProjectRagIndex:
 
 
 def format_project_context(result: dict[str, Any]) -> str:
-    """Render retrieved chunks as untrusted evidence and disclose coverage gaps."""
+    """Render untrusted RAG evidence within budget, then apply LiTM ordering."""
     if not isinstance(result, dict) or not isinstance(result.get("results"), list):
         return ""
     results = result["results"]
+    candidate_pool = result.get("context_candidates")
+    if not isinstance(candidate_pool, list):
+        candidate_pool = results
+    raw_limit = result.get("result_limit")
+    result_limit = (
+        min(16, max(0, raw_limit))
+        if type(raw_limit) is int
+        else len(results)
+    )
+
     coverage = result.get("coverage") if isinstance(result.get("coverage"), dict) else {}
     truncated = bool(result.get("truncated"))
     total = int(coverage.get("total_source_files") or coverage.get("total_tracked_files") or 0)
@@ -1022,11 +1135,33 @@ def format_project_context(result: dict[str, Any]) -> str:
             + (" (cobertura vetorial parcial)." if semantic.get("truncated") else ".")
             + "\n"
         )
-    sections: list[str] = []
-    remaining = MAX_CONTEXT_CHARS - len(header)
-    for item in results:
+
+    footer = "\n[FIM DAS EVIDÊNCIAS RAG]\n"
+    empty_evidence = (
+        "\n[NENHUMA EVIDÊNCIA FOI RECUPERADA PARA ESTA CONSULTA. "
+        "Isso não demonstra que a funcionalidade inexiste no repositório.]\n"
+    )
+    # Reserve both possible notices so the complete serialized context stays
+    # within the character budget even when no candidate fits.
+    omission_reserve = (
+        "\n[ORÇAMENTO DE CONTEXTO: 999999 trechos excedentes foram omitidos "
+        "para respeitar o limite.]\n"
+    )
+    remaining = max(
+        0,
+        MAX_CONTEXT_CHARS - len(header) - len(footer)
+        - len(omission_reserve) - len(empty_evidence),
+    )
+    selected: list[dict[str, Any]] = []
+    omitted = 0
+    for item in candidate_pool:
+        if not isinstance(item, dict):
+            continue
         content = str(item.get("content") or "").strip()
         if not content:
+            continue
+        if len(selected) >= result_limit:
+            omitted += 1
             continue
         label = (
             f"\n[FONTE: {item.get('path')}:{item.get('line_start')}-"
@@ -1035,16 +1170,33 @@ def format_project_context(result: dict[str, Any]) -> str:
         )
         block = label + content + "\n"
         if len(block) > remaining:
-            if remaining < 512:
-                break
-            block = block[:remaining - 32] + "\n[trecho limitado]\n"
-        sections.append(block)
+            # Never cut a code chunk mid-symbol. Skip it and continue looking
+            # for a smaller candidate that still fits the actual context budget.
+            omitted += 1
+            continue
+        selected.append(item)
         remaining -= len(block)
-        if remaining <= 0:
-            break
-    if not sections:
-        sections.append(
-            "\n[NENHUMA EVIDÊNCIA FOI RECUPERADA PARA ESTA CONSULTA. "
-            "Isso não demonstra que a funcionalidade inexiste no repositório.]\n"
+
+    if omitted:
+        notice = (
+            f"\n[ORÇAMENTO DE CONTEXTO: {omitted} "
+            + ("trecho não coube" if omitted == 1 else "trechos não couberam")
+            + " no limite de contexto.]\n"
         )
-    return header + "".join(sections) + "\n[FIM DAS EVIDÊNCIAS RAG]\n"
+        header += notice
+
+    if selected:
+        # LiTM is applied only after the best-fitting evidence has been chosen.
+        ordered = rag_reranker.reorder_lost_in_the_middle(selected)
+        sections: list[str] = []
+        for item in ordered:
+            content = str(item.get("content") or "").strip()
+            label = (
+                f"\n[FONTE: {item.get('path')}:{item.get('line_start')}-"
+                f"{item.get('line_end')} | blob {item.get('blob_oid')} | "
+                f"sha256 {item.get('content_sha256')}]\n"
+            )
+            sections.append(label + content + "\n")
+    else:
+        sections = [empty_evidence]
+    return header + "".join(sections) + footer
