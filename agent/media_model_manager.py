@@ -795,10 +795,17 @@ class MediaDownloadManager:
             raise RuntimeError("huggingface_inspection_failed") from None
         if result.returncode != 0 or not payload.get("ok"):
             error = payload.get("error") if isinstance(payload, dict) else None
-            raise RuntimeError(error if error in {
+            allowed = {
                 "huggingface_auth_required", "huggingface_repo_not_found",
                 "huggingface_connection_failed", "huggingface_metadata_incomplete",
-            } else "huggingface_inspection_failed")
+                "media_downloader_dependency_missing",
+            }
+            safe_error = error if error in allowed else "huggingface_inspection_failed"
+            diagnostic = payload.get("diagnostic") if isinstance(payload, dict) else None
+            if isinstance(diagnostic, str) and diagnostic:
+                diagnostic = re.sub(r"hf_[A-Za-z0-9]{10,}", "[redacted]", diagnostic)[:400]
+                raise RuntimeError(safe_error + ": " + diagnostic)
+            raise RuntimeError(safe_error)
         return payload
 
     def _state_path(self, job_id: str) -> Path:
@@ -1372,7 +1379,16 @@ def _inspect_repo(
             else:
                 unknown += 1
         if not siblings or total <= 0 or unknown or len(selected_files) != len(siblings):
-            return {"ok": False, "error": "huggingface_source_integrity_metadata_incomplete"}
+            missing_count = max(0, len(siblings) - len(selected_files))
+            return {
+                "ok": False,
+                "error": "huggingface_metadata_incomplete",
+                "diagnostic": (
+                    "source integrity metadata incomplete: "
+                    + str(missing_count) + " of " + str(len(siblings))
+                    + " selected files lack a supported size/digest"
+                )[:400],
+            }
         return {
             "ok": True, "revision": str(info.sha), "total_bytes": total,
             "file_count": len(siblings), "files": selected_files,
@@ -1381,11 +1397,27 @@ def _inspect_repo(
         }
     except Exception as exc:
         name = type(exc).__name__
-        if name in {"GatedRepoError", "RepositoryNotFoundError", "HfHubHTTPError"}:
-            return {"ok": False, "error": "huggingface_auth_required" if name != "RepositoryNotFoundError" else "huggingface_repo_not_found"}
-        if name in {"ConnectError", "ConnectionError", "Timeout", "LocalEntryNotFoundError"}:
-            return {"ok": False, "error": "huggingface_connection_failed"}
-        return {"ok": False, "error": "huggingface_inspection_failed"}
+        message = re.sub(r"hf_[A-Za-z0-9]{10,}", "[redacted]", str(exc))
+        message = re.sub(r"(?i)(token|authorization|password|secret)(\\s*[=:]\\s*)[^\\s,;]+", r"\\1\\2[redacted]", message)
+        message = re.sub(r"https?://[^\\s]+", lambda match: match.group(0).split("?", 1)[0] + ("?[redacted]" if "?" in match.group(0) else ""), message)
+        diagnostic = (name + (": " + message if message else ""))[:400]
+        status_code = getattr(exc, "response", None)
+        status_code = getattr(status_code, "status_code", None) or getattr(exc, "status_code", None)
+        if name == "RepositoryNotFoundError" or status_code == 404:
+            error = "huggingface_repo_not_found"
+        elif name == "GatedRepoError" or status_code in {401, 403}:
+            error = "huggingface_auth_required"
+        elif name in {
+            "ConnectError", "ConnectTimeout", "ConnectionError", "Timeout",
+            "ReadTimeout", "WriteTimeout", "RemoteProtocolError",
+            "LocalEntryNotFoundError", "ProxyError", "SSLError",
+        }:
+            error = "huggingface_connection_failed"
+        elif name in {"ImportError", "ModuleNotFoundError"}:
+            error = "media_downloader_dependency_missing"
+        else:
+            error = "huggingface_inspection_failed"
+        return {"ok": False, "error": error, "diagnostic": diagnostic}
 
 def _worker_download(repo_id: str, revision: str, destination: Path, state_path: Path) -> int:
     try:
