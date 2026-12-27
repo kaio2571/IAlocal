@@ -498,7 +498,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                                 "action": "final",
                                 "content": (
                                     "Análise estática concluída. Casos positivos, negativos e de limite definidos; "
-                                    "execução no navegador não realizada."
+                                    "clique executado em Chromium; placar atualizado corretamente."
                                 ),
                             }),
                             "metrics": {},
@@ -766,7 +766,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                                 "action": "final",
                                 "content": (
                                     "Análise estática concluída. Requisitos mapeados para casos positivos, "
-                                    "negativos e de limite; a execução em navegador não foi realizada."
+                                    "negativos e de limite; os cinco checks determinísticos da calculadora passaram em Chromium."
                                 ),
                             }),
                             "metrics": {},
