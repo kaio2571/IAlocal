@@ -159,7 +159,14 @@ class MediaManifestTests(unittest.TestCase):
                 ]
                 return SimpleNamespace(sha="revision-1", siblings=siblings)
 
-        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
+        hub = SimpleNamespace(
+            HfApi=Api,
+            hf_hub_url=lambda **kwargs: "https://huggingface.co/org/voices/resolve/revision-1/model.onnx.json",
+            get_hf_file_metadata=lambda url, token=None: SimpleNamespace(
+                size=20, etag='"' + "b" * 40 + '"', commit_hash="revision-1"
+            ),
+        )
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub}):
             result = media._inspect_repo("org/voices", None, ["model.onnx", "model.onnx.json"])
         self.assertTrue(result["ok"])
         self.assertEqual(result["total_bytes"], 120)
