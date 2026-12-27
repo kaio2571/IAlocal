@@ -185,6 +185,8 @@ def normalize_jsonl(content: str, data_format: str = "auto") -> dict[str, Any]:
         raise ModelStudioError("dataset_content_invalid_unicode") from exc
     if not raw or len(raw) > MAX_DATASET_BYTES:
         raise ModelStudioError("dataset_size_invalid", 413)
+    if content.startswith("\ufeff"):
+        content = content[1:]
 
     normalized_records: list[str] = []
     seen: set[str] = set()
@@ -396,6 +398,25 @@ class DatasetStore:
             "created_at": created_at,
             "warnings": normalized["warnings"],
         }
+
+    def read_content(self, dataset_id: str) -> bytes:
+        """Return only a registered normalized dataset after verifying its digest."""
+        if not isinstance(dataset_id, str) or not re.fullmatch(r"[a-f0-9]{32}", dataset_id):
+            raise ModelStudioError("dataset_id_invalid")
+        try:
+            with closing(self._connect()) as connection:
+                row = connection.execute(
+                    "SELECT canonical_jsonl, sha256, size_bytes FROM datasets WHERE dataset_id = ?",
+                    (dataset_id,),
+                ).fetchone()
+        except sqlite3.Error as exc:
+            raise ModelStudioError("dataset_registry_read_failed", 503) from exc
+        if row is None:
+            raise ModelStudioError("dataset_not_found", 404)
+        content = bytes(row["canonical_jsonl"])
+        if len(content) != int(row["size_bytes"]) or hashlib.sha256(content).hexdigest() != row["sha256"]:
+            raise ModelStudioError("dataset_integrity_check_failed", 503)
+        return content
 
     def list(self) -> list[dict[str, Any]]:
         try:
@@ -628,6 +649,11 @@ def _handle_create_dataset(handler: Any, _params: dict[str, str], _agent_module:
         return
     try:
         payload = openai_compat.read_json_body(handler, maximum=MAX_REQUEST_BYTES)
+        allowed_fields = {"name", "format", "content", "source", "license"}
+        if set(payload) - allowed_fields:
+            raise ModelStudioError("dataset_payload_has_unknown_fields")
+        if "content" not in payload:
+            raise ModelStudioError("dataset_content_required")
         result = DatasetStore(_state_root()).create(
             name=payload.get("name", ""),
             data_format=payload.get("format", "auto"),
