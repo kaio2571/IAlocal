@@ -126,8 +126,32 @@
       escapeHtml(String(item.sha256 || "").slice(0, 20)) + '… · ' +
       escapeHtml(item.created_at || "") + '</small><small>Licença declarada: ' +
       escapeHtml(item.license || "não informada") + ' · Origem: ' +
-      escapeHtml(item.source || "não informada") + '</small></article>'
+      escapeHtml(item.source || "não informada") + '</small><div class="engine-studio-dataset-actions"><button type="button" class="engine-link-button engine-studio-delete" data-dataset-delete="' +
+      escapeHtml(item.dataset_id) + '" aria-label="Excluir dataset ' + escapeHtml(item.name) +
+      '">Excluir do registro local</button></div></article>'
     ).join(""));
+  }
+  async function deleteDataset(datasetId, datasetName, button) {
+    if (!/^[a-f0-9]{32}$/.test(String(datasetId || ""))) return;
+    const confirmed = window.confirm(
+      'Excluir "' + String(datasetName || "este dataset") +
+      '" do registro local? Esta ação não pode ser desfeita.'
+    );
+    if (!confirmed) return;
+    if (button) button.disabled = true;
+    setText("engineStudioImportStatus", "Removendo dataset do registro local…");
+    try {
+      await request("/v1/engine/model-studio/datasets/delete", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({dataset_id: datasetId})
+      });
+      await refreshDatasets();
+      setText("engineStudioImportStatus", "Dataset removido do registro local.");
+    } catch (error) {
+      setText("engineStudioImportStatus", "Falha ao remover dataset: " + (error.message || "erro"));
+      if (button) button.disabled = false;
+    }
   }
   async function refreshDatasets() {
     const payload = await request("/v1/engine/model-studio/datasets");
@@ -211,6 +235,12 @@
   document.addEventListener("click", event => {
     const tab = event.target.closest('[data-engine-tab="studio"]');
     if (tab) void loadStudio();
+    const deleteButton = event.target.closest("[data-dataset-delete]");
+    if (deleteButton) {
+      const card = deleteButton.closest(".engine-studio-dataset");
+      const nameNode = card && card.querySelector("strong");
+      void deleteDataset(deleteButton.dataset.datasetDelete, nameNode ? nameNode.textContent : "", deleteButton);
+    }
     const refresh = event.target.closest("#engineStudioRefreshDatasets");
     if (refresh) {
       setText("engineStudioImportStatus", "Atualizando lista…");
