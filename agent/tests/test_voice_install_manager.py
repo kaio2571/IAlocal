@@ -334,7 +334,11 @@ class VoiceProcessLifecycleTests(unittest.TestCase):
 
     def test_unprepared_state_preserves_a_redacted_prepare_log_tail(self):
         with tempfile.TemporaryDirectory() as temporary:
-            state_path = Path(temporary) / "AI" / "Catalog" / "media-downloads" / ("c" * 32 + ".json")
+            root = Path(temporary) / "AI"
+            manager = voice.VoiceInstallManager(
+                root, Path(__file__).resolve().parents[1], media_model_manager.MEDIA_MODELS["tts"]
+            )
+            state_path = root / "Catalog" / "media-downloads" / ("c" * 32 + ".json")
             state_path.parent.mkdir(parents=True)
             voice._write_json(state_path, {
                 "job_id": "c" * 32,
@@ -345,12 +349,12 @@ class VoiceProcessLifecycleTests(unittest.TestCase):
                 "activated": False,
             })
             state_path.with_suffix(".prepare.log").write_text(
-                "CMake Error: espeak-ng library missing\\n"
-                "HF_TOKEN=hf_1234567890abcdefghijklmnop\\n",
+                "CMake Error: espeak-ng library missing\n"
+                "HF_TOKEN=hf_1234567890abcdefghijklmnop\n",
                 encoding="utf-8",
             )
 
-            state = self.manager._finish_unprepared(
+            state = manager._finish_unprepared(
                 state_path, "kokoro_espeak_dependency_missing",
                 "A dependência espeak-ng não está disponível.",
             )
