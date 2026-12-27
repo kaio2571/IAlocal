@@ -585,8 +585,8 @@ A aba atual do Model Studio permanece como superfície inicial de datasets/diagn
 
 ### Contracts
 - [ ] Python 3.10 e 3.12 importam os contratos sem dependências de ML.
-- [ ] JSON Schema e dataclasses aceitam os mesmos valores válidos.
-- [ ] Campos desconhecidos em operações de escrita são rejeitados.
+- [ ] JSON Schema valida a estrutura interoperável; validadores Python aplicam também as invariantes semânticas/cross-field que Draft 2020-12 não expressa de forma portátil (ex.: índices de sequência contínuos, chosen/rejected e consistência entre estado e artefatos).
+- [ ] O JSON Schema é a camada de forma e interoperabilidade; regras de domínio que dependem da relação entre itens ou do estado do experimento permanecem obrigatórias nos validadores tipados. Uma validação de schema isolada não substitui `CanonicalSample`, `CompatibilityReport`, `JobState` ou os gates do Orchestrator. Campos desconhecidos em operações de escrita são rejeitados.
 - [ ] Mudança incompatível exige versão de schema nova.
 - [ ] Transições inválidas de jobs falham de forma determinística.
 
