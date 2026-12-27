@@ -22,7 +22,8 @@ Other TTS entries remain informational catalog references. Their automatic downl
 4. The separate `MediaDownloader` virtual environment is created by the main installer. It contains `huggingface_hub`, not the voice runtime.
 5. The selected model's allowlisted files are downloaded into `Models/Downloads/TTS/<model-id>`. Job state and receipts are stored separately.
 6. The VoiceInstallManager prepares the adapter in an isolated environment or a pinned local source tree. Heavy voice preparation is serialized.
-7. Preparation is only marked ready after required artifacts, smoke checks, benchmarks and registration succeed. Failed preparation preserves the downloaded source files and leaves the model unactivated.
+7. Download and preparation state updates use a per-job interprocess lock. PID metadata, transfer progress and lifecycle transitions are merged atomically so a fast worker cannot erase the parent process identity (or vice versa). A process supervisor records non-zero exits and terminating signals in the job state; interrupted downloads keep their staged files available for verified retry.
+8. Preparation is only marked ready after required artifacts, smoke checks, benchmarks and registration succeed. Failed preparation preserves the downloaded source files and leaves the model unactivated.
 8. The Agent starts the active TTS process on demand on loopback. The browser consumes NDJSON audio events and streams them into an AudioContext.
 9. Uninstall removes the selected model and its exclusive runtime artifacts while preserving shared caches.
 
