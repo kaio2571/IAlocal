@@ -551,7 +551,10 @@ def _estimate_hardware_requirements(record: dict[str, Any]) -> dict[str, Any]:
     ram_gib = max(1.5, weight_gib * 1.35 + 1.0)
     vram_gib = max(0.5, weight_gib * 1.15)
     model_type = str(config.get("model_type") or "").casefold() if isinstance(config, dict) else ""
-    cpu_fallback = model_type in _ENCODER_MODEL_TYPES
+    cpu_fallback = (
+        model_type in _ENCODER_MODEL_TYPES
+        or metadata.get("cpu_fallback_estimated") is True
+    )
     return {
         "ram_min_gb": round(ram_gib, 2),
         "vram_min_gb": round(vram_gib, 2),
