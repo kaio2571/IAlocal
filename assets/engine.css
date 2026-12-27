@@ -1,5 +1,5 @@
 :root{--engine-surface:#111315;--engine-surface-raised:#171a1d;--engine-line:#2b3035;--engine-muted:#9da4ad;--engine-text:#f2f4f6;--engine-green:#55c78a;--engine-yellow:#e6b95c;--engine-red:#e27777}
-.engine-content{max-width:1480px}
+.engine-content{width:calc(100% - 48px);max-width:none;min-width:0;margin-inline:auto}
 .engine-page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin:4px 0 22px}
 .engine-page-head h1{margin:3px 0 7px;font-size:clamp(28px,3vw,38px);letter-spacing:-.04em}
 .engine-head-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -138,7 +138,7 @@
 .engine-tab{border:1px solid transparent;border-radius:7px;background:transparent;color:var(--engine-muted);padding:7px 10px;font-size:12px}
 .engine-tab.active{background:rgba(255,255,255,.07);border-color:var(--engine-line);color:var(--engine-text)}
 .engine-workbench-kpis{margin-bottom:12px}
-.engine-workbench-grid{display:grid;grid-template-columns:minmax(190px,.82fr) minmax(430px,2fr) minmax(245px,1fr);gap:10px;align-items:stretch}
+.engine-workbench-grid{display:grid;grid-template-columns:minmax(220px,.9fr) minmax(0,2.3fr) minmax(280px,1.1fr);gap:10px;align-items:stretch;width:100%;min-width:0}
 .engine-workbench-grid>.engine-card{min-width:0;padding:13px}
 .engine-workbench-grid .engine-card-heading h2,.engine-workbench-bottom .engine-card-heading h2{font-size:13px;margin:3px 0 0}
 .engine-readonly-chip{font-size:9px;letter-spacing:.04em;color:var(--engine-muted);border:1px solid var(--engine-line);border-radius:5px;padding:4px 6px;white-space:nowrap}
@@ -161,13 +161,13 @@
 .engine-status-dot.neutral{background:#89919a}
 .engine-graph-caption{font-size:10px;color:var(--engine-muted);margin:8px 0 15px}
 .engine-graph-flow{display:flex;flex-direction:column;align-items:center;gap:0}
-.engine-graph-node{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:min(100%,340px);padding:9px 12px;background:rgba(255,255,255,.035);border:1px solid var(--engine-line);border-radius:7px;color:var(--engine-text);text-align:left;cursor:pointer;transition:border-color .16s ease,background .16s ease}
+.engine-graph-node{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:min(100%,640px);padding:9px 12px;background:rgba(255,255,255,.035);border:1px solid var(--engine-line);border-radius:7px;color:var(--engine-text);text-align:left;cursor:pointer;transition:border-color .16s ease,background .16s ease}
 .engine-graph-node:hover,.engine-graph-node.selected{border-color:rgba(90,190,140,.62);background:rgba(90,190,140,.07)}
 .engine-graph-node strong{font-size:11px;font-weight:650}
 .engine-graph-node small,.engine-graph-node em{font-size:9px;color:var(--engine-muted);font-style:normal}
 .engine-node-index{font:9px ui-monospace,monospace;color:var(--engine-muted);letter-spacing:.08em}
 .engine-graph-edge{height:13px;width:1px;background:rgba(210,218,226,.22)}
-.engine-graph-group{width:min(100%,360px);display:flex;flex-direction:column;align-items:center;gap:7px}
+.engine-graph-group{width:min(100%,680px);display:flex;flex-direction:column;align-items:center;gap:7px}
 .engine-node-parent{width:100%}
 .engine-graph-children{display:grid;grid-template-columns:1fr 1fr;gap:7px;width:100%;padding-left:18px;border-left:1px solid var(--engine-line)}
 .engine-node-child{width:100%;min-height:65px}
@@ -242,3 +242,7 @@
 @media(max-width:1100px){.engine-operational-bar{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:760px){.engine-operational-bar{grid-template-columns:repeat(2,minmax(0,1fr))}.engine-properties-panel{width:min(100%,430px);min-width:0;left:auto;right:0}.engine-sidebar-tabs{padding-bottom:8px}}
 @media(max-width:460px){.engine-operational-bar{grid-template-columns:1fr 1fr}.engine-operational-item{padding:8px}.engine-properties-panel{left:0;width:100%;max-width:none}}
+
+/* Use the full workspace width while keeping balanced gutters at small sizes. */
+@media(max-width:760px){.engine-content{width:calc(100% - 30px)}}
+@media(max-width:460px){.engine-content{width:calc(100% - 24px)}}

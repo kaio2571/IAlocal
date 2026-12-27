@@ -64,4 +64,12 @@ assert.match(styles, /engine-workbench-grid/);
 assert.ok(!page.includes('data-engine-tab="studio"'), "Studio must stay outside primary navigation");
 assert.ok(!page.includes('data-engine-tab="resources"'), "Resource metrics belong to Observability / Inspector");
 
+assert.match(styles, /\.engine-content\{width:calc\(100% - 48px\);max-width:none;min-width:0;margin-inline:auto\}/, "IA Engine must use the available workspace width without a fixed desktop cap");
+assert.match(styles, /\.engine-workbench-grid\{[^}]*grid-template-columns:minmax\(220px,\.9fr\) minmax\(0,2\.3fr\) minmax\(280px,1\.1fr\)/, "the three Workbench columns must scale with the available width");
+assert.match(styles, /\.engine-graph-node\{[^}]*width:min\(100%,640px\)/, "Execution Graph nodes must expand with the central column");
+assert.match(styles, /\.engine-graph-group\{width:min\(100%,680px\)/, "nested Transformer group must use the expanded graph width");
+assert.match(styles, /@media\(max-width:760px\)\{\.engine-content\{width:calc\(100% - 30px\)\}\}/, "mobile width must retain compact gutters");
+assert.match(styles, /@media\(max-width:460px\)\{\.engine-content\{width:calc\(100% - 24px\)\}\}/, "narrow mobile width must keep safe gutters");
+
+
 console.log("IA Engine page contracts: PASS");
