@@ -17,7 +17,7 @@
   };
   function schemaReference(schema) {
     if(!schema||typeof schema!=="object"||typeof schema.$ref!=="string")return null;
-    const match=schema.$ref.match(/^#\/$defs\/([^/]+)$/);
+    const match=schema.$ref.match(/^#\/\$defs\/([^/]+)$/);
     return match?match[1]:null;
   }
   function schemaForDisplay(schema,documentSchema,depth=0) {
