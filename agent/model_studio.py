@@ -28,7 +28,7 @@ import http_router
 import openai_compat
 
 MAX_DATASET_BYTES = 16 * 1024 * 1024
-MAX_REQUEST_BYTES = MAX_DATASET_BYTES + 128 * 1024
+MAX_REQUEST_BYTES = MAX_DATASET_BYTES * 2 + 128 * 1024
 MAX_LINE_BYTES = 512 * 1024
 MAX_EXAMPLES = 10_000
 MAX_MESSAGES_PER_EXAMPLE = 64
@@ -174,7 +174,7 @@ def _validate_messages(messages: list[dict[str, str]]) -> dict[str, Any]:
 
 def normalize_jsonl(content: str, data_format: str = "auto") -> dict[str, Any]:
     """Validate JSONL and return canonical ChatML plus import diagnostics."""
-    if data_format not in SUPPORTED_FORMATS:
+    if not isinstance(data_format, str) or data_format not in SUPPORTED_FORMATS:
         raise ModelStudioError("dataset_format_unsupported")
     if not isinstance(content, str):
         raise ModelStudioError("dataset_content_must_be_text")
@@ -286,7 +286,7 @@ class DatasetStore:
                 metadata = self.db_path.stat()
             except OSError as exc:
                 raise ModelStudioError("dataset_database_unavailable", 503) from exc
-            if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid():
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != getattr(os, "getuid", lambda: metadata.st_uid)():
                 raise ModelStudioError("dataset_database_owner_invalid", 503)
             if metadata.st_mode & 0o077:
                 raise ModelStudioError("dataset_database_permissions_invalid", 503)
