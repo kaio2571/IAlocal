@@ -6338,42 +6338,10 @@ class _TeamOrchestrator:
                         audit_payload = self._parse_team_audit_output(audit_text)
                         if audit_payload is not None:
                             runtime_gate = team_artifact_runtime_gate()
+                            audit_payload = enforce_team_runtime_audit_payload(
+                                audit_payload, allow_revision=True,
+                            )
                             if runtime_gate.get("required") and runtime_gate.get("status") != "passed":
-                                gate_findings = runtime_gate.get("findings", [])
-                                if runtime_gate.get("status") == "failed":
-                                    runtime_must_fix = [
-                                        (
-                                            str(item.get("code") or "browser_behavior_test_failed")
-                                            + ": " + str(item.get("detail") or item.get("code") or "")
-                                        )[:400]
-                                        for item in gate_findings if isinstance(item, dict)
-                                    ] or ["Corrigir os testes funcionais reprovados no Chromium."]
-                                    audit_payload = {
-                                        "verdict": "revise",
-                                        "summary": "Os testes funcionais executados em Chromium reprovaram. A aprovação está bloqueada até a correção e a repetição dos testes.",
-                                        "findings": [
-                                            {
-                                                "severity": str(item.get("severity") or "error"),
-                                                "title": str(item.get("code") or "Falha de teste funcional"),
-                                                "evidence": str(item.get("detail") or item.get("code") or ""),
-                                                "recommendation": "Corrigir o comportamento e repetir o teste funcional no mesmo artefato.",
-                                            }
-                                            for item in gate_findings[:12] if isinstance(item, dict)
-                                        ],
-                                        "must_fix": runtime_must_fix[:12],
-                                    }
-                                else:
-                                    audit_payload = {
-                                        "verdict": "blocked",
-                                        "summary": "Não existe evidência funcional válida e atual de Chromium para este artefato. A equipe não pode aprovar a entrega.",
-                                        "findings": [{
-                                            "severity": "error",
-                                            "title": "Teste funcional não comprovado",
-                                            "evidence": str(runtime_gate.get("reason") or "runtime_test_evidence_missing"),
-                                            "recommendation": "Disponibilizar o runtime isolado e executar os testes funcionais antes de aprovar.",
-                                        }],
-                                        "must_fix": ["Executar e comprovar os testes funcionais em Chromium para o hash atual do artefato."],
-                                    }
                                 audit_text = (
                                     audit_text[:MAX_TEAM_REPORT_CHARS - 1600]
                                     + "\\n\\nGATE DETERMINÍSTICO DE RUNTIME: "
