@@ -799,7 +799,7 @@ A normalização usa adapters, não um denominador comum fictício:
 
 Referências: <https://developer.nvidia.com/management-library-nvml> · <https://docs.nvidia.com/deploy/nvml-api/latest/> · <https://rocm.docs.amd.com/projects/amdsmi/en/latest/how-to/amdsmi-cli-tool.html> · <https://rocm.docs.amd.com/projects/amdsmi/en/latest/reference/amdsmi-py-api.html>
 
-**Lease efetivo** exige ledger compartilhado e enforcement comum. ResourceCoordinator permanece como interface de admissão consultiva; ResourceLeaseCoordinator é a interface explícita para reserve/renew/get/release. Renew e release recebem o ResourceLeaseGrant, não apenas o ID, para validar o token de fencing e a geração atual do ledger contra workers obsoletos. ResourceReservation persiste somente o hash do fencing token, owner, TTL/expiry e geração do ledger. ResourceLeaseGrant entrega ao worker o token opaco em memória como objeto imutável com slots (não dataclass, sem __dict__ ou serialização automática), valida seu hash e o oculta em repr; o token bruto nunca entra no Registry, logs ou schemas persistidos. Renovação/liberação são atômicas e leases expiram. Treino, inferência, KV cache, model unload, media runtimes e qualquer consumidor precisam consultar o mesmo coordinator. Sem isso, o resultado continua consultivo e não pode bloquear ou desalocar recursos de terceiros. O lease expira e fencing token impede worker antigo de continuar usando recursos após recuperação.
+**Lease efetivo** exige ledger compartilhado e enforcement comum. `ResourceCoordinator` permanece como interface de admissão consultiva; `ResourceLeaseCoordinator` é a fronteira explícita para reserve/renew/get/release e validação no momento da mutação protegida. Na revisão 1.2, `ResourceReservation` persiste `resource_scope`, `owner_id`, `consumer_id`, `expires_at` e `lease_epoch`; o bearer token opaco anterior foi removido. `ResourceLeaseGrant` é somente uma referência imutável à reserva, não um segredo nem prova de autorização. `SQLiteResourceLeaseLedger` emite epochs monotônicos por escopo sob transação `BEGIN IMMEDIATE`, revalida proprietário, consumidor, estado e expiração, e expõe `run_guarded()` para executar mutações síncronas enquanto mantém o lock de escrita do ledger. Autorização continua sendo uma política explícita injetada pelo host; fencing não a substitui. A implementação de referência está testada em concorrência entre processos, mas ainda não foi conectada aos consumidores de GPU/runtime existentes. Treino, inferência, KV cache, model unload, media runtimes e qualquer outro consumidor precisam passar pela mesma fronteira antes que a engine possa alegar proteção física contra concorrência. O monitor AMDGPU permanece read-only e não reserva VRAM.
 
 A admissão considera ainda device placement por GPU, concorrência/modelos residentes, prioridade/preempção explícita, pressão de memória do host, swap, armazenamento, temperatura, potência, fan, throttling, qualidade/idade de sensores, data locality, PCIe/NVLink/XGMI e rede distribuída.
 
@@ -941,3 +941,32 @@ O segundo percurso será Data Engine → DatasetRevision → TrainingPlan → Tr
 
 
 **Estado após revisão 1.1:** contratos v1 existentes e novos tipos aditivos estão definidos e cobertos por testes em andamento. A presença de um tipo/schema não significa que Registry, Scheduler, Worker Runtime, Trainer, Composition ou Evaluation services já existam. Cada serviço só será declarado concluído quando consumir esses contratos em fluxo real, com persistência, isolamento, evidência e recovery.
+
+
+## Revisão 1.2 — codecs, integridade e ponte do Model Studio
+
+A revisão 1.2 adiciona codec JSON determinístico para records tipados, validação real do schema Draft 2020-12 no CI, normalização UTC e verificação da cadeia SHA-256 de `EngineEvent`. A verificação valida sequência, aggregate, unicidade, timestamps monotônicos e referências de hash; para identificar truncamento terminal, o consumidor precisa fornecer o head ou a sequência esperada como âncora confiável.
+
+O Model Studio adapta o conteúdo JSONL já normalizado para `CanonicalSample` e `DatasetRevisionRef`. A revisão de dataset usa o SHA-256 do conteúdo persistido e declara exclusivamente o split `train`, porque o importador atual não executa particionamento.
+
+O bearer string anterior de `ResourceLeaseGrant` foi substituído por uma referência de lease associada a `resource_scope`, `consumer_id` e `lease_epoch`. A implementação `SQLiteResourceLeaseLedger` persiste epochs monotônicos por escopo, adquire o lock transacional compartilhado e verifica a lease na fronteira `run_guarded`. Esta proteção só vale para mutações encaminhadas por essa fronteira; o monitor de GPU não faz reservas físicas e os runtimes ainda não delegam operações de hardware ao ledger.
+
+O Execution Workbench consome inventário, datasets e telemetria existentes. O Execution Graph é uma topologia estrutural; sem instrumentação de trace por requisição, os eventos de kernel não são animados nem apresentados como medições. Console e Profiler permanecem conectores preparados, não executores de inferência implementados.
+
+
+### Interfaces de provider: implementação versus extensão deliberada
+
+A existência de um `Protocol` define uma fronteira tipada; não autoriza um no-op que aparente operação. Na revisão 1.2, as fronteiras são classificadas explicitamente:
+
+| Protocol | Estado nesta revisão |
+|---|---|
+| `ResourceLeaseCoordinator` | Implementação de referência: `SQLiteResourceLeaseLedger`, com epochs duráveis e validação em `run_guarded`. |
+| `InferenceProvider` | Extensão para adapters de inferência. Os fluxos atuais Ollama/llama.cpp ainda não foram migrados para esse contrato. |
+| `TrainingProvider` | Extensão para trainers homologados; não implementado porque treinamento está fora do escopo. |
+| `CompositionProvider` | Extensão para Composition Runtime, ainda fora do escopo. |
+| `EvaluationProvider` | Extensão para workers de avaliação, ainda fora do escopo. |
+| `DatasetTransformer` | Extensão para transformações de dataset versionadas; a normalização existente do Model Studio não é duplicada nem apresentada como esse worker. |
+| `ArtifactStore` | Extensão para armazenamento de assets imutáveis; Asset Store/Registry não fazem parte desta entrega. |
+| `ResourceCoordinator` | Fronteira consultiva/admission futura. O monitor físico atual é read-only; não há implementação de scheduler ou reserva de VRAM nesta entrega. |
+
+Os Protocols de extensão são mantidos sem implementação no-op, e suas assinaturas permanecem verificadas pelos testes dos contratos. A implementação concreta do ledger é testada contra `ResourceLeaseCoordinator` em runtime e por concorrência entre processos.

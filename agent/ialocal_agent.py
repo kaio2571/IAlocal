@@ -91,7 +91,7 @@ import mcp_server
 import artifact_integrity
 import model_studio
 
-VERSION = "0.31.94"
+VERSION = "0.31.95"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()

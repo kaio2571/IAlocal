@@ -2,7 +2,7 @@
 (() => {
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = {"X-IAlocal-Client":"web-v1"};
-  const state = {health:null,resources:null,hardware:null,models:null,llama:null,experimental:null,catalog:null,capabilities:null,lastUpdated:null};
+  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,lastUpdated:null};
   const $ = id => document.getElementById(id);
   const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
   const formatBytes = value => {
@@ -40,7 +40,7 @@
     catch(error){return {ok:false,error:error instanceof Error?error.message:"Falha de comunicação"};}
   }
   function statePill(label,status) {
-    const cls=status==="ok"?"ok":status==="error"?"error":"pending";
+    const cls=status==="ok"?"ok":status==="error"?"error":status==="neutral"?"neutral":"pending";
     return '<span class="engine-state-pill '+cls+'">'+escapeHtml(label)+'</span>';
   }
   function resourceLine(label,value,detail) {
@@ -109,7 +109,7 @@
     const rows=runtimeRows();
     const online=rows.filter(row=>row.online).length;
     setText("engineRuntimeCount",state.models||state.llama||state.experimental?online+" / 3":"—");
-    setText("engineRuntimeFoot","Executores reportados como ativos");
+    setText("engineRuntimeFoot","Executores observados como ativos");
     const markup=rows.map(row=>{
       const status=!row.known?"pending":row.online?"ok":"pending";
       const label=!row.known?"Sem diagnóstico":row.online?"Disponível":"Não ativo";
@@ -133,7 +133,7 @@
     const ready=models.filter(item=>item&&item.ready===true);
     setText("engineModelCount",ready.length+" / "+models.length);
     setText("engineModelFoot",payload.online?"Ollama conectado":"Ollama indisponível ou parcialmente acessível");
-    setText("engineModelsStatus",models.length+" modelos reportados");
+    setText("engineModelsStatus",models.length+" modelos no inventário");
     if(!models.length){
       setHtml("engineModelsList",'<div class="engine-empty">Nenhum modelo foi reportado pelo inventário do Chat.</div>');
       return;
@@ -167,7 +167,7 @@
     };
     const card=(item)=>{
       const status=capState(item[1]);
-      return '<article class="engine-capability"><strong>'+escapeHtml(item[0])+'</strong><p>'+escapeHtml(item[2])+'</p><div class="engine-model-meta">'+statePill(status===true?"Reportado":status===false?"Não anunciado":"Módulo existente · sem flag de saúde",status===true?"ok":"pending")+'</div></article>';
+      return '<article class="engine-capability"><strong>'+escapeHtml(item[0])+'</strong><p>'+escapeHtml(item[2])+'</p><div class="engine-model-meta">'+statePill(status===true?"Ativo":status===false?"Inativo":"Sem telemetria",status===true?"ok":status===false?"neutral":"pending")+'</div></article>';
     };
     setHtml("engineContextList",contextItems.map(card).join(""));
     setHtml("engineOrchestrationList",orchestrationItems.map(card).join(""));
@@ -176,9 +176,9 @@
       ["Resource Manager",!!state.resources,"Telemetria de recursos do sistema."],
       ["Context Engine",!!state.models,"Memória, RAG e anexos."],
       ["Execution Orchestrator",caps.multi_model_agent_packs===true,"Pacotes de agentes e execução coordenada."],
-      ["Model Studio",false,"Personalização persistente ainda não integrada."]
+      ["Training & Adaptation",false,"Treinamento LoRA/QLoRA e adaptação de pesos ainda não implementados."]
     ];
-    setHtml("engineSubsystems",subsystems.map(item=>'<article class="engine-subsystem"><strong>'+escapeHtml(item[0])+'</strong><small>'+escapeHtml(item[2])+'</small><div class="engine-model-meta">'+statePill(item[1]?(item[0]==="Model Studio"?"Planejado":"Dados disponíveis"):"Sem confirmação nesta consulta",item[1]?"ok":"pending")+'</div></article>').join(""));
+    setHtml("engineSubsystems",subsystems.map(item=>'<article class="engine-subsystem"><strong>'+escapeHtml(item[0])+'</strong><small>'+escapeHtml(item[2])+'</small><div class="engine-model-meta">'+statePill(item[1]?(item[0]==="Model Studio"?"Planejado":"Ativo"):"Inativo",item[1]?"ok":"neutral")+'</div></article>').join(""));
   }
   function renderMetrics() {
     const item=state.resources||{},cpu=item.cpu||{},memory=item.memory||{},telemetryGpus=normalizeGpus(item.gpu);
@@ -193,6 +193,72 @@
     ];
     setHtml("engineMetricsDetail",cards.map(card=>'<article class="engine-resource-card"><h3>'+escapeHtml(card[0])+'</h3><div class="engine-resource-value">'+escapeHtml(card[1])+'</div><div class="engine-resource-sub">'+escapeHtml(card[2])+'</div></article>').join(""));
   }
+  function renderAssetBrowser() {
+    const modelPayload=state.models;
+    const models=Array.isArray(modelPayload&&modelPayload.models)?modelPayload.models:[];
+    const datasets=Array.isArray(state.datasets&&state.datasets.datasets)?state.datasets.datasets:[];
+    const modelMarkup=models.length?models.map(model=>{
+      const name=String(model.name||"Modelo sem nome");
+      const ready=model.ready===true;
+      const stateLabel=ready?"Disponível":"Não pronto";
+      const status=ready?"ok":"pending";
+      return '<button class="engine-asset-row" type="button" data-engine-open-tab="models"><i class="engine-status-dot '+status+'"></i><span><strong>'+escapeHtml(name)+'</strong><small>'+escapeHtml(model.backend||model.provider||"Runtime não identificado")+' · '+escapeHtml(model.size_bytes?formatBytes(model.size_bytes):"Tamanho não informado")+'</small></span><em>'+stateLabel+'</em></button>';
+    }).join(""):'<div class="engine-empty">Inventário de modelos indisponível.</div>';
+    const datasetMarkup=state.datasetsError?'<div class="engine-asset-muted">Registro de datasets indisponível.</div>':datasets.length?datasets.map(dataset=>
+      '<div class="engine-asset-row engine-asset-static"><i class="engine-status-dot neutral"></i><span><strong>'+escapeHtml(dataset.name||dataset.dataset_id)+'</strong><small>Dataset · SHA-256 '+escapeHtml(String(dataset.sha256||"").slice(0,12))+'</small></span><em>Registrado</em></div>'
+    ).join(""):'<div class="engine-asset-muted">Nenhum dataset registrado.</div>';
+    const quantizedModels=models.filter(model=>typeof model.quantization==="string"&&model.quantization.length>0);
+    const quantizationMarkup=quantizedModels.length?quantizedModels.map(model=>
+      '<div class="engine-asset-row engine-asset-static"><i class="engine-status-dot neutral"></i><span><strong>'+escapeHtml(model.name||"Modelo sem nome")+'</strong><small>'+escapeHtml(model.quantization)+'</small></span><em>Metadata</em></div>'
+    ).join(""):'<div class="engine-asset-muted">Sem metadados de quantização reportados.</div>';
+    const unavailable='<div class="engine-asset-muted">Fonte de inventário não conectada</div>';
+    setHtml("engineAssetTree",
+      '<div class="engine-asset-group"><strong>MODELS / WEIGHTS</strong>'+modelMarkup+'</div>'+
+      '<div class="engine-asset-group"><strong>QUANTIZATIONS</strong>'+quantizationMarkup+'</div>'+
+      '<div class="engine-asset-group"><strong>DATASETS</strong>'+datasetMarkup+'</div>'+
+      '<div class="engine-asset-group"><strong>ADAPTERS</strong>'+unavailable+'</div>'+
+      '<div class="engine-asset-group"><strong>COMPILED KERNELS</strong>'+unavailable+'</div>'+
+      '<div class="engine-asset-group"><strong>CHECKPOINTS</strong>'+unavailable+'</div>'
+    );
+  }
+  function renderInspector() {
+    const resources=state.resources||{},cpu=resources.cpu||{},memory=resources.memory||{};
+    const telemetryGpus=normalizeGpus(resources.gpu);
+    const hardwareGpus=state.hardware&&state.hardware.hardware&&Array.isArray(state.hardware.hardware.gpus)?state.hardware.hardware.gpus:[];
+    const gpus=hardwareGpus.length?hardwareGpus.map((gpu,index)=>({...gpu,...(telemetryGpus[index]||{})})):telemetryGpus;
+    const gpu=gpus[0]||{},mem=getGpuMemory(gpu);
+    const busy=percent(gpu.gpu_busy_percent??gpu.utilization_percent);
+    const temperatures=gpu.temperatures_celsius&&typeof gpu.temperatures_celsius==="object"?gpu.temperatures_celsius:{};
+    const temperature=temperatures.junction??temperatures.edge??temperatures.memory??null;
+    const power=gpu.power_watts??gpu.power_w??null;
+    setText("engineInspectorVRAM",mem.total?formatBytes(mem.used)+" / "+formatBytes(mem.total):"—");
+    setText("engineKpiVRAM",mem.total?formatBytes(mem.used):"—");
+    setText("engineInspectorVRAMFoot",mem.total?"Telemetria global da GPU":"VRAM indisponível");
+    setText("engineInspectorGPU",busy===null?"—":busy+"%");
+    setText("engineInspectorRAM",memory.total_bytes?formatBytes(memory.used_bytes||0)+" / "+formatBytes(memory.total_bytes):"—");
+    setText("engineInspectorRAMFoot",memory.available_bytes!==undefined?"Disponível "+formatBytes(memory.available_bytes):"RAM indisponível");
+    setText("engineInspectorCPU",percent(cpu.usage_percent)===null?"—":percent(cpu.usage_percent)+"%");
+    setText("engineInspectorTemperature",temperature===null?"—":Number(temperature).toFixed(1)+" °C");
+    setText("engineInspectorPower",power===null?"—":Number(power).toFixed(1)+" W");
+  }
+  const graphDetails={
+    input:"Payload recebido pela camada de entrada.",
+    tokenizer:"Transformação do texto em IDs de tokens; detalhes dependem do tokenizer do modelo.",
+    prefill:"Processamento inicial do contexto e preparação do KV cache.",
+    transformer:"Blocos Transformer: operações de atenção e MLP; kernels são executados dentro dessas operações.",
+    attention:"Operação de atenção; chamadas e duração de kernels não são expostas pelo runtime nesta sessão.",
+    mlp:"Operações MLP; chamadas e duração de kernels não são expostas pelo runtime nesta sessão.",
+    decode:"Iterações autorregressivas de geração de tokens.",
+    output:"Resposta entregue ao consumidor da requisição."
+  };
+  document.addEventListener("click",event=>{
+    const node=event.target.closest("[data-engine-node]");
+    if(!node)return;
+    document.querySelectorAll("[data-engine-node]").forEach(item=>item.classList.toggle("selected",item===node));
+    const key=node.dataset.engineNode;
+    setText("engineSelectedNode",node.querySelector("strong")?.textContent||"Elemento");
+    setText("engineSelectedNodeDescription",graphDetails[key]||"Elemento estrutural.");
+  });
   function renderConnection() {
     const node=$("engineConnection"),text=$("engineConnectionText");
     if(!node||!text)return;
@@ -200,23 +266,23 @@
     node.dataset.state=ok?"ok":"error";
     text.textContent=ok?"Agent conectado":"Agent indisponível";
     setText("engineAgentVersion",state.health&&state.health.version?"v"+state.health.version:"—");
-    setText("engineAgentState",ok?"Health check respondeu":"Verifique o IAlocal Agent");
+
   }
   function renderAll() {
-    renderConnection();renderResources();renderRuntimes();renderModels();renderCapabilities();renderMetrics();
+    renderConnection();renderResources();renderRuntimes();renderModels();renderCapabilities();renderMetrics();renderAssetBrowser();renderInspector();
     const notice=$("engineNotice");
     const ok=!!state.health;
     if(notice){notice.dataset.state=ok?"ok":"error";notice.textContent=ok?"Conexão com o Agent verificada. Os dados são consultados diretamente dos endpoints locais existentes.":"Não foi possível confirmar o Agent. Algumas áreas podem estar indisponíveis; nenhum valor será estimado.";}
     const stamp=state.lastUpdated?new Date(state.lastUpdated).toLocaleString():"—";
     setText("engineLastUpdated",stamp);
-    setText("engineActivity","Última consulta: "+stamp+". Esta página não inicia inferências, não carrega modelos e não altera configurações.");
+    setText("engineActivity","Última consulta: "+stamp+". Runtime e modelos permanecem em modo de inspeção; nenhuma ação de execução é simulada.");
   }
   async function refreshAll() {
     const button=$("engineRefresh"),notice=$("engineNotice");
     if(button){button.disabled=true;button.textContent="Consultando…";}
     if(notice){notice.dataset.state="loading";notice.textContent="Consultando saúde, inventário, runtimes e recursos…";}
     const paths=[
-      ["health","/health"],["resources","/v1/telemetry/resources"],["hardware","/v1/hardware"],["models","/v1/chat/models"],
+      ["health","/health"],["resources","/v1/telemetry/resources"],["hardware","/v1/hardware"],["models","/v1/chat/models"],["datasets","/v1/engine/model-studio/datasets"],
       ["llama","/v1/models/gguf/runtime"],["experimental","/v1/experimental/models/status"],["catalog","/v1/catalog/status"]
     ];
     const results=await Promise.all(paths.map(async ([key,path])=>[key,await read(path)]));
@@ -230,7 +296,7 @@
   }
   async function refreshResources() {
     const result=await read("/v1/telemetry/resources");
-    if(result.ok){state.resources=result.data;renderResources();renderMetrics();}
+    if(result.ok){state.resources=result.data;renderResources();renderMetrics();renderInspector();}
   }
   function activateTab(name) {
     document.querySelectorAll("[data-engine-tab]").forEach(button=>{

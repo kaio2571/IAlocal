@@ -7,7 +7,7 @@
 <meta name="description" content="Painel central do IAlocal Engine: modelos, runtimes, recursos e orquestração local.">
 <title>IAlocal — IA Engine</title>
 <link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0&engine=0.1.0">
-<link rel="stylesheet" href="../assets/engine.css?v=0.1.0">
+<link rel="stylesheet" href="../assets/engine.css?v=0.2.0">
 </head>
 <body data-page="engine">
 <div class="app-shell">
@@ -43,58 +43,95 @@
 <main class="content engine-content">
   <div class="engine-page-head">
     <div><div id="pageEyebrow" class="eyebrow">CENTRO DE CONTROLE / ENGINE</div><h1 id="pageHeading">IA Engine</h1><p id="pageDescription" class="page-description">Coordenação local de modelos, contexto, recursos e execução.</p></div>
-    <div class="engine-head-actions"><span id="engineConnection" class="engine-connection" data-state="loading"><i></i><span id="engineConnectionText">Verificando Agent</span></span><button id="engineRefresh" class="primary" type="button"><span aria-hidden="true">↻</span> Atualizar dados</button></div>
+    <div class="engine-head-actions"><span id="engineConnection" class="engine-connection" data-state="loading"><i></i><span id="engineConnectionText">Verificando Agent</span><small id="engineAgentVersion">—</small></span><button id="engineRefresh" class="primary" type="button"><span aria-hidden="true">↻</span> Atualizar dados</button></div>
   </div>
 
-  <nav class="engine-tabs" role="tablist" aria-label="Áreas do IA Engine">
-    <button class="engine-tab active" type="button" role="tab" aria-selected="true" data-engine-tab="overview">Visão geral</button>
-    <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="models">Modelos e roteamento</button>
-    <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="runtimes">Runtimes</button>
-    <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="resources">Recursos</button>
-    <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="context">Contexto</button>
-    <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="orchestration">Orquestração</button>
-    <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="studio">Meu modelo</button>
-    <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="metrics">Métricas</button>
+  <nav class="engine-tabs" role="tablist" aria-label="Áreas da IA Engine">
+    <div class="engine-nav-group"><span>OPERATE</span>
+      <button class="engine-tab active" type="button" role="tab" aria-selected="true" data-engine-tab="overview">Overview</button>
+      <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="models">Models</button>
+      <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="runtimes">Runtimes</button>
+    </div>
+    <div class="engine-nav-group"><span>COMPOSE</span>
+      <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="context">Context</button>
+      <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="orchestration">Orchestration</button>
+    </div>
+    <div class="engine-nav-group"><span>ANALYZE</span>
+      <button class="engine-tab" type="button" role="tab" aria-selected="false" data-engine-tab="observability">Observability</button>
+    </div>
   </nav>
 
   <p id="engineNotice" class="engine-notice" role="status" aria-live="polite">Lendo os serviços locais do IAlocal Agent…</p>
 
   <section class="engine-panel-view" id="engine-panel-overview" data-engine-panel="overview" role="tabpanel">
-    <div class="engine-stat-grid">
-      <article class="engine-stat-card"><div class="engine-stat-label">IAlocal Agent</div><strong id="engineAgentVersion" class="engine-stat-value">—</strong><span id="engineAgentState" class="engine-stat-foot">Verificando conexão</span></article>
-      <article class="engine-stat-card"><div class="engine-stat-label">Modelos utilizáveis</div><strong id="engineModelCount" class="engine-stat-value">—</strong><span id="engineModelFoot" class="engine-stat-foot">Inventário do Chat</span></article>
-      <article class="engine-stat-card"><div class="engine-stat-label">Runtimes reconhecidos</div><strong id="engineRuntimeCount" class="engine-stat-value">—</strong><span id="engineRuntimeFoot" class="engine-stat-foot">Estado reportado pelas APIs</span></article>
-      <article class="engine-stat-card"><div class="engine-stat-label">Memória disponível</div><strong id="engineMemoryAvailable" class="engine-stat-value">—</strong><span id="engineMemoryFoot" class="engine-stat-foot">RAM do sistema</span></article>
+    <div class="engine-stat-grid engine-workbench-kpis">
+      <article class="engine-stat-card"><div class="engine-stat-label">Modelos disponíveis</div><strong id="engineModelCount" class="engine-stat-value">—</strong><span id="engineModelFoot" class="engine-stat-foot">Inventário local</span></article>
+      <article class="engine-stat-card"><div class="engine-stat-label">Runtimes ativos</div><strong id="engineRuntimeCount" class="engine-stat-value">—</strong><span id="engineRuntimeFoot" class="engine-stat-foot">Estado observado</span></article>
+      <article class="engine-stat-card"><div class="engine-stat-label">VRAM utilizada</div><strong id="engineKpiVRAM" class="engine-stat-value">—</strong><span class="engine-stat-foot">Uso global do dispositivo</span></article>
+      <article class="engine-stat-card"><div class="engine-stat-label">RAM disponível</div><strong id="engineMemoryAvailable" class="engine-stat-value">—</strong><span id="engineMemoryFoot" class="engine-stat-foot">Telemetria do sistema</span></article>
     </div>
-    <div class="engine-dashboard-grid">
-      <section class="engine-card engine-span-2">
-        <div class="engine-card-heading"><div><span class="engine-kicker">PIPELINE</span><h2>Fluxo de execução</h2></div><span class="engine-readonly-chip">Visão arquitetural</span></div>
-        <div class="engine-pipeline">
-          <div class="engine-pipeline-step"><span>01</span><b>Tarefa</b><small>Chat / Agentes</small></div><i></i>
-          <div class="engine-pipeline-step"><span>02</span><b>Contexto</b><small>Memória / RAG</small></div><i></i>
-          <div class="engine-pipeline-step"><span>03</span><b>Seleção</b><small>Modelo / runtime</small></div><i></i>
-          <div class="engine-pipeline-step"><span>04</span><b>Admissão</b><small>CPU / GPU / RAM</small></div><i></i>
-          <div class="engine-pipeline-step"><span>05</span><b>Inferência</b><small>Executor</small></div>
+
+    <div class="engine-workbench-grid">
+      <aside class="engine-card engine-workbench-assets">
+        <div class="engine-card-heading"><div><span class="engine-kicker">CONTENT BROWSER</span><h2>Assets</h2></div><span class="engine-readonly-chip">Read-only</span></div>
+        <div id="engineAssetTree" class="engine-asset-tree"><div class="engine-empty">Carregando inventário local…</div></div>
+        <button class="engine-link-button engine-asset-action" type="button" data-engine-open-tab="studio">Preparar datasets <span aria-hidden="true">↗</span></button>
+      </aside>
+
+      <section class="engine-card engine-workbench-graph">
+        <div class="engine-card-heading"><div><span class="engine-kicker">RUNTIME TOPOLOGY</span><h2>Execution Graph</h2></div><span class="engine-readonly-chip">Topologia estrutural</span></div>
+        <p class="engine-graph-caption">Fluxo lógico de inferência. Sem trace ativo de kernels nesta sessão.</p>
+        <div class="engine-graph-flow" aria-label="Topologia estrutural do pipeline de inferência">
+          <button class="engine-graph-node" type="button" data-engine-node="input"><span class="engine-node-index">01</span><strong>Input</strong><small>Request payload</small></button>
+          <span class="engine-graph-edge" aria-hidden="true"></span>
+          <button class="engine-graph-node" type="button" data-engine-node="tokenizer"><span class="engine-node-index">02</span><strong>Tokenizer</strong><small>Token IDs</small></button>
+          <span class="engine-graph-edge" aria-hidden="true"></span>
+          <button class="engine-graph-node" type="button" data-engine-node="prefill"><span class="engine-node-index">03</span><strong>Prefill</strong><small>Context + KV cache</small></button>
+          <span class="engine-graph-edge" aria-hidden="true"></span>
+          <div class="engine-graph-group">
+            <button class="engine-graph-node engine-node-parent" type="button" data-engine-node="transformer"><span class="engine-node-index">04</span><strong>Transformer blocks</strong><small>Layer execution</small></button>
+            <div class="engine-graph-children">
+              <button class="engine-graph-node engine-node-child" type="button" data-engine-node="attention"><strong>Attention</strong><small>Operation</small><em>Kernel calls nested</em></button>
+              <button class="engine-graph-node engine-node-child" type="button" data-engine-node="mlp"><strong>MLP</strong><small>Operation</small><em>Kernel calls nested</em></button>
+            </div>
+          </div>
+          <span class="engine-graph-edge" aria-hidden="true"></span>
+          <button class="engine-graph-node" type="button" data-engine-node="decode"><span class="engine-node-index">05</span><strong>Decode</strong><small>Autoregressive step</small></button>
+          <span class="engine-graph-edge" aria-hidden="true"></span>
+          <button class="engine-graph-node" type="button" data-engine-node="output"><span class="engine-node-index">06</span><strong>Output</strong><small>Response stream</small></button>
         </div>
-        <p class="engine-muted">O fluxo representa a arquitetura de integração. A seleção e a admissão continuam sob responsabilidade dos componentes atuais até a migração dos contratos para o Engine Core.</p>
+        <div class="engine-graph-legend"><span><i class="engine-status-dot neutral"></i> Nó estrutural</span><span>Selecione um nó para inspecionar.</span></div>
       </section>
-      <section class="engine-card">
-        <div class="engine-card-heading"><div><span class="engine-kicker">RECURSOS</span><h2>Uso atual</h2></div><button class="engine-link-button" type="button" data-engine-open-tab="resources">Detalhes</button></div>
+
+      <aside class="engine-card engine-workbench-inspector">
+        <div class="engine-card-heading"><div><span class="engine-kicker">DEVICE / RUNTIME</span><h2>Inspector</h2></div><span class="engine-readonly-chip">Live samples</span></div>
+        <div class="engine-inspector-selection"><small>ELEMENTO SELECIONADO</small><strong id="engineSelectedNode">GPU / Runtime</strong><p id="engineSelectedNodeDescription">Métricas físicas disponibilizadas pelo Agent.</p></div>
+        <div class="engine-inspector-metrics">
+          <div><span>VRAM</span><strong id="engineInspectorVRAM">—</strong><small id="engineInspectorVRAMFoot">Memória do dispositivo</small></div>
+          <div><span>GPU activity</span><strong id="engineInspectorGPU">—</strong><small>Utilização reportada</small></div>
+          <div><span>RAM</span><strong id="engineInspectorRAM">—</strong><small id="engineInspectorRAMFoot">Memória do sistema</small></div>
+          <div><span>CPU</span><strong id="engineInspectorCPU">—</strong><small>Utilização</small></div>
+          <div><span>Temperatura</span><strong id="engineInspectorTemperature">—</strong><small>Sensor identificado</small></div>
+          <div><span>Potência</span><strong id="engineInspectorPower">—</strong><small>Fonte não disponível</small></div>
+        </div>
         <div id="engineResourceSummary" class="engine-resource-summary"><div class="engine-empty">Aguardando telemetria local.</div></div>
+        <div id="engineRuntimeSummary" class="engine-runtime-list"><div class="engine-empty">Aguardando runtimes.</div></div>
+      </aside>
+    </div>
+
+    <div class="engine-workbench-bottom">
+      <section class="engine-card engine-console-panel">
+        <div class="engine-card-heading"><div><span class="engine-kicker">INTERACTIVE SESSION</span><h2>Console</h2></div><span class="engine-readonly-chip">Chat bridge</span></div>
+        <p>O Workbench ainda não possui endpoint próprio de sessão de inferência e streaming. Para executar prompts, utilize o fluxo de Chat já integrado.</p>
+        <a class="engine-link-button" href="chat.html">Abrir Chat <span aria-hidden="true">↗</span></a>
       </section>
-      <section class="engine-card">
-        <div class="engine-card-heading"><div><span class="engine-kicker">EXECUTORES</span><h2>Runtimes</h2></div><button class="engine-link-button" type="button" data-engine-open-tab="runtimes">Ver todos</button></div>
-        <div id="engineRuntimeSummary" class="engine-runtime-list"><div class="engine-empty">Aguardando estado dos runtimes.</div></div>
-      </section>
-      <section class="engine-card engine-span-2">
-        <div class="engine-card-heading"><div><span class="engine-kicker">SUBSISTEMAS</span><h2>Integrações reconhecidas</h2></div><span class="engine-readonly-chip">Sem ações de escrita</span></div>
-        <div id="engineSubsystems" class="engine-subsystem-grid"><div class="engine-empty">Verificando capacidades do Agent.</div></div>
-      </section>
-      <section class="engine-card engine-span-2">
-        <div class="engine-card-heading"><div><span class="engine-kicker">SESSÃO DO PAINEL</span><h2>Atividade de atualização</h2></div><span id="engineLastUpdated" class="engine-card-meta">Ainda não atualizado</span></div>
-        <p id="engineActivity" class="engine-muted">Nenhuma inferência é iniciada por esta página. O painel somente consulta endpoints de leitura.</p>
+      <section class="engine-card engine-profiler-panel">
+        <div class="engine-card-heading"><div><span class="engine-kicker">EXECUTION TRACE</span><h2>Profiler</h2></div><span class="engine-state-pill pending">Sem trace</span></div>
+        <p>O runtime selecionado não fornece eventos de kernel por requisição ao Workbench. Tempos por kernel e energia individual não serão estimados.</p>
+        <small>Fonte atual: telemetria física read-only; sem atribuição por processo.</small>
       </section>
     </div>
+    <div class="engine-workbench-footer"><span id="engineLastUpdated">Ainda não atualizado</span><span id="engineActivity">Nenhuma sessão de inferência está sendo iniciada por este painel.</span></div>
   </section>
 
   <section class="engine-panel-view" id="engine-panel-models" data-engine-panel="models" role="tabpanel" hidden>
@@ -103,14 +140,11 @@
   </section>
 
   <section class="engine-panel-view" id="engine-panel-runtimes" data-engine-panel="runtimes" role="tabpanel" hidden>
-    <div class="engine-section-intro"><div><span class="engine-kicker">EXECUTION BACKENDS</span><h2>Runtimes</h2><p>Estado reportado pelos adaptadores e endpoints atuais. Este painel não inicia, interrompe ou troca runtimes.</p></div></div>
+    <div class="engine-section-intro"><div><span class="engine-kicker">EXECUTION BACKENDS</span><h2>Runtimes</h2><p>Disponibilidade observada por adapters e endpoints conectados. Este painel não inicia, interrompe ou troca runtimes.</p></div></div>
     <div id="engineRuntimesList" class="engine-runtime-grid"><div class="engine-empty">Aguardando diagnóstico.</div></div>
   </section>
 
-  <section class="engine-panel-view" id="engine-panel-resources" data-engine-panel="resources" role="tabpanel" hidden>
-    <div class="engine-section-intro"><div><span class="engine-kicker">RESOURCE MANAGER</span><h2>Recursos do computador</h2><p>Telemetria de leitura do IAlocal Agent. RAM e VRAM são métricas distintas; percentual de VRAM não equivale a utilização computacional da GPU.</p></div><span id="engineResourceTimestamp" class="engine-card-meta">Aguardando</span></div>
-    <div id="engineResourcesDetail" class="engine-resource-grid"><div class="engine-empty">Aguardando telemetria local.</div></div>
-  </section>
+  
 
   <section class="engine-panel-view" id="engine-panel-context" data-engine-panel="context" role="tabpanel" hidden>
     <div class="engine-section-intro"><div><span class="engine-kicker">CONTEXT ENGINE</span><h2>Contexto e memória</h2><p>Mapa das capacidades já presentes no Agent. O estado exibido deriva dos contratos reportados, não de uma alegação de saúde interna de cada módulo.</p></div></div>
@@ -168,10 +202,10 @@
     <p class="engine-studio-footnote">Esta entrega não inicia treinos, não instala bibliotecas, não carrega pesos, não altera o modelo-base e não modifica Ollama, llama.cpp ou RustingStrata. Origem e licença são metadados declarados pelo usuário, não uma verificação jurídica da fonte. Excluir remove o registro e o conteúdo lógico do dataset; não é apagamento forense garantido do armazenamento.</p>
   </section>
 
-  <section class="engine-panel-view" id="engine-panel-metrics" data-engine-panel="metrics" role="tabpanel" hidden>
-    <div class="engine-section-intro"><div><span class="engine-kicker">OBSERVABILITY</span><h2>Métricas e avaliação</h2><p>Indicadores físicos disponíveis agora. Métricas de qualidade e desempenho por execução precisam de um contrato agregado futuro.</p></div></div>
-    <div id="engineMetricsDetail" class="engine-resource-grid"><div class="engine-empty">Aguardando telemetria.</div></div>
-    <div class="engine-card engine-metrics-note"><h3>Medições ainda não agregadas neste painel</h3><p>Tokens/s, TTFT, qualidade por tarefa, custo de contexto e desempenho histórico não são inferidos nem estimados nesta primeira versão. Os valores por inferência continuam nas interfaces de Chat e Agentes.</p></div>
+  <section class="engine-panel-view" id="engine-panel-observability" data-engine-panel="observability" role="tabpanel" hidden>
+    <div class="engine-section-intro"><div><span class="engine-kicker">OBSERVABILITY</span><h2>Performance e recursos</h2><p>Telemetria física do dispositivo e métricas de inferência apenas quando fornecidas por uma fonte por requisição.</p></div></div>
+    <div id="engineResourcesDetail" class="engine-resource-grid"><div class="engine-empty">Aguardando telemetria física.</div></div><div id="engineMetricsDetail" class="engine-resource-grid"><div class="engine-empty">Aguardando métricas de inferência.</div></div>
+    <div class="engine-card engine-metrics-note"><h3>Métricas por requisição</h3><p>Tokens/s, TTFT, latência entre tokens, energia atribuível por modelo e histórico ainda não possuem contrato de telemetria por execução. Nenhum valor será simulado nesta versão.</p></div>
   </section>
 
   <footer class="engine-footer"><span>IA Engine · Painel local de leitura</span><span>Sem upload de telemetria · Sem alteração automática de runtime</span></footer>
@@ -179,7 +213,7 @@
 </div>
 </div>
 <script src="../assets/app.js?v=nanbeige43-catalog-0.1.0&engineNav=0.1.0" defer></script>
-<script src="../assets/engine.js?v=0.1.0" defer></script>
+<script src="../assets/engine.js?v=0.2.0" defer></script>
 <script src="../assets/model-studio.js?v=0.1.0" defer></script>
 </body>
 </html>
