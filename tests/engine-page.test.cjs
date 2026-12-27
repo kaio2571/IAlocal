@@ -109,7 +109,6 @@ assert.match(page, /enginePropertiesBackdrop[^>]*tabindex="-1"/, "backdrop must 
 assert.match(styles, /\.engine-page-head \.page-description\{[^}]*font-size:14px/, "Engine page descriptions must remain readable");
 assert.match(styles, /\.engine-property-value>strong\{font-size:11px/, "property values must not use micro typography");
 
-console.log("IA Engine page contracts: PASS");
 
 
 // Property inspector content must remain reachable in short viewports and gain usable width.
@@ -118,3 +117,5 @@ assert.match(styles, /width:clamp\(420px,42vw,680px\)/, "desktop properties draw
 assert.match(styles, /max-width:calc\(100vw - 32px\)/, "properties drawer must stay inside narrow viewports");
 assert.match(styles, /\.engine-properties-groups\{[^}]*overflow:visible/, "property groups must expand naturally inside the drawer scroll area");
 assert.match(styles, /\.engine-properties-panel \.engine-property-value>strong\{font-size:12px/, "property values must remain readable at the larger inspector size");
+
+console.log("IA Engine page contracts: PASS");
