@@ -269,11 +269,20 @@
   }
   function setPropertiesPanelOpen(open){
     const panel=$("enginePropertiesPanel");
+    const backdrop=$("enginePropertiesBackdrop");
     if(!panel)return;
     panel.hidden=!open;
     panel.inert=!open;
+    if(backdrop)backdrop.hidden=!open;
+    document.body.classList.toggle("engine-properties-open",open);
     panel.setAttribute("aria-hidden",String(!open));
     panel.classList.toggle("is-open",open);
+    if(open){
+      requestAnimationFrame(()=>$("enginePropertiesClose")?.focus());
+    }else{
+      const selected=state.selectedNode?document.querySelector('[data-engine-node="'+state.selectedNode+'"]'):null;
+      selected?.focus();
+    }
   }
   function assetTelemetryTooltip(model) {
     const bytes=Number.isSafeInteger(model.model_vram_bytes)&&model.model_vram_bytes>=0?formatBytes(model.model_vram_bytes):"não atribuída pelo Resource Manager";
@@ -558,6 +567,17 @@
   });
   const propertiesClose=$("enginePropertiesClose");
   if(propertiesClose)propertiesClose.addEventListener("click",()=>setPropertiesPanelOpen(false));
+  const propertiesBackdrop=$("enginePropertiesBackdrop");
+  if(propertiesBackdrop)propertiesBackdrop.addEventListener("click",()=>setPropertiesPanelOpen(false));
+  const propertiesPanel=$("enginePropertiesPanel");
+  if(propertiesPanel)propertiesPanel.addEventListener("keydown",event=>{
+    if(event.key!=="Tab")return;
+    const focusable=Array.from(propertiesPanel.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),summary,[tabindex]:not([tabindex="-1"])')).filter(node=>!node.hidden);
+    if(!focusable.length)return;
+    const first=focusable[0],last=focusable[focusable.length-1];
+    if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+    else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+  });
   const propertiesModelSelect=$("enginePropertiesModelSelect");
   if(propertiesModelSelect)propertiesModelSelect.addEventListener("change",()=>{
     state.inspectedModelName=propertiesModelSelect.value||"";
