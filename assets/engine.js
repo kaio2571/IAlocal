@@ -109,8 +109,10 @@
   }
   function renderInspectedModelOptions(){
     const select=$("enginePropertiesModelSelect");
+    const picker=$("engineWorkspaceModelPicker");
     const hint=$("enginePropertiesModelHint");
     if(!select)return;
+    if(picker)picker.hidden=!(state.workspace&&state.workspace.kind==="model");
     const models=Array.isArray(state.models&&state.models.models)?state.models.models.filter(model=>model&&typeof model.name==="string"):[];
     if(state.inspectedModelName&&!models.some(model=>model.name===state.inspectedModelName))state.inspectedModelName="";
     select.innerHTML='<option value="">Nenhum modelo selecionado</option>'+models.map(model=>
@@ -1059,14 +1061,10 @@
   const propertiesModelSelect=$("enginePropertiesModelSelect");
   if(propertiesModelSelect)propertiesModelSelect.addEventListener("change",()=>{
     const next=propertiesModelSelect.value||"";
-    if(next!==state.inspectedModelName){
-      state.architectureInspectionCache.clear();state.architectureRequestId+=1;state.architectureInspecting="";
-      state.architectureInspectedName="";state.architectureInspection=null;state.architectureInspectionAt=null;
-    }
-    state.inspectedModelName=next;
-    if(state.selectedNode)renderNodeProperties(state.selectedNode);
-    renderEngineStructureTree();
-    void inspectSelectedModelArchitecture({force:true});
+    const models=Array.isArray(state.models&&state.models.models)?state.models.models:[];
+    const selected=models.find(model=>model&&model.name===next);
+    if(selected&&next!==state.inspectedModelName)openEngineWorkspace({kind:"model",name:selected.name});
+    else propertiesModelSelect.value=state.inspectedModelName;
   });
   const propertiesSearch=$("enginePropertiesSearch");
   if(propertiesSearch)propertiesSearch.addEventListener("input",applyNodePropertySearch);
