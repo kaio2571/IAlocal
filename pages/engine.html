@@ -7,7 +7,7 @@
 <meta name="description" content="Painel central do IAlocal Engine: modelos, runtimes, recursos e orquestração local.">
 <title>IAlocal — IA Engine</title>
 <link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0&engine=0.1.0">
-<link rel="stylesheet" href="../assets/engine.css?v=0.8.2-graphflow.1">
+<link rel="stylesheet" href="../assets/engine.css?v=0.8.3-inspector-graph.1">
 </head>
 <body data-page="engine">
 <div class="app-shell">
@@ -162,6 +162,7 @@
       <header class="engine-workspace-toolbar" aria-label="Barra do workspace">
         <div class="engine-workspace-toolbar-main">
           <button id="engineBackToStart" class="engine-workspace-back" type="button">← Trocar modelo / projeto</button>
+          <button id="engineStructureToggle" class="engine-workspace-tree-toggle" type="button" aria-expanded="true" aria-controls="engineStructureDisclosure">Ocultar árvore</button>
           <div class="engine-workspace-identity">
             <span id="engineWorkspaceKind" class="engine-kicker">INSPECIONAR</span>
             <strong id="engineWorkspaceName">Indisponível</strong>
@@ -170,6 +171,8 @@
         </div>
         <nav id="engineWorkspaceSteps" class="engine-workspace-steps" aria-label="Etapas do IA Engine"></nav>
         <div class="engine-workspace-toolbar-actions">
+          <span id="engineWorkspaceFreshness" class="engine-workspace-freshness" role="status">Inventário pendente</span>
+          <span class="engine-workspace-data-mode">Leitura direta · arquitetura sob demanda</span>
           <span id="engineWorkspaceAgentStatus" class="engine-workspace-agent-status" data-state="loading" role="status">Verificando Agent</span>
           <button id="engineWorkspaceModeToggle" class="engine-workspace-mode" type="button" aria-pressed="false">Simples</button>
           <button id="engineWorkspaceRefresh" class="engine-workspace-refresh" type="button"><span aria-hidden="true">↻</span> Atualizar</button>
@@ -193,10 +196,13 @@
           <div id="engineGraphPipeline" class="engine-graph-workspace">
             <div class="engine-graph-controls">
               <p id="engineGraphSummary" class="engine-graph-caption">Selecione um nó para inspecionar arquitetura e dimensões reportadas.</p>
-              <div class="engine-graph-zoom-controls" role="group" aria-label="Escala do grafo">
+              <div class="engine-graph-actions">
+                <button id="engineGraphDetailsToggle" class="engine-graph-details-toggle" type="button" aria-expanded="false" aria-controls="engineGraphSvg">Mostrar operações internas</button>
+                <div class="engine-graph-zoom-controls" role="group" aria-label="Escala do grafo">
                 <button id="engineGraphZoomOut" type="button" aria-label="Diminuir zoom">−</button>
                 <button id="engineGraphZoomReset" type="button" aria-label="Restaurar zoom">100%</button>
                 <button id="engineGraphZoomIn" type="button" aria-label="Aumentar zoom">+</button>
+                </div>
               </div>
             </div>
             <div id="engineGraphViewport" class="engine-graph-viewport" tabindex="0" aria-label="Canvas de arquitetura. Arraste para mover e use os controles para ampliar.">
@@ -218,19 +224,18 @@
           <summary><span class="engine-workspace-panel-title">Detalhes</span><span class="engine-workspace-panel-hint">Propriedades</span></summary>
           <button id="enginePropertiesBackdrop" class="engine-properties-backdrop" type="button" tabindex="-1" aria-label="Fechar propriedades" hidden></button>
           <aside id="enginePropertiesPanel" class="engine-properties-panel" role="complementary" aria-label="Detalhes do modelo e do item selecionado" aria-hidden="false">
-            <div class="engine-details-model"><span class="engine-kicker">MODELO / PROJETO</span><strong id="engineDetailsModelName">Indisponível</strong></div>
-            <div class="engine-inspector-selection">
-              <span class="engine-kicker">ITEM SELECIONADO</span><strong id="engineSelectedNode">Indisponível</strong>
-              <p id="engineSelectedNodeDescription">Selecione um item na árvore ou no grafo.</p>
+            <div class="engine-details-model">
+              <span class="engine-kicker">MODELO / PROJETO</span>
+              <div class="engine-details-model-row"><strong id="engineDetailsModelName">Indisponível</strong><a id="engineOpenChat" href="chat.html">Abrir no Chat ↗</a></div>
             </div>
+            <div class="engine-inspector-selection">
+              <h3 id="engineSelectedNode">Selecione um item</h3>
+              <span id="enginePropertiesKind" class="engine-properties-kind">Tipo de elemento</span>
+            </div>
+            <p id="enginePropertiesDescription" class="engine-properties-description">Descrição estrutural e função do elemento selecionado.</p>
             <div class="engine-workspace-detail-actions">
               <button id="engineAllPropertiesButton" class="engine-workspace-detail-button" type="button">Todas as propriedades</button>
-              <a id="engineOpenChat" class="engine-workspace-detail-button" href="chat.html">Abrir no Chat ↗</a>
             </div>
-            <div class="engine-properties-heading">
-              <div class="engine-properties-title-wrap"><span class="engine-kicker">INSPEÇÃO</span><h3 id="enginePropertiesTitle">Item selecionado</h3><span id="enginePropertiesKind" class="engine-properties-kind">Selecione um elemento</span></div>
-            </div>
-            <p id="enginePropertiesDescription" class="engine-properties-description">Metadados reportados pelo Agent e descrição estrutural.</p>
             <label class="engine-properties-search" for="enginePropertiesSearch"><span aria-hidden="true">⌕</span><input id="enginePropertiesSearch" type="search" placeholder="Pesquisar propriedades..." autocomplete="off"></label>
             <select id="enginePropertiesModelSelect" aria-hidden="true" tabindex="-1" hidden disabled><option value="">Indisponível</option></select><small id="enginePropertiesModelHint" hidden>Consultar outro modelo não carrega pesos nem altera o runtime.</small>
             <div id="enginePropertiesGroups" class="engine-properties-groups"><div class="engine-empty">Selecione um elemento do grafo.</div></div>
@@ -364,7 +369,7 @@
 </div>
 </div>
 <script src="../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0" defer></script>
-<script src="../assets/engine.js?v=0.5.2-graphflow.1" defer></script>
+<script src="../assets/engine.js?v=0.5.3-inspector-graph.1" defer></script>
 <script src="../assets/model-studio.js?v=0.1.0" defer></script>
 </body>
 </html>

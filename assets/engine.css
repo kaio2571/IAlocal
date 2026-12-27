@@ -1052,3 +1052,56 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 @media(max-width:760px){
  .engine-workspace .engine-graph-viewport{touch-action:pan-y;cursor:default}
 }
+
+
+/* IA Engine workbench density pass: consolidated inspector and centered inference flow. */
+.engine-workspace-toolbar-main{flex-wrap:wrap}
+.engine-workspace-tree-toggle{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:7px 10px;border:1px solid #4e5c69;border-radius:6px;background:#202830;color:#dce5ed;font-size:12px;font-weight:650;cursor:pointer}
+.engine-workspace-tree-toggle:hover{border-color:#86a9ca;background:#263545}
+.engine-workspace-freshness,.engine-workspace-data-mode{display:inline-flex;align-items:center;min-height:28px;color:#c2ccd6;font-size:11px;line-height:1.35;white-space:nowrap}
+.engine-workspace-freshness{font-variant-numeric:tabular-nums}
+.engine-workspace-data-mode{padding-left:8px;border-left:1px solid #48525c}
+.engine-workspace-steps{display:flex;align-items:center;gap:10px;min-height:42px}
+.engine-workspace-step-status{min-width:0;color:#aebbc7;font-size:12px;line-height:1.4}
+.engine-workspace-section-heading{align-items:flex-start;flex-wrap:wrap}
+.engine-workspace-section-heading>div{min-width:0}
+.engine-workspace-state{max-width:min(100%,250px);white-space:normal;text-align:right;line-height:1.35}
+.engine-workspace .engine-graph-controls{align-items:flex-start;flex-wrap:wrap}
+.engine-workspace .engine-graph-caption{max-width:100%;flex:1 1 220px}
+.engine-graph-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:0 0 auto;flex-wrap:wrap}
+.engine-graph-details-toggle{min-height:32px;padding:6px 9px;border:1px solid #586777;border-radius:6px;background:#202a33;color:#e2eaf1;font-size:12px;font-weight:650;cursor:pointer}
+.engine-graph-details-toggle:hover{border-color:#8aabc9;background:#263746}
+.engine-workspace .engine-graph-viewport{min-height:560px}
+.engine-workspace .engine-details-model{gap:5px}
+.engine-details-model-row{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
+.engine-details-model-row>strong{min-width:0;color:#f4f6f8;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.engine-details-model-row>a{flex:0 0 auto;color:#c5d7e8;font-size:11px;font-weight:650;text-decoration:none;white-space:nowrap}
+.engine-details-model-row>a:hover{text-decoration:underline;color:#fff}
+.engine-workspace-details .engine-inspector-selection{gap:4px;padding:2px 0 0;border:0}
+.engine-workspace-details .engine-inspector-selection>h3{margin:0;color:#f2f4f6;font-size:16px;line-height:1.35;overflow-wrap:anywhere}
+.engine-workspace-details .engine-properties-kind{display:block;color:#aebdca;font-size:11px;line-height:1.35}
+.engine-workspace-details .engine-properties-description{padding-bottom:8px;border-bottom:1px solid #303a44;font-size:12px;line-height:1.5}
+.engine-workspace-details .engine-workspace-detail-actions{grid-template-columns:minmax(0,1fr)}
+.engine-workspace-details .engine-property-label{min-width:0}
+.engine-workspace-details .engine-property-label[title]{cursor:help}
+.engine-workspace .engine-svg-loop-label{font-size:13px;letter-spacing:.1px}
+.engine-workspace .engine-svg-cluster{stroke:#536779;stroke-dasharray:5 5}
+.engine-workspace .engine-svg-cluster-detail{fill:#c5d0db;font-size:13px}
+@media(max-width:1180px){
+ .engine-workspace-toolbar{grid-template-columns:minmax(0,1fr) auto;gap:9px}
+ .engine-workspace-toolbar-main{grid-column:1/-1}
+ .engine-workspace-steps{grid-column:1}
+ .engine-workspace-toolbar-actions{grid-column:2;grid-row:2;justify-content:flex-end}
+}
+@media(max-width:760px){
+ .engine-workspace-toolbar-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:6px}
+ .engine-workspace-freshness,.engine-workspace-data-mode{white-space:normal}
+ .engine-workspace-data-mode{padding-left:0;border-left:0}
+ .engine-workspace-steps{align-items:flex-start;flex-wrap:wrap}
+ .engine-workspace-step-status{flex:1 1 100%}
+ .engine-graph-actions{width:100%;justify-content:space-between}
+ .engine-workspace .engine-graph-viewport{flex:none;min-height:0;height:auto;overflow:hidden}
+ .engine-workspace #engineGraphSvg{width:100%;height:auto;min-height:0;aspect-ratio:auto}
+ .engine-workspace-details .engine-properties-panel{max-height:none}
+ .engine-details-model-row{align-items:center}
+}

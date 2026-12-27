@@ -2,14 +2,14 @@
 (() => {
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = {"X-IAlocal-Client":"web-v1"};
-  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,workspaceMode:"simple",sessionDrafts:[],selectedDraftTemplate:"blank",resourceHistory:[],architectureInspecting:"",architectureInspectedName:"",architectureInspection:null,graphView:{x:0,y:0,scale:1}};
+  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,workspaceMode:"simple",sessionDrafts:[],selectedDraftTemplate:"blank",resourceHistory:[],architectureInspecting:"",architectureInspectedName:"",architectureInspection:null,graphView:{x:0,y:0,scale:1},graphDetailsExpanded:false};
   const $ = id => document.getElementById(id);
 
   const graphNodeProfiles={
     input:{kind:"Etapa de entrada",role:"Recebe o payload da solicitação antes do processamento.",operation:"Entrada de solicitação",details:"O formato efetivo do payload não é descrito pela topologia estrutural atual."},
     tokenizer:{kind:"Etapa de tokenização",role:"Converte texto em IDs de tokens usando o tokenizer associado ao modelo.",operation:"Tokenização",details:"Vocabulário, regras e arquivos do tokenizer não são expostos pelo inventário resumido."},
     prefill:{kind:"Etapa de prefill",role:"Processa o contexto inicial e prepara o caminho de atenção/KV cache.",operation:"Prefill de contexto",details:"O estado real do KV cache por etapa não é fornecido por esta topologia."},
-    transformer:{kind:"Bloco arquitetural",role:"Agrupa as operações centrais repetidas pela arquitetura Transformer.",operation:"Blocos Transformer",details:"O perfil arquitetural pode informar contagem de blocos e características, quando detectadas."},
+    transformer:{kind:"Pipeline Transformer",role:"Executa o prefill inicial do contexto através dos blocos Transformer e prepara o KV cache reutilizado durante a geração.",operation:"Prefill + Blocos Transformer",details:"A contagem e as características dos blocos aparecem somente quando reportadas pelo perfil arquitetural."},
     attention:{kind:"Operação neural",role:"Relaciona tokens de consulta, chave e valor para combinar contexto.",operation:"Atenção",details:"Cabeças e dimensões são exibidas somente quando o perfil do modelo as reporta."},
     mlp:{kind:"Operação neural",role:"Representa a sub-rede feed-forward dentro de um bloco Transformer.",operation:"MLP feed-forward",details:"Dimensões de entrada/intermediária/saída, ativação e bias exigem configuração de camada; o inventário atual não fornece esses parâmetros."},
     decode:{kind:"Etapa de geração",role:"Executa os passos autorregressivos após o processamento inicial do contexto.",operation:"Autoregressive decode",details:"Tokens por etapa e temporização do decode não são expostos sem trace de execução."},
@@ -70,9 +70,10 @@
   function propertyRowMarkup(row){
     const value=propertyValueText(row.value);
     const source=row.source||"unavailable";
-    const searchable=[row.label,value,row.hint||"",propertySourceLabel(source)].join(" ").toLocaleLowerCase();
+    const sourceLabel=propertySourceLabel(source);
+    const searchable=[row.label,value,row.hint||"",sourceLabel].join(" ").toLocaleLowerCase();
     return '<div class="engine-property-row" data-property-row data-property-search="'+escapeHtml(searchable)+'">'+
-      '<div class="engine-property-label"><span>'+escapeHtml(row.label)+'</span><span class="engine-property-source engine-property-source--'+escapeHtml(source)+'">'+escapeHtml(propertySourceLabel(source))+'</span>'+(row.hint?'<small>'+escapeHtml(row.hint)+'</small>':"")+'</div>'+
+      '<div class="engine-property-label" title="Origem: '+escapeHtml(sourceLabel)+'"><span>'+escapeHtml(row.label)+'</span>'+(row.hint?'<small>'+escapeHtml(row.hint)+'</small>':"")+'</div>'+
       '<div class="engine-property-value"><strong>'+escapeHtml(value)+'</strong></div>'+
       '</div>';
   }
@@ -252,17 +253,12 @@
     const title=node&&(node.dataset.nodeTitle||(node.querySelector("strong")&&node.querySelector("strong").textContent))?(node.dataset.nodeTitle||(node.querySelector("strong")&&node.querySelector("strong").textContent)):(key==="draft-root"?"Rascunho vazio":profile.operation);
     const model=getInspectedModel(),currentName=state.workspace&&state.workspace.name?state.workspace.name:"Indisponível";
     setText("engineDetailsModelName",currentName);
-    setText("enginePropertiesTitle",title);
     setText("enginePropertiesKind",profile.kind+" · leitura");
     setText("enginePropertiesDescription",profile.role);
     setText("engineSelectedNode",title);
-    setText("engineSelectedNodeDescription",profile.role);
     renderInspectedModelOptions();
     const generalRows=[
-      {label:"Nome do item",value:title,source:"structural"},
       {label:"Identificador",value:key,source:"structural"},
-      {label:"Tipo",value:profile.kind,source:"structural"},
-      {label:"Função",value:profile.role,source:"structural"},
       {label:"Edição",value:"Somente leitura",source:"unavailable",hint:"Não há operação de mutação conectada a este item."}
     ];
     const isDraft=state.workspace&&state.workspace.kind==="draft";
@@ -273,7 +269,7 @@
     ]:modelInventoryRows(model);
     const architectureRows=isDraft?[unavailableProperty("Perfil arquitetural","O rascunho não possui perfil de modelo associado.")]:modelArchitectureRows(model);
     const groups=[
-      propertyGroupMarkup("Geral",generalRows,true),
+      propertyGroupMarkup("Identificação",generalRows,true),
       propertyGroupMarkup("Modelo",modelRows,true),
       propertyGroupMarkup("Arquitetura",architectureRows,false).replace('class="engine-property-group"','class="engine-property-group" data-engine-advanced="true"'),
       propertyGroupMarkup("Operação",operationRows(key,model),true).replace('class="engine-property-group"','class="engine-property-group" data-engine-advanced="true"'),
@@ -628,7 +624,8 @@
 
   function getEngineGraphBounds(){
     const compact=!!(window.matchMedia&&window.matchMedia("(max-width:760px)").matches);
-    return compact?{width:560,height:1760,layout:"compact"}:{width:1000,height:900,layout:"wide"};
+    if(compact)return {width:560,height:state.graphDetailsExpanded?1460:1240,layout:"compact"};
+    return {width:1000,height:state.graphDetailsExpanded?1270:1060,layout:"wide"};
   }
   function renderEngineArchitectureGraph(){
     const edges=$("engineGraphEdges"),nodes=$("engineGraphNodes"),svg=$("engineGraphSvg"),model=getInspectedModel();
@@ -649,16 +646,12 @@
       ?(positive(d.expert_count)?d.expert_count+" experts":"Rede de experts")+(positive(d.experts_per_token)?" · "+d.experts_per_token+" ativos/token":"")+(ffn?" · FFN "+ffn:"")
       :ffn?"FFN · "+ffn:"Rede feed-forward";
     const transformerDetail=blockCount?blockCount+" blocos":"Operações repetidas";
-    const transformerMeta=layerComposition||(traits.linear_attention?"Atenção híbrida":"Bloco causal");
+    const transformerMeta=["Prefill inicial · KV cache",layerComposition||(traits.linear_attention?"Atenção híbrida":"Bloco causal")].join(" · ");
     const missingDimensions=[
-      ["block_count","blocos Transformer",blockCount],
-      ["embedding_length","dimensão de embedding",embedding],
-      ["feed_forward_length","dimensão FFN",ffn],
-      ["attention_heads","cabeças de atenção",heads],
-      ["kv_heads","cabeças KV",kvHeads],
-      ["attention_head_dimension","dimensão por cabeça",headDim],
-      ["vocabulary_size","vocabulário",vocab],
-      ["context_length","contexto máximo",context]
+      ["block_count","blocos Transformer",blockCount],["embedding_length","dimensão de embedding",embedding],
+      ["feed_forward_length","dimensão FFN",ffn],["attention_heads","cabeças de atenção",heads],
+      ["kv_heads","cabeças KV",kvHeads],["attention_head_dimension","dimensão por cabeça",headDim],
+      ["vocabulary_size","vocabulário",vocab],["context_length","contexto máximo",context]
     ].filter(item=>item[2]===null).map(item=>item[1]);
     const inspection=state.architectureInspection&&model&&state.architectureInspection.model===model.name?state.architectureInspection:null;
     const family=profile.architecture_id&&profile.architecture_id!=="unknown"?profile.architecture_id.replace(/_/g," "):"";
@@ -668,10 +661,13 @@
       blockCount?blockCount+" camadas":null,embedding?"hidden "+embedding:null,ffn?"FFN "+ffn:null,context?"contexto máx. "+context:null
     ].filter(Boolean).join(" · ")||"Perfil sem dimensões publicadas":"Selecione um modelo para visualizar sua arquitetura.");
     setText("engineGraphLegendStatus",inspection&&inspection.status==="unavailable"
-      ?"Consulta local /api/show indisponível · sem dados presumidos"
-      :confidence==="high"?"Topologia derivada de metadados locais · sem trace de execução"
-      :confidence==="medium"?"Perfil parcial · estrutura de referência, sem trace"
-      :"Topologia conceitual · arquitetura ainda não confirmada");
+      ?"Consulta local /api/show indisponível · estrutura de referência · sem trace"
+      :"Estrutura de referência · Prefill integrado ao Transformer · não é medição de runtime");
+    const detailToggle=$("engineGraphDetailsToggle");
+    if(detailToggle){
+      detailToggle.textContent=state.graphDetailsExpanded?"Ocultar operações internas":"Mostrar operações internas";
+      detailToggle.setAttribute("aria-expanded",String(state.graphDetailsExpanded));
+    }
     const notice=$("engineGraphGenericNotice");
     if(notice){
       let noticeText="";
@@ -695,51 +691,57 @@
       (meta?'<text class="engine-svg-node-meta" x="'+(x+17)+'" y="'+(y+(h<90?64:83))+'">'+escapeHtml(meta)+'</text>':"")+'</g>';
     const edge=(path,kind)=>'<path class="engine-svg-edge'+(kind==="loop"?" is-loop":"")+'" d="'+path+'" marker-end="url(#'+(kind==="loop"?"engineGraphLoopArrow":"engineGraphArrow") +')" />';
     if(bounds.layout==="compact"){
+      const expanded=state.graphDetailsExpanded;
+      const lmY=expanded?980:760,decodeY=expanded?1150:930,outputY=expanded?1320:1100;
+      const loopY=decodeY+45,transformerCenter=595,clusterHeight=expanded?420:180;
       edges.innerHTML=[
-        edge("M280 150 L280 220"),edge("M280 320 L280 390"),edge("M280 490 L280 625"),
-        edge("M280 705 L280 730"),edge("M280 798 L280 820"),edge("M280 908 L280 930"),
-        edge("M280 1018 L280 1220"),edge("M280 1320 L280 1410"),edge("M280 1510 L280 1600"),
-        edge("M460 1460 L520 1460 L520 764 L460 764","loop")
+        edge("M280 145 L280 200"),edge("M280 295 L280 350"),edge("M280 445 L280 545"),
+        expanded?edge("M280 645 L280 700"):edge("M280 645 L280 "+lmY),
+        ...(expanded?[edge("M280 780 L280 810"),edge("M280 890 L280 "+lmY)]:[]),
+        edge("M280 "+(lmY+90)+" L280 "+decodeY),
+        edge("M280 "+(decodeY+90)+" L280 "+outputY),
+        edge("M460 "+loopY+" L520 "+loopY+" L520 "+transformerCenter+" L460 "+transformerCenter,"loop")
       ].join("");
       nodes.innerHTML=
-        '<rect class="engine-svg-cluster" x="68" y="540" width="424" height="545" rx="20"></rect>'+
-        '<text class="engine-svg-cluster-label" x="92" y="574">PREFILL + BLOCOS TRANSFORMER</text>'+
-        '<text class="engine-svg-cluster-detail" x="92" y="600">1ª passagem · prepara estado de atenção</text>'+
-        node("input",100,50,360,100,"Entrada","Prompt · payload","Solicitação")+
-        node("tokenizer",100,220,360,100,"Tokenizer",vocab?"Vocabulário · "+vocab.toLocaleString("pt-BR"):"IDs de tokens","Codificação")+
-        node("embedding",100,390,360,100,"Embedding",embedding?"Vetor · "+embedding.toLocaleString("pt-BR"):"Vetores densos","Representação")+
-        node("prefill",100,625,360,80,"Prefill / contexto",context?"Contexto máx. · "+context.toLocaleString("pt-BR"):"Passagem inicial","Estado / KV")+
-        node("transformer",100,730,360,68,"Camadas Transformer",transformerDetail,transformerMeta)+
-        node("attention",100,820,360,88,attentionTitle,attentionDetail,traits.linear_attention?"Padrão híbrido":"Operação interna")+
-        node("mlp",100,930,360,88,traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",mlpDetail,traits.mixture_of_experts?"Experts esparsos":"Feed-forward")+
-        node("lm_head",100,1220,360,100,"LM Head",vocab?"Saídas · "+vocab.toLocaleString("pt-BR"):"Projeção vocab.","Logits")+
-        node("decode",100,1410,360,100,"Decodificação","Próximo token","Amostragem")+
-        node("output",100,1600,360,90,"Saída","Resposta ao consumidor","Fim do fluxo")+
-        '<text class="engine-svg-loop-label" x="350" y="1145">loop · estado reutilizado</text>';
+        '<rect class="engine-svg-cluster" x="55" y="500" width="450" height="'+clusterHeight+'" rx="20"></rect>'+
+        '<text class="engine-svg-cluster-label" x="80" y="535">PREFILL + BLOCOS TRANSFORMER</text>'+
+        '<text class="engine-svg-cluster-detail" x="80" y="560">Primeira passagem e KV cache</text>'+
+        node("input",100,50,360,95,"Entrada","Prompt · payload","Solicitação")+
+        node("tokenizer",100,200,360,95,"Tokenizer",vocab?"Vocabulário · "+vocab.toLocaleString("pt-BR"):"IDs de tokens","Codificação")+
+        node("embedding",100,350,360,95,"Embedding",embedding?"Vetor · "+embedding.toLocaleString("pt-BR"):"Vetores densos","Representação")+
+        node("transformer",100,545,360,100,"Prefill + Camadas Transformer",transformerDetail,transformerMeta)+
+        (expanded?node("attention",100,700,360,80,attentionTitle,attentionDetail,traits.linear_attention?"Padrão híbrido":"Operação interna")+
+          node("mlp",100,810,360,80,traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",mlpDetail,traits.mixture_of_experts?"Experts esparsos":"Feed-forward"):"")+
+        node("lm_head",100,lmY,360,90,"LM Head",vocab?"Saídas · "+vocab.toLocaleString("pt-BR"):"Projeção vocab.","Logits")+
+        node("decode",100,decodeY,360,90,"Decodificação","Próximo token","Amostragem")+
+        node("output",100,outputY,360,90,"Saída","Resposta ao consumidor","Fim do fluxo")+
+        '<text class="engine-svg-loop-label" x="370" y="'+(loopY+95)+'">loop · KV reutilizado</text>';
     }else{
+      const expanded=state.graphDetailsExpanded;
+      const lmY=expanded?900:690,decodeY=expanded?1040:830,outputY=expanded?1180:970;
+      const loopY=decodeY+40,transformerCenter=535,clusterHeight=expanded?420:190;
       edges.innerHTML=[
-        edge("M210 170 L235 170"),edge("M425 170 L450 170"),
-        edge("M545 220 L545 270 L430 270 L430 370"),
-        edge("M430 448 L430 465"),edge("M430 533 L430 550"),edge("M430 628 L430 645"),
-        edge("M615 679 L660 679 L660 480 L690 480"),
-        edge("M785 530 L785 590"),edge("M785 680 L785 760"),
-        edge("M880 635 L950 635 L950 570 L665 570 L665 500 L615 500","loop")
+        edge("M500 140 L500 180"),edge("M500 260 L500 300"),edge("M500 380 L500 485"),
+        expanded?edge("M500 585 L500 640"):edge("M500 585 L500 "+lmY),
+        ...(expanded?[edge("M500 715 L500 745"),edge("M500 820 L500 "+lmY)]:[]),
+        edge("M500 "+(lmY+80)+" L500 "+decodeY),
+        edge("M500 "+(decodeY+80)+" L500 "+outputY),
+        edge("M700 "+loopY+" L925 "+loopY+" L925 "+transformerCenter+" L700 "+transformerCenter,"loop")
       ].join("");
       nodes.innerHTML=
-        '<rect class="engine-svg-cluster" x="215" y="300" width="430" height="430" rx="20"></rect>'+
-        '<text class="engine-svg-cluster-label" x="240" y="330">PREFILL + BLOCOS TRANSFORMER</text>'+
-        '<text class="engine-svg-cluster-detail" x="240" y="354">1ª passagem · prepara estado de atenção</text>'+
-        node("input",20,120,190,100,"Entrada","Prompt · payload","Solicitação")+
-        node("tokenizer",235,120,190,100,"Tokenizer",vocab?"Vocab. "+vocab.toLocaleString("pt-BR"):"IDs de tokens","Codificação")+
-        node("embedding",450,120,190,100,"Embedding",embedding?"Vetor · "+embedding.toLocaleString("pt-BR"):"Vetores densos","Representação")+
-        node("prefill",245,370,370,78,"Prefill / contexto",context?"Contexto máx. · "+context.toLocaleString("pt-BR"):"Passagem inicial","Estado / KV")+
-        node("transformer",245,465,370,68,"Camadas Transformer",transformerDetail,transformerMeta)+
-        node("attention",245,550,370,78,attentionTitle,attentionDetail,traits.linear_attention?"Padrão híbrido":"Operação interna")+
-        node("mlp",245,645,370,68,traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",mlpDetail,traits.mixture_of_experts?"Experts esparsos":"Feed-forward")+
-        node("lm_head",690,430,190,100,"LM Head",vocab?"Saídas · "+vocab.toLocaleString("pt-BR"):"Projeção vocab.","Logits")+
-        node("decode",690,590,190,90,"Decodificação","Próximo token","Amostragem")+
-        node("output",690,760,190,85,"Saída","Resposta","Fim do fluxo")+
-        '<text class="engine-svg-loop-label" x="700" y="555">loop · estado reutilizado</text>';
+        '<rect class="engine-svg-cluster" x="190" y="420" width="620" height="'+clusterHeight+'" rx="20"></rect>'+
+        '<text class="engine-svg-cluster-label" x="220" y="450">PREFILL + BLOCOS TRANSFORMER</text>'+
+        '<text class="engine-svg-cluster-detail" x="220" y="474">Primeira passagem processada dentro dos blocos</text>'+
+        node("input",300,40,400,100,"Entrada","Prompt · payload","Solicitação")+
+        node("tokenizer",300,180,400,80,"Tokenizer",vocab?"Vocabulário · "+vocab.toLocaleString("pt-BR"):"IDs de tokens","Codificação")+
+        node("embedding",300,300,400,80,"Embedding",embedding?"Vetor · "+embedding.toLocaleString("pt-BR"):"Vetores densos","Representação")+
+        node("transformer",300,485,400,100,"Prefill + Camadas Transformer",transformerDetail,transformerMeta)+
+        (expanded?node("attention",300,640,400,75,attentionTitle,attentionDetail,traits.linear_attention?"Padrão híbrido":"Operação interna")+
+          node("mlp",300,745,400,75,traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",mlpDetail,traits.mixture_of_experts?"Experts esparsos":"Feed-forward"):"")+
+        node("lm_head",300,lmY,400,80,"LM Head",vocab?"Saídas · "+vocab.toLocaleString("pt-BR"):"Projeção vocab.","Logits")+
+        node("decode",300,decodeY,400,80,"Decodificação","Próximo token","Amostragem")+
+        node("output",300,outputY,400,80,"Saída","Resposta ao consumidor","Fim do fluxo")+
+        '<text class="engine-svg-loop-label" x="820" y="'+(loopY-15)+'">loop · KV reutilizado</text>';
     }
     const viewport=$("engineGraphViewport");
     if(viewport&&!viewport.dataset.graphPanBound){
@@ -834,8 +836,7 @@
       '<div class="engine-tree-group"><strong>ENTRADA E REPRESENTAÇÃO</strong>'+
       item("input","Entrada","Prompt / payload",0)+item("tokenizer","Tokenizer",dimensions.vocabulary_size?"Vocabulário · "+dimensions.vocabulary_size:"IDs de tokens",0)+item("embedding","Embedding",dimensions.embedding_length?"Dimensão · "+dimensions.embedding_length:"Representação vetorial",0)+'</div>'+
       '<div class="engine-tree-group"><strong>ARQUITETURA</strong>'+
-      item("prefill","Prefill / contexto",dimensions.context_length?"Contexto máximo · "+dimensions.context_length:"Preparação de contexto e estado",0)+
-      item("transformer",blockLabel,dimensions.full_attention_layers!==null&&dimensions.full_attention_layers!==undefined?dimensions.full_attention_layers+" full · "+(dimensions.linear_attention_layers??"—")+" linear":family,0)+
+      item("transformer","Prefill + Camadas Transformer",(dimensions.context_length?"Contexto máx. · "+dimensions.context_length+" · ":"")+blockLabel,0)+
       item("attention",traits.linear_attention?"Atenção híbrida / linear":"Atenção · Q / K / V / O",attentionDetail,1)+
       item("mlp",traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",traits.mixture_of_experts?(dimensions.expert_count||"Experts")+" experts · "+ffnDetail:ffnDetail,1)+'</div>'+
       '<div class="engine-tree-group"><strong>SAÍDA</strong>'+
@@ -1154,7 +1155,7 @@
   }
   function openEngineWorkspace(workspace){
     state.workspace=workspace;state.selectedNode=null;state.architectureInspectedName="";state.architectureInspection=null;
-    state.inspectedModelName=workspace.kind==="model"?workspace.name:"";state.graphView={x:0,y:0,scale:1};
+    state.inspectedModelName=workspace.kind==="model"?workspace.name:"";state.graphView={x:0,y:0,scale:1};state.graphDetailsExpanded=false;
     state.propertiesSearch="";
     const name=workspace.name||"Indisponível";
     const draft=workspace.kind==="draft"&&workspace.draft&&typeof workspace.draft==="object"?workspace.draft:null;
@@ -1228,16 +1229,24 @@
   function renderEngineWorkspaceSteps(){
     const target=$("engineWorkspaceSteps");
     if(!target)return;
-    target.innerHTML=ENGINE_WORKSPACE_STEPS.map(step=>{
-      if(step.available)return '<span class="engine-workspace-step is-current" aria-current="step"><strong>'+step.id+'</strong><span>'+step.label+'</span></span>';
-      return '<button class="engine-workspace-step is-disabled" type="button" disabled aria-disabled="true"><strong>'+step.id+'</strong><span>'+step.label+'</span><small>Em breve</small></button>';
-    }).join("");
+    const steps=ENGINE_WORKSPACE_STEPS;
+    const current=steps.find(step=>step.available);
+    const pending=steps.filter(step=>!step.available).map(step=>step.label).join(" · ");
+    target.innerHTML='<span class="engine-workspace-step is-current" aria-current="step"><strong>'+current.id+'</strong><span>'+current.label+'</span></span>'+
+      '<span class="engine-workspace-step-status">Modo somente leitura · '+pending+' indisponíveis</span>';
+  }
+  function updateStructureToggle(){
+    const structure=$("engineStructureDisclosure"),button=$("engineStructureToggle");
+    if(!structure||!button)return;
+    button.setAttribute("aria-expanded",String(structure.open));
+    button.textContent=structure.open?"Ocultar árvore":"Mostrar árvore";
   }
   function configureWorkspacePanels(){
     const narrow=window.matchMedia&&window.matchMedia("(max-width:760px)").matches;
     const structure=$("engineStructureDisclosure"),details=$("engineDetailsDisclosure");
     if(structure)structure.open=!narrow;
     if(details)details.open=!narrow;
+    updateStructureToggle();
   }
   function activateWorkspaceBottomTab(name){
     const allowed=["resources","console","profiler"];
@@ -1257,9 +1266,10 @@
     renderEngineWorkspaceSteps();applyWorkspaceMode(state.workspaceMode,false);
     const notice=$("engineNotice"),ok=!!state.health;
     if(notice){notice.dataset.state=ok?"ok":"error";notice.textContent=ok?"Conexão com o Agent verificada. Os dados são consultados diretamente dos endpoints locais existentes.":"Não foi possível confirmar o Agent. Algumas áreas podem estar indisponíveis; nenhum valor será estimado.";}
-    const stamp=state.lastUpdated?new Date(state.lastUpdated).toLocaleString():"Indisponível";
+    const stamp=state.lastUpdated?new Date(state.lastUpdated).toLocaleString("pt-BR"):"Indisponível";
     setText("engineLastUpdated",stamp);
     setText("engineActivity","Última consulta: "+stamp+". Inspeção somente leitura; nenhuma ação de execução é simulada.");
+    setText("engineWorkspaceFreshness",state.lastUpdated?"Inventário atualizado · "+new Date(state.lastUpdated).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"Inventário pendente");
   }
   async function refreshAll() {
     const button=state.workspace?$("engineWorkspaceRefresh"):$("engineRefresh"),notice=$("engineNotice");
@@ -1320,6 +1330,7 @@
     const narrow=window.matchMedia&&window.matchMedia("(max-width:760px)").matches;
     const structure=$("engineStructureDisclosure"),details=$("engineDetailsDisclosure");
     if(structure)structure.open=!narrow;if(details)details.open=!narrow;
+    updateStructureToggle();
     const layout=narrow?"compact":"wide";
     if(state.graphView.layout!==layout){state.graphView={x:0,y:0,scale:1,layout};renderEngineArchitectureGraph();}
   });
@@ -1329,6 +1340,17 @@
   if(graphZoomReset)graphZoomReset.addEventListener("click",()=>{state.graphView={x:0,y:0,scale:1};updateEngineGraphView();});
   const workspaceModeButton=$("engineWorkspaceModeToggle");
   if(workspaceModeButton)workspaceModeButton.addEventListener("click",()=>applyWorkspaceMode(state.workspaceMode==="simple"?"advanced":"simple",true));
+  const graphDetailsToggle=$("engineGraphDetailsToggle");
+  if(graphDetailsToggle)graphDetailsToggle.addEventListener("click",()=>{
+    state.graphDetailsExpanded=!state.graphDetailsExpanded;
+    state.graphView={x:0,y:0,scale:1,layout:state.graphView.layout};
+    renderEngineArchitectureGraph();
+  });
+  const structureToggle=$("engineStructureToggle"),structureDisclosure=$("engineStructureDisclosure");
+  if(structureToggle&&structureDisclosure)structureToggle.addEventListener("click",()=>{
+    structureDisclosure.open=!structureDisclosure.open;updateStructureToggle();
+  });
+  if(structureDisclosure)structureDisclosure.addEventListener("toggle",updateStructureToggle);
   const workspaceBottomTabs=$("engineWorkspaceBottomTabs");
   if(workspaceBottomTabs)workspaceBottomTabs.addEventListener("click",event=>{
     const button=event.target.closest("[data-engine-workspace-tab]");

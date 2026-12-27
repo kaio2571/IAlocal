@@ -165,8 +165,8 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain d
 assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
-assert.match(page, /engine\.css\?v=0\.8\.2-graphflow\.1/, "workspace stylesheet must use a cache-busted version");
-assert.match(page, /engine\.js\?v=0\.5\.2-graphflow\.1/, "workspace runtime must use a cache-busted version");
+assert.match(page, /engine\.css\?v=0\.8\.3-inspector-graph\.1/, "workspace stylesheet must use a cache-busted version");
+assert.match(page, /engine\.js\?v=0\.5\.3-inspector-graph\.1/, "workspace runtime must use a cache-busted version");
 
 assert.ok(page.includes("../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0"), "IA Engine must load the cache-busted shared navigation renderer");
 
@@ -178,7 +178,8 @@ assert.match(page, /id="engineGraphGenericNotice"/);
 assert.match(runtime, /function selectEngineNode\(key\)/);
 assert.match(runtime, /function renderWorkspaceResources\(/);
 assert.match(runtime, /ialocal\.engine\.workspace-mode\.v1/);
-assert.match(runtime, /Em breve/);
+assert.match(runtime, /Modo somente leitura/);
+assert.doesNotMatch(runtime, /Em breve/, "workspace must not repeat unavailable-state labels");
 assert.match(runtime, /function returnToEngineStart/);
 assert.match(styles, /\.engine-workspace-details \.engine-property-row\{[^}]*grid-template-columns:minmax\(0,1fr\)/, "property rows stack labels above values");
 assert.match(page, /id="engineGraphSvg"/, "workspace must render a navigable SVG architecture graph");
@@ -191,16 +192,28 @@ assert.match(runtime, /function recordResourceHistory\(/, "resource history must
 assert.match(runtime, /feed_forward_length/, "architecture inspector must expose FFN dimensions");
 
 assert.match(runtime, /PREFILL \+ BLOCOS TRANSFORMER/, "prefill must be represented as the first pass through Transformer blocks");
-assert.ok(runtime.includes('edge("M880 635 L950 635 L950 570 L665 570 L665 500 L615 500","loop")'), "wide autoregressive loop must return to the Transformer block group around the output nodes");
-assert.ok(runtime.includes('edge("M460 1460 L520 1460 L520 764 L460 764","loop")'), "compact autoregressive loop must return to the Transformer block group");
+assert.match(runtime, /Prefill \+ Blocos Transformer/, "the prefill operation is part of the Transformer execution profile");
+assert.match(runtime, /Prefill \+ Camadas Transformer/, "graph represents prefill and Transformer layers as one combined node");
+assert.doesNotMatch(runtime, /node\("prefill"/, "prefill must not appear as a sequential node before Transformer blocks");
+assert.doesNotMatch(runtime, /item\("prefill"/, "model tree must not present prefill as a separate stage before Transformer");
+assert.ok(runtime.includes('edge("M700 "+loopY+" L925 "+loopY+" L925 "+transformerCenter+" L700 "+transformerCenter,"loop")'), "wide loop must route outside output nodes and return to Transformer");
+assert.ok(runtime.includes('edge("M460 "+loopY+" L520 "+loopY+" L520 "+transformerCenter+" L460 "+transformerCenter,"loop")'), "compact loop must return to Transformer outside node column");
 assert.doesNotMatch(runtime, /contagem de blocos não reportada|Dimensões não reportadas|Dimensão FFN não reportada|Índice não reportado/, "missing architecture dimensions must not be repeated inside graph nodes");
 assert.match(runtime, /architecture_inspection/, "the UI must distinguish an unavailable Ollama metadata inspection from missing model dimensions");
 assert.match(styles, /\.engine-svg-node-title\{fill:#f0f5fa;font-size:18px/, "SVG node titles must remain within the node width");
 assert.match(styles, /\.engine-svg-node-detail\{fill:#c2cfdb;font-size:14px/, "SVG details must use compact text sizing");
 assert.doesNotMatch(styles, /engine-svg-node-(?:title|detail|meta)\{font-size:(?:23|18|15)px/, "legacy oversized SVG type overrides must be absent");
-assert.match(styles, /aspect-ratio:560 \/ 1760/, "mobile SVG viewBox ratio must match the updated compact graph");
-assert.match(page, /engine\.css\?v=0\.8\.2-graphflow\.1/);
-assert.match(page, /engine\.js\?v=0\.5\.2-graphflow\.1/);
+assert.match(runtime, /graphDetailsExpanded\?1460:1240/, "mobile canvas height adapts to collapsed and expanded operations");
+assert.match(styles, /aspect-ratio:auto/, "mobile SVG follows its dynamic viewBox ratio");
+assert.match(page, /engine\.css\?v=0\.8\.3-inspector-graph\.1/);
+assert.match(page, /engine\.js\?v=0\.5\.3-inspector-graph\.1/);
 assert.match(styles, /\.engine-workspace \.engine-kicker\{font-size:13px/);
 assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{/);
+assert.match(page, /id="engineGraphDetailsToggle"/, "Transformer internals need an expand/collapse control");
+assert.match(page, /id="engineStructureToggle"/, "model structure rail needs a quick collapse control");
+assert.match(page, /id="engineWorkspaceFreshness"/, "workspace exposes last inventory refresh time");
+assert.match(runtime, /graphDetailsExpanded:false/, "internal graph nodes start collapsed");
+assert.match(runtime, /Estrutura de referência · Prefill integrado ao Transformer · não é medição de runtime/, "graph distinguishes reference structure from live execution");
+assert.doesNotMatch(page, /enginePropertiesTitle|engineSelectedNodeDescription/, "inspector must not duplicate the selected node title or description");
+assert.match(page, /engineOpenChat[^>]*href="chat\.html"/, "Chat action stays beside model identity");
 console.log("IA Engine page contracts: PASS");
