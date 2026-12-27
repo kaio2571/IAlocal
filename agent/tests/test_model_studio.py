@@ -132,6 +132,10 @@ class DatasetNormalizationTests(unittest.TestCase):
         with self.assertRaisesRegex(model_studio.ModelStudioError, "dataset_has_no_valid_examples"):
             model_studio.normalize_jsonl("\n \n")
 
+    def test_accepts_utf8_bom_without_counting_it_as_example_content(self):
+        result = model_studio.normalize_jsonl("\ufeff" + jsonl(chatml_record()))
+        self.assertEqual(result["example_count"], 1)
+
     def test_rejects_dataset_size_over_limit(self):
         content = " " * (model_studio.MAX_DATASET_BYTES + 1)
         with self.assertRaisesRegex(model_studio.ModelStudioError, "dataset_size_invalid"):
@@ -156,6 +160,15 @@ class DatasetStoreTests(unittest.TestCase):
             self.assertNotIn("content", rows[0])
             self.assertEqual(stat.S_IMODE(store.root.stat().st_mode), 0o700)
             self.assertEqual(stat.S_IMODE(store.db_path.stat().st_mode), 0o600)
+
+    def test_internal_content_read_verifies_registered_sha256(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            store = model_studio.DatasetStore(Path(temporary) / "state")
+            created = store.create(name="read test", data_format="auto", content=jsonl(chatml_record()))
+            content = store.read_content(created["dataset_id"])
+            self.assertEqual(content, model_studio.normalize_jsonl(jsonl(chatml_record()))["canonical_jsonl"])
+            with self.assertRaisesRegex(model_studio.ModelStudioError, "dataset_id_invalid"):
+                store.read_content("../outside")
 
     def test_same_dataset_content_cannot_be_registered_twice(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -222,6 +235,20 @@ class CompatibilityTests(unittest.TestCase):
             found[("POST", "/v1/engine/model-studio/datasets")].request_schema["additionalProperties"],
             False,
         )
+
+    def test_dataset_post_rejects_unrecognized_payload_fields(self):
+        registry = http_router.RouteRegistry()
+        model_studio.register_routes(registry, SimpleNamespace())
+        handler = FakeHandler({
+            "content": jsonl(chatml_record()),
+            "path": "/tmp/unsafe.jsonl",
+        })
+        with mock.patch.dict(os.environ, {"IALOCAL_API_KEY": ""}):
+            self.assertTrue(registry.dispatch(
+                "POST", "/v1/engine/model-studio/datasets", handler
+            ))
+        self.assertEqual(handler.status, 400)
+        self.assertEqual(handler.body["error"], "dataset_payload_has_unknown_fields")
 
     def test_dataset_post_uses_existing_loopback_auth_and_private_store(self):
         with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(
