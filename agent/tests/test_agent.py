@@ -104,6 +104,10 @@ class UtilityTests(unittest.TestCase):
             inspected = agent.ollama_chat_models(inspect_model=model_name)
             model_show.assert_called_once_with(model_name)
 
+            model_show.return_value = None
+            unavailable = agent.ollama_chat_models(inspect_model=model_name)
+            self.assertEqual(unavailable["architecture_inspection"]["status"], "unavailable")
+
         self.assertEqual(inspected["architecture_inspection"], {
             "model": model_name,
             "source": "ollama_api_show",
@@ -116,10 +120,6 @@ class UtilityTests(unittest.TestCase):
         self.assertEqual(dimensions["feed_forward_length"], 9728)
         self.assertEqual(dimensions["attention_heads"], 16)
         self.assertEqual(dimensions["kv_heads"], 4)
-
-        model_show.return_value = None
-        unavailable = agent.ollama_chat_models(inspect_model=model_name)
-        self.assertEqual(unavailable["architecture_inspection"]["status"], "unavailable")
 
     def test_ollama_uninstall_removes_model_and_only_unshared_blobs(self):
         with tempfile.TemporaryDirectory() as temp:
