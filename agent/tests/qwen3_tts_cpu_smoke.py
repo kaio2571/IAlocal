@@ -84,7 +84,7 @@ def main() -> int:
 
     import torch
 
-    torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
+    torch.set_num_threads(max(1, min(6, os.cpu_count() or 1)))
     try:
         torch.set_num_interop_threads(1)
     except RuntimeError:
@@ -93,6 +93,8 @@ def main() -> int:
         # This experiment intentionally tests the CPU path only. The Zyphon's
         # RX 5700 XT must not be accidentally treated as a CUDA device.
         torch.cuda.empty_cache()
+
+    torch.manual_seed(3407)
 
     from huggingface_hub import HfApi, snapshot_download
     import soundfile as sf
@@ -143,7 +145,7 @@ def main() -> int:
         ref_audio=str(reference),
         ref_text=REFERENCE_TEXT,
         x_vector_only_mode=False,
-        do_sample=False,
+        do_sample=True,
         max_new_tokens=256,
     )
     synthesis_seconds = time.monotonic() - synthesis_started
@@ -185,6 +187,7 @@ def main() -> int:
         "sample_rate_hz": int(sample_rate),
         "samples": int(len(audio)),
         "cpu_threads": torch.get_num_threads(),
+        "sampling": {"do_sample": True, "seed": 3407, "max_new_tokens": 256},
         "available_ram_before_gib": round(available_before / 1024**3, 3) if available_before else None,
         "peak_process_rss_gib": _peak_rss_gib(),
         "reference_audio_sha256": _sha256(reference),
