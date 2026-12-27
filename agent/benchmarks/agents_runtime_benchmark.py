@@ -178,9 +178,7 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
                         "pesquisador-tecnico": {"system_status", "model_inventory", "project_list", "project_search"},
                         "engenheiro-software": {"system_status", "model_inventory", "project_list", "project_status", "project_search"},
                         "analista-hardware": {"system_status", "model_inventory"},
-                        "testador-software": {
-                            "system_status", "model_inventory", "artifact_inspect", "artifact_read",
-                        },
+                        "testador-software": {"artifact_inspect", "artifact_read"},
                         "auditor-qualidade-seguranca": {
                             "system_status", "model_inventory", "project_list", "project_status",
                             "project_search", "artifact_inspect", "artifact_read",
