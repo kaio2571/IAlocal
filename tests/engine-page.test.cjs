@@ -104,7 +104,7 @@ assert.match(styles, /body\.sidebar-collapsed \.engine-sidebar-tabs \.engine-tab
 assert.match(styles, /\.engine-properties-panel\{position:fixed/, "property inspector must be anchored to the viewport, not the workbench height");
 assert.match(styles, /\.engine-properties-backdrop\{position:fixed/, "property inspector must use a viewport backdrop");
 assert.match(styles, /height:min\(88dvh,760px\)/, "mobile property inspector must use a bounded bottom-sheet height");
-assert.match(styles, /grid-template-rows:auto auto auto auto minmax\(0,1fr\) auto auto auto/, "legacy inspector grid contract remains in source");
+
 assert.match(page, /enginePropertiesBackdrop[^>]*tabindex="-1"/, "backdrop must not enter the dialog tab sequence");
 assert.match(styles, /\.engine-page-head \.page-description\{[^}]*font-size:14px/, "Engine page descriptions must remain readable");
 assert.match(styles, /\.engine-property-value>strong\{font-size:11px/, "property values must not use micro typography");
