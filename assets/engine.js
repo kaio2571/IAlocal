@@ -678,7 +678,7 @@
       if(inspection&&inspection.status==="unavailable"){
         noticeText="Não foi possível obter model_info em /api/show do Ollama. A estrutura permanece de referência; os dados ausentes não foram estimados.";
       }else if(missingDimensions.length){
-        const source=model&&model.backend==="ollama"&&inspection&&inspection.status==="received"?"Ollama não forneceu":"O perfil local não forneceu";
+        const source=model&&model.backend==="ollama"&&inspection&&(inspection.status==="received"||inspection.status==="incomplete")?"Ollama não forneceu":"O perfil local não forneceu";
         noticeText="Dados de arquitetura ausentes — "+source+": "+missingDimensions.join(", ")+". Os valores não são estimados.";
       }else if(confidence==="medium"){
         noticeText="Perfil parcial: a família foi identificada, mas a topologia completa ainda não foi confirmada.";
