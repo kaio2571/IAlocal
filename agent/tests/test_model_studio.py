@@ -199,6 +199,16 @@ class DatasetStoreTests(unittest.TestCase):
             with self.assertRaisesRegex(model_studio.ModelStudioError, "dataset_id_invalid"):
                 store.read_content("../outside")
 
+    def test_dataset_can_be_removed_from_registry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            store = model_studio.DatasetStore(Path(temporary) / "state")
+            created = store.create(name="remover", data_format="auto", content=jsonl(chatml_record()))
+            removed = store.delete(created["dataset_id"])
+            self.assertTrue(removed["deleted"])
+            self.assertEqual(store.list(), [])
+            with self.assertRaisesRegex(model_studio.ModelStudioError, "dataset_not_found"):
+                store.read_content(created["dataset_id"])
+
     def test_same_dataset_content_cannot_be_registered_twice(self):
         with tempfile.TemporaryDirectory() as temporary:
             store = model_studio.DatasetStore(Path(temporary) / "state")
@@ -259,11 +269,34 @@ class CompatibilityTests(unittest.TestCase):
         self.assertIn(("GET", "/v1/engine/model-studio/status"), found)
         self.assertIn(("GET", "/v1/engine/model-studio/datasets"), found)
         self.assertIn(("POST", "/v1/engine/model-studio/datasets"), found)
+        self.assertIn(("POST", "/v1/engine/model-studio/datasets/delete"), found)
         self.assertEqual(found[("POST", "/v1/engine/model-studio/datasets")].auth, "bearer_or_loopback")
         self.assertEqual(
             found[("POST", "/v1/engine/model-studio/datasets")].request_schema["additionalProperties"],
             False,
         )
+
+    def test_dataset_delete_route_removes_registered_dataset(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(
+            os.environ, {"IALOCAL_AI_ROOT": temporary}, clear=False
+        ), mock.patch.dict(os.environ, {"IALOCAL_API_KEY": ""}):
+            store = model_studio.DatasetStore(
+                Path(temporary) / "Agents" / "ialocal-agent" / "state"
+            )
+            created = store.create(
+                name="API delete",
+                data_format="auto",
+                content=jsonl(chatml_record()),
+            )
+            registry = http_router.RouteRegistry()
+            model_studio.register_routes(registry, SimpleNamespace())
+            handler = FakeHandler({"dataset_id": created["dataset_id"]})
+            self.assertTrue(registry.dispatch(
+                "POST", "/v1/engine/model-studio/datasets/delete", handler
+            ))
+            self.assertEqual(handler.status, 200)
+            self.assertTrue(handler.body["dataset"]["deleted"])
+            self.assertEqual(store.list(), [])
 
     def test_dataset_post_rejects_unrecognized_payload_fields(self):
         registry = http_router.RouteRegistry()
