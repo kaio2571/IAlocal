@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import unittest
@@ -861,7 +862,7 @@ class RevisedArchitectureContractTests(unittest.TestCase):
             reservation_id="reservation-token", owner_id="job-token",
             profile=self.resource_profile(), state="active", issued_at=self.NOW,
             expires_at=self.LATER, hard=True,
-            lease_token_sha256=__import__("hashlib").sha256(token.encode("utf-8")).hexdigest(),
+            lease_token_sha256=hashlib.sha256(token.encode("utf-8")).hexdigest(),
             ledger_generation=4,
         )
         grant = contracts.ResourceLeaseGrant(reservation=reservation, fencing_token=token)
