@@ -6189,6 +6189,12 @@ class _TeamOrchestrator:
                             maximum_chars=candidate_limit,
                             compact=compact,
                         )
+                        runtime_gate = team_artifact_runtime_gate()
+                        if runtime_gate.get("required"):
+                            packet += (
+                                "\\n\\nEVIDÊNCIA OBRIGATÓRIA DE TESTE FUNCIONAL EM CHROMIUM:\\n"
+                                + json.dumps(runtime_gate, ensure_ascii=False, separators=(",", ":"))[:4200]
+                            )
                         try:
                             _fit_agent_generation_context(
                                 [
@@ -6199,12 +6205,6 @@ class _TeamOrchestrator:
                                 maximum_context_tokens=maximum_context,
                                 output_tokens=audit_output,
                             )
-                            runtime_gate = team_artifact_runtime_gate()
-                            if runtime_gate.get("required"):
-                                packet += (
-                                    "\\n\\nEVIDÊNCIA OBRIGATÓRIA DE TESTE FUNCIONAL EM CHROMIUM:\\n"
-                                    + json.dumps(runtime_gate, ensure_ascii=False, separators=(",", ":"))[:4200]
-                                )
                             return packet
                         except chat_context_budget.ChatContextBudgetError as exc:
                             last_budget_error = exc
