@@ -662,7 +662,7 @@
     ].filter(Boolean).join(" · ")||"Perfil sem dimensões publicadas":"Selecione um modelo para visualizar sua arquitetura.");
     setText("engineGraphLegendStatus",inspection&&inspection.status==="unavailable"
       ?"Consulta local /api/show indisponível · estrutura de referência · sem trace"
-      :"Estrutura de referência · Prefill integrado ao Transformer · sem trace por camada");
+      :"Estrutura de referência · Prefill integrado ao Transformer · não é medição de runtime");
     const detailToggle=$("engineGraphDetailsToggle");
     if(detailToggle){
       detailToggle.textContent=state.graphDetailsExpanded?"Ocultar operações internas":"Mostrar operações internas";
