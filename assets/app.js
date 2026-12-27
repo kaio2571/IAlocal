@@ -7680,8 +7680,17 @@ function setupSetupPage(){
     try{
       const response=await fetch(UPDATE_CHECK_URL,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
-      const data=await response.json();
-      if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+      const payload=await response.json().catch(()=>({}));
+      const data=payload&&typeof payload==="object"?payload:{};
+      if(!response.ok){
+        const code=String(data.error||"");
+        const serverMessage=String(data.message||"");
+        const diagnostic=[code,serverMessage].filter(Boolean).join(": ");
+        const failure=new Error("HTTP "+response.status+(diagnostic?": "+diagnostic:""));
+        failure.httpStatus=response.status;
+        failure.code=code;
+        throw failure;
+      }
       updateCommit=data.latest_commit||"";
       const automatic=data.automatic_updates||{};
       const automaticLabel=automatic.enabled
@@ -7700,8 +7709,14 @@ function setupSetupPage(){
     }catch(error){
       updateCommit="";
       const detail=String(error.message||"");
-      if(/HTTP 404|not_found|update_check_failed/i.test(detail)){
-        setUpdateState("Atualização inicial necessária","Este Agent ainda não possui o atualizador integrado. Na seção Instalação inicial, clique em Copiar comando e execute-o uma vez no terminal. Depois disso, as próximas atualizações poderão ser feitas por este botão.","warn");
+      if(error.httpStatus===404 || /HTTP 404|not_found/i.test(detail)){
+        setUpdateState("Endpoint de atualização ausente",
+          "O Agent respondeu, mas não reconheceu GET /v1/update/check. O pacote pode ter sido instalado sem que o processo ativo carregasse a nova versão. Não execute o instalador novamente ainda; confirme o serviço local e tente verificar outra vez. Diagnóstico: "+detail,
+          "warn");
+      }else if(/update_check_failed/i.test(detail)){
+        setUpdateState("Falha na verificação",
+          "O Agent reconheceu a rota de atualização, mas a consulta interna falhou. Isso não significa que o atualizador esteja ausente; não repita a instalação por causa deste erro. Diagnóstico: "+detail,
+          "warn");
       }else{
         setUpdateState("Indisponível","Não foi possível consultar o GitHub ou o agente local: "+(detail||"erro de conexão"),"warn");
       }
