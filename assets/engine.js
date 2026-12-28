@@ -660,7 +660,7 @@
   function getEngineGraphBounds(){
     const compact=!!(window.matchMedia&&window.matchMedia("(max-width:760px)").matches);
     const height=state.graphDetailsExpanded?645:500;
-    return compact?{width:560,height:height,layout:"compact"}:{width:1000,height:height,layout:"wide"};
+    return compact?{width:560,height:Math.round(height*1.4),layout:"compact"}:{width:1000,height:height,layout:"wide"};
   }
   function engineGraphNodePositionStorageKey(bounds){
     const workspace=state.workspace||{};
