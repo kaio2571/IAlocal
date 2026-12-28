@@ -61,7 +61,9 @@ assert.ok(page.includes('data-engine-open-tab="studio"'), "Dataset preparation m
 assert.match(styles, /@media\(max-width:760px\)/);
 assert.match(styles, /\.engine-tabs/);
 assert.match(page, /engineAssetTree/);
-assert.match(runtime, /node\("transformer"/, "graph nodes must share the model-node selection state");
+assert.match(runtime, /const node=key=>/, "SVG graph nodes are rendered through the shared node factory");
+assert.match(runtime, /const nodeOrder=\["input","tokenizer","embedding","transformer"/, "the graph preserves the transformer node in the ordered model graph");
+assert.match(runtime, /document\.addEventListener\("click",event=>/, "SVG graph nodes continue to share the inspector selection handler");
 assert.match(page, /data-engine-panel="observability"/);
 assert.match(page, /engineInspectorVRAM/);
 assert.match(runtime, /function renderEngineStructureTree/, "workspace must render a dedicated model structure tree");
@@ -165,8 +167,8 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain d
 assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
-assert.match(page, /engine\.css\?v=0\.8\.7-compact-board\.1/, "workspace stylesheet must use a cache-busted version");
-assert.match(page, /engine\.js\?v=0\.5\.8-compact-board\.1/, "workspace runtime must use a cache-busted version");
+assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.2/);
+assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.2/);
 
 assert.ok(page.includes("../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0"), "IA Engine must load the cache-busted shared navigation renderer");
 
@@ -196,22 +198,23 @@ assert.match(runtime, /Prefill \+ Blocos Transformer/, "the prefill operation is
 assert.match(runtime, /Prefill \+ Transformer/, "graph represents prefill and Transformer layers as one compact node");
 assert.doesNotMatch(runtime, /node\("prefill"/, "prefill must not appear as a sequential node before Transformer blocks");
 assert.doesNotMatch(runtime, /item\("prefill"/, "model tree must not present prefill as a separate stage before Transformer");
-assert.match(runtime, /const loopX=centerX\+\(compactLayout\?175:190\)/, "KV reuse loop must stay outside the compact node column");
-assert.match(runtime, /edge\("M"\+decodeRight\+" "\+decodeCenter\+" L"\+loopX/, "KV reuse loop connects decode back to Transformer with a compact route");
+assert.ok(runtime.includes("const loopX=Math.min(bounds.width-8"), "KV reuse loop follows live node coordinates within the canvas");
+assert.ok(runtime.includes("data-edge-from="), "graph links expose their source and target nodes for drag geometry checks");
 assert.doesNotMatch(runtime, /contagem de blocos não reportada|Dimensões não reportadas|Dimensão FFN não reportada|Índice não reportado/, "missing architecture dimensions must not be repeated inside graph nodes");
 assert.match(runtime, /architectureInspection/, "the UI must distinguish a selected-model metadata inspection from missing model dimensions");
 assert.match(styles, /\.engine-workspace \.engine-svg-node-title\{fill:#f0f5fa;font-size:14px/, "SVG node titles use compact graph typography");
 assert.match(styles, /\.engine-workspace \.engine-svg-node-detail\{fill:#c2cfdb;font-size:10.5px/, "SVG details use one compact data line");
 assert.match(runtime, /const nodeWidth=\(title,detail,badge\)=>[\s\S]*?Math\.min\(240/, "SVG nodes use content-aware widths capped at 240px");
-assert.match(runtime, /const badge=profileBacked\?"PERFIL":"CONCEITO"/, "provenance moves into the node title row");
+assert.match(runtime, /const badge=profileBacked\?"P":"C"/, "compact provenance marker moves into the node title row");
+assert.match(runtime, /const accessible=\[spec\.title,spec\.detail,spec\.meta,provenance\]/, "full provenance remains available to assistive technology");
 assert.match(runtime, /data-node-meta=/, "secondary labels remain available to assistive technology and node inspection");
 assert.match(runtime, /const node=document\.querySelector\('#engineGraphNodes \[data-engine-node=/, "inspector reads metadata from the selected SVG graph node before tree items");
 assert.match(runtime, /label:"Rótulo complementar",value:node\.getAttribute\("data-node-meta"\)/, "secondary graph labels are shown in the Details inspector");
 assert.doesNotMatch(styles, /engine-svg-node-(?:title|detail|meta)\{font-size:(?:23|18|15)px/, "legacy oversized SVG type overrides must be absent");
 assert.match(runtime, /state\.graphDetailsExpanded\?645:500/, "compact canvas height adapts to collapsed and expanded operations");
 assert.match(styles, /aspect-ratio:auto/, "mobile SVG follows its dynamic viewBox ratio");
-assert.match(page, /engine\.css\?v=0\.8\.7-compact-board\.1/);
-assert.match(page, /engine\.js\?v=0\.5\.8-compact-board\.1/);
+assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.2/);
+assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.2/);
 assert.match(styles, /\.engine-workspace \.engine-kicker\{font-size:13px/);
 assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{/);
 assert.match(page, /id="engineGraphDetailsToggle"/, "Transformer internals need an expand/collapse control");
@@ -264,7 +267,7 @@ assert.match(runtime, /if\(!state\.workspace\)paths\.splice\(3,0,\["models","\/v
 assert.match(runtime, /Dados locais atualizados/, "workspace freshness does not claim a fresh full inventory");
 assert.match(runtime, /if\(\(key==="attention"\|\|key==="mlp"\).*state\.graphDetailsExpanded=true/s, "tree selection reveals a selected internal graph operation");
 
-assert.match(runtime, /const source=profileBacked\?"profile":"conceptual"/, "graph nodes identify profile-backed versus conceptual provenance");
+assert.match(runtime, /source=profileBacked\?"profile":"conceptual"/, "graph nodes identify profile-backed versus conceptual provenance");
 assert.match(runtime, /data-measured="false"/, "no graph node is represented as an observed runtime measurement");
 assert.match(runtime, /PERFIL · NÃO MEDIDO/, "profile-backed graph nodes are explicitly marked as not measured");
 assert.match(runtime, /FLUXO · CONCEITUAL/, "conceptual graph nodes are explicitly marked as conceptual");
@@ -288,8 +291,8 @@ assert.match(inspectionFlow, /requestId!==state\.architectureRequestId/, "late i
 assert.match(inspectionFlow, /state\.workspace\.name!==name/, "inspection results are bound to the workspace model that requested them");
 assert.match(runtime, /architectureInspectionCache\.clear\(\);state\.architectureRequestId\+=1/, "model changes invalidate cached profiles and pending requests");
 
-assert.match(runtime, /const clusterY=200,clusterWidth=compactLayout\?340:360,clusterHeight=expanded\?226:100/, "Transformer cluster uses compact vertical spacing while retaining node height");
-assert.match(runtime, /output:expanded\?556:430/, "macro and expanded graph layouts fit their reduced vertical bounds");
+assert.match(runtime, /const internalKeys=expanded\?\["transformer","attention","mlp"\]:\["transformer"\]/, "Transformer cluster follows its internal graph nodes when dragged");
+assert.match(runtime, /output:\{x:centerX,y:expanded\?556:430\}/, "macro and expanded graph layouts retain their bounded default output position");
 assert.match(styles, /\.engine-workspace \.engine-graph-viewport\{min-height:300px;max-height:340px\}/, "desktop graph board has a compact bounded viewport");
 assert.match(styles, /\.engine-workspace-graph\{align-self:start;min-height:0/, "graph board does not stretch to the full height of the inspector");
 
@@ -297,3 +300,12 @@ console.log("IA Engine page contracts: PASS");
 
 assert.match(styles, /engine-workspace \.engine-graph-controls\{display:grid;grid-template-columns:minmax\(0,1fr\);gap:6px\}/, "mobile graph controls use a compact vertical stack");
 assert.match(styles, /engine-workspace \.engine-workspace-state\{display:none\}/, "mobile graph header removes duplicate state metadata");
+
+assert.ok(runtime.includes("const originalWidth=Math.max(144,Math.min(240"), "SVG node widths are exactly half their former bounds");
+assert.ok(runtime.includes("const NODE_HEIGHT=25"), "SVG node cards are exactly half their former 50px height");
+assert.ok(runtime.includes("function engineGraphNodePositionStorageKey"), "node positions persist separately by model and layout");
+assert.ok(runtime.includes("data-node-x="), "draggable nodes expose their graph coordinates");
+assert.ok(runtime.includes('const badge=profileBacked?"P":"C"'), "compact provenance marker keeps full provenance in the accessible label");
+assert.ok(runtime.includes("fitText(spec.title,8.5"), "node titles are measured against the 50% card width");
+assert.ok(styles.includes(".engine-workspace .engine-svg-node-title{font-size:8.5px"), "half-size nodes retain visible titles inside the 72px minimum card width");
+assert.ok(styles.includes(".engine-workspace .engine-svg-node-detail{display:none"), "secondary text remains in node metadata outside the compact card");

@@ -220,30 +220,47 @@ def inspect_svg_node_geometry(page: Any) -> dict[str, Any]:
             a.y < b.y + b.height - 0.5 && a.y + a.height > b.y + 0.5;
           for (const node of nodes) {
             const rect = node.querySelector(':scope > rect');
-            const bounds = rect.getBBox();
+            const localBounds = rect.getBBox();
+            const bounds = {
+              x:Number(node.dataset.nodeX) - localBounds.width / 2,
+              y:Number(node.dataset.nodeY),
+              width:localBounds.width,
+              height:localBounds.height
+            };
             const title = node.querySelector('.engine-svg-node-title');
             const badge = node.querySelector('.engine-svg-node-provenance');
             const texts = [...node.querySelectorAll(':scope > text')].map(text => ({
               className: text.getAttribute('class') || '',
               box: text.getBBox()
             }));
-            if (bounds.width > 240.5 || bounds.height > 52.5 || bounds.height < 45) {
-              failures.push({node:node.dataset.engineNode,type:'oversized-node',
+            if (bounds.width > 120.5 || bounds.width < 71.5 || bounds.height > 25.5 || bounds.height < 24.5) {
+              failures.push({node:node.dataset.engineNode,type:'node-not-half-size',
                 width:bounds.width,height:bounds.height});
             }
             if (!title || !badge || title.getAttribute('y') !== badge.getAttribute('y')) {
               failures.push({node:node.dataset.engineNode,type:'provenance-not-inline'});
             }
-            if (!['PERFIL','CONCEITO'].includes(badge?.textContent.trim())) {
-              failures.push({node:node.dataset.engineNode,type:'missing-compact-provenance'});
+            const provenance=badge?.textContent.trim();
+            const accessibleLabel=node.getAttribute('aria-label')||'';
+            if (!['P','C'].includes(provenance)) {
+              failures.push({node:node.dataset.engineNode,type:'missing-compact-provenance-marker',
+                value:provenance});
+            }
+            if (title?.getBBox().width <= 0) {
+              failures.push({node:node.dataset.engineNode,type:'empty-node-title'});
+            }
+            if ((provenance==='P'&&!accessibleLabel.includes('PERFIL · NÃO MEDIDO')) ||
+                (provenance==='C'&&!accessibleLabel.includes('FLUXO · CONCEITUAL'))) {
+              failures.push({node:node.dataset.engineNode,type:'provenance-not-accessible',
+                provenance,accessibleLabel});
             }
             for (const item of texts) {
               const b = item.box;
-              if (b.x < bounds.x + 7 || b.x + b.width > bounds.x + bounds.width - 7 ||
-                  b.y < bounds.y + 1 || b.y + b.height > bounds.y + bounds.height - 1) {
+              if (b.x < localBounds.x + 6 || b.x + b.width > localBounds.x + localBounds.width - 5 ||
+                  b.y < localBounds.y + 1 || b.y + b.height > localBounds.y + localBounds.height - 1) {
                 failures.push({node:node.dataset.engineNode,type:'text-outside-card',
                   className:item.className,textBox:{x:b.x,y:b.y,width:b.width,height:b.height},
-                  card:{x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height}});
+                  card:{x:localBounds.x,y:localBounds.y,width:localBounds.width,height:localBounds.height}});
               }
             }
             for (let i = 0; i < texts.length; i++) {
@@ -261,7 +278,9 @@ def inspect_svg_node_geometry(page: Any) -> dict[str, Any]:
           const view = svg?.viewBox.baseVal;
           if (view) {
             for (const node of nodes) {
-              const box = node.querySelector(':scope > rect').getBBox();
+              const rect = node.querySelector(':scope > rect').getBBox();
+              const box = {x:Number(node.dataset.nodeX)-rect.width/2,y:Number(node.dataset.nodeY),
+                width:rect.width,height:rect.height};
               if (box.x < view.x || box.y < view.y || box.x + box.width > view.x + view.width ||
                   box.y + box.height > view.y + view.height) {
                 failures.push({node:node.dataset.engineNode,type:'outside-viewbox'});
@@ -296,8 +315,8 @@ def inspect_svg_node_geometry(page: Any) -> dict[str, Any]:
         }"""
     )
     assert metrics["nodeCount"] >= 7, f"Expected the complete macro inference graph: {metrics}"
-    assert metrics["maxNodeWidth"] <= 240.5, f"Graph nodes must stay within 240px: {metrics}"
-    assert metrics["maxNodeHeight"] <= 52.5, f"Graph nodes must stay compact: {metrics}"
+    assert metrics["maxNodeWidth"] <= 120.5, f"Half-size graph nodes must stay within 120px: {metrics}"
+    assert metrics["maxNodeHeight"] <= 25.5, f"Half-size graph nodes must stay within 25px: {metrics}"
     assert metrics["uniqueNodeWidths"] >= 3, f"Node widths must adapt to content: {metrics}"
     assert not metrics["failures"], f"SVG graph geometry is clipped, oversized, or overlapping: {metrics}"
     return metrics
@@ -449,6 +468,79 @@ def main() -> int:
             page.wait_for_function(
                 "() => document.querySelector('#engineGraphDetailsToggle')?.getAttribute('aria-expanded') === 'false'"
             )
+            drag_node = page.locator('#engineGraphNodes [data-engine-node="tokenizer"]')
+            before_drag = drag_node.evaluate(
+                "node => ({x:Number(node.dataset.nodeX),y:Number(node.dataset.nodeY)})"
+            )
+            drag_box = drag_node.bounding_box()
+            assert drag_box, "Tokenizer node must expose a draggable hit area"
+            page.mouse.move(drag_box["x"] + drag_box["width"] / 2, drag_box["y"] + drag_box["height"] / 2)
+            page.mouse.down()
+            page.mouse.move(
+                drag_box["x"] + drag_box["width"] / 2 + 56,
+                drag_box["y"] + drag_box["height"] / 2 + 32,
+                steps=6,
+            )
+            page.mouse.up()
+            page.wait_for_function(
+                """(before) => {
+                  const node=document.querySelector('#engineGraphNodes [data-engine-node="tokenizer"]');
+                  return node && Number(node.dataset.nodeX)>before.x+25 && Number(node.dataset.nodeY)>before.y+10;
+                }""",
+                arg=before_drag,
+            )
+            after_drag = drag_node.evaluate(
+                "node => ({x:Number(node.dataset.nodeX),y:Number(node.dataset.nodeY)})"
+            )
+            assert after_drag["x"] > before_drag["x"] + 25 and after_drag["y"] > before_drag["y"] + 10, (
+                f"Dragging a node must change its own graph coordinates: before={before_drag} after={after_drag}"
+            )
+            edge_geometry = page.locator(
+                '#engineGraphEdges [data-edge-from="tokenizer"][data-edge-to="embedding"]'
+            ).evaluate(
+                r"""edge => {
+                  const values=(edge.getAttribute('d')||'').match(/-?\d+(?:\.\d+)?/g).map(Number);
+                  const source=document.querySelector('#engineGraphNodes [data-engine-node="tokenizer"]');
+                  const target=document.querySelector('#engineGraphNodes [data-engine-node="embedding"]');
+                  return {start:values.slice(0,2),end:values.slice(-2),
+                    expectedStart:[Number(source.dataset.nodeX),Number(source.dataset.nodeY)+25],
+                    expectedEnd:[Number(target.dataset.nodeX),Number(target.dataset.nodeY)]};
+                }"""
+            )
+            assert all(abs(a-b)<0.2 for a,b in zip(edge_geometry["start"],edge_geometry["expectedStart"])), (
+                f"Outgoing edge must follow the dragged node: {edge_geometry}"
+            )
+            assert all(abs(a-b)<0.2 for a,b in zip(edge_geometry["end"],edge_geometry["expectedEnd"])), (
+                f"Edge target must stay attached to the next node: {edge_geometry}"
+            )
+            stored_positions = page.evaluate(
+                """prefix => Object.entries(localStorage)
+                  .filter(([key]) => key.startsWith(prefix))
+                  .map(([,value]) => JSON.parse(value))""",
+                "ialocal.engine.graph-node-positions.v1:",
+            )
+            assert stored_positions and any(
+                abs(float(entry.get("tokenizer", {}).get("x", -9999)) - after_drag["x"]) < 0.2
+                for entry in stored_positions
+            ), f"Dragged node positions must persist in localStorage: {stored_positions}"
+
+            page.locator("#engineGraphZoomIn").click()
+            view_before_pan = page.locator("#engineGraphSvg").evaluate(
+                "svg => ({x:svg.viewBox.baseVal.x,y:svg.viewBox.baseVal.y})"
+            )
+            viewport_box = page.locator("#engineGraphViewport").bounding_box()
+            assert viewport_box, "Graph viewport must remain available for plane panning"
+            page.mouse.move(viewport_box["x"] + 12, viewport_box["y"] + 12)
+            page.mouse.down()
+            page.mouse.move(viewport_box["x"] + 42, viewport_box["y"] + 32, steps=4)
+            page.mouse.up()
+            view_after_pan = page.locator("#engineGraphSvg").evaluate(
+                "svg => ({x:svg.viewBox.baseVal.x,y:svg.viewBox.baseVal.y})"
+            )
+            assert abs(view_after_pan["x"] - view_before_pan["x"]) > 0.1 or abs(
+                view_after_pan["y"] - view_before_pan["y"]
+            ) > 0.1, f"Background dragging must still pan the graph plane: before={view_before_pan} after={view_after_pan}"
+            page.locator("#engineGraphZoomReset").click()
             page.locator('#engineGraphNodes [data-engine-node="embedding"] > rect').click()
             page.wait_for_function(
                 "() => document.querySelector('#engineSelectedNode')?.textContent.trim() === 'Embedding'"
