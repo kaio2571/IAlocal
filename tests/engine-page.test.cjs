@@ -139,6 +139,7 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "new architecture drafts must 
 assert.match(runtime, /não foi carregado nem alterou o runtime ativo/i, "choosing an existing model must not falsely imply runtime activation");
 assert.match(runtime, /não executável/i, "local architecture drafts must be clearly distinguished from executable models");
 assert.match(styles, /\.engine-workspace-main-grid\{[^}]*grid-template-columns:minmax\(190px,220px\) minmax\(0,1fr\) minmax\(330px,360px\)/, "workspace preserves the required desktop column proportions");
+assert.match(styles, /@media\(min-width:1081px\)\{\s*\.engine-workspace \.engine-workspace-main-grid:not\(\.is-tree-collapsed\)\{grid-template-columns:minmax\(252px,292\.5px\) minmax\(0,1fr\) minmax\(248px,286px\)\}/, "model structure rail is 50% wider on desktop while graph and details keep their configured columns");
 assert.match(styles, /\.engine-workspace-main-grid\{[^}]*grid-template-columns:minmax\(190px,220px\) minmax\(0,1fr\) minmax\(330px,360px\)/);
 assert.match(styles, /\.engine-start-layout/, "the start screen must use a responsive two-path layout");
 
