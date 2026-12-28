@@ -1692,7 +1692,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .storage-partition-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:2px}
 .storage-partition-open,.storage-mountpoint-details button{padding:6px 9px;border:1px solid #3a3a3a;border-radius:var(--ui-radius-sm);background:var(--ui-border-subtle);color:#d6d6d6;font:inherit;font-size:.68rem;cursor:pointer}
 .storage-partition-open:hover,.storage-mountpoint-details button:hover{border-color:var(--ui-neutral-800);background:#292929}
-.storage-partition-open:focus-visible,.storage-mountpoint-details button:focus-visible,.storage-mountpoint-details summary:focus-visible{outline:2px solid #a996ff;outline-offset:2px}
+.storage-partition-open:focus-visible,.storage-mountpoint-details button:focus-visible,.storage-mountpoint-details summary:focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}
 .storage-partition-unmounted{color:#858585;font-size:.68rem}
 .storage-mountpoint-details{position:relative;color:#a9a9a9;font-size:.67rem}
 .storage-mountpoint-details summary{cursor:pointer}
