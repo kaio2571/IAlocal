@@ -288,9 +288,9 @@ assert.match(inspectionFlow, /requestId!==state\.architectureRequestId/, "late i
 assert.match(inspectionFlow, /state\.workspace\.name!==name/, "inspection results are bound to the workspace model that requested them");
 assert.match(runtime, /architectureInspectionCache\.clear\(\);state\.architectureRequestId\+=1/, "model changes invalidate cached profiles and pending requests");
 
-console.log("IA Engine page contracts: PASS");
-
 assert.match(runtime, /const clusterY=240,clusterWidth=compactLayout\?340:360,clusterHeight=expanded\?226:100/, "Transformer cluster uses compact vertical spacing while retaining node height");
 assert.match(runtime, /output:expanded\?626:500/, "macro and expanded graph layouts fit their reduced vertical bounds");
 assert.match(styles, /\.engine-workspace \.engine-graph-viewport\{min-height:360px;max-height:380px\}/, "desktop graph board has a compact bounded viewport");
 assert.match(styles, /\.engine-workspace-graph\{align-self:start;min-height:0/, "graph board does not stretch to the full height of the inspector");
+
+console.log("IA Engine page contracts: PASS");
