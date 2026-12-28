@@ -37,8 +37,13 @@ def main() -> None:
         assert model_typography["fontSize"] == "11px", model_typography
         assert model_typography["fontFamily"] == model_typography["bodyFontFamily"], model_typography
 
-        page.keyboard.press("Tab")
-        inspect_prompt.focus()
+        for _ in range(80):
+            page.keyboard.press("Tab")
+            if page.evaluate("document.activeElement && document.activeElement.id") == "codehubInspectPrompt":
+                break
+        else:
+            raise AssertionError("CodeHub inspection prompt is not reachable through keyboard Tab navigation")
+
         focus_style = inspect_prompt.evaluate(
             """element => {
               const style = getComputedStyle(element);
