@@ -10525,7 +10525,6 @@ function setupFloatingResourceMonitor(){
         </article>
         <article class="resource-monitor-card" data-resource-card="gpu">
           <div class="resource-monitor-card-heading"><span class="resource-monitor-card-icon">G</span><strong>GPU</strong><b data-resource-detail="gpu">—</b></div>
-          <p class="resource-monitor-gpu-meta" data-resource-gpu-meta>VRAM — · GTT — · clocks —</p>
         </article>
         <article class="resource-monitor-card" data-resource-card="memory">
           <div class="resource-monitor-card-heading"><span class="resource-monitor-card-icon">R</span><strong>RAM</strong><b data-resource-detail="memory">—</b></div>
@@ -10888,8 +10887,8 @@ function setupFloatingResourceMonitor(){
     renderPercent("cpu",cpu.usage_percent);
     renderPercent("gpu",gpu?gpu.utilization_percent:null);
     renderPercent("memory",memory.usage_percent);
-    const gpuMetaNode=root.querySelector("[data-resource-gpu-meta]");
-    if(gpuMetaNode){
+    const gpuCard=root.querySelector('[data-resource-card="gpu"]');
+    if(gpuCard){
       const detail=[];
       const vramUsed=readFiniteMetric(gpu&&gpu.vram_used_bytes);
       const vramTotal=readFiniteMetric(gpu&&gpu.vram_total_bytes);
@@ -10916,7 +10915,9 @@ function setupFloatingResourceMonitor(){
       if(Number.isFinite(memoryTemperature)&&memoryTemperature>=0&&memoryTemperature<=150){
         detail.push("VRAM temp "+formatTemperature(memoryTemperature));
       }
-      gpuMetaNode.textContent=detail.length?detail.join(" · "):"Telemetria detalhada indisponível";
+      const detailText=detail.length?detail.join(" · "):"Telemetria detalhada indisponível";
+      gpuCard.title=detailText;
+      gpuCard.setAttribute("aria-label","GPU · "+detailText);
     }
     const rawTemperature=gpu&&gpu.temperature_celsius;
     const temperatureValue=readFiniteMetric(rawTemperature);
