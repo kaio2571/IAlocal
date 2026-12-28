@@ -32,7 +32,7 @@ assert.match(css, /body\.sidebar-collapsed \.app-shell\{grid-template-columns:va
 assert.match(css, /body\.sidebar-collapsed \.nav-label\{opacity:0;visibility:hidden/);
 assert.match(css, /body\.sidebar-collapsed \.nav-group\{margin-top:22px\}/, "collapsed groups must preserve expanded-state vertical spacing");
 assert.match(css, /\.app-shell\{[^}]*transition:grid-template-columns var\(--ui-motion-enter\) var\(--ui-motion-ease\)/);
-assert.match(css, /\.nav-link\{[^}]*padding var\(--ui-motion-base\) ease,gap var\(--ui-motion-base\) ease/);
+assert.match(css, /\.nav-link\{[^}]*padding var\(--ui-motion-base\) ease,gap var\(--ui-motion-enter\) var\(--ui-motion-ease\)/);
 assert.match(designTokens, /--ui-motion-enter:\s*240ms/);
 assert.match(designTokens, /--ui-motion-base:\s*200ms/);
 assert.match(css, /body\.sidebar-collapsed \.nav-text\{max-width:0;opacity:0;visibility:hidden/);
