@@ -205,7 +205,8 @@ assert.match(runtime, /architectureInspection/, "the UI must distinguish a selec
 assert.match(styles, /\.engine-workspace \.engine-svg-node-title\{fill:#f0f5fa;font-size:14px/, "SVG node titles use compact graph typography");
 assert.match(styles, /\.engine-workspace \.engine-svg-node-detail\{fill:#c2cfdb;font-size:10.5px/, "SVG details use one compact data line");
 assert.match(runtime, /const nodeWidth=\(title,detail,badge\)=>[\s\S]*?Math\.min\(240/, "SVG nodes use content-aware widths capped at 240px");
-assert.match(runtime, /const badge=profileBacked\?"PERFIL":"CONCEITO"/, "provenance moves into the node title row");
+assert.match(runtime, /const badge=profileBacked\?"P":"C"/, "compact provenance marker moves into the node title row");
+assert.match(runtime, /const accessible=\[spec\.title,spec\.detail,spec\.meta,provenance\]/, "full provenance remains available to assistive technology");
 assert.match(runtime, /data-node-meta=/, "secondary labels remain available to assistive technology and node inspection");
 assert.match(runtime, /const node=document\.querySelector\('#engineGraphNodes \[data-engine-node=/, "inspector reads metadata from the selected SVG graph node before tree items");
 assert.match(runtime, /label:"Rótulo complementar",value:node\.getAttribute\("data-node-meta"\)/, "secondary graph labels are shown in the Details inspector");
