@@ -7,6 +7,7 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const designTokens = fs.readFileSync(path.join(root, "assets", "design-tokens.css"), "utf8");
 const settingsCss = fs.readFileSync(path.join(root, "assets", "settings.css"), "utf8");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
@@ -114,7 +115,9 @@ assert.match(css, /@media\(max-width:780px\)\{[\s\S]*?\.sidebar-toggle\{display:
 assert.match(css, /\.settings-card-grid\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
 assert.match(css, /\.settings-card-grid>\.panel\.settings-card\{margin:0;align-self:stretch\}/,
   "settings cards must ignore the generic adjacent-panel margin and stretch to the same row height");
-assert.match(css, /\.settings-card\{[^}]*border-radius:9px/);
+assert.match(css, /\.settings-card\{[^}]*border:1px solid var\(--ui-border-card\);border-radius:var\(--ui-radius-md\);background:var\(--ui-surface-raised\);box-shadow:none/);
+assert.match(designTokens, /--ui-border-card:\\s*#303030/);
+assert.match(designTokens, /--ui-radius-md:\\s*8px/);
 assert.match(settingsCss, /filter:none!important/,
   "settings cards must remain readable when another card is hovered");
 assert.match(settingsCss, /\.settings-card-grid \.settings-card:hover/,
@@ -176,11 +179,11 @@ assert.match(compactProvisionerStyles, /\.environment-provisioner-summary-chip-m
   "required readiness must have a concise positive state");
 assert.match(compactProvisionerStyles, /\.environment-provisioner-groups\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
   "diagnostic groups must remain in two balanced desktop columns");
-assert.match(compactProvisionerStyles, /\.environment-provisioner-group\{[^}]*border:1px solid #[0-9a-f]{6}[^}]*background:#0d0d0d/,
+assert.match(compactProvisionerStyles, /\.environment-provisioner-group\{[^}]*border:1px solid var\(--ui-border\)[^}]*background:var\(--ui-surface-quiet\)/,
   "diagnostic groups must be visually contained in neutral compact cards");
 assert.match(compactProvisionerStyles, /\.environment-provisioner-row>summary\{display:grid;grid-template-columns:6px minmax\(0,1fr\) auto auto/,
   "each diagnostic item must use a compact summary row");
-assert.match(compactProvisionerStyles, /\.environment-provisioner-row-detail\{[^}]*background:#101010/,
+assert.match(compactProvisionerStyles, /\.environment-provisioner-row-detail\{[^}]*background:var\(--ui-surface-low\)/,
   "long technical descriptions must stay available in a separated disclosure");
 assert.match(compactProvisionerStyles, /@media\(max-width:900px\)\{[\s\S]*?\.environment-provisioner-groups\{grid-template-columns:minmax\(0,1fr\)/,
   "diagnostic cards must stack before columns become too narrow");
