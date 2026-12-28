@@ -58,15 +58,17 @@ assert.ok(resourceMonitorSource.includes("const number=readFiniteMetric(value);"
 assert.ok(resourceMonitorSource.includes("const hasRpm=Number.isFinite(rpm)&&rpm>=0;") && resourceMonitorSource.includes("const hasCeiling=Number.isFinite(maxRpm)&&maxRpm>0;"), "the fan gauge must distinguish absent RPM data from a real 0 RPM reading");
 assert.ok(resourceMonitorSource.includes("Number.isFinite(temperatureValue)&&temperatureValue>=0&&temperatureValue<=150"), "GPU temperature availability must match the displayed safe range");
 assert.ok(resourceMonitorSource.includes("function renderFanSnapshot(fan)"), "the shared monitor must render live GPU fan RPM telemetry");
-assert.ok(resourceMonitorSource.includes('data-resource-gpu-meta'), "the expanded GPU card must expose VRAM, GTT, clocks and power telemetry");
+assert.ok(resourceMonitorSource.includes("gpuCard.title=detailText")
+  && resourceMonitorSource.includes('gpuCard.setAttribute("aria-label","GPU · "+detailText);'),
+  "the GPU card must expose detailed telemetry through its tooltip and accessible label without adding visual children");
 assert.ok(resourceMonitorSource.includes("gpu&&gpu.vram_available_bytes")
   && resourceMonitorSource.includes("gpu&&gpu.gtt_used_bytes")
   && resourceMonitorSource.includes("gpu&&gpu.gpu_clock_mhz")
   && resourceMonitorSource.includes("gpu&&gpu.memory_clock_mhz")
   && resourceMonitorSource.includes("gpu&&gpu.power_w"),
   "the GPU monitor must display shared snapshot values without inventing unavailable readings");
-assert.ok(resourceMonitorCss.includes('.resource-monitor-card[data-resource-card="gpu"] .resource-monitor-gpu-meta'),
-  "the detailed GPU telemetry must remain compact within the existing card");
+assert.doesNotMatch(resourceMonitorSource, /resource-monitor-gpu-meta|data-resource-gpu-meta/,
+  "detailed GPU telemetry must not add a visual child to the compact resource card");
 assert.ok(resourceMonitorSource.includes('data-resource-fan-compact'), "the collapsed dock must retain a compact fan gauge above the resource strip");
 assert.ok(resourceMonitorSource.includes("compactFanGauge=expandedFanGauge.cloneNode(true)"), "the collapsed gauge must reuse the expanded fan gauge markup");
 assert.ok(resourceMonitorSource.includes("fanRpmNodes.forEach") && resourceMonitorSource.includes("fanRings.forEach"), "both fan gauges must receive the same live RPM, percentage and ring progress");
