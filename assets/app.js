@@ -10514,6 +10514,7 @@ function setupFloatingResourceMonitor(){
         </article>
         <article class="resource-monitor-card" data-resource-card="gpu">
           <div class="resource-monitor-card-heading"><span class="resource-monitor-card-icon">G</span><strong>GPU</strong><b data-resource-detail="gpu">—</b></div>
+          <p class="resource-monitor-gpu-meta" data-resource-gpu-meta>VRAM — · GTT — · clocks —</p>
         </article>
         <article class="resource-monitor-card" data-resource-card="memory">
           <div class="resource-monitor-card-heading"><span class="resource-monitor-card-icon">R</span><strong>RAM</strong><b data-resource-detail="memory">—</b></div>
@@ -10876,6 +10877,34 @@ function setupFloatingResourceMonitor(){
     renderPercent("cpu",cpu.usage_percent);
     renderPercent("gpu",gpu?gpu.utilization_percent:null);
     renderPercent("memory",memory.usage_percent);
+    const gpuMetaNode=root.querySelector("[data-resource-gpu-meta]");
+    if(gpuMetaNode){
+      const detail=[];
+      const vramUsed=readFiniteMetric(gpu&&gpu.vram_used_bytes);
+      const vramTotal=readFiniteMetric(gpu&&gpu.vram_total_bytes);
+      const gttUsed=readFiniteMetric(gpu&&gpu.gtt_used_bytes);
+      const gttTotal=readFiniteMetric(gpu&&gpu.gtt_total_bytes);
+      const formatGiB=value=>(value/1073741824).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})+" GiB";
+      if(Number.isFinite(vramUsed)&&vramUsed>=0&&Number.isFinite(vramTotal)&&vramTotal>0){
+        detail.push("VRAM "+formatGiB(vramUsed)+" / "+formatGiB(vramTotal));
+      }
+      if(Number.isFinite(gttUsed)&&gttUsed>=0&&Number.isFinite(gttTotal)&&gttTotal>0){
+        detail.push("GTT "+formatGiB(gttUsed)+" / "+formatGiB(gttTotal));
+      }
+      const gpuClock=readFiniteMetric(gpu&&gpu.gpu_clock_mhz);
+      const memoryClock=readFiniteMetric(gpu&&gpu.memory_clock_mhz);
+      if(Number.isFinite(gpuClock)&&gpuClock>0)detail.push("SCLK "+Math.round(gpuClock)+" MHz");
+      if(Number.isFinite(memoryClock)&&memoryClock>0)detail.push("MCLK "+Math.round(memoryClock)+" MHz");
+      const power=readFiniteMetric(gpu&&gpu.power_w);
+      if(Number.isFinite(power)&&power>=0)detail.push(power.toLocaleString("pt-BR",{maximumFractionDigits:1})+" W");
+      const sensors=Array.isArray(gpu&&gpu.temperature_sensors)?gpu.temperature_sensors:[];
+      const memorySensor=sensors.find(sensor=>sensor&&sensor.label==="mem");
+      const memoryTemperature=readFiniteMetric(memorySensor&&memorySensor.temperature_celsius);
+      if(Number.isFinite(memoryTemperature)&&memoryTemperature>=0&&memoryTemperature<=150){
+        detail.push("VRAM "+formatTemperature(memoryTemperature));
+      }
+      gpuMetaNode.textContent=detail.length?detail.join(" · "):"Telemetria detalhada indisponível";
+    }
     const rawTemperature=gpu&&gpu.temperature_celsius;
     const temperatureValue=readFiniteMetric(rawTemperature);
     const temperature=formatTemperature(rawTemperature);
