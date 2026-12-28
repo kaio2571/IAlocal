@@ -300,6 +300,7 @@ def model_placement(ps_payload: Any, model: str) -> dict[str, Any]:
             if isinstance(selected.get("context_length"), int) else None
         ),
         "source": "ollama-api-ps",
+        "interpretation": "model_weight_residency_not_compute_utilization",
     }
 
 
