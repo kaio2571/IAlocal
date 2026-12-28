@@ -10,6 +10,7 @@ const runtime = fs.readFileSync(path.join(root, "assets/engine.js"), "utf8");
 const styles = fs.readFileSync(path.join(root, "assets/engine.css"), "utf8");
 const studio = fs.readFileSync(path.join(root, "assets/model-studio.js"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent/ialocal_agent.py"), "utf8");
+const chatModelRoutes = fs.readFileSync(path.join(root, "agent/backend/api/routes/chat_models.py"), "utf8");
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "agent/environment-manifest.json"), "utf8"));
 
 assert.match(page, /data-page="engine"/);
@@ -250,7 +251,10 @@ assert.match(runtime, /\["resources","console","profiler","datasets"\]/, "Datase
 assert.match(styles, /\.engine-workspace-bottom-tabs\{flex-wrap:nowrap;overflow-x:auto/, "dock tabs scroll instead of clipping on narrow screens");
 
 assert.match(agent, /def inspect_ollama_chat_model\(model_name: str\)/, "selected-model inspection has a dedicated backend contract");
-assert.match(agent, /elif route == "\/v1\/chat\/models\/inspect":/, "the selected-model inspection route is registered independently");
+assert.ok(agent.includes("chat_model_routes.handle_get("), "AgentHandler dispatches Chat model GET requests to the route controller");
+assert.ok(chatModelRoutes.includes('route == "/v1/chat/models/inspect"'), "the selected-model inspection route is registered independently");
+assert.ok(chatModelRoutes.includes('route == "/v1/chat/models"'), "the Chat model listing route is registered in its controller");
+
 assert.match(agent, /"measured": False/, "architecture metadata must not be represented as runtime measurement");
 assert.match(runtime, /ARCHITECTURE_INSPECTION_TTL_MS=300000/, "architecture inspection uses a five-minute cache");
 assert.match(runtime, /\/v1\/chat\/models\/inspect\?model=/, "the workbench fetches only the selected model profile");
