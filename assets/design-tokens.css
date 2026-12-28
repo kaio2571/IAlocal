@@ -1,0 +1,109 @@
+/* IAlocal Design System — neutral dark + restrained glass.
+   Shared foundations for all first-party HTML pages. */
+:root {
+  color-scheme: dark;
+
+  /* Canvas and elevation */
+  --ui-canvas: #080808;
+  --ui-sidebar: #0c0c0c;
+  --ui-surface: #111111;
+  --ui-surface-raised: #151515;
+  --ui-surface-hover: #191919;
+  --ui-surface-inset: #0a0a0a;
+  --ui-surface-deep: #0b0b0b;
+  --ui-surface-quiet: #0d0d0d;
+  --ui-surface-low: #101010;
+  --ui-surface-overlay: rgba(8, 8, 8, .94);
+
+  /* Neutral text and borders */
+  --ui-border: #2b2b2b;
+  --ui-border-subtle: #202020;
+  --ui-border-strong: #3a3a3a;
+  --ui-text: #f4f4f4;
+  --ui-text-secondary: #999999;
+  --ui-text-dim: #686868;
+  --ui-white: #ffffff;
+  --ui-black: #000000;
+  --ui-neutral-100: #eeeeee;
+  --ui-neutral-200: #dddddd;
+  --ui-neutral-400: #bbbbbb;
+  --ui-neutral-500: #aaaaaa;
+  --ui-neutral-700: #888888;
+  --ui-neutral-800: #777777;
+  --ui-neutral-900: #666666;
+  --ui-neutral-950: #555555;
+  --ui-neutral-1000: #444444;
+  --ui-neutral-1100: #333333;
+
+  /* Neutral interaction accent: no decorative brand hue */
+  --ui-accent: #dce2e8;
+  --ui-accent-soft: rgba(220, 226, 232, .10);
+  --ui-focus: #c3cbd3;
+  --ui-focus-ring: rgba(220, 228, 236, .78);
+
+  /* Operational states — always pair color with text/icon */
+  --ui-status-success: #70c98d;
+  --ui-status-success-soft: rgba(112, 201, 141, .10);
+  --ui-status-success-border: rgba(112, 201, 141, .35);
+  --ui-status-warning: #e4bd58;
+  --ui-status-warning-soft: rgba(228, 189, 88, .10);
+  --ui-status-warning-border: rgba(228, 189, 88, .35);
+  --ui-status-danger: #e47777;
+  --ui-status-danger-soft: rgba(228, 119, 119, .10);
+  --ui-status-danger-border: rgba(228, 119, 119, .35);
+  --ui-status-neutral: #9ca3af;
+  --ui-status-neutral-soft: rgba(156, 163, 175, .07);
+  --ui-status-neutral-border: rgba(156, 163, 175, .30);
+  --ui-status-info: #72aaff;
+
+  /* Resource-monitor channels keep distinct, meaningful identities */
+  --ui-resource-cpu: #72aaff;
+  --ui-resource-gpu: #b699ff;
+  --ui-resource-memory: #62d5a2;
+  --ui-resource-temperature: #ffad66;
+
+  /* Glass is limited to floating surfaces and overlays */
+  --ui-glass-1: rgba(255, 255, 255, .025);
+  --ui-glass-2: rgba(255, 255, 255, .045);
+  --ui-glass-3: rgba(255, 255, 255, .065);
+  --ui-glass-border-soft: rgba(255, 255, 255, .09);
+  --ui-glass-border: rgba(255, 255, 255, .14);
+  --ui-glass-highlight: rgba(255, 255, 255, .045);
+  --ui-glass-strong: rgba(12, 12, 12, .88);
+  --ui-blur: 12px;
+  --ui-shadow-soft: 0 10px 28px rgba(0, 0, 0, .22);
+
+  /* Consistent geometry */
+  --ui-radius-xs: 4px;
+  --ui-radius-sm: 6px;
+  --ui-radius-md: 8px;
+  --ui-radius-lg: 12px;
+  --ui-radius-xl: 16px;
+  --ui-radius-pill: 999px;
+
+  /* Four-pixel spacing scale */
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-5: 20px;
+  --ui-space-6: 24px;
+  --ui-space-8: 32px;
+  --ui-space-10: 40px;
+
+  /* Typography — local/system fonts only */
+  --ui-font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI Variable", "Segoe UI", Roboto, Arial, sans-serif;
+  --ui-font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --ui-font-display: var(--ui-font-sans);
+
+  /* Interaction timing */
+  --ui-motion-fast: 140ms;
+  --ui-motion-base: 200ms;
+  --ui-motion-enter: 240ms;
+  --ui-motion-ease: cubic-bezier(.2, .7, .2, 1);
+
+  /* Shared shell geometry */
+  --ui-sidebar-wide: 250px;
+  --ui-sidebar-collapsed: 76px;
+}
