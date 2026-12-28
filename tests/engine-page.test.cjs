@@ -165,8 +165,8 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain d
 assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
-assert.match(page, /engine\.css\?v=0\.8\.7-compact-board\.1/, "workspace stylesheet must use a cache-busted version");
-assert.match(page, /engine\.js\?v=0\.5\.8-compact-board\.1/, "workspace runtime must use a cache-busted version");
+assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.1/);
+assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.1/);
 
 assert.ok(page.includes("../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0"), "IA Engine must load the cache-busted shared navigation renderer");
 
@@ -196,8 +196,8 @@ assert.match(runtime, /Prefill \+ Blocos Transformer/, "the prefill operation is
 assert.match(runtime, /Prefill \+ Transformer/, "graph represents prefill and Transformer layers as one compact node");
 assert.doesNotMatch(runtime, /node\("prefill"/, "prefill must not appear as a sequential node before Transformer blocks");
 assert.doesNotMatch(runtime, /item\("prefill"/, "model tree must not present prefill as a separate stage before Transformer");
-assert.match(runtime, /const loopX=centerX\+\(compactLayout\?175:190\)/, "KV reuse loop must stay outside the compact node column");
-assert.match(runtime, /edge\("M"\+decodeRight\+" "\+decodeCenter\+" L"\+loopX/, "KV reuse loop connects decode back to Transformer with a compact route");
+assert.ok(runtime.includes("const loopX=Math.min(bounds.width-8"), "KV reuse loop follows live node coordinates within the canvas");
+assert.ok(runtime.includes("data-edge-from="), "graph links expose their source and target nodes for drag geometry checks");
 assert.doesNotMatch(runtime, /contagem de blocos não reportada|Dimensões não reportadas|Dimensão FFN não reportada|Índice não reportado/, "missing architecture dimensions must not be repeated inside graph nodes");
 assert.match(runtime, /architectureInspection/, "the UI must distinguish a selected-model metadata inspection from missing model dimensions");
 assert.match(styles, /\.engine-workspace \.engine-svg-node-title\{fill:#f0f5fa;font-size:14px/, "SVG node titles use compact graph typography");
@@ -297,3 +297,10 @@ console.log("IA Engine page contracts: PASS");
 
 assert.match(styles, /engine-workspace \.engine-graph-controls\{display:grid;grid-template-columns:minmax\(0,1fr\);gap:6px\}/, "mobile graph controls use a compact vertical stack");
 assert.match(styles, /engine-workspace \.engine-workspace-state\{display:none\}/, "mobile graph header removes duplicate state metadata");
+
+assert.ok(runtime.includes("const originalWidth=Math.max(144,Math.min(240"), "SVG node widths are exactly half their former bounds");
+assert.ok(runtime.includes("const NODE_HEIGHT=25"), "SVG node cards are exactly half their former 50px height");
+assert.ok(runtime.includes("function engineGraphNodePositionStorageKey"), "node positions persist separately by model and layout");
+assert.ok(runtime.includes("data-node-x="), "draggable nodes expose their graph coordinates");
+assert.ok(styles.includes(".engine-workspace .engine-svg-node-title{font-size:10.5px"), "half-size nodes use a readable single-line label");
+assert.ok(styles.includes(".engine-workspace .engine-svg-node-detail{display:none"), "secondary text remains in node metadata outside the compact card");
