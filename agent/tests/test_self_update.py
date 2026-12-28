@@ -80,6 +80,7 @@ class SelfUpdateTests(unittest.TestCase):
             "agent/backend/api/routes/system.py",
             self_update._manifest_agent_package_paths(manifest),
         )
+
     def test_check_reports_update_when_no_commit_marker_exists(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
             self_update, "latest_commit", return_value=LATEST_SHA
