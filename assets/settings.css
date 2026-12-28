@@ -522,6 +522,6 @@ body[data-page="setup"] .settings-think-select{
   font:inherit;
 }
 body[data-page="setup"] .settings-think-select:focus-visible{
-  outline:2px solid #4a88df;
+  outline:2px solid var(--ui-focus);
   outline-offset:2px;
 }
