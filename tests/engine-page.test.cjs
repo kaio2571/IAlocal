@@ -61,7 +61,9 @@ assert.ok(page.includes('data-engine-open-tab="studio"'), "Dataset preparation m
 assert.match(styles, /@media\(max-width:760px\)/);
 assert.match(styles, /\.engine-tabs/);
 assert.match(page, /engineAssetTree/);
-assert.match(runtime, /node\("transformer"/, "graph nodes must share the model-node selection state");
+assert.match(runtime, /const node=key=>/, "SVG graph nodes are rendered through the shared node factory");
+assert.match(runtime, /const nodeOrder=\["input","tokenizer","embedding","transformer"/, "the graph preserves the transformer node in the ordered model graph");
+assert.match(runtime, /document\.addEventListener\("click",event=>/, "SVG graph nodes continue to share the inspector selection handler");
 assert.match(page, /data-engine-panel="observability"/);
 assert.match(page, /engineInspectorVRAM/);
 assert.match(runtime, /function renderEngineStructureTree/, "workspace must render a dedicated model structure tree");
