@@ -629,6 +629,13 @@ def main() -> int:
             viewport_metrics = [
                 assert_no_horizontal_overflow(page, width) for width in VIEWPORTS
             ]
+            page.set_viewport_size({"width": 1024, "height": 900})
+            page.wait_for_timeout(120)
+            tablet_graph_metrics = inspect_svg_node_geometry(page)
+            assert 392 <= tablet_graph_metrics["canvas"]["height"] <= 460 and tablet_graph_metrics["boardHeight"] <= 680, (
+                f"Intermediate graph board must be 40% taller without clipping: {tablet_graph_metrics}"
+            )
+
             page.set_viewport_size({"width": 390, "height": 844})
             page.wait_for_timeout(120)
             mobile_graph_metrics = inspect_svg_node_geometry(page)
