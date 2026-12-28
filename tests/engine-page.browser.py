@@ -415,7 +415,10 @@ def main() -> int:
             page.wait_for_function(
                 "() => document.querySelector('#engineGraphDetailsToggle')?.getAttribute('aria-expanded') === 'false'"
             )
-            page.locator('#engineGraphNodes [data-engine-node="embedding"]').click()
+            page.locator('#engineGraphNodes [data-engine-node="embedding"] > rect').click()
+            page.wait_for_function(
+                "() => document.querySelector('#engineSelectedNode')?.textContent.trim() === 'Embedding'"
+            )
             page.wait_for_function(
                 "() => document.querySelector('#enginePropertiesGroups')?.textContent.includes('Rótulo complementar') && document.querySelector('#enginePropertiesGroups')?.textContent.includes('Representação')"
             )
