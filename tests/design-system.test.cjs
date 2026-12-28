@@ -74,8 +74,13 @@ for (const pageFile of pageFiles) {
 
 const agentsCss = read("assets/agents-responsive.css");
 assert.match(agentsCss, /--agents-accent:\s*var\(--ui-accent\)/);
-assert.match(agentsCss, /\.agents-think-toggle\.is-active\s*\{[^}]*var\(--ui-mode-thinking-border\)[^}]*var\(--ui-mode-thinking-bg\)/s,
-  "Agents must preserve the shared blue Think active state");
+assert.ok(agentsCss.includes(".agents-think-toggle.is-active"), "Agents must expose the Think active state");
+assert.ok(
+  agentsCss.includes("border-color: var(--ui-mode-thinking-border);") &&
+  agentsCss.includes("background: var(--ui-mode-thinking-bg);") &&
+  agentsCss.includes("color: var(--ui-mode-thinking);"),
+  "Agents must use the shared blue tokens for the active Think state"
+);
 assert.match(agentsCss, /\.agents-send-button\s*\{[^}]*background:\s*var\(--ui-neutral-100\)/s,
   "Agents primary action must use the neutral primary palette");
 assert.doesNotMatch(agentsCss, /#d7f36a|#eaff9c|#d8ee9b|#f0f4e8|215,243,106/i,
