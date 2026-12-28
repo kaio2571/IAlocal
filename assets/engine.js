@@ -658,7 +658,7 @@
 
   function getEngineGraphBounds(){
     const compact=!!(window.matchMedia&&window.matchMedia("(max-width:760px)").matches);
-    const height=state.graphDetailsExpanded?870:720;
+    const height=state.graphDetailsExpanded?645:500;
     return compact?{width:560,height:height,layout:"compact"}:{width:1000,height:height,layout:"wide"};
   }
   function renderEngineArchitectureGraph(){
@@ -784,9 +784,9 @@
     const edge=(path,kind)=>'<path class="engine-svg-edge'+(kind==="loop"?" is-loop":"")+'" d="'+path+'" marker-end="url(#'+(kind==="loop"?"engineGraphLoopArrow":"engineGraphArrow") +')">'+(kind==="loop"?'<title>Loop conceitual de KV cache no decode; sem medição por camada neste modo.</title>':"")+'</path>';
     const expanded=state.graphDetailsExpanded;
     const compactLayout=bounds.layout==="compact";
-    const clusterY=300,clusterWidth=compactLayout?340:360,clusterHeight=expanded?270:110;
+    const clusterY=200,clusterWidth=compactLayout?340:360,clusterHeight=expanded?226:100;
     const clusterX=centerX-clusterWidth/2,clusterBottom=clusterY+clusterHeight;
-    const y={input:36,tokenizer:124,embedding:212,transformer:346,attention:424,mlp:490,lmHead:expanded?620:460,decode:expanded?708:548,output:expanded?796:636};
+    const y={input:10,tokenizer:70,embedding:130,transformer:245,attention:305,mlp:365,lmHead:expanded?436:310,decode:expanded?496:370,output:expanded?556:430};
     const transformerTitle="Prefill + Transformer";
     const transformerBadge=profileBackedFor("transformer")?"PERFIL":"CONCEITO";
     const transformerWidth=nodeWidth(transformerTitle,transformerDetail,transformerBadge);
