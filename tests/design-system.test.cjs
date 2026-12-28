@@ -11,7 +11,8 @@ const appCss = read("assets/app.css");
 const requiredTokens = [
   "--ui-canvas", "--ui-sidebar", "--ui-surface", "--ui-surface-raised",
   "--ui-border", "--ui-border-subtle", "--ui-text", "--ui-text-secondary",
-  "--ui-accent", "--ui-focus", "--ui-focus-ring", "--ui-mode-thinking", "--ui-mode-thinking-bg", "--ui-mode-thinking-border",
+  "--ui-accent", "--ui-focus", "--ui-focus-ring",
+  "--ui-mode-thinking", "--ui-mode-thinking-bg", "--ui-mode-thinking-border",
   "--ui-status-success", "--ui-status-warning", "--ui-status-danger",
   "--ui-resource-cpu", "--ui-resource-gpu", "--ui-resource-memory",
   "--ui-resource-temperature", "--ui-glass-1", "--ui-glass-2",
@@ -72,13 +73,21 @@ assert.match(agentsCss, /\.agents-send-button\s*\{[^}]*background:\s*var\(--ui-n
 assert.doesNotMatch(agentsCss, /#d7f36a|#eaff9c|#d8ee9b|#f0f4e8|215,243,106/i,
   "Agents must not reintroduce its former lime identity accent");
 
-assert.match(tokens, /--ui-mode-thinking:\\s*#3b82f6/);\n\nconst storageCss = read("assets/storage.css");
+assert.match(tokens, /--ui-mode-thinking:\s*#3b82f6/);
+const storageCss = read("assets/storage.css");
 const settingsCss = read("assets/settings.css");
 assert.doesNotMatch(storageCss, /#a996ff/i, "Storage focus must use the shared neutral focus token");
 assert.doesNotMatch(settingsCss, /#4a88df/i, "Settings focus must use the shared neutral focus token");
 assert.match(settingsCss, /\.settings-think-select:focus-visible\s*\{[^}]*var\(--ui-focus\)/s);
 
-const appCssTokens = read("assets/app.css");\nassert.doesNotMatch(appCssTokens, /#a996ff|#40206c/i, "General app controls must not carry the former purple accent");\nassert.match(appCssTokens, /\.chat-think-toggle\\.is-active[^}]*var\\(--ui-mode-thinking/);\nassert.match(appCssTokens, /\.model-detail-tabs a:hover,\\.model-detail-tabs a\\.active\\{[^}]*var\\(--ui-surface-hover\\)/);\n\nconst engineCss = read("assets/engine.css");\nassert.doesNotMatch(engineCss, /#79b4ee|#23364a|#d0ad5f/i, "Engine graph selection must use neutral focus and state tokens");
+assert.doesNotMatch(appCss, /#a996ff|#40206c/i,
+  "General app controls must not carry the former purple accent");
+assert.match(appCss, /\.chat-think-toggle\.is-active[^}]*var\(--ui-mode-thinking/);
+assert.match(appCss, /\.model-detail-tabs a:hover,\.model-detail-tabs a\.active\{[^}]*var\(--ui-surface-hover\)/);
+
+const engineCss = read("assets/engine.css");
+assert.doesNotMatch(engineCss, /#79b4ee|#23364a|#d0ad5f/i,
+  "Engine graph selection must use neutral focus and state tokens");
 for (const token of [
   "--engine-green: var(--ui-status-success)",
   "--engine-yellow: var(--ui-status-warning)",
