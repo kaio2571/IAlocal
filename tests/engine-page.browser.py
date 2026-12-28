@@ -453,14 +453,48 @@ def main() -> int:
             page.wait_for_timeout(120)
             toolbar_metrics = assert_toolbar_has_no_collisions(page)
             graph_metrics = inspect_svg_node_geometry(page)
-            structure_metrics = page.locator(".engine-workspace-structure").evaluate(
-                """panel => ({
-                  width:panel.getBoundingClientRect().width,
-                  gridColumns:getComputedStyle(panel.parentElement).gridTemplateColumns
-                })"""
+            rail_metrics = page.locator(".engine-workspace-structure").evaluate(
+                """panel => {
+                  const grid=panel.parentElement;
+                  const content=panel.closest(".engine-content");
+                  const workspace=content?.parentElement;
+                  const details=grid.querySelector(".engine-workspace-details");
+                  const graph=grid.querySelector(".engine-workspace-graph");
+                  const gridRect=grid.getBoundingClientRect();
+                  const contentRect=content.getBoundingClientRect();
+                  const workspaceRect=workspace.getBoundingClientRect();
+                  const columns=getComputedStyle(grid).gridTemplateColumns.split(" ").map(value=>parseFloat(value));
+                  const expectedMiddleWidth=contentRect.width-292.5-286-24;
+                  return {
+                    structureWidth:panel.getBoundingClientRect().width,
+                    detailsWidth:details.getBoundingClientRect().width,
+                    gap:parseFloat(getComputedStyle(grid).columnGap),
+                    middleWidth:columns[1],
+                    expectedMiddleWidth,
+                    graphWidth:graph.getBoundingClientRect().width,
+                    expectedGraphWidth:expectedMiddleWidth*.7,
+                    leftMargin:gridRect.left-workspaceRect.left,
+                    rightMargin:workspaceRect.right-gridRect.right
+                  };
+                }"""
             )
-            assert 1.49 <= structure_metrics["width"] / 195 <= 1.51, (
-                f"Desktop model structure panel must be 50% wider than its previous 195px maximum: {structure_metrics}"
+            assert abs(rail_metrics["structureWidth"]-324.5)<=1, (
+                f"Left model structure rail must widen to 324.5px: {rail_metrics}"
+            )
+            assert abs(rail_metrics["detailsWidth"]-318)<=1, (
+                f"Right details rail must widen to 318px: {rail_metrics}"
+            )
+            assert abs(rail_metrics["gap"]-2)<=0.1, (
+                f"Both gaps around the center graph must be 2px: {rail_metrics}"
+            )
+            assert abs(rail_metrics["middleWidth"]-rail_metrics["expectedMiddleWidth"])<=1, (
+                f"Center graph column width must remain unchanged: {rail_metrics}"
+            )
+            assert abs(rail_metrics["graphWidth"]-rail_metrics["expectedGraphWidth"])<=1, (
+                f"Center graph panel width must remain unchanged: {rail_metrics}"
+            )
+            assert 1.5<=rail_metrics["leftMargin"]<=2.5 and 1.5<=rail_metrics["rightMargin"]<=2.5, (
+                f"Workspace must keep exactly 2px outer lateral margins: {rail_metrics}"
             )
             assert 0.68 <= graph_metrics["graphPanelWidthRatio"] <= 0.72, (
                 f"Desktop graph panel must be 30% narrower than its column: {graph_metrics}"
