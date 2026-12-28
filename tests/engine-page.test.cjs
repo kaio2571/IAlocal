@@ -205,7 +205,7 @@ assert.match(styles, /\.engine-workspace \.engine-svg-node-detail\{fill:#c2cfdb;
 assert.match(runtime, /const nodeWidth=\(title,detail,badge\)=>[\s\S]*?Math\.min\(240/, "SVG nodes use content-aware widths capped at 240px");
 assert.match(runtime, /const badge=profileBacked\?"PERFIL":"CONCEITO"/, "provenance moves into the node title row");
 assert.match(runtime, /data-node-meta=/, "secondary labels remain available to assistive technology and node inspection");
-assert.match(runtime, /label:"Rótulo complementar",value:node\.dataset\.nodeMeta/, "secondary graph labels are shown in the Details inspector");
+assert.match(runtime, /label:"Rótulo complementar",value:node\.getAttribute\("data-node-meta"\)/, "secondary graph labels are shown in the Details inspector");
 assert.doesNotMatch(styles, /engine-svg-node-(?:title|detail|meta)\{font-size:(?:23|18|15)px/, "legacy oversized SVG type overrides must be absent");
 assert.match(runtime, /state\.graphDetailsExpanded\?870:720/, "compact canvas height adapts to collapsed and expanded operations");
 assert.match(styles, /aspect-ratio:auto/, "mobile SVG follows its dynamic viewBox ratio");
