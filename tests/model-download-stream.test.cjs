@@ -8,6 +8,7 @@ const root = path.join(__dirname, "..");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const detail = fs.readFileSync(path.join(root, "pages", "model.html"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
+const ollamaRoutes = fs.readFileSync(path.join(root, "agent/backend/api/routes/ollama_downloads.py"), "utf8");
 const ollamaManager = fs.readFileSync(path.join(root, "agent", "ollama_download_manager.py"), "utf8");
 const mediaManager = fs.readFileSync(path.join(root, "agent", "media_model_manager.py"), "utf8");
 
@@ -100,8 +101,11 @@ function responseFromChunks(chunks, options = {}) {
   assert.ok(fs.readFileSync(path.join(root, "pages", "store.html"), "utf8").includes('id="clearDownloadHistory"'),
     "download center must expose an explicit clear-history button");
   assert.ok(agent.includes('"/v1/models/pulls/cancel"'), "Agent POST allowlist must authorize the explicit cancellation route");
-  assert.ok(agent.includes('elif route == "/v1/models/pulls":'), "Agent must expose the durable Ollama queue");
-  assert.ok(agent.includes('elif route.startswith("/v1/models/pulls/")'), "Agent must expose individual persisted job status");
+  assert.ok(agent.includes("ollama_downloads_routes.handle_get("), "Agent must dispatch the Ollama GET queue controller");
+  assert.ok(agent.includes("pull_manager_factory=_ollama_pull_manager"), "Ollama durable manager must be injected");
+  assert.ok(ollamaRoutes.includes('if route == "/v1/models/pulls":'), "Controller must expose the durable Ollama queue");
+  assert.ok(ollamaRoutes.includes('if route.startswith("/v1/models/pulls/")'), "Controller must expose individual persisted job status");
+  assert.ok(agent.includes('"/v1/models/pulls/cancel"'), "Agent must keep the explicit POST cancellation route");
   assert.ok(fs.readFileSync(path.join(root, "pages", "store.html"), "utf8").includes('id="modelPullCancel"'));
   assert.ok(detail.includes('id="modelDetailPullCancel"'));
   assert.match(agent, /"progress_scope": "digest" if current_digest else "stage"/);
