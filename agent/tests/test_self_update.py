@@ -16,10 +16,12 @@ AGENT_VERSION = "0.31.10"
 
 
 def package_manifest(version: str = AGENT_VERSION, modules: list[str] | None = None) -> dict:
+    package_modules = modules or ["self_update.py", "llama_cpp_runtime.py"]
     return {
         "schema_version": 1,
         "agent_version": version,
-        "agent_python_modules": modules or ["self_update.py", "llama_cpp_runtime.py"],
+        "agent_python_modules": [name for name in package_modules if "/" not in name],
+        "agent_python_package_modules": package_modules,
         "agent_support_files": ["configure-gpu-power-permissions.sh"],
     }
 
@@ -60,6 +62,22 @@ class SelfUpdateTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "package_initializer_missing"):
             self_update._manifest_agent_package_paths(manifest)
 
+    def test_legacy_manifest_module_list_is_flat_while_package_list_can_be_nested(self):
+        manifest = package_manifest(modules=[
+            "self_update.py",
+            "environment_provisioner.py",
+            "backend/__init__.py",
+            "backend/api/__init__.py",
+            "backend/api/routes/system.py",
+        ])
+        legacy = manifest["agent_python_modules"]
+        self.assertEqual(legacy, ["self_update.py", "environment_provisioner.py"])
+        self.assertTrue(all(self_update._LEGACY_MODULE_NAME_RE.fullmatch(name) for name in legacy))
+        self.assertIn("backend/api/routes/system.py", manifest["agent_python_package_modules"])
+        self.assertIn(
+            "agent/backend/api/routes/system.py",
+            self_update._manifest_agent_package_paths(manifest),
+        )
     def test_check_reports_update_when_no_commit_marker_exists(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
             self_update, "latest_commit", return_value=LATEST_SHA
