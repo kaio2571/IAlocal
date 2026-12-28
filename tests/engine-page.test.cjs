@@ -167,8 +167,8 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain d
 assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
-assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.4/);
-assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.5/);
+assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.5/);
+assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.6/);
 
 assert.ok(page.includes("../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0"), "IA Engine must load the cache-busted shared navigation renderer");
 
@@ -213,8 +213,8 @@ assert.match(runtime, /label:"Rótulo complementar",value:node\.getAttribute\("d
 assert.doesNotMatch(styles, /engine-svg-node-(?:title|detail|meta)\{font-size:(?:23|18|15)px/, "legacy oversized SVG type overrides must be absent");
 assert.match(runtime, /state\.graphDetailsExpanded\?645:500/, "compact canvas height adapts to collapsed and expanded operations");
 assert.match(styles, /aspect-ratio:auto/, "mobile SVG follows its dynamic viewBox ratio");
-assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.4/);
-assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.5/);
+assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.5/);
+assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.6/);
 assert.match(styles, /\.engine-workspace \.engine-kicker\{font-size:13px/);
 assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{/);
 assert.match(page, /id="engineGraphDetailsToggle"/, "Transformer internals need an expand/collapse control");
@@ -298,6 +298,8 @@ assert.match(styles, /\.engine-workspace \.engine-graph-viewport\{min-height:549
 assert.match(runtime, /return compact\?\{width:560,height:height,layout:"compact"\}/, "mobile graph keeps its original logical canvas height");
 assert.doesNotMatch(runtime, /Math\.round\(height\*1\.4\)/, "logical graph canvas must not be inflated to fake a larger viewing area");
 assert.match(styles, /\.engine-workspace-graph\{align-self:start;min-height:0/, "graph board remains independent of the inspector height");
+assert.match(styles, /@media\(min-width:761px\)\{\s*\.engine-workspace \.engine-workspace-graph\{width:70%;box-sizing:border-box;justify-self:center\}/, "desktop and intermediate graph board is 30% narrower than its grid track");
+assert.match(styles, /@media\(max-width:760px\)\{\s*\.engine-workspace \.engine-workspace-graph\{width:auto;box-sizing:border-box;justify-self:stretch\}/, "mobile graph board keeps its full available width");
 
 console.log("IA Engine page contracts: PASS");
 
@@ -305,12 +307,12 @@ assert.match(styles, /engine-workspace \.engine-graph-controls\{display:grid;gri
 assert.match(styles, /engine-workspace \.engine-workspace-state\{display:none\}/, "mobile graph header removes duplicate state metadata");
 
 assert.ok(runtime.includes("const originalWidth=Math.max(144,Math.min(240"), "SVG node widths remain content-adaptive");
-assert.ok(runtime.includes("const NODE_WIDTH_SCALE=.35"), "SVG node cards are 30% narrower than the previous compact width");
-assert.ok(runtime.includes("return Math.round(originalWidth*NODE_WIDTH_SCALE);"), "all graph nodes use the reduced width scale");
+assert.ok(runtime.includes("const NODE_WIDTH_SCALE=.5"), "SVG node cards retain their original width");
+assert.ok(runtime.includes("return Math.round(originalWidth*NODE_WIDTH_SCALE);"), "all graph nodes retain the original width scale");
 assert.ok(runtime.includes("const NODE_HEIGHT=25"), "SVG node cards are exactly half their former 50px height");
 assert.ok(runtime.includes("function engineGraphNodePositionStorageKey"), "node positions persist separately by model and layout");
 assert.ok(runtime.includes("data-node-x="), "draggable nodes expose their graph coordinates");
 assert.ok(runtime.includes('const badge=profileBacked?"P":"C"'), "compact provenance marker keeps full provenance in the accessible label");
-assert.ok(runtime.includes("fitText(spec.title,8.5"), "node titles are fitted to the narrower card width");
+assert.ok(runtime.includes("fitText(spec.title,8.5"), "node titles remain fitted to their original card width");
 assert.ok(styles.includes(".engine-workspace .engine-svg-node-title{font-size:8.5px"), "narrower nodes retain compact title typography");
 assert.ok(styles.includes(".engine-workspace .engine-svg-node-detail{display:none"), "secondary text remains in node metadata outside the compact card");
