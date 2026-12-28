@@ -1,4 +1,5 @@
-:root{--engine-surface: var(--ui-surface);--engine-surface-raised: var(--ui-surface-raised);--engine-line: var(--ui-border);--engine-muted: var(--ui-text-secondary);--engine-text: var(--ui-text);--engine-green: var(--ui-status-success);--engine-yellow: var(--ui-status-warning);--engine-red: var(--ui-status-danger);max-width:none;min-width:0;margin-inline:auto}
+:root{--engine-surface: var(--ui-surface);--engine-surface-raised: var(--ui-surface-raised);--engine-line: var(--ui-border);--engine-muted: var(--ui-text-secondary);--engine-text: var(--ui-text);--engine-green: var(--ui-status-success);--engine-yellow: var(--ui-status-warning);--engine-red: var(--ui-status-danger)}
+.engine-content{width:calc(100% - 48px);max-width:none;min-width:0;margin-inline:auto}
 .engine-page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin:4px 0 22px}
 .engine-page-head h1{margin:3px 0 7px;font-size:clamp(28px,3vw,38px);letter-spacing:-.04em}
 .engine-head-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
