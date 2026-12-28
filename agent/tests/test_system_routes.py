@@ -48,7 +48,9 @@ class SystemRouteTests(unittest.TestCase):
         check.assert_called_once_with(Path(temporary), "0.31.96")
 
     def test_update_check_preserves_service_unavailable_error_contract(self):
-        with mock.patch.object(system.self_update, "check_update", side_effect=RuntimeError("offline")):
+        logger = system.logging.getLogger("ialocal.updates")
+        with mock.patch.object(system.self_update, "check_update", side_effect=RuntimeError("offline")), \
+             mock.patch.object(logger, "exception") as log_error:
             handled = system.handle_get(
                 self.handler,
                 "/v1/update/check",
@@ -59,6 +61,7 @@ class SystemRouteTests(unittest.TestCase):
             self.handler.responses,
             [(503, {"error": "update_check_failed", "message": "RuntimeError"})],
         )
+        log_error.assert_called_once_with("GET /v1/update/check failed")
 
     def test_update_status_returns_persisted_status(self):
         expected = {"status": "up_to_date"}
