@@ -2,7 +2,8 @@
 (() => {
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = {"X-IAlocal-Client":"web-v1"};
-  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,workspaceMode:"simple",sessionDrafts:[],selectedDraftTemplate:"blank",resourceHistory:[],architectureInspecting:"",architectureInspectedName:"",architectureInspection:null,architectureInspectionAt:null,architectureInspectionCache:new Map(),architectureRequestId:0,treeSearch:"",treeGroupOpen:{entry:true,blocks:true,output:true},treeHidden:false,bottomDockSize:"compact",resourceSampleAt:null,graphView:{x:0,y:0,scale:1},graphDetailsExpanded:false};
+  let graphNodeClickGuard=null;
+  const state = {health:null,resources:null,hardware:null,models:null,datasets:null,llama:null,experimental:null,catalog:null,capabilities:null,selectedNode:null,inspectedModelName:"",propertiesSearch:"",lastUpdated:null,workspace:null,workspaceMode:"simple",sessionDrafts:[],selectedDraftTemplate:"blank",resourceHistory:[],architectureInspecting:"",architectureInspectedName:"",architectureInspection:null,architectureInspectionAt:null,architectureInspectionCache:new Map(),architectureRequestId:0,treeSearch:"",treeGroupOpen:{entry:true,blocks:true,output:true},treeHidden:false,bottomDockSize:"compact",resourceSampleAt:null,graphView:{x:0,y:0,scale:1},graphDetailsExpanded:false,graphNodePositions:{},graphNodePositionsKey:""};
   const ARCHITECTURE_INSPECTION_TTL_MS=300000;
   const $ = id => document.getElementById(id);
 
@@ -661,6 +662,11 @@
     const height=state.graphDetailsExpanded?645:500;
     return compact?{width:560,height:height,layout:"compact"}:{width:1000,height:height,layout:"wide"};
   }
+  function engineGraphNodePositionStorageKey(bounds){
+    const workspace=state.workspace||{};
+    const scope=workspace.name||workspace.kind||"default";
+    return "ialocal.engine.graph-node-positions.v1:"+encodeURIComponent(scope)+":"+bounds.layout+":"+(state.graphDetailsExpanded?"expanded":"macro");
+  }
   function renderEngineArchitectureGraph(){
     const edges=$("engineGraphEdges"),nodes=$("engineGraphNodes"),svg=$("engineGraphSvg"),model=getInspectedModel();
     if(!edges||!nodes||!svg)return;
@@ -757,83 +763,142 @@
       while(chars.length&&textWidth(chars.join("")+"…",size,weight,tracking)>maxWidth)chars.pop();
       return chars.length?chars.join("")+"…":"";
     };
+    const NODE_HEIGHT=25;
     const nodeWidth=(title,detail,badge)=>{
-      const titleWidth=textWidth(title,14,700);
-      const badgeWidth=textWidth(badge,8,750,.44);
-      const detailWidth=textWidth(detail,10.5,550);
-      return Math.max(144,Math.min(240,Math.ceil(Math.max(titleWidth+badgeWidth+32,detailWidth+22))));
+      const titleWidth=textWidth(title,14,700),badgeWidth=textWidth(badge,8,750,.44),detailWidth=textWidth(detail,10.5,550);
+      const originalWidth=Math.max(144,Math.min(240,Math.ceil(Math.max(titleWidth+badgeWidth+32,detailWidth+22))));
+      return Math.round(originalWidth*.5);
     };
-    const centerX=bounds.width/2;
-    const node=(key,y,title,detail,meta)=>{
-      const profileBacked=profileBackedFor(key);
-      const source=profileBacked?"profile":"conceptual";
-      const badge=profileBacked?"PERFIL":"CONCEITO";
-      const provenance=profileBacked?"PERFIL · NÃO MEDIDO":"FLUXO · CONCEITUAL";
-      const provenanceTitle=profileBacked?"Dimensões estáticas do architecture_profile; sem medição por camada ou tensor.":"Estágio conceitual do fluxo; sem trace de execução.";
-      const width=nodeWidth(title,detail,badge),height=50,x=centerX-width/2;
-      const visibleTitle=fitText(title,14,width-textWidth(badge,8,750,.44)-28,700);
-      const visibleDetail=fitText(detail,10.5,width-22);
-      const accessible=[title,detail,meta,provenance].filter(Boolean).join(". ");
-      const hover=[title,detail,meta,provenanceTitle].filter(Boolean).join(". ");
-      return '<g class="engine-svg-node'+(state.selectedNode===key?" selected":"")+'" data-engine-node="'+key+'" data-node-title="'+escapeHtml(title)+'" data-node-meta="'+escapeHtml(meta||"")+'" data-provenance="'+source+'" data-measured="false" role="button" tabindex="0" aria-pressed="'+String(state.selectedNode===key)+'" aria-label="'+escapeHtml(accessible)+'"><title>'+escapeHtml(hover)+'</title>'+
-        '<rect x="'+x+'" y="'+y+'" width="'+width+'" height="'+height+'" rx="8"></rect>'+
-        '<text class="engine-svg-node-title" x="'+(x+10)+'" y="'+(y+19)+'">'+escapeHtml(visibleTitle)+'</text>'+
-        '<text class="engine-svg-node-provenance" x="'+(x+width-10)+'" y="'+(y+19)+'" text-anchor="end">'+badge+'</text>'+
-        '<text class="engine-svg-node-detail" x="'+(x+10)+'" y="'+(y+38)+'">'+escapeHtml(visibleDetail)+'</text></g>';
-    };
-    const edge=(path,kind)=>'<path class="engine-svg-edge'+(kind==="loop"?" is-loop":"")+'" d="'+path+'" marker-end="url(#'+(kind==="loop"?"engineGraphLoopArrow":"engineGraphArrow") +')">'+(kind==="loop"?'<title>Loop conceitual de KV cache no decode; sem medição por camada neste modo.</title>':"")+'</path>';
-    const expanded=state.graphDetailsExpanded;
-    const compactLayout=bounds.layout==="compact";
-    const clusterY=200,clusterWidth=compactLayout?340:360,clusterHeight=expanded?226:100;
-    const clusterX=centerX-clusterWidth/2,clusterBottom=clusterY+clusterHeight;
-    const y={input:10,tokenizer:70,embedding:130,transformer:245,attention:305,mlp:365,lmHead:expanded?436:310,decode:expanded?496:370,output:expanded?556:430};
-    const transformerTitle="Prefill + Transformer";
-    const transformerBadge=profileBackedFor("transformer")?"PERFIL":"CONCEITO";
-    const transformerWidth=nodeWidth(transformerTitle,transformerDetail,transformerBadge);
-    const decodeWidth=nodeWidth("Decodificação","Próximo token","CONCEITO");
-    const transformerCenter=y.transformer+25;
-    const decodeCenter=y.decode+25;
-    const loopX=centerX+(compactLayout?175:190);
-    const decodeRight=centerX+decodeWidth/2;
-    const transformerRight=centerX+transformerWidth/2;
-    const verticalEdge=(from,to)=>edge("M"+centerX+" "+from+" L"+centerX+" "+to);
-    edges.innerHTML=[
-      verticalEdge(86,y.tokenizer),
-      verticalEdge(y.tokenizer+50,y.embedding),
-      verticalEdge(y.embedding+50,clusterY),
-      ...(expanded?[verticalEdge(y.transformer+50,y.attention),verticalEdge(y.attention+50,y.mlp),verticalEdge(y.mlp+50,clusterBottom)]:[]),
-      verticalEdge(clusterBottom,y.lmHead),
-      verticalEdge(y.lmHead+50,y.decode),
-      verticalEdge(y.decode+50,y.output),
-      edge("M"+decodeRight+" "+decodeCenter+" L"+loopX+" "+decodeCenter+" L"+loopX+" "+transformerCenter+" L"+transformerRight+" "+transformerCenter,"loop")
-    ].join("");
+    const centerX=bounds.width/2,expanded=state.graphDetailsExpanded,compactLayout=bounds.layout==="compact";
     const tokenizerDetail=vocab?"Vocabulário "+vocab.toLocaleString("pt-BR"):"IDs de tokens";
     const embeddingDetail=embedding?embedding.toLocaleString("pt-BR")+" dim":"Dimensão vetorial";
     const lmHeadDetail=vocab?"Vocabulário "+vocab.toLocaleString("pt-BR"):"Projeção vocab.";
+    const nodeSpecs={
+      input:{title:"Entrada",detail:"Prompt · payload",meta:"Solicitação"},
+      tokenizer:{title:"Tokenizer",detail:tokenizerDetail,meta:"Codificação"},
+      embedding:{title:"Embedding",detail:embeddingDetail,meta:"Representação"},
+      transformer:{title:"Prefill + Transformer",detail:transformerDetail,meta:transformerMeta},
+      attention:{title:attentionTitle,detail:attentionDetail,meta:traits.linear_attention?"Padrão híbrido":"Operação interna"},
+      mlp:{title:traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",detail:mlpDetail,meta:traits.mixture_of_experts?"Experts esparsos":"Feed-forward"},
+      lm_head:{title:"LM Head",detail:lmHeadDetail,meta:"Logits"},
+      decode:{title:"Decodificação",detail:"Próximo token",meta:"Amostragem"},
+      output:{title:"Saída",detail:"Resposta",meta:"Fim do fluxo"}
+    };
+    const nodeWidths={};
+    Object.entries(nodeSpecs).forEach(([key,spec])=>{
+      nodeWidths[key]=nodeWidth(spec.title,spec.detail,profileBackedFor(key)?"PERFIL":"CONCEITO");
+    });
+    const positionStorageKey=engineGraphNodePositionStorageKey(bounds);
+    if(state.graphNodePositionsKey!==positionStorageKey){
+      state.graphNodePositionsKey=positionStorageKey;state.graphNodePositions={};
+      try{
+        const saved=JSON.parse(localStorage.getItem(positionStorageKey)||"{}");
+        if(saved&&typeof saved==="object"&&!Array.isArray(saved))state.graphNodePositions=saved;
+      }catch(_error){state.graphNodePositions={};}
+    }
+    const defaults={
+      input:{x:centerX,y:10},tokenizer:{x:centerX,y:70},embedding:{x:centerX,y:130},
+      transformer:{x:centerX,y:245},attention:{x:centerX,y:305},mlp:{x:centerX,y:365},
+      lm_head:{x:centerX,y:expanded?436:310},decode:{x:centerX,y:expanded?496:370},
+      output:{x:centerX,y:expanded?556:430}
+    };
+    const positions={};
+    Object.entries(defaults).forEach(([key,base])=>{
+      const saved=state.graphNodePositions[key]||{},width=nodeWidths[key]||72;
+      const savedX=Number(saved.x),savedY=Number(saved.y);
+      positions[key]={
+        x:Math.max(width/2+8,Math.min(bounds.width-width/2-8,Number.isFinite(savedX)?savedX:base.x)),
+        y:Math.max(8,Math.min(bounds.height-NODE_HEIGHT-8,Number.isFinite(savedY)?savedY:base.y))
+      };
+    });
+    const positionFor=key=>positions[key]||{x:centerX,y:8};
+    const node=key=>{
+      const spec=nodeSpecs[key];if(!spec)return "";
+      const profileBacked=profileBackedFor(key),source=profileBacked?"profile":"conceptual";
+      const badge=profileBacked?"PERFIL":"CONCEITO";
+      const provenance=profileBacked?"PERFIL · NÃO MEDIDO":"FLUXO · CONCEITUAL";
+      const provenanceTitle=profileBacked?"Dimensões estáticas do architecture_profile; sem medição por camada ou tensor.":"Estágio conceitual do fluxo; sem trace de execução.";
+      const width=nodeWidths[key],position=positionFor(key),left=-width/2;
+      const badgeWidth=textWidth(badge,6,750,.18);
+      const visibleTitle=fitText(spec.title,10.5,Math.max(10,width-badgeWidth-19),700);
+      const accessible=[spec.title,spec.detail,spec.meta,provenance].filter(Boolean).join(". ");
+      const hover=[spec.title,spec.detail,spec.meta,provenanceTitle].filter(Boolean).join(". ");
+      return '<g class="engine-svg-node'+(state.selectedNode===key?" selected":"")+'" data-engine-node="'+key+'" data-node-title="'+escapeHtml(spec.title)+'" data-node-meta="'+escapeHtml(spec.meta||"")+'" data-provenance="'+source+'" data-measured="false" data-node-x="'+position.x+'" data-node-y="'+position.y+'" role="button" tabindex="0" aria-roledescription="Nó arrastável" aria-pressed="'+String(state.selectedNode===key)+'" aria-label="'+escapeHtml(accessible)+'" transform="translate('+position.x+' '+position.y+')"><title>'+escapeHtml(hover)+'</title>'+
+        '<rect x="'+left+'" y="0" width="'+width+'" height="'+NODE_HEIGHT+'" rx="4"></rect>'+
+        '<text class="engine-svg-node-title" x="'+(left+7)+'" y="16">'+escapeHtml(visibleTitle)+'</text>'+
+        '<text class="engine-svg-node-provenance" x="'+(width/2-6)+'" y="16" text-anchor="end">'+badge+'</text></g>';
+    };
+    const edge=(path,kind,from,to)=>'<path class="engine-svg-edge'+(kind==="loop"?" is-loop":"")+'" data-edge-from="'+from+'" data-edge-to="'+to+'" d="'+path+'" marker-end="url(#'+(kind==="loop"?"engineGraphLoopArrow":"engineGraphArrow") +')">'+(kind==="loop"?'<title>Loop conceitual de KV cache no decode; sem medição por camada neste modo.</title>':"")+'</path>';
+    const connect=(from,to)=>{
+      const source=positionFor(from),target=positionFor(to),startY=source.y+NODE_HEIGHT,endY=target.y,midY=(startY+endY)/2;
+      return edge("M"+source.x+" "+startY+" C"+source.x+" "+midY+" "+target.x+" "+midY+" "+target.x+" "+endY,"flow",from,to);
+    };
+    const internalKeys=expanded?["transformer","attention","mlp"]:["transformer"];
+    const internalLeft=Math.min(...internalKeys.map(key=>positionFor(key).x-nodeWidths[key]/2));
+    const internalRight=Math.max(...internalKeys.map(key=>positionFor(key).x+nodeWidths[key]/2));
+    const clusterWidth=Math.max(180,Math.min(bounds.width-16,internalRight-internalLeft+28));
+    const clusterX=Math.max(8,Math.min(bounds.width-clusterWidth-8,(internalLeft+internalRight-clusterWidth)/2));
+    const internalTop=Math.min(...internalKeys.map(key=>positionFor(key).y));
+    const internalBottom=Math.max(...internalKeys.map(key=>positionFor(key).y+NODE_HEIGHT));
+    const clusterY=Math.max(8,internalTop-45),clusterBottom=Math.min(bounds.height-8,internalBottom+15);
+    const clusterHeight=Math.max(48,clusterBottom-clusterY);
+    const flowLinks=[
+      ["input","tokenizer"],["tokenizer","embedding"],["embedding","transformer"],
+      ...(expanded?[["transformer","attention"],["attention","mlp"],["mlp","lm_head"]]:[["transformer","lm_head"]]),
+      ["lm_head","decode"],["decode","output"]
+    ];
+    const loopSource=positionFor("decode"),loopTarget=positionFor("transformer");
+    const loopX=Math.min(bounds.width-8,Math.max(loopSource.x,loopTarget.x)+Math.max(48,compactLayout?58:72));
+    const loopStartX=loopSource.x+nodeWidths.decode/2,loopEndX=loopTarget.x+nodeWidths.transformer/2;
+    const loopStartY=loopSource.y+NODE_HEIGHT/2,loopEndY=loopTarget.y+NODE_HEIGHT/2;
+    edges.innerHTML=flowLinks.map(([from,to])=>connect(from,to)).join("")+
+      edge("M"+loopStartX+" "+loopStartY+" L"+loopX+" "+loopStartY+" L"+loopX+" "+loopEndY+" L"+loopEndX+" "+loopEndY,"loop","decode","transformer");
+    const nodeOrder=["input","tokenizer","embedding","transformer",...(expanded?["attention","mlp"]:[]),"lm_head","decode","output"];
+    const loopLabelX=Math.max(8,Math.min(bounds.width-105,loopX+6));
     nodes.innerHTML=
-      '<rect class="engine-svg-cluster" x="'+clusterX+'" y="'+clusterY+'" width="'+clusterWidth+'" height="'+clusterHeight+'" rx="12"></rect>'+
-      '<text class="engine-svg-cluster-label" x="'+(clusterX+14)+'" y="'+(clusterY+18)+'">PREFILL + BLOCOS TRANSFORMER</text>'+
-      '<text class="engine-svg-cluster-detail" x="'+(clusterX+14)+'" y="'+(clusterY+34)+'">Primeira passagem · KV cache</text>'+
-      node("input",y.input,"Entrada","Prompt · payload","Solicitação")+
-      node("tokenizer",y.tokenizer,"Tokenizer",tokenizerDetail,"Codificação")+
-      node("embedding",y.embedding,"Embedding",embeddingDetail,"Representação")+
-      node("transformer",y.transformer,transformerTitle,transformerDetail,transformerMeta)+
-      (expanded?node("attention",y.attention,attentionTitle,attentionDetail,traits.linear_attention?"Padrão híbrido":"Operação interna")+
-        node("mlp",y.mlp,traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",mlpDetail,traits.mixture_of_experts?"Experts esparsos":"Feed-forward"):"")+
-      node("lm_head",y.lmHead,"LM Head",lmHeadDetail,"Logits")+
-      node("decode",y.decode,"Decodificação","Próximo token","Amostragem")+
-      node("output",y.output,"Saída","Resposta","Fim do fluxo")+
-      '<text class="engine-svg-loop-label" x="'+(loopX+8)+'" y="'+(decodeCenter-7)+'">KV reutilizado</text>';
+      '<rect class="engine-svg-cluster" x="'+clusterX+'" y="'+clusterY+'" width="'+clusterWidth+'" height="'+clusterHeight+'" rx="8"></rect>'+
+      '<text class="engine-svg-cluster-label" x="'+(clusterX+10)+'" y="'+(clusterY+15)+'">PREFILL + BLOCOS TRANSFORMER</text>'+
+      '<text class="engine-svg-cluster-detail" x="'+(clusterX+10)+'" y="'+(clusterY+29)+'">Primeira passagem · KV cache</text>'+
+      nodeOrder.map(node).join("")+
+      '<text class="engine-svg-loop-label" x="'+loopLabelX+'" y="'+(loopStartY-7)+'">KV reutilizado</text>';
     const viewport=$("engineGraphViewport");
     if(viewport&&!viewport.dataset.graphPanBound){
-      viewport.dataset.graphPanBound="true";let drag=null;
+      viewport.dataset.graphPanBound="true";
+      let drag=null;
+      const graphPoint=event=>{
+        const point=svg.createSVGPoint();point.x=event.clientX;point.y=event.clientY;
+        const matrix=svg.getScreenCTM();
+        return matrix?point.matrixTransform(matrix.inverse()):{x:event.clientX,y:event.clientY};
+      };
       viewport.addEventListener("pointerdown",event=>{
-        if(event.button!==0||event.target.closest("[data-engine-node]"))return;
-        drag={id:event.pointerId,x:event.clientX,y:event.clientY,view:{...state.graphView}};
-        viewport.classList.add("is-panning");try{viewport.setPointerCapture(event.pointerId);}catch(_error){}
+        if(event.button!==0||event.isPrimary===false)return;
+        const targetNode=event.target.closest&&event.target.closest("[data-engine-node]");
+        if(targetNode){
+          const rect=targetNode.querySelector("rect");
+          drag={kind:"node",id:event.pointerId,key:targetNode.dataset.engineNode,startPoint:graphPoint(event),
+            startPosition:{x:Number(targetNode.dataset.nodeX),y:Number(targetNode.dataset.nodeY)},
+            width:Number(rect&&rect.getAttribute("width"))||72,moved:false,captured:false};
+          viewport.classList.add("is-dragging-node");event.preventDefault();return;
+        }
+        drag={kind:"pan",id:event.pointerId,x:event.clientX,y:event.clientY,view:{...state.graphView}};
+        viewport.classList.add("is-panning");
+        try{viewport.setPointerCapture(event.pointerId);}catch(_error){}
       });
       viewport.addEventListener("pointermove",event=>{
         if(!drag||drag.id!==event.pointerId)return;
+        if(drag.kind==="node"){
+          const point=graphPoint(event),dx=point.x-drag.startPoint.x,dy=point.y-drag.startPoint.y;
+          if(!drag.moved&&Math.hypot(dx,dy)>=3){
+            drag.moved=true;
+            try{viewport.setPointerCapture(event.pointerId);drag.captured=true;}catch(_error){}
+          }
+          if(!drag.moved)return;
+          const current=getEngineGraphBounds();
+          const x=Math.max(drag.width/2+8,Math.min(current.width-drag.width/2-8,drag.startPosition.x+dx));
+          const y=Math.max(8,Math.min(current.height-33,drag.startPosition.y+dy));
+          state.graphNodePositions[drag.key]={x:Math.round(x*10)/10,y:Math.round(y*10)/10};
+          renderEngineArchitectureGraph();return;
+        }
         const rect=viewport.getBoundingClientRect(),current=getEngineGraphBounds();
         const width=current.width/drag.view.scale,height=current.height/drag.view.scale;
         const dx=(event.clientX-drag.x)*width/Math.max(1,rect.width),dy=(event.clientY-drag.y)*height/Math.max(1,rect.height);
@@ -841,7 +906,17 @@
         state.graphView.x=Math.max(minX,Math.min(maxX,drag.view.x-dx));
         state.graphView.y=Math.max(minY,Math.min(maxY,drag.view.y-dy));updateEngineGraphView();
       });
-      const finish=event=>{if(drag&&drag.id===event.pointerId){drag=null;viewport.classList.remove("is-panning");}};
+      const finish=event=>{
+        if(!drag||drag.id!==event.pointerId)return;
+        if(drag.kind==="node"){
+          if(drag.moved){
+            graphNodeClickGuard={key:drag.key,at:Date.now()};
+            try{localStorage.setItem(engineGraphNodePositionStorageKey(getEngineGraphBounds()),JSON.stringify(state.graphNodePositions));}catch(_error){}
+          }
+          viewport.classList.remove("is-dragging-node");
+        }else viewport.classList.remove("is-panning");
+        drag=null;
+      };
       viewport.addEventListener("pointerup",finish);viewport.addEventListener("pointercancel",finish);
       viewport.addEventListener("wheel",event=>{
         if(!event.ctrlKey&&!event.metaKey)return;
@@ -1061,8 +1136,7 @@
     if(!rect||!viewport)return;
     const bounds=getEngineGraphBounds(),scale=state.graphView.scale||1;
     const viewWidth=bounds.width/scale,viewHeight=bounds.height/scale;
-    const x=Number(rect.getAttribute("x"))+Number(rect.getAttribute("width"))/2;
-    const y=Number(rect.getAttribute("y"))+Number(rect.getAttribute("height"))/2;
+    const x=Number(selected.dataset.nodeX),y=Number(selected.dataset.nodeY)+Number(rect.getAttribute("height"))/2;
     state.graphView.x=x-viewWidth/2;state.graphView.y=y-viewHeight/2;
     updateEngineGraphView();
   }
@@ -1082,6 +1156,11 @@
   }
   document.addEventListener("click",event=>{
     const node=event.target.closest("[data-engine-node]");
+    if(graphNodeClickGuard){
+      const suppress=!!(node&&node.dataset.engineNode===graphNodeClickGuard.key&&Date.now()-graphNodeClickGuard.at<600);
+      graphNodeClickGuard=null;
+      if(suppress)return;
+    }
     if(node)selectEngineNode(node.dataset.engineNode);
   });
   const propertiesModelSelect=$("enginePropertiesModelSelect");
