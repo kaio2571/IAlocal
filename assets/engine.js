@@ -736,7 +736,7 @@
     })[key]===true;
     const textWidth=(value,size)=>Array.from(String(value||"")).reduce((total,char)=>{
       if(/\s/u.test(char))return total+size*.3;
-      if(/[ilí.,:;!'|·/]/iu.test(char))return total+size*.28;
+      if(/[ilí.,:;!'|·]/iu.test(char))return total+size*.28;
       if(/[MW@%]/u.test(char))return total+size*.82;
       if(/[A-ZÁÉÍÓÚÃÕÇ]/u.test(char))return total+size*.58;
       return total+size*.52;
