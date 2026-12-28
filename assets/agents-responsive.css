@@ -292,9 +292,9 @@ body[data-page="agents"] .agents-welcome h2 { margin: 10px 0 8px; color: var(--a
 body[data-page="agents"] .agents-welcome p { margin: 0; color: var(--agents-muted); font-size: 12px; line-height: 1.8; }
 body[data-page="agents"] .agents-welcome-flow {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px;
-  color: #b6c0a0; font-size: 10px; font-weight: 650;
+  color: var(--ui-neutral-400); font-size: 10px; font-weight: 650;
 }
-body[data-page="agents"] .agents-welcome-flow svg { width: 12px; height: 12px; color: #66705c; }
+body[data-page="agents"] .agents-welcome-flow svg { width: 12px; height: 12px; color: var(--ui-neutral-700); }
 body[data-page="agents"] .agents-user-message,
 body[data-page="agents"] .agents-user-message .chat-bubble,
 body[data-page="agents"] .agents-assistant-message .chat-bubble,
@@ -864,7 +864,7 @@ body[data-page="agents"] .agents-think-toggle {
   background: rgba(255,255,255,.035);
 }
 body[data-page="agents"] .agents-think-toggle > [data-lucide="brain"] {
-  color: #c5d5b0;
+  color: var(--ui-neutral-400);
 }
 body[data-page="agents"] .agents-think-toggle > [data-lucide="chevron-down"] {
   flex-basis: 13px;
@@ -879,7 +879,7 @@ body[data-page="agents"] .agents-think-toggle > [data-lucide="chevron-down"] > s
 body[data-page="agents"] .agents-think-toggle.is-active {
   border-color: var(--ui-focus);
   background: var(--ui-accent-soft);
-  color: #f0f4e8;
+  color: var(--ui-neutral-100);
 }
 body[data-page="agents"] .agents-think-current-mode {
   display: inline-flex;
@@ -889,7 +889,7 @@ body[data-page="agents"] .agents-think-current-mode {
   border: 1px solid var(--ui-accent-soft);
   border-radius:var(--ui-radius-sm);
   background: var(--ui-accent-soft);
-  color: #d8ee9b;
+  color: var(--ui-neutral-200);
   font-size: 10px;
   font-weight: 700;
   line-height: 1;
