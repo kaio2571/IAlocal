@@ -1268,3 +1268,27 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 @media(max-width:460px){
  .engine-workspace .engine-workspace-graph{min-height:0}
 }
+
+
+/* IA Engine mobile graph board density */
+
+@media(max-width:760px){
+ .engine-workspace .engine-workspace-graph{padding:8px;gap:6px}
+ .engine-workspace .engine-workspace-section-heading{align-items:center;flex-wrap:nowrap;gap:8px}
+ .engine-workspace .engine-workspace-section-heading .engine-kicker{display:none}
+ .engine-workspace .engine-workspace-section-heading h2{margin:0;font-size:15px;line-height:1.25}
+ .engine-workspace .engine-graph-provenance-stack{display:block;min-width:0}
+ .engine-workspace .engine-workspace-state{display:none}
+ .engine-workspace .engine-provenance-badge{min-height:18px;padding:2px 5px;font-size:8px;line-height:1.2}
+ .engine-workspace .engine-workspace-generic-note{padding:6px 8px;font-size:11px;line-height:1.35}
+ .engine-workspace .engine-graph-workspace{gap:6px}
+ .engine-workspace .engine-graph-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+ .engine-workspace .engine-graph-caption{font-size:11px;line-height:1.35}
+ .engine-graph-actions{gap:5px}
+ .engine-graph-details-toggle{min-height:28px;padding:4px 7px;font-size:11px}
+ .engine-workspace .engine-graph-zoom-controls{gap:4px}
+ .engine-workspace .engine-graph-zoom-controls button{min-width:30px;min-height:28px;padding:3px 6px;font-size:12px}
+ .engine-workspace .engine-graph-zoom-controls #engineGraphZoomReset{min-width:48px}
+ .engine-workspace .engine-graph-zoom-controls #engineGraphZoomFit{min-width:70px;font-size:10px}
+ .engine-workspace .engine-graph-legend{gap:4px;font-size:10px;line-height:1.3}
+}
