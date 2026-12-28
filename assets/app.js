@@ -10893,11 +10893,13 @@ function setupFloatingResourceMonitor(){
       const detail=[];
       const vramUsed=readFiniteMetric(gpu&&gpu.vram_used_bytes);
       const vramTotal=readFiniteMetric(gpu&&gpu.vram_total_bytes);
+      const vramFree=readFiniteMetric(gpu&&gpu.vram_available_bytes);
       const gttUsed=readFiniteMetric(gpu&&gpu.gtt_used_bytes);
       const gttTotal=readFiniteMetric(gpu&&gpu.gtt_total_bytes);
       const formatGiB=value=>(value/1073741824).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})+" GiB";
       if(Number.isFinite(vramUsed)&&vramUsed>=0&&Number.isFinite(vramTotal)&&vramTotal>0){
-        detail.push("VRAM "+formatGiB(vramUsed)+" / "+formatGiB(vramTotal));
+        detail.push("VRAM "+formatGiB(vramUsed)+" / "+formatGiB(vramTotal)+
+          (Number.isFinite(vramFree)&&vramFree>=0?" · livre "+formatGiB(vramFree):""));
       }
       if(Number.isFinite(gttUsed)&&gttUsed>=0&&Number.isFinite(gttTotal)&&gttTotal>0){
         detail.push("GTT "+formatGiB(gttUsed)+" / "+formatGiB(gttTotal));
@@ -10912,7 +10914,7 @@ function setupFloatingResourceMonitor(){
       const memorySensor=sensors.find(sensor=>sensor&&sensor.label==="mem");
       const memoryTemperature=readFiniteMetric(memorySensor&&memorySensor.temperature_celsius);
       if(Number.isFinite(memoryTemperature)&&memoryTemperature>=0&&memoryTemperature<=150){
-        detail.push("VRAM "+formatTemperature(memoryTemperature));
+        detail.push("VRAM temp "+formatTemperature(memoryTemperature));
       }
       gpuMetaNode.textContent=detail.length?detail.join(" · "):"Telemetria detalhada indisponível";
     }
