@@ -1307,3 +1307,12 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 .engine-workspace .engine-svg-cluster-label{font-size:8.5px;letter-spacing:.3px}
 .engine-workspace .engine-svg-cluster-detail{font-size:8px;font-weight:550}
 .engine-workspace .engine-svg-loop-label{font-size:8px;font-weight:650}
+
+
+/* IA Engine graph panel: reduce the outer board width, not its node cards. */
+@media(min-width:761px){
+ .engine-workspace .engine-workspace-graph{width:70%;box-sizing:border-box;justify-self:center}
+}
+@media(max-width:760px){
+ .engine-workspace .engine-workspace-graph{width:auto;box-sizing:border-box;justify-self:stretch}
+}
