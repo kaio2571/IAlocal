@@ -878,7 +878,6 @@
           drag={kind:"node",id:event.pointerId,key:targetNode.dataset.engineNode,startPoint:graphPoint(event),
             startPosition:{x:Number(targetNode.dataset.nodeX),y:Number(targetNode.dataset.nodeY)},
             width:Number(rect&&rect.getAttribute("width"))||72,moved:false,captured:false};
-          try{viewport.setPointerCapture(event.pointerId);drag.captured=true;}catch(_error){}
           viewport.classList.add("is-dragging-node");event.preventDefault();return;
         }
         drag={kind:"pan",id:event.pointerId,x:event.clientX,y:event.clientY,view:{...state.graphView}};
@@ -891,7 +890,7 @@
           const point=graphPoint(event),dx=point.x-drag.startPoint.x,dy=point.y-drag.startPoint.y;
           if(!drag.moved&&Math.hypot(dx,dy)>=3){
             drag.moved=true;
-            if(!drag.captured){try{viewport.setPointerCapture(event.pointerId);drag.captured=true;}catch(_error){}}
+            try{viewport.setPointerCapture(event.pointerId);drag.captured=true;}catch(_error){}
           }
           if(!drag.moved)return;
           const current=getEngineGraphBounds();
@@ -913,9 +912,6 @@
           if(drag.moved){
             graphNodeClickGuard={key:drag.key,at:Date.now()};
             try{localStorage.setItem(engineGraphNodePositionStorageKey(getEngineGraphBounds()),JSON.stringify(state.graphNodePositions));}catch(_error){}
-          }else if(drag.captured){
-            graphNodeClickGuard={key:drag.key,at:Date.now()};
-            selectEngineNode(drag.key);
           }
           viewport.classList.remove("is-dragging-node");
         }else viewport.classList.remove("is-panning");
