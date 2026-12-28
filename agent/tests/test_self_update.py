@@ -16,7 +16,9 @@ AGENT_VERSION = "0.31.10"
 
 
 def package_manifest(version: str = AGENT_VERSION, modules: list[str] | None = None) -> dict:
-    package_modules = modules or ["self_update.py", "llama_cpp_runtime.py"]
+    package_modules = list(modules or ["self_update.py", "llama_cpp_runtime.py", "environment_provisioner.py"])
+    if "environment_provisioner.py" not in package_modules:
+        package_modules.insert(1, "environment_provisioner.py")
     return {
         "schema_version": 1,
         "agent_version": version,
