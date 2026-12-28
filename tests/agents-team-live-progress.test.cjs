@@ -12,6 +12,7 @@ const appStyles = read("assets/app.css");
 const resourceRuntime = read("assets/app.js");
 const agent = read("agent/ialocal_agent.py");
 const workspace = read("agent/agents_runtime.py");
+const agentRoutes = read("agent/backend/api/routes/agents.py");
 const execution = read("agent/team_execution_runtime.py");
 const manifest = JSON.parse(read("agent/environment-manifest.json"));
 
@@ -79,10 +80,18 @@ assert.match(agent, /^VERSION = "0\.31\.96"$/m);
 assert.match(agent, /attachment_processor\.prepare_full_context\(/);
 assert.match(agent, /think=think_enabled/);
 assert.match(agent, /create_conversation=new_conversation/);
+assert.match(agent, /agents_routes\.handle_get\(/);
+assert.match(agent, /agents_routes\.handle_delete\(/);
+assert.match(agent, /agents_routes\.handle_post\(/);
+assert.match(agent, /if route == "\/v1\/agents\/team\/run":/, "Team generation remains in the HTTP handler");
+assert.match(agentRoutes, /\/v1\/agents\/team\/conversations/);
+assert.match(agentRoutes, /\/v1\/agents\/team\/sessions/);
+assert.match(agentRoutes, /\/v1\/agents\/team\/backups/);
+assert.doesNotMatch(agentRoutes, /\/v1\/agents\/team\/run/);
 assert.match(agent, /TeamExecutionController/);
 assert.match(agent, /team_controller\.run\(/);
 assert.match(manifest.agent_version, /^0\.31\.96$/);
-assert.match(manifest.manifest_version, /^1\.1\.8$/);
+assert.match(manifest.manifest_version, /^1\.1\.9$/);
 assert.ok(manifest.agent_python_modules.includes("team_execution_runtime.py"));
 
 assert.match(workspace, /gpu_partial_offload_available/);

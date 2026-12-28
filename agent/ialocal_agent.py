@@ -92,6 +92,7 @@ import artifact_integrity
 import model_studio
 from backend.api.routes import system as system_routes
 from backend.api.routes import codehub as codehub_routes
+from backend.api.routes import agents as agents_routes
 
 VERSION = "0.31.96"
 HOST = "127.0.0.1"
@@ -5564,6 +5565,12 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
         if system_routes.handle_get(self, route, agent_version=VERSION):
             return
+        if agents_routes.handle_get(
+            self,
+            route,
+            ai_root=Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser(),
+        ):
+            return
         if route == "/v1/experimental/models/status":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -5845,78 +5852,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(status, {"error": exc.code})
             except Exception:
                 self._json(500, {"error": "chat_attachment_lookup_failed"})
-        elif route == "/v1/agents/team/conversations":
-            try:
-                params = parse_qs(urlparse(self.path).query, keep_blank_values=True)
-                if set(params) - {"limit", "cursor"} or any(len(values) != 1 for values in params.values()):
-                    raise agents_runtime.AgentWorkspaceError("invalid_agent_team_conversation_query", 400)
-                limit_text = params.get("limit", ["50"])[0]
-                if not limit_text.isdigit():
-                    raise agents_runtime.AgentWorkspaceError("invalid_agent_team_conversation_limit", 400)
-                limit = int(limit_text)
-                cursor = params.get("cursor", [None])[0]
-                if cursor == "":
-                    cursor = None
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                self._json(200, agents_runtime.AgentWorkspace(ai_root).list_team_conversations(limit=limit, cursor=cursor))
-            except agents_runtime.AgentWorkspaceError as exc:
-                self._json(exc.status, {"error": exc.code})
-            except OSError as exc:
-                self._json(507, {"error": agents_runtime.storage_error_code(exc), "filesystem_error": type(exc).__name__, "errno": exc.errno})
-            except Exception as exc:
-                self._json(503, {"error": "agent_team_conversations_read_failed", "message": type(exc).__name__})
-        elif re.fullmatch(r"/v1/agents/team/conversations/[a-f0-9]{32}", route):
-            conversation_id = route.rsplit("/", 1)[-1]
-            try:
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                self._json(200, agents_runtime.AgentWorkspace(ai_root).get_team_conversation(conversation_id))
-            except agents_runtime.AgentWorkspaceError as exc:
-                self._json(exc.status, {"error": exc.code})
-            except OSError as exc:
-                self._json(507, {"error": agents_runtime.storage_error_code(exc), "filesystem_error": type(exc).__name__, "errno": exc.errno})
-            except Exception as exc:
-                self._json(500, {"error": "agent_team_conversation_read_failed", "message": type(exc).__name__})
-        elif route == "/v1/agents/team/sessions":
-            try:
-                params = parse_qs(urlparse(self.path).query, keep_blank_values=True)
-                if set(params) - {"limit", "cursor"} or any(len(values) != 1 for values in params.values()):
-                    raise agents_runtime.AgentWorkspaceError("invalid_agent_team_session_query", 400)
-                limit_text = params.get("limit", ["30"])[0]
-                if not limit_text.isdigit():
-                    raise agents_runtime.AgentWorkspaceError("invalid_agent_team_session_limit", 400)
-                limit = int(limit_text)
-                cursor = params.get("cursor", [None])[0]
-                if cursor == "":
-                    cursor = None
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                self._json(200, agents_runtime.AgentWorkspace(ai_root).list_team_sessions(limit=limit, cursor=cursor))
-            except agents_runtime.AgentWorkspaceError as exc:
-                self._json(exc.status, {"error": exc.code})
-            except OSError as exc:
-                self._json(507, {"error": agents_runtime.storage_error_code(exc), "filesystem_error": type(exc).__name__, "errno": exc.errno})
-            except Exception as exc:
-                self._json(503, {"error": "agent_team_sessions_read_failed", "message": type(exc).__name__})
-        elif re.fullmatch(r"/v1/agents/team/sessions/[a-f0-9]{32}", route):
-            session_id = route.rsplit("/", 1)[-1]
-            try:
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                self._json(200, agents_runtime.AgentWorkspace(ai_root).get_team_session(session_id))
-            except agents_runtime.AgentWorkspaceError as exc:
-                self._json(exc.status, {"error": exc.code})
-            except OSError as exc:
-                self._json(507, {"error": agents_runtime.storage_error_code(exc), "filesystem_error": type(exc).__name__, "errno": exc.errno})
-            except Exception as exc:
-                self._json(500, {"error": "agent_team_session_read_failed", "message": type(exc).__name__})
-        elif route == "/v1/agents/team/backups":
-            try:
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                self._json(200, agents_runtime.AgentWorkspace(ai_root).list_team_migration_backups())
-            except agents_runtime.AgentWorkspaceError as exc:
-                self._json(exc.status, {"error": exc.code})
-            except OSError as exc:
-                self._json(507, {"error": agents_runtime.storage_error_code(exc), "filesystem_error": type(exc).__name__, "errno": exc.errno})
-            except Exception as exc:
-                self._json(503, {"error": "agent_team_backups_read_failed", "message": type(exc).__name__})
         elif route == "/v1/settings/preferences":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -5945,24 +5880,12 @@ class AgentHandler(BaseHTTPRequestHandler):
         if self.headers.get(CLIENT_HEADER) != CLIENT_VALUE:
             self._json(403, {"error": "client_header_required"})
             return
-        match = re.fullmatch(r"/v1/agents/team/conversations/([a-f0-9]{32})", urlparse(self.path).path)
-        if match is None:
+        if not agents_routes.handle_delete(
+            self,
+            urlparse(self.path).path,
+            ai_root=Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser(),
+        ):
             self._json(405, {"error": "method_not_allowed"})
-            return
-        try:
-            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-            result = agents_runtime.AgentWorkspace(ai_root).delete_team_conversation(match.group(1))
-            self._json(200, result)
-        except agents_runtime.AgentWorkspaceError as exc:
-            self._json(exc.status, {"error": exc.code})
-        except OSError as exc:
-            self._json(507, {
-                "error": agents_runtime.storage_error_code(exc),
-                "filesystem_error": type(exc).__name__, "errno": exc.errno,
-            })
-        except Exception as exc:
-            logging.getLogger("ialocal.agents").exception("Agent team conversation deletion failed")
-            self._json(500, {"error": "agent_team_conversation_delete_failed", "message": type(exc).__name__})
 
     def do_POST(self) -> None:
         route = urlparse(self.path).path
@@ -6188,64 +6111,12 @@ class AgentHandler(BaseHTTPRequestHandler):
             ):
                 return
 
-        restore_match = re.fullmatch(r"/v1/agents/team/backups/(team-only-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12})/restore", route)
-        if restore_match is not None:
-            try:
-                if payload:
-                    raise agents_runtime.AgentWorkspaceError("agent_team_backup_restore_payload_must_be_empty", 400)
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                result = agents_runtime.AgentWorkspace(ai_root).restore_team_migration_backup(restore_match.group(1))
-                self._json(200, result)
-            except agents_runtime.AgentWorkspaceError as exc:
-                self._json(exc.status, {"error": exc.code})
-            except OSError as exc:
-                self._json(507, {"error": agents_runtime.storage_error_code(exc), "filesystem_error": type(exc).__name__, "errno": exc.errno})
-            except Exception as exc:
-                logging.getLogger("ialocal.agents").exception("Team migration backup restore failed")
-                self._json(500, {"error": "agent_team_backup_restore_failed", "message": type(exc).__name__})
-            return
-
-        if route == "/v1/agents/team/bootstrap":
-            try:
-                if payload:
-                    raise agents_runtime.AgentWorkspaceError("agent_team_bootstrap_payload_must_be_empty", 400)
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                result = agents_runtime.AgentWorkspace(ai_root).migrate_to_team_only()
-                self._json(200, result)
-            except agents_runtime.AgentWorkspaceError as exc:
-                self._json(exc.status, {"error": exc.code})
-            except OSError as exc:
-                logging.getLogger("ialocal.agents").exception("Team-only workspace migration failed")
-                self._json(507, {
-                    "error": agents_runtime.storage_error_code(exc),
-                    "filesystem_error": type(exc).__name__,
-                    "errno": exc.errno,
-                })
-            except Exception as exc:
-                logging.getLogger("ialocal.agents").exception("Team-only workspace migration failed")
-                self._json(500, {"error": "agent_team_bootstrap_failed", "message": type(exc).__name__})
-            return
-
-
-        cancel_match = re.fullmatch(r"/v1/agents/team/sessions/([a-f0-9]{32})/cancel", route)
-        if cancel_match is not None:
-            try:
-                if payload:
-                    raise agents_runtime.AgentWorkspaceError("agent_team_cancel_payload_must_be_empty", 400)
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                result = agents_runtime.AgentWorkspace(ai_root).cancel_team_session(cancel_match.group(1))
-                self._json(202 if result.get("status") == "cancelling" else 200, result)
-            except agents_runtime.AgentWorkspaceError as exc:
-                self._json(exc.status, {"error": exc.code})
-            except OSError as exc:
-                self._json(507, {
-                    "error": agents_runtime.storage_error_code(exc),
-                    "filesystem_error": type(exc).__name__,
-                    "errno": exc.errno,
-                })
-            except Exception as exc:
-                logging.getLogger("ialocal.agents").exception("Team cancellation request failed")
-                self._json(500, {"error": "agent_team_cancellation_failed", "message": type(exc).__name__})
+        if agents_routes.handle_post(
+            self,
+            route,
+            payload,
+            ai_root=Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser(),
+        ):
             return
 
         if route == "/v1/agents/team/run":
