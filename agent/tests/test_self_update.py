@@ -82,7 +82,13 @@ class SelfUpdateTests(unittest.TestCase):
         )
 
     def test_old_nested_manifest_without_package_field_remains_supported(self):
-        manifest = package_manifest(modules=["self_update.py", "backend/__init__.py", "backend/api/routes/system.py"])
+        manifest = package_manifest(modules=[
+            "self_update.py",
+            "backend/__init__.py",
+            "backend/api/__init__.py",
+            "backend/api/routes/__init__.py",
+            "backend/api/routes/system.py",
+        ])
         manifest["agent_python_modules"] = manifest["agent_python_package_modules"]
         del manifest["agent_python_package_modules"]
         paths = self_update._manifest_agent_package_paths(manifest)
