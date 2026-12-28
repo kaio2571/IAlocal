@@ -13,9 +13,13 @@ const requiredTokens = [
   "--ui-border", "--ui-border-subtle", "--ui-text", "--ui-text-secondary",
   "--ui-accent", "--ui-focus", "--ui-focus-ring",
   "--ui-mode-thinking", "--ui-mode-thinking-bg", "--ui-mode-thinking-border",
-  "--ui-status-success", "--ui-status-warning", "--ui-status-danger", "--ui-status-info-soft", "--ui-status-info-border",
-  "--ui-resource-cpu", "--ui-resource-gpu", "--ui-resource-memory",
-  "--ui-resource-temperature", "--ui-resource-cpu-soft", "--ui-resource-cpu-border", "--ui-resource-gpu-soft", "--ui-resource-gpu-border", "--ui-resource-memory-soft", "--ui-resource-memory-border", "--ui-resource-temperature-soft", "--ui-resource-temperature-border", "--ui-glass-1", "--ui-glass-2",
+  "--ui-status-success", "--ui-status-warning", "--ui-status-danger",
+  "--ui-status-info-soft", "--ui-status-info-border",
+  "--ui-resource-cpu", "--ui-resource-cpu-soft", "--ui-resource-cpu-border",
+  "--ui-resource-gpu", "--ui-resource-gpu-soft", "--ui-resource-gpu-border",
+  "--ui-resource-memory", "--ui-resource-memory-soft", "--ui-resource-memory-border",
+  "--ui-resource-temperature", "--ui-resource-temperature-soft", "--ui-resource-temperature-border",
+  "--ui-glass-1", "--ui-glass-2",
   "--ui-radius-xs", "--ui-radius-sm", "--ui-radius-md", "--ui-radius-lg",
   "--ui-space-1", "--ui-space-2", "--ui-space-3", "--ui-space-4",
   "--ui-font-sans", "--ui-font-mono", "--ui-motion-base"
@@ -82,10 +86,10 @@ assert.match(settingsCss, /\.settings-think-select:focus-visible\s*\{[^}]*var\(-
 
 assert.doesNotMatch(appCss, /#a996ff|#40206c/i,
   "General app controls must not carry the former purple accent");
-assert.match(appCss, /\\.chat-think-toggle\\.is-active[^}]*var\\(--ui-mode-thinking/);
-assert.match(appCss, /\\.resource-monitor-card\\[data-resource-card="gpu"\\] \\.resource-monitor-card-icon\\{border-color:var\\(--ui-resource-gpu-border\\);background:var\\(--ui-resource-gpu-soft\\)\\}/);
-assert.match(appCss, /\\.model-fit-dot\\{[^}]*var\\(--ui-status-success\\)/);
-assert.match(appCss, /\\.llama-runtime-state\\.is-error\\{color:var\\(--ui-status-danger\\)/);
+assert.match(appCss, /\.chat-think-toggle\.is-active[^}]*var\(--ui-mode-thinking/);
+assert.match(appCss, /\.resource-monitor-card\[data-resource-card="gpu"\] \.resource-monitor-card-icon\{border-color:var\(--ui-resource-gpu-border\);background:var\(--ui-resource-gpu-soft\)\}/);
+assert.match(appCss, /\.model-fit-dot\{[^}]*var\(--ui-status-success\)/);
+assert.match(appCss, /\.llama-runtime-state\.is-error\{color:var\(--ui-status-danger\)/);
 assert.match(appCss, /\.model-detail-tabs a:hover,\.model-detail-tabs a\.active\{[^}]*var\(--ui-surface-hover\)/);
 
 const engineCss = read("assets/engine.css");
