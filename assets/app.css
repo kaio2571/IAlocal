@@ -2042,6 +2042,23 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
     justify-content:flex-end;
   }
 }
+@container store-cards (max-width:900px){
+  .model-store-card-horizontal.store-model-card{
+    grid-template-columns:minmax(0,1fr) minmax(0,.9fr);
+    gap:12px;
+    min-height:0;
+  }
+  .store-model-card .model-store-card-specs{
+    border-right:0;
+  }
+  .store-model-card .model-store-card-compatibility{
+    grid-column:1;
+  }
+  .store-model-card .model-store-card-actions{
+    grid-column:2;
+    justify-content:flex-end;
+  }
+}
 @container store-cards (max-width:590px){
   .model-store-card-horizontal.store-model-card{
     grid-template-columns:minmax(0,1fr);
