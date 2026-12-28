@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.1.7",
+  "manifest_version": "1.1.8",
   "agent_version": "0.31.96",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
@@ -90,7 +90,8 @@
     "backend/__init__.py",
     "backend/api/__init__.py",
     "backend/api/routes/__init__.py",
-    "backend/api/routes/system.py"
+    "backend/api/routes/system.py",
+    "backend/api/routes/codehub.py"
   ],
   "agent_support_files": [
     "configure-gpu-power-permissions.sh",
