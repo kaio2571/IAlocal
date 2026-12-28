@@ -41,8 +41,8 @@ class GpuResourceManagerTests(unittest.TestCase):
                 "mem_info_vis_vram_used": str(7 * 1024**3),
                 "mem_info_gtt_total": str(8 * 1024**3),
                 "mem_info_gtt_used": str(1080 * 1024**2),
-                "pp_dpm_sclk": "0: 300Mhz\\n1: 800Mhz *\\n2: 2100Mhz\\n",
-                "pp_dpm_mclk": "0: 100Mhz\\n1: 500Mhz\\n2: 875Mhz *\\n",
+                "pp_dpm_sclk": "0: 300Mhz\n1: 800Mhz *\n2: 2100Mhz\n",
+                "pp_dpm_mclk": "0: 100Mhz\n1: 500Mhz\n2: 875Mhz *\n",
             }.items():
                 (device / name).write_text(value, encoding="ascii")
             (hwmon / "power1_average").write_text("46000000", encoding="ascii")
