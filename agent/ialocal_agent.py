@@ -91,6 +91,7 @@ import mcp_server
 import artifact_integrity
 import model_studio
 from backend.api.routes import system as system_routes
+from backend.api.routes import codehub as codehub_routes
 
 VERSION = "0.31.96"
 HOST = "127.0.0.1"
@@ -5553,6 +5554,14 @@ class AgentHandler(BaseHTTPRequestHandler):
         if route.startswith("/v1/codehub/") and not self._codehub_session_valid():
             self._json(401, {"error": "codehub_session_required"})
             return
+        if route.startswith("/v1/codehub/") and codehub_routes.handle_get(
+            self,
+            route,
+            ai_root=Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser(),
+            session_principal=self._codehub_session_principal,
+            model_inventory=_ollama_api,
+        ):
+            return
         if system_routes.handle_get(self, route, agent_version=VERSION):
             return
         if route == "/v1/experimental/models/status":
@@ -5563,67 +5572,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(409, {"error": str(exc) if str(exc).startswith("experimental_") else "experimental_status_failed"})
             except Exception as exc:
                 self._json(500, {"error": "experimental_status_failed", "message": type(exc).__name__})
-        elif route == "/v1/codehub/status":
-            try:
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                self._json(200, {"status": codehub.Codehub(ai_root).status()})
-            except codehub.CodehubError as exc:
-                self._json(exc.status, {"error": exc.code})
-            except Exception as exc:
-                self._json(500, {"error": "codehub_status_failed", "message": type(exc).__name__})
-        elif route == "/v1/codehub/approvals/pending":
-            try:
-                principal_id = self._codehub_session_principal()
-                if not principal_id:
-                    self._json(401, {"error": "codehub_session_required"})
-                    return
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                service = codehub.Codehub(ai_root)
-                authority = codehub_approval.CodehubApprovalAuthority(service.state_root)
-                self._json(200, {"approvals": authority.list_pending_requests(principal_id)})
-            except codehub_approval.CodehubApprovalError as exc:
-                self._json(exc.status, {"error": exc.code})
-            except codehub_tool_adapter.CodehubToolAdapterError as exc:
-                self._json(exc.status, {"error": exc.code})
-            except codehub.CodehubError as exc:
-                self._json(exc.status, {"error": exc.code})
-            except Exception as exc:
-                self._json(500, {"error": "codehub_approval_list_failed", "message": type(exc).__name__})
-        elif route == "/v1/codehub/agent/models":
-            try:
-                if not self._codehub_session_principal():
-                    self._json(401, {"error": "codehub_session_required"})
-                    return
-                models, online = _ollama_api()
-                names = sorted({
-                    str(item.get("name") or "")
-                    for item in models
-                    if isinstance(item, dict) and isinstance(item.get("name"), str) and item.get("name")
-                })
-                self._json(200, {"online": bool(online), "provider": "ollama", "models": names})
-            except Exception as exc:
-                self._json(503, {"error": "codehub_ollama_model_inventory_unavailable", "detail": type(exc).__name__})
-        elif route == "/v1/codehub/projects":
-            try:
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                self._json(200, codehub.Codehub(ai_root).list_projects())
-            except codehub.CodehubError as exc:
-                self._json(exc.status, {"error": exc.code})
-            except Exception as exc:
-                self._json(500, {"error": "codehub_projects_failed", "message": type(exc).__name__})
-        elif route == "/v1/codehub/project":
-            try:
-                params = parse_qs(urlparse(self.path).query)
-                project_id = params.get("project_id", [""])[0]
-                worktree_id = params.get("worktree_id", [""])[0] or None
-                service = codehub.Codehub(Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser())
-                result = service.project(project_id, worktree_id)
-                result["events"] = service.recent_events(project_id, 30)
-                self._json(200, result)
-            except codehub.CodehubError as exc:
-                self._json(exc.status, {"error": exc.code, "detail": exc.detail})
-            except Exception as exc:
-                self._json(500, {"error": "codehub_project_failed", "message": type(exc).__name__})
         elif route == "/v1/storage/overview":
             try:
                 self._json(200, collect_storage_overview())
@@ -6232,103 +6180,13 @@ class AgentHandler(BaseHTTPRequestHandler):
                     }
                 self._json(200, {"token": token, "expires_in_seconds": _CODEHUB_SESSION_TTL_SECONDS})
                 return
-            try:
-                service = codehub.Codehub(ai_root)
-                response_status = 200
-                if route == "/v1/codehub/projects/create" and set(payload) in (
-                    {"parent_path", "name"},
-                    {"parent_path", "name", "initial_branch"},
-                ):
-                    result = service.create_repository(
-                        payload["parent_path"], payload["name"],
-                        payload.get("initial_branch", "main"),
-                    )
-                    response_status = 201
-                elif route == "/v1/codehub/agent/inspect" and set(payload) == {"project_id", "worktree_id", "model", "prompt"}:
-                    principal_id = self._codehub_session_principal()
-                    if not principal_id:
-                        self._json(401, {"error": "codehub_session_required"})
-                        return
-                    project_id = payload["project_id"]
-                    worktree_id = payload["worktree_id"]
-                    model = payload["model"]
-                    prompt = payload["prompt"]
-                    if (
-                        not isinstance(project_id, str)
-                        or not codehub._ID_RE.fullmatch(project_id)
-                        or not isinstance(worktree_id, str)
-                        or not codehub._ID_RE.fullmatch(worktree_id)
-                        or not isinstance(model, str)
-                        or not model
-                        or len(model) > 200
-                        or not isinstance(prompt, str)
-                        or not prompt.strip()
-                        or len(prompt.encode("utf-8")) > 4096
-                    ):
-                        raise codehub_broker.CodehubBrokerError("invalid_inspection_request")
-                    models, online = _ollama_api()
-                    if not online:
-                        raise codehub_broker.CodehubBrokerError("ollama_unavailable", 503)
-                    available_models = {
-                        str(item.get("name") or "") for item in models if isinstance(item, dict)
-                    }
-                    if model not in available_models:
-                        raise codehub_broker.CodehubBrokerError("ollama_model_not_available", 404)
-                    task_orchestrator = codehub_orchestrator.CodehubTaskOrchestrator(
-                        service,
-                        chat_completion=ollama_chat,
-                        model_context_window=ollama_attachment_context_window,
-                    )
-                    result = task_orchestrator.inspect(
-                        principal_id, project_id, worktree_id, model, prompt
-                    )
-                elif route == "/v1/codehub/projects/register" and set(payload) == {"root_path"}:
-                    result = service.register_project(payload["root_path"])
-                elif route == "/v1/codehub/worktrees/create" and set(payload) == {"project_id", "branch_name", "base_worktree_id"}:
-                    result = service.create_worktree(payload["project_id"], payload["branch_name"], payload["base_worktree_id"])
-                elif route == "/v1/codehub/files/stage" and set(payload) == {"project_id", "paths", "worktree_id"}:
-                    result = service.stage_paths(payload["project_id"], payload["paths"], payload["worktree_id"])
-                elif route == "/v1/codehub/commits/create" and set(payload) == {"project_id", "message", "worktree_id"}:
-                    result = service.create_commit(payload["project_id"], payload["message"], payload["worktree_id"])
-                elif route == "/v1/codehub/checkpoints/create" and set(payload) == {"project_id", "worktree_id"}:
-                    result = service.create_checkpoint(payload["project_id"], payload["worktree_id"])
-                elif route == "/v1/codehub/checkpoints/restore" and set(payload) == {"project_id", "checkpoint_id"}:
-                    result = service.restore_checkpoint(payload["project_id"], payload["checkpoint_id"])
-                elif route == "/v1/codehub/approvals/decide" and set(payload) == {"request_id", "approved"}:
-                    principal_id = self._codehub_session_principal()
-                    if not principal_id:
-                        self._json(401, {"error": "codehub_session_required"})
-                        return
-                    authority = codehub_approval.CodehubApprovalAuthority(service.state_root)
-                    result = authority.decide_request(
-                        payload["request_id"], principal_id, approved=payload["approved"]
-                    )
-                elif route == "/v1/codehub/broker/execute" and set(payload) == {"grant_token", "tool_id", "arguments"}:
-                    if not isinstance(payload["arguments"], dict):
-                        raise codehub_broker.CodehubBrokerError("invalid_tool_arguments", 400)
-                    authority = codehub_approval.CodehubApprovalAuthority(service.state_root)
-                    broker = codehub_broker.CodehubToolBroker(
-                        service, approval_verifier=authority.verify_approval_ref
-                    )
-                    result = broker.execute(
-                        payload["grant_token"], payload["tool_id"], payload["arguments"]
-                    )
-                else:
-                    self._json(400, {"error": "invalid_codehub_request"})
-                    return
-                self._json(response_status, result)
-            except codehub_broker.CodehubBrokerError as exc:
-                self._json(exc.status, {"error": exc.code, "detail": exc.detail})
-            except codehub_approval.CodehubApprovalError as exc:
-                self._json(exc.status, {"error": exc.code})
-            except codehub.CodehubError as exc:
-                self._json(exc.status, {"error": exc.code, "detail": exc.detail})
-            except OSError as exc:
-                self._json(507, {"error": "codehub_storage_error", "filesystem_error": type(exc).__name__})
-            except Exception as exc:
-                logging.getLogger("ialocal.codehub").exception("Codehub operation failed")
-                self._json(500, {"error": "codehub_operation_failed", "message": type(exc).__name__})
-            return
+            if codehub_routes.handle_post(
+                self, route, payload, ai_root=ai_root,
+                session_principal=self._codehub_session_principal,
+                model_inventory=_ollama_api, chat_completion=ollama_chat,
+                model_context_window=ollama_attachment_context_window,
+            ):
+                return
 
         restore_match = re.fullmatch(r"/v1/agents/team/backups/(team-only-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12})/restore", route)
         if restore_match is not None:
