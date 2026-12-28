@@ -6,6 +6,7 @@ writes power caps, reserves VRAM, or pretends to control compute utilization.
 """
 from __future__ import annotations
 
+import re
 import statistics
 import threading
 import time
@@ -38,6 +39,52 @@ def _read_integer(path: Path, *, minimum: int = 0, maximum: int | None = None) -
     if value < minimum or (maximum is not None and value > maximum):
         return None
     return value
+
+
+def _read_capacity(device: Path, total_name: str, used_name: str) -> tuple[int | None, int | None, int | None]:
+    total = _read_integer(device / total_name, minimum=1)
+    used = _read_integer(device / used_name, minimum=0)
+    if total is None or used is None or used > total:
+        return None, None, None
+    return total, used, total - used
+
+
+def _read_current_clock_mhz(path: Path) -> int | None:
+    """Read the active DPM clock level; never substitute the maximum level."""
+    raw = _read_text(path)
+    if raw is None:
+        return None
+    active: list[int] = []
+    for line in raw.splitlines():
+        match = re.match(r"^\\s*\\d+\\s*:\\s*(\\d+)\\s*MHz\\b(.*)$", line, re.IGNORECASE)
+        if match and "*" in match.group(2):
+            active.append(int(match.group(1)))
+    return max(active) if active else None
+
+
+def _read_power_and_fan(device: Path) -> tuple[float | None, int | None]:
+    """Read optional hwmon power (micro-watts) and tachometer (RPM) counters."""
+    power_values: list[int] = []
+    fan_values: list[int] = []
+    for root in sorted((device / "hwmon").glob("hwmon*")):
+        power = _read_integer(root / "power1_average", minimum=0)
+        if power is None:
+            power = _read_integer(root / "power1_input", minimum=0)
+        fan = _read_integer(root / "fan1_input", minimum=0)
+        if power is not None:
+            power_values.append(power)
+        if fan is not None:
+            fan_values.append(fan)
+    power_w = round(max(power_values) / 1_000_000, 3) if power_values else None
+    fan_rpm = max(fan_values) if fan_values else None
+    return power_w, fan_rpm
+
+
+def _sum_complete_device_values(devices: list[dict[str, Any]], key: str) -> int | None:
+    values = [item.get(key) for item in devices]
+    if not devices or any(type(value) is not int or value < 0 for value in values):
+        return None
+    return sum(values)
 
 
 def _read_temperatures(device: Path) -> dict[str, float]:
@@ -92,6 +139,13 @@ def read_snapshot(drm_root: str | Path = "/sys/class/drm") -> dict[str, Any]:
             total = None
             used = None
         free = total - used if total is not None and used is not None else None
+        visible_total, visible_used, visible_free = _read_capacity(
+            device, "mem_info_vis_vram_total", "mem_info_vis_vram_used",
+        )
+        gtt_total, gtt_used, gtt_free = _read_capacity(
+            device, "mem_info_gtt_total", "mem_info_gtt_used",
+        )
+        power_w, fan_rpm = _read_power_and_fan(device)
         devices.append({
             "device": device.parent.name,
             "vendor": vendor or None,
@@ -99,6 +153,16 @@ def read_snapshot(drm_root: str | Path = "/sys/class/drm") -> dict[str, Any]:
             "vram_total_bytes": total,
             "vram_used_bytes": used,
             "vram_available_bytes": free,
+            "vram_visible_total_bytes": visible_total,
+            "vram_visible_used_bytes": visible_used,
+            "vram_visible_available_bytes": visible_free,
+            "gtt_total_bytes": gtt_total,
+            "gtt_used_bytes": gtt_used,
+            "gtt_available_bytes": gtt_free,
+            "gpu_clock_mhz": _read_current_clock_mhz(device / "pp_dpm_sclk"),
+            "memory_clock_mhz": _read_current_clock_mhz(device / "pp_dpm_mclk"),
+            "power_w": power_w,
+            "fan_rpm": fan_rpm,
             "gpu_busy_percent": busy,
             "temperatures_celsius": _read_temperatures(device),
             "telemetry_available": total is not None and used is not None,
@@ -107,6 +171,12 @@ def read_snapshot(drm_root: str | Path = "/sys/class/drm") -> dict[str, Any]:
     total_bytes = sum(int(item["vram_total_bytes"] or 0) for item in devices)
     used_bytes = sum(int(item["vram_used_bytes"] or 0) for item in devices)
     available_bytes = sum(int(item["vram_available_bytes"] or 0) for item in devices)
+    visible_total_bytes = _sum_complete_device_values(devices, "vram_visible_total_bytes")
+    visible_used_bytes = _sum_complete_device_values(devices, "vram_visible_used_bytes")
+    visible_available_bytes = _sum_complete_device_values(devices, "vram_visible_available_bytes")
+    gtt_total_bytes = _sum_complete_device_values(devices, "gtt_total_bytes")
+    gtt_used_bytes = _sum_complete_device_values(devices, "gtt_used_bytes")
+    gtt_available_bytes = _sum_complete_device_values(devices, "gtt_available_bytes")
     busy_values = [item["gpu_busy_percent"] for item in devices if item["gpu_busy_percent"] is not None]
     measured = bool(total_bytes and all(item["telemetry_available"] for item in devices))
     target_bytes = min(total_bytes * TARGET_VRAM_OCCUPANCY_PERCENT // 100, max(0, total_bytes - DEFAULT_VRAM_RESERVE_BYTES)) if measured else None
@@ -122,6 +192,29 @@ def read_snapshot(drm_root: str | Path = "/sys/class/drm") -> dict[str, Any]:
         "vram_total_bytes": total_bytes if measured else None,
         "vram_used_bytes": used_bytes if measured else None,
         "vram_available_bytes": available_bytes if measured else None,
+        "vram_visible_total_bytes": visible_total_bytes,
+        "vram_visible_used_bytes": visible_used_bytes,
+        "vram_visible_available_bytes": visible_available_bytes,
+        "gtt_total_bytes": gtt_total_bytes,
+        "gtt_used_bytes": gtt_used_bytes,
+        "gtt_available_bytes": gtt_available_bytes,
+        "gpu_clock_mhz": max(
+            (item["gpu_clock_mhz"] for item in devices if item["gpu_clock_mhz"] is not None),
+            default=None,
+        ),
+        "memory_clock_mhz": max(
+            (item["memory_clock_mhz"] for item in devices if item["memory_clock_mhz"] is not None),
+            default=None,
+        ),
+        "power_w": (
+            round(sum(item["power_w"] for item in devices), 3)
+            if devices and all(isinstance(item["power_w"], (int, float)) for item in devices)
+            else None
+        ),
+        "fan_rpm": max(
+            (item["fan_rpm"] for item in devices if item["fan_rpm"] is not None),
+            default=None,
+        ),
         "gpu_busy_percent": max(busy_values) if busy_values else None,
         "temperatures_celsius": {
             sensor: max(
@@ -298,6 +391,29 @@ class TelemetrySampler:
             and not isinstance(item.get("vram_total_bytes"), bool)
             and item["vram_total_bytes"] > 0
         ]
+        gtt_used = [
+            item["gtt_used_bytes"] for item in self._samples
+            if isinstance(item.get("gtt_used_bytes"), int) and item["gtt_used_bytes"] >= 0
+        ]
+        gtt_totals = [
+            item["gtt_total_bytes"] for item in self._samples
+            if isinstance(item.get("gtt_total_bytes"), int) and item["gtt_total_bytes"] > 0
+        ]
+        visible_used = [
+            item["vram_visible_used_bytes"] for item in self._samples
+            if isinstance(item.get("vram_visible_used_bytes"), int) and item["vram_visible_used_bytes"] >= 0
+        ]
+        visible_totals = [
+            item["vram_visible_total_bytes"] for item in self._samples
+            if isinstance(item.get("vram_visible_total_bytes"), int) and item["vram_visible_total_bytes"] > 0
+        ]
+        gpu_clocks = [item["gpu_clock_mhz"] for item in self._samples if isinstance(item.get("gpu_clock_mhz"), int)]
+        memory_clocks = [item["memory_clock_mhz"] for item in self._samples if isinstance(item.get("memory_clock_mhz"), int)]
+        power_values = [
+            item["power_w"] for item in self._samples
+            if isinstance(item.get("power_w"), (int, float)) and not isinstance(item.get("power_w"), bool)
+        ]
+        fan_values = [item["fan_rpm"] for item in self._samples if isinstance(item.get("fan_rpm"), int)]
         temperature_peaks: dict[str, float] = {}
         for item in self._samples:
             temperatures = item.get("temperatures_celsius")
@@ -323,6 +439,21 @@ class TelemetrySampler:
             "vram_peak_used_bytes": peak_used,
             "vram_total_bytes": total_bytes,
             "vram_peak_occupancy_percent": occupancy,
+            "vram_visible_peak_used_bytes": max(visible_used) if visible_used else None,
+            "vram_visible_total_bytes": max(visible_totals) if visible_totals else None,
+            "gtt_peak_used_bytes": max(gtt_used) if gtt_used else None,
+            "gtt_total_bytes": max(gtt_totals) if gtt_totals else None,
+            "gtt_peak_occupancy_percent": (
+                round(max(gtt_used) * 100 / max(gtt_totals), 1)
+                if gtt_used and gtt_totals else None
+            ),
+            "gpu_clock_mhz_min": min(gpu_clocks) if gpu_clocks else None,
+            "gpu_clock_mhz_max": max(gpu_clocks) if gpu_clocks else None,
+            "memory_clock_mhz_min": min(memory_clocks) if memory_clocks else None,
+            "memory_clock_mhz_max": max(memory_clocks) if memory_clocks else None,
+            "power_peak_w": round(max(power_values), 3) if power_values else None,
+            "power_mean_w": round(statistics.fmean(power_values), 3) if power_values else None,
+            "fan_peak_rpm": max(fan_values) if fan_values else None,
             "target_vram_occupancy_percent": TARGET_VRAM_OCCUPANCY_PERCENT,
             "sampling_interval_ms": round(self._interval * 1000),
             "temperature_peak_celsius": temperature_peaks,
