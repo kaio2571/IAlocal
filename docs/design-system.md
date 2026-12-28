@@ -55,6 +55,7 @@ Component styles must consume semantic tokens whenever a token exists. Do not cr
 Color is retained when it encodes domain information rather than visual branding:
 
 - **Operational states:** success (green), warning (amber), danger (red) and neutral/unknown use `--ui-status-*`. Pair color with text/icon; never rely on color alone.
+- **Thinking mode:** the active Think control retains its blue identity through `--ui-mode-thinking*`, because blue distinguishes that explicit interaction mode from the neutral idle state. Focus still uses the shared neutral focus token.
 - **Hardware telemetry:** CPU, GPU, memory and temperature each retain separate `--ui-resource-*` channel colors so charts and legends remain distinguishable.
 - **Model compatibility:** green/yellow/red/unknown map to the canonical status tokens.
 - **Provider and model identity:** provider-specific marks and brand colors remain attached to their named provider/model cards; the default card accent is neutral.
@@ -86,4 +87,4 @@ The web-quality workflow also runs the IA Roadmap static validator and Chromium 
 
 ## Current boundary
 
-This standardization consolidates identity and ownership without redesigning the product areas. It does not claim that every legacy color literal in data visualizations is a defect, nor that every one of the 16 pages has completed a manual visual inspection. Any remaining visual mismatch discovered by browser comparison should be handled as a separate, scoped correction with evidence.
+This standardization consolidates identity and ownership without redesigning the product areas. `app.css` still contains legacy feature-specific blocks accumulated before this design system; new feature styles belong in the corresponding page stylesheet, and extraction of historical blocks must be done incrementally with browser regression checks rather than by moving selectors mechanically. It does not claim that every legacy color literal in data visualizations is a defect, nor that every one of the 16 pages has completed a manual visual inspection. Any remaining visual mismatch discovered by browser comparison should be handled as a separate, scoped correction with evidence.
