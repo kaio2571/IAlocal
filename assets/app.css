@@ -942,7 +942,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 /* Hardware-aware model compatibility and model-family accents */
 .model-store-card{
   --fit: var(--ui-status-success);--fit-soft: var(--ui-status-success-soft);--fit-border: var(--ui-status-success-border);
-  --brand:#58a9e8;
+  --brand:var(--ui-accent);
   border-color:var(--fit-border);
   background:linear-gradient(135deg,var(--fit-soft),rgba(12,12,12,.97) 48%);
   transition:border-color .16s ease,transform .16s ease,background .16s ease;
