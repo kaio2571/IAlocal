@@ -258,11 +258,12 @@ assert.match(agentsHtml, /chatRuntimePreview=0\.1\.1/, "Agents must stay cache-c
 assert.match(html, /chatCodeCards=0\.2\.1/, "Chat must refresh shared app.css after removing the legacy generated-file arrow");
 assert.ok(html.indexOf("chat-file-cards.css?v=0.3.0") > html.indexOf("../assets/app.css?"), "Chat must load the redesigned attachment and file-card stylesheet after the base styles");
 const fileCardsCss = fs.readFileSync(path.join(root, "assets", "chat-file-cards.css"), "utf8");
-assert.ok(fileCardsCss.includes(".chat-code-artifact") && fileCardsCss.includes("border-radius:12px"), "Markdown file cards must use the refreshed container treatment");
+assert.ok(fileCardsCss.includes(".chat-code-artifact") && fileCardsCss.includes("border-radius:var(--ui-radius-lg)"), "Markdown file cards must use the shared large container radius");
+assert.ok(fs.readFileSync(path.join(root, "assets", "design-tokens.css"), "utf8").includes("--ui-radius-lg: 12px;"), "the shared large radius must remain 12px");
 assert.ok(fileCardsCss.includes('.chat-code-file-details::before') && fileCardsCss.includes('content:"ARQUIVO DE CÓDIGO"'), "Markdown file cards must identify the content as a source artifact");
-assert.ok(fileCardsCss.includes(".chat-code-action-preview") && fileCardsCss.includes("background:#202020"), "Preview must remain a neutral secondary action");
+assert.ok(fileCardsCss.includes(".chat-code-action-preview") && fileCardsCss.includes("background:var(--ui-border-subtle)"), "Preview must remain a neutral secondary action");
 assert.ok(fileCardsCss.includes("align-self:flex-start"), "Desktop file actions must align with the metadata row");
-assert.ok(fileCardsCss.includes(".chat-code-action-download") && fileCardsCss.includes("background:#ededed"), "Download must remain the high-contrast primary action");
+assert.ok(fileCardsCss.includes(".chat-code-action-download") && fileCardsCss.includes("background:var(--ui-neutral-100)"), "Download must remain the high-contrast primary action");
 assert.ok(fileCardsCss.includes("@container chat-main"), "File cards must adapt to the actual Chat column width");
 assert.ok(fileCardsCss.includes("@media(prefers-reduced-motion:reduce)"), "Card transitions must respect reduced-motion preferences");
 assert.match(agentsHtml, /chatCodeCards=0\.1\.1/, "Agents must refresh shared app.css after removing the legacy generated-file arrow");
