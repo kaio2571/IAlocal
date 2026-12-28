@@ -474,6 +474,24 @@ def main() -> int:
             )
             drag_box = drag_node.bounding_box()
             assert drag_box, "Tokenizer node must expose a draggable hit area"
+            page.evaluate(
+                """() => {
+                  const viewport=document.querySelector("#engineGraphViewport");
+                  window.__engineDragTrace=[];
+                  for(const type of ["pointerdown","pointermove","gotpointercapture","lostpointercapture","pointerup","pointercancel"]){
+                    viewport.addEventListener(type,event=>{
+                      const target=event.target;
+                      const node=target.closest?.("[data-engine-node]");
+                      window.__engineDragTrace.push({
+                        type,target:target.tagName,node:node?.dataset.engineNode||null,
+                        pointerId:event.pointerId,button:event.button,buttons:event.buttons,
+                        x:Math.round(event.clientX),y:Math.round(event.clientY),
+                        captured:viewport.hasPointerCapture(event.pointerId)
+                      });
+                    },true);
+                  }
+                }"""
+            )
             page.mouse.move(drag_box["x"] + drag_box["width"] / 2, drag_box["y"] + drag_box["height"] / 2)
             page.mouse.down()
             page.mouse.move(
@@ -482,18 +500,28 @@ def main() -> int:
                 steps=6,
             )
             page.mouse.up()
-            page.wait_for_function(
-                """(before) => {
+            page.wait_for_timeout(120)
+            drag_debug = page.evaluate(
+                """() => {
                   const node=document.querySelector('#engineGraphNodes [data-engine-node="tokenizer"]');
-                  return node && Number(node.dataset.nodeX)>before.x+25 && Number(node.dataset.nodeY)>before.y+10;
-                }""",
-                arg=before_drag,
+                  const viewport=document.querySelector("#engineGraphViewport");
+                  const svg=document.querySelector("#engineGraphSvg");
+                  const rect=element=>{
+                    const box=element?.getBoundingClientRect();
+                    return box?{x:box.x,y:box.y,width:box.width,height:box.height}:null;
+                  };
+                  return {
+                    position:node?{x:Number(node.dataset.nodeX),y:Number(node.dataset.nodeY)}:null,
+                    nodeRect:rect(node),viewportRect:rect(viewport),svgRect:rect(svg),
+                    viewBox:svg?.getAttribute("viewBox"),
+                    screenCTM:svg?.getScreenCTM()?.toString()||null,
+                    trace:window.__engineDragTrace||[]
+                  };
+                }"""
             )
-            after_drag = drag_node.evaluate(
-                "node => ({x:Number(node.dataset.nodeX),y:Number(node.dataset.nodeY)})"
-            )
+            after_drag = drag_debug["position"] or {"x":0,"y":0}
             assert after_drag["x"] > before_drag["x"] + 25 and after_drag["y"] > before_drag["y"] + 10, (
-                f"Dragging a node must change its own graph coordinates: before={before_drag} after={after_drag}"
+                f"Dragging a node must change its own graph coordinates: before={before_drag} after={after_drag} diagnostics={drag_debug}"
             )
             edge_geometry = page.locator(
                 '#engineGraphEdges [data-edge-from="tokenizer"][data-edge-to="embedding"]'
