@@ -29,6 +29,34 @@ class GpuResourceManagerTests(unittest.TestCase):
         self.assertEqual(result["target_vram_bytes"], int(8 * 1024**3 * 0.8))
         self.assertEqual(result["planned_additional_vram_bytes"], int(8 * 1024**3 * 0.8) - 5 * 1024**3)
 
+    def test_read_snapshot_reports_memory_clocks_power_and_fan(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            device = Path(temporary) / "card1" / "device"
+            hwmon = device / "hwmon" / "hwmon0"
+            hwmon.mkdir(parents=True)
+            for name, value in {
+                "vendor": "0x1002", "mem_info_vram_total": str(8 * 1024**3),
+                "mem_info_vram_used": str(7 * 1024**3),
+                "mem_info_vis_vram_total": str(8 * 1024**3),
+                "mem_info_vis_vram_used": str(7 * 1024**3),
+                "mem_info_gtt_total": str(8 * 1024**3),
+                "mem_info_gtt_used": str(1080 * 1024**2),
+                "pp_dpm_sclk": "0: 300Mhz\\n1: 800Mhz *\\n2: 2100Mhz\\n",
+                "pp_dpm_mclk": "0: 100Mhz\\n1: 500Mhz\\n2: 875Mhz *\\n",
+            }.items():
+                (device / name).write_text(value, encoding="ascii")
+            (hwmon / "power1_average").write_text("46000000", encoding="ascii")
+            (hwmon / "fan1_input").write_text("2329", encoding="ascii")
+            result = gpu.read_snapshot(temporary)
+        card = result["devices"][0]
+        self.assertEqual(card["vram_visible_available_bytes"], 1024**3)
+        self.assertEqual(card["gtt_used_bytes"], 1080 * 1024**2)
+        self.assertEqual(card["gpu_clock_mhz"], 800)
+        self.assertEqual(card["memory_clock_mhz"], 875)
+        self.assertEqual(card["power_w"], 46.0)
+        self.assertEqual(card["fan_rpm"], 2329)
+        self.assertEqual(result["gtt_used_bytes"], 1080 * 1024**2)
+
     def test_read_snapshot_reports_labelled_amd_temperatures(self):
         with tempfile.TemporaryDirectory() as temporary:
             device = Path(temporary) / "card0" / "device"
@@ -103,6 +131,24 @@ class GpuResourceManagerTests(unittest.TestCase):
         self.assertEqual(summary["temperature_peak_celsius"]["edge"], 72.0)
         self.assertEqual(summary["temperature_peak_celsius"]["junction"], 102.0)
         self.assertEqual(summary["temperature_peak_celsius"]["memory"], 84.0)
+
+    def test_sampler_summary_reports_gtt_clock_power_and_fan_peaks(self):
+        samples = [
+            {"detected": True, "gtt_used_bytes": 100, "gtt_total_bytes": 200,
+             "gpu_clock_mhz": 800, "memory_clock_mhz": 875, "power_w": 46.0, "fan_rpm": 2329},
+            {"detected": True, "gtt_used_bytes": 150, "gtt_total_bytes": 200,
+             "gpu_clock_mhz": 2100, "memory_clock_mhz": 875, "power_w": 117.0, "fan_rpm": 3500},
+        ]
+        sampler = gpu.TelemetrySampler(snapshot_reader=lambda: samples.pop(0), interval_seconds=0.1)
+        sampler.sample(force=True)
+        sampler.sample(force=True)
+        summary = sampler.summary()
+        self.assertEqual(summary["gtt_peak_used_bytes"], 150)
+        self.assertEqual(summary["gtt_peak_occupancy_percent"], 75.0)
+        self.assertEqual(summary["gpu_clock_mhz_max"], 2100)
+        self.assertEqual(summary["memory_clock_mhz_min"], 875)
+        self.assertEqual(summary["power_peak_w"], 117.0)
+        self.assertEqual(summary["fan_peak_rpm"], 3500)
 
     def test_sampler_start_stop_collects_read_only_gpu_samples(self):
         import time
