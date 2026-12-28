@@ -3335,6 +3335,14 @@ class HttpSecurityTests(unittest.TestCase):
                 return_value={"status": "unavailable", "reason": "test"},
             ),
             mock.patch.object(agent.gpu_resource_manager, "read_snapshot", return_value={"detected": True}),
+            mock.patch.object(
+                agent, "_ollama_model_placement",
+                return_value={
+                    "available": True,
+                    "gpu_offload_percent": 100.0,
+                    "host_resident_percent": 0.0,
+                },
+            ),
             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener),
         ):
             result = agent.ollama_chat(
@@ -3346,6 +3354,21 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(result["metrics"]["kv_estimate"]["bytes_per_token"], 40 * 1024)
         self.assertEqual(result["metrics"]["gpu_first_requested"], True)
         self.assertIn("gpu_telemetry", result["metrics"])
+        self.assertEqual(result["metrics"]["gpu_placement"]["gpu_offload_percent"], 100.0)
+
+    def test_ollama_server_memory_settings_exposes_llama_fit_target(self):
+        with mock.patch.object(
+            agent.ollama_runtime_tuning,
+            "read_server_environment",
+            return_value={
+                "readable": True,
+                "running": True,
+                "pid": 1234,
+                "environment": {"LLAMA_ARG_FIT_TARGET": "512"},
+            },
+        ):
+            result = agent._ollama_server_memory_settings()
+        self.assertEqual(result["llama_fit_target_mib"], 512)
 
     def test_ollama_chat_does_not_override_gpu_placement_when_explicitly_hot(self):
         class FakeResponse:
@@ -5050,29 +5073,45 @@ class HardwareSnapshotTests(unittest.TestCase):
                 self.assertIsNone(agent._cpu_usage_percent())
                 self.assertEqual(agent._cpu_usage_percent(), 50.0)
 
-    def test_amd_gpu_telemetry_reads_usage_and_all_hwmon_temperature_sensors(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            device = Path(temporary) / "card0" / "device"
-            hwmon = device / "hwmon" / "hwmon0"
-            hwmon.mkdir(parents=True)
-            (device / "vendor").write_text("0x1002", encoding="ascii")
-            (device / "device").write_text("0x731f", encoding="ascii")
-            (device / "gpu_busy_percent").write_text("68", encoding="ascii")
-            (device / "product_name").write_text("Radeon RX 5700 XT", encoding="ascii")
-            for index, label, milli_celsius in (
-                (1, "edge", 59000), (2, "junction", 68000), (3, "mem", 61000),
-            ):
-                (hwmon / f"temp{index}_label").write_text(label, encoding="ascii")
-                (hwmon / f"temp{index}_input").write_text(str(milli_celsius), encoding="ascii")
-            with mock.patch.object(agent.shutil, "which", return_value=None):
-                with mock.patch.object(agent.glob, "glob", return_value=[str(device)]):
-                    result = agent._gpu_telemetry_info()
+    def test_amd_gpu_telemetry_uses_shared_snapshot_for_resource_monitor(self):
+        snapshot = {
+            "detected": True,
+            "devices": [{
+                "device": "card0",
+                "vendor": "0x1002",
+                "name": "Radeon RX 5700 XT",
+                "gpu_busy_percent": 68,
+                "temperatures_celsius": {"edge": 59.0, "junction": 68.0, "memory": 61.0},
+                "vram_total_bytes": 8 * 1024**3,
+                "vram_used_bytes": 7 * 1024**3,
+                "vram_available_bytes": 1 * 1024**3,
+                "vram_visible_total_bytes": 8 * 1024**3,
+                "vram_visible_used_bytes": 7 * 1024**3,
+                "vram_visible_available_bytes": 1 * 1024**3,
+                "gtt_total_bytes": 8 * 1024**3,
+                "gtt_used_bytes": 1080 * 1024**2,
+                "gtt_available_bytes": 8 * 1024**3 - 1080 * 1024**2,
+                "gpu_clock_mhz": 800,
+                "memory_clock_mhz": 875,
+                "power_w": 46.0,
+                "fan_rpm": 2329,
+            }],
+        }
+        with mock.patch.object(agent.shutil, "which", return_value=None):
+            with mock.patch.object(agent.gpu_resource_manager, "read_snapshot", return_value=snapshot):
+                result = agent._gpu_telemetry_info()
         self.assertEqual(result["name"], "Radeon RX 5700 XT")
         self.assertEqual(result["vendor"], "AMD")
         self.assertEqual(result["utilization_percent"], 68)
         self.assertEqual(result["temperature_celsius"], 68.0)
         self.assertEqual(result["temperature_sensor"], "junction")
         self.assertEqual(len(result["temperature_sensors"]), 3)
+        self.assertEqual(result["vram_available_bytes"], 1 * 1024**3)
+        self.assertEqual(result["gtt_used_bytes"], 1080 * 1024**2)
+        self.assertEqual(result["gpu_clock_mhz"], 800)
+        self.assertEqual(result["memory_clock_mhz"], 875)
+        self.assertEqual(result["power_w"], 46.0)
+        self.assertEqual(result["fan_rpm"], 2329)
 
     def test_nvidia_gpu_telemetry_reads_utilization_and_temperature(self):
         with mock.patch.object(agent.shutil, "which", return_value="/usr/bin/nvidia-smi"):
