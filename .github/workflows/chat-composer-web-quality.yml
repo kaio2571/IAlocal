@@ -13,6 +13,9 @@ on:
       - "assets/app.css"
       - "assets/storage.css"
       - "tests/storage-explorer.browser.py"
+      - "assets/engine.js"
+      - "tests/engine-page.test.cjs"
+      - "tests/engine-page.browser.py"
       - "assets/app.js"
       - "assets/chat-stream-buffer.js"
       - "tests/chat-stream-buffer.test.cjs"
@@ -43,6 +46,9 @@ on:
       - "assets/app.css"
       - "assets/storage.css"
       - "tests/storage-explorer.browser.py"
+      - "assets/engine.js"
+      - "tests/engine-page.test.cjs"
+      - "tests/engine-page.browser.py"
       - "assets/app.js"
       - "assets/chat-image-generation.js"
       - "tests/chat-image-generation.test.cjs"
@@ -85,7 +91,7 @@ jobs:
       - name: Run canonical IA Roadmap static gate (V1) for all changed first-party pages
         run: |
           mkdir -p artifacts
-          python .ia-roadmap/experiments/prototypes/web_site_validator.py --root . --json artifacts/ia-roadmap-web-static-validation.json index.html pages/chat.html pages/executors.html pages/hardware.html pages/library.html pages/model.html pages/models.html pages/overview.html pages/setup.html pages/software.html pages/storage.html pages/store.html pages/agents.html pages/image-studio.html
+          python .ia-roadmap/experiments/prototypes/web_site_validator.py --root . --json artifacts/ia-roadmap-web-static-validation.json index.html pages/chat.html pages/executors.html pages/hardware.html pages/library.html pages/model.html pages/models.html pages/overview.html pages/setup.html pages/software.html pages/storage.html pages/store.html pages/agents.html pages/image-studio.html pages/engine.html
 
       - name: Install pinned Playwright and Chromium
         run: |
@@ -154,6 +160,9 @@ jobs:
         run: python tests/model-download-queue.browser.py
       - name: Run Chromium storage explorer visual regression (V2)
         run: python tests/storage-explorer.browser.py
+
+      - name: Run Chromium smoke tests for IA Engine Workbench (V2)
+        run: python tests/engine-page.browser.py
 
       - name: Upload static and browser evidence
         if: always()
