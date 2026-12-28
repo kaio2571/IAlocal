@@ -3321,7 +3321,7 @@ body[data-page="agents"] .agents-chat-content footer{display:none}
 
 /* Intermediate Store card layout for constrained desktop and tablet widths. */
 @media (min-width:651px) and (max-width:1100px) {
-  .store-model-card {
+  .model-store-card-horizontal.store-model-card {
     grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
     align-items:center;
     gap:12px;
