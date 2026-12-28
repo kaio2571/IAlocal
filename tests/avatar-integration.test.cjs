@@ -291,7 +291,8 @@ assert.match(setup, /durante análise e fala, mantém o olhar frontal/);
 assert.match(stylesheet, /#avatarPreviewCanvas/);
 assert.match(setup, /assets\/avatar\/avatar\.css\?v=0\.6\.3/,
   "setup must request the refreshed facial settings stylesheet");
-assert.match(stylesheet, /--avatar-accent:#f4f4f4/, "avatar accent must be neutral white");
+assert.match(stylesheet, /--avatar-accent:\\s*var\\(--ui-text\\)/, "avatar accent must use the shared neutral text token");
+assert.match(read("assets/design-tokens.css"), /--ui-text:\\s*#f4f4f4/, "shared avatar accent token must remain neutral white");
 assert.match(stylesheet, /background:#111/, "fallback panels must remain neutral and legible");
 assert.doesNotMatch(setup, /avatar-animation-library|avatar-animation-grid/);
 assert.doesNotMatch(stylesheet, /avatar-animation/);
