@@ -657,8 +657,8 @@
 
   function getEngineGraphBounds(){
     const compact=!!(window.matchMedia&&window.matchMedia("(max-width:760px)").matches);
-    if(compact)return {width:560,height:state.graphDetailsExpanded?1460:1240,layout:"compact"};
-    return {width:1000,height:state.graphDetailsExpanded?1270:1060,layout:"wide"};
+    const height=state.graphDetailsExpanded?870:720;
+    return compact?{width:560,height:height,layout:"compact"}:{width:1000,height:height,layout:"wide"};
   }
   function renderEngineArchitectureGraph(){
     const edges=$("engineGraphEdges"),nodes=$("engineGraphNodes"),svg=$("engineGraphSvg"),model=getInspectedModel();
@@ -671,14 +671,14 @@
     const heads=positive(d.attention_heads),kvHeads=positive(d.kv_heads),headDim=positive(d.attention_head_dimension);
     const vocab=positive(d.vocabulary_size),context=positive(d.context_length);
     const layerComposition=d.full_attention_layers!==null&&d.full_attention_layers!==undefined&&d.linear_attention_layers!==null&&d.linear_attention_layers!==undefined
-      ?String(d.full_attention_layers)+" full · "+String(d.linear_attention_layers)+" linear"
-      :Array.isArray(d.layer_types)&&d.layer_types.length?String(d.layer_types.length)+" tipos de camada":"";
+      ?String(d.full_attention_layers)+"F/"+String(d.linear_attention_layers)+"L"
+      :Array.isArray(d.layer_types)&&d.layer_types.length?String(d.layer_types.length)+" tipos":"";
     const attentionTitle=traits.state_space_or_mamba?"Estado + atenção":traits.linear_attention?"Atenção híbrida":"Atenção";
     const attentionDetail=[heads?heads+" heads":null,kvHeads?kvHeads+" KV":null,headDim?headDim+"/head":null].filter(Boolean).join(" · ")||"Projeções Q / K / V / O";
     const mlpDetail=traits.mixture_of_experts
       ?(positive(d.expert_count)?d.expert_count+" experts":"Rede de experts")+(positive(d.experts_per_token)?" · "+d.experts_per_token+" ativos/token":"")+(ffn?" · FFN "+ffn:"")
       :ffn?"FFN · "+ffn:"Rede feed-forward";
-    const transformerDetail=blockCount?blockCount+" blocos":"Operações repetidas";
+    const transformerDetail=blockCount?blockCount+" blocos"+(layerComposition?" · "+layerComposition:""):"Blocos repetidos";
     const transformerMeta=["Prefill inicial · KV cache",layerComposition||(traits.linear_attention?"Atenção híbrida":"Bloco causal")].join(" · ");
     const missingDimensions=[
       ["block_count","blocos Transformer",blockCount],["embedding_length","dimensão de embedding",embedding],
@@ -728,76 +728,92 @@
       notice.hidden=!noticeText;
       notice.textContent=noticeText;
     }
-    const node=(key,x,y,w,h,title,detail,meta)=>{
-      const profileBacked=({
-        tokenizer:!!vocab,embedding:!!embedding,transformer:!!(blockCount||context||layerComposition),
-        attention:!!(heads||kvHeads||headDim||traits.linear_attention||traits.state_space_or_mamba),
-        mlp:!!(ffn||traits.mixture_of_experts),lm_head:!!vocab
-      })[key]===true;
+
+    const profileBackedFor=key=>({
+      tokenizer:!!vocab,embedding:!!embedding,transformer:!!(blockCount||context||layerComposition),
+      attention:!!(heads||kvHeads||headDim||traits.linear_attention||traits.state_space_or_mamba),
+      mlp:!!(ffn||traits.mixture_of_experts),lm_head:!!vocab
+    })[key]===true;
+    const textWidth=(value,size)=>Array.from(String(value||"")).reduce((total,char)=>{
+      if(/\s/u.test(char))return total+size*.3;
+      if(/[ilí.,:;!'|·/]/iu.test(char))return total+size*.28;
+      if(/[MW@%]/u.test(char))return total+size*.82;
+      if(/[A-ZÁÉÍÓÚÃÕÇ]/u.test(char))return total+size*.58;
+      return total+size*.52;
+    },0);
+    const fitText=(value,size,maxWidth)=>{
+      const chars=Array.from(String(value||""));
+      if(textWidth(chars.join(""),size)<=maxWidth)return chars.join("");
+      while(chars.length&&textWidth(chars.join("")+"…",size)>maxWidth)chars.pop();
+      return chars.length?chars.join("")+"…":"";
+    };
+    const nodeWidth=(title,detail,badge)=>{
+      const titleWidth=textWidth(title,14);
+      const badgeWidth=textWidth(badge,8);
+      const detailWidth=textWidth(detail,10.5);
+      return Math.max(132,Math.min(240,Math.ceil(Math.max(titleWidth+badgeWidth+32,detailWidth+22))));
+    };
+    const centerX=bounds.width/2;
+    const node=(key,y,title,detail,meta)=>{
+      const profileBacked=profileBackedFor(key);
       const source=profileBacked?"profile":"conceptual";
+      const badge=profileBacked?"PERFIL":"CONCEITO";
       const provenance=profileBacked?"PERFIL · NÃO MEDIDO":"FLUXO · CONCEITUAL";
       const provenanceTitle=profileBacked?"Dimensões estáticas do architecture_profile; sem medição por camada ou tensor.":"Estágio conceitual do fluxo; sem trace de execução.";
-      return '<g class="engine-svg-node'+(state.selectedNode===key?" selected":"")+'" data-engine-node="'+key+'" data-node-title="'+escapeHtml(title)+'" data-provenance="'+source+'" data-measured="false" role="button" tabindex="0" aria-pressed="'+String(state.selectedNode===key)+'" aria-label="'+escapeHtml(title+". "+detail+". "+provenance+".")+'"><title>'+escapeHtml(title+". "+provenanceTitle)+'</title>'+
-        '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="13"></rect>'+
-        '<text class="engine-svg-node-title" x="'+(x+17)+'" y="'+(y+(h<90?22:30))+'">'+escapeHtml(title)+'</text>'+
-        '<text class="engine-svg-node-detail" x="'+(x+17)+'" y="'+(y+(h<90?40:52))+'">'+escapeHtml(detail)+'</text>'+
-        (meta?'<text class="engine-svg-node-meta" x="'+(x+17)+'" y="'+(y+(h<90?54:69))+'">'+escapeHtml(meta)+'</text>':"")+
-        '<text class="engine-svg-node-provenance" x="'+(x+w-15)+'" y="'+(y+h-9)+'" text-anchor="end">'+provenance+'</text></g>';
+      const width=nodeWidth(title,detail,badge),height=50,x=centerX-width/2;
+      const visibleTitle=fitText(title,14,width-textWidth(badge,8)-28);
+      const visibleDetail=fitText(detail,10.5,width-22);
+      const accessible=[title,detail,meta,provenance].filter(Boolean).join(". ");
+      const hover=[title,detail,meta,provenanceTitle].filter(Boolean).join(". ");
+      return '<g class="engine-svg-node'+(state.selectedNode===key?" selected":"")+'" data-engine-node="'+key+'" data-node-title="'+escapeHtml(title)+'" data-node-meta="'+escapeHtml(meta||"")+'" data-provenance="'+source+'" data-measured="false" role="button" tabindex="0" aria-pressed="'+String(state.selectedNode===key)+'" aria-label="'+escapeHtml(accessible)+'"><title>'+escapeHtml(hover)+'</title>'+
+        '<rect x="'+x+'" y="'+y+'" width="'+width+'" height="'+height+'" rx="8"></rect>'+
+        '<text class="engine-svg-node-title" x="'+(x+10)+'" y="'+(y+19)+'">'+escapeHtml(visibleTitle)+'</text>'+
+        '<text class="engine-svg-node-provenance" x="'+(x+width-10)+'" y="'+(y+19)+'" text-anchor="end">'+badge+'</text>'+
+        '<text class="engine-svg-node-detail" x="'+(x+10)+'" y="'+(y+38)+'">'+escapeHtml(visibleDetail)+'</text></g>';
     };
     const edge=(path,kind)=>'<path class="engine-svg-edge'+(kind==="loop"?" is-loop":"")+'" d="'+path+'" marker-end="url(#'+(kind==="loop"?"engineGraphLoopArrow":"engineGraphArrow") +')">'+(kind==="loop"?'<title>Loop conceitual de KV cache no decode; sem medição por camada neste modo.</title>':"")+'</path>';
-    if(bounds.layout==="compact"){
-      const expanded=state.graphDetailsExpanded;
-      const lmY=expanded?980:760,decodeY=expanded?1150:930,outputY=expanded?1320:1100;
-      const loopY=decodeY+45,transformerCenter=595,clusterHeight=expanded?420:180;
-      edges.innerHTML=[
-        edge("M280 145 L280 200"),edge("M280 295 L280 350"),edge("M280 445 L280 545"),
-        expanded?edge("M280 645 L280 700"):edge("M280 645 L280 "+lmY),
-        ...(expanded?[edge("M280 780 L280 810"),edge("M280 890 L280 "+lmY)]:[]),
-        edge("M280 "+(lmY+90)+" L280 "+decodeY),
-        edge("M280 "+(decodeY+90)+" L280 "+outputY),
-        edge("M460 "+loopY+" L520 "+loopY+" L520 "+transformerCenter+" L460 "+transformerCenter,"loop")
-      ].join("");
-      nodes.innerHTML=
-        '<rect class="engine-svg-cluster" x="55" y="500" width="450" height="'+clusterHeight+'" rx="20"></rect>'+
-        '<text class="engine-svg-cluster-label" x="80" y="535">PREFILL + BLOCOS TRANSFORMER</text>'+
-        '<text class="engine-svg-cluster-detail" x="80" y="560">Primeira passagem e KV cache</text>'+
-        node("input",100,50,360,95,"Entrada","Prompt · payload","Solicitação")+
-        node("tokenizer",100,200,360,95,"Tokenizer",vocab?"Vocabulário · "+vocab.toLocaleString("pt-BR"):"IDs de tokens","Codificação")+
-        node("embedding",100,350,360,95,"Embedding",embedding?"Vetor · "+embedding.toLocaleString("pt-BR"):"Vetores densos","Representação")+
-        node("transformer",100,545,360,100,"Prefill + Camadas Transformer",transformerDetail,transformerMeta)+
-        (expanded?node("attention",100,700,360,80,attentionTitle,attentionDetail,traits.linear_attention?"Padrão híbrido":"Operação interna")+
-          node("mlp",100,810,360,80,traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",mlpDetail,traits.mixture_of_experts?"Experts esparsos":"Feed-forward"):"")+
-        node("lm_head",100,lmY,360,90,"LM Head",vocab?"Saídas · "+vocab.toLocaleString("pt-BR"):"Projeção vocab.","Logits")+
-        node("decode",100,decodeY,360,90,"Decodificação","Próximo token","Amostragem")+
-        node("output",100,outputY,360,90,"Saída","Resposta ao consumidor","Fim do fluxo")+
-        '<text class="engine-svg-loop-label" x="370" y="'+(loopY+95)+'">loop · KV reutilizado</text>';
-    }else{
-      const expanded=state.graphDetailsExpanded;
-      const lmY=expanded?900:690,decodeY=expanded?1040:830,outputY=expanded?1180:970;
-      const loopY=decodeY+40,transformerCenter=535,clusterHeight=expanded?420:190;
-      edges.innerHTML=[
-        edge("M500 140 L500 180"),edge("M500 260 L500 300"),edge("M500 380 L500 485"),
-        expanded?edge("M500 585 L500 640"):edge("M500 585 L500 "+lmY),
-        ...(expanded?[edge("M500 715 L500 745"),edge("M500 820 L500 "+lmY)]:[]),
-        edge("M500 "+(lmY+80)+" L500 "+decodeY),
-        edge("M500 "+(decodeY+80)+" L500 "+outputY),
-        edge("M700 "+loopY+" L925 "+loopY+" L925 "+transformerCenter+" L700 "+transformerCenter,"loop")
-      ].join("");
-      nodes.innerHTML=
-        '<rect class="engine-svg-cluster" x="190" y="420" width="620" height="'+clusterHeight+'" rx="20"></rect>'+
-        '<text class="engine-svg-cluster-label" x="220" y="450">PREFILL + BLOCOS TRANSFORMER</text>'+
-        '<text class="engine-svg-cluster-detail" x="220" y="474">Primeira passagem processada dentro dos blocos</text>'+
-        node("input",300,40,400,100,"Entrada","Prompt · payload","Solicitação")+
-        node("tokenizer",300,180,400,80,"Tokenizer",vocab?"Vocabulário · "+vocab.toLocaleString("pt-BR"):"IDs de tokens","Codificação")+
-        node("embedding",300,300,400,80,"Embedding",embedding?"Vetor · "+embedding.toLocaleString("pt-BR"):"Vetores densos","Representação")+
-        node("transformer",300,485,400,100,"Prefill + Camadas Transformer",transformerDetail,transformerMeta)+
-        (expanded?node("attention",300,640,400,75,attentionTitle,attentionDetail,traits.linear_attention?"Padrão híbrido":"Operação interna")+
-          node("mlp",300,745,400,75,traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",mlpDetail,traits.mixture_of_experts?"Experts esparsos":"Feed-forward"):"")+
-        node("lm_head",300,lmY,400,80,"LM Head",vocab?"Saídas · "+vocab.toLocaleString("pt-BR"):"Projeção vocab.","Logits")+
-        node("decode",300,decodeY,400,80,"Decodificação","Próximo token","Amostragem")+
-        node("output",300,outputY,400,80,"Saída","Resposta ao consumidor","Fim do fluxo")+
-        '<text class="engine-svg-loop-label" x="820" y="'+(loopY-15)+'">loop · KV reutilizado</text>';
-    }
+    const expanded=state.graphDetailsExpanded;
+    const compactLayout=bounds.layout==="compact";
+    const clusterY=300,clusterWidth=compactLayout?340:360,clusterHeight=expanded?270:110;
+    const clusterX=centerX-clusterWidth/2,clusterBottom=clusterY+clusterHeight;
+    const y={input:36,tokenizer:124,embedding:212,transformer:346,attention:424,mlp:490,lmHead:expanded?620:460,decode:expanded?708:548,output:expanded?796:636};
+    const transformerTitle="Prefill + Transformer";
+    const transformerBadge=profileBackedFor("transformer")?"PERFIL":"CONCEITO";
+    const transformerWidth=nodeWidth(transformerTitle,transformerDetail,transformerBadge);
+    const decodeWidth=nodeWidth("Decodificação","Próximo token","CONCEITO");
+    const transformerCenter=y.transformer+25;
+    const decodeCenter=y.decode+25;
+    const loopX=centerX+(compactLayout?175:190);
+    const decodeRight=centerX+decodeWidth/2;
+    const transformerRight=centerX+transformerWidth/2;
+    const verticalEdge=(from,to)=>edge("M"+centerX+" "+from+" L"+centerX+" "+to);
+    edges.innerHTML=[
+      verticalEdge(86,y.tokenizer),
+      verticalEdge(y.tokenizer+50,y.embedding),
+      verticalEdge(y.embedding+50,clusterY),
+      ...(expanded?[verticalEdge(y.transformer+50,y.attention),verticalEdge(y.attention+50,y.mlp),verticalEdge(y.mlp+50,clusterBottom)]:[]),
+      verticalEdge(clusterBottom,y.lmHead),
+      verticalEdge(y.lmHead+50,y.decode),
+      verticalEdge(y.decode+50,y.output),
+      edge("M"+decodeRight+" "+decodeCenter+" L"+loopX+" "+decodeCenter+" L"+loopX+" "+transformerCenter+" L"+transformerRight+" "+transformerCenter,"loop")
+    ].join("");
+    const tokenizerDetail=vocab?"Vocabulário "+vocab.toLocaleString("pt-BR"):"IDs de tokens";
+    const embeddingDetail=embedding?embedding.toLocaleString("pt-BR")+" dim":"Dimensão vetorial";
+    const lmHeadDetail=vocab?"Vocabulário "+vocab.toLocaleString("pt-BR"):"Projeção vocab.";
+    nodes.innerHTML=
+      '<rect class="engine-svg-cluster" x="'+clusterX+'" y="'+clusterY+'" width="'+clusterWidth+'" height="'+clusterHeight+'" rx="12"></rect>'+
+      '<text class="engine-svg-cluster-label" x="'+(clusterX+14)+'" y="'+(clusterY+18)+'">PREFILL + BLOCOS TRANSFORMER</text>'+
+      '<text class="engine-svg-cluster-detail" x="'+(clusterX+14)+'" y="'+(clusterY+34)+'">Primeira passagem · KV cache</text>'+
+      node("input",y.input,"Entrada","Prompt · payload","Solicitação")+
+      node("tokenizer",y.tokenizer,"Tokenizer",tokenizerDetail,"Codificação")+
+      node("embedding",y.embedding,"Embedding",embeddingDetail,"Representação")+
+      node("transformer",y.transformer,transformerTitle,transformerDetail,transformerMeta)+
+      (expanded?node("attention",y.attention,attentionTitle,attentionDetail,traits.linear_attention?"Padrão híbrido":"Operação interna")+
+        node("mlp",y.mlp,traits.mixture_of_experts?"Experts / MLP":"MLP / FFN",mlpDetail,traits.mixture_of_experts?"Experts esparsos":"Feed-forward"):"")+
+      node("lm_head",y.lmHead,"LM Head",lmHeadDetail,"Logits")+
+      node("decode",y.decode,"Decodificação","Próximo token","Amostragem")+
+      node("output",y.output,"Saída","Resposta","Fim do fluxo")+
+      '<text class="engine-svg-loop-label" x="'+(loopX+8)+'" y="'+(decodeCenter-7)+'">KV reutilizado</text>';
     const viewport=$("engineGraphViewport");
     if(viewport&&!viewport.dataset.graphPanBound){
       viewport.dataset.graphPanBound="true";let drag=null;
