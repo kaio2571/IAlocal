@@ -764,7 +764,7 @@
       return chars.length?chars.join("")+"…":"";
     };
     const NODE_HEIGHT=25;
-    const NODE_WIDTH_SCALE=.35; // 30% narrower than the previous .5 scale.
+    const NODE_WIDTH_SCALE=.5; // Keep node-card width unchanged; resize the outer graph board in CSS.
     const nodeWidth=(title,detail,badge)=>{
       const titleWidth=textWidth(title,14,700),badgeWidth=textWidth(badge,8,750,.44),detailWidth=textWidth(detail,10.5,550);
       const originalWidth=Math.max(144,Math.min(240,Math.ceil(Math.max(titleWidth+badgeWidth+32,detailWidth+22))));
@@ -821,7 +821,7 @@
       const provenanceTitle=profileBacked?"Dimensões estáticas do architecture_profile; sem medição por camada ou tensor.":"Estágio conceitual do fluxo; sem trace de execução.";
       const width=nodeWidths[key],position=positionFor(key),left=-width/2;
       const badgeWidth=textWidth(badge,6,750,.18);
-      const visibleTitle=fitText(spec.title,8.5,Math.max(8,width-badgeWidth-14),700);
+      const visibleTitle=fitText(spec.title,8.5,Math.max(8,width-badgeWidth-20),700);
       const accessible=[spec.title,spec.detail,spec.meta,provenance].filter(Boolean).join(". ");
       const hover=[spec.title,spec.detail,spec.meta,provenanceTitle].filter(Boolean).join(". ");
       return '<g class="engine-svg-node'+(state.selectedNode===key?" selected":"")+'" data-engine-node="'+key+'" data-node-title="'+escapeHtml(spec.title)+'" data-node-meta="'+escapeHtml(spec.meta||"")+'" data-provenance="'+source+'" data-measured="false" data-node-x="'+position.x+'" data-node-y="'+position.y+'" role="button" tabindex="0" aria-roledescription="Nó arrastável" aria-pressed="'+String(state.selectedNode===key)+'" aria-label="'+escapeHtml(accessible)+'" transform="translate('+position.x+' '+position.y+')"><title>'+escapeHtml(hover)+'</title>'+
