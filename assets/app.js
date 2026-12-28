@@ -7857,7 +7857,7 @@ function setupSetupPage(){
           "Modelos residentes: "+String(activeEnvironment.OLLAMA_MAX_LOADED_MODELS||"padrão"),
           "OLLAMA_GPU_OVERHEAD configurado (não é reserva física confirmada): "+
             (Number(activeEnvironment.OLLAMA_GPU_OVERHEAD)>0?bytes(Number(activeEnvironment.OLLAMA_GPU_OVERHEAD)):"padrão"),
-          "LLAMA_ARG_FIT_TARGET: "+(activeEnvironment.LLAMA_ARG_FIT_TARGET!==undefined
+          "LLAMA_ARG_FIT_TARGET: "+(activeEnvironment.LLAMA_ARG_FIT_TARGET&&activeEnvironment.LLAMA_ARG_FIT_TARGET!=="default"
             ?String(activeEnvironment.LLAMA_ARG_FIT_TARGET)+" MiB"
             :"padrão do llama.cpp"),
           "Perfil selecionado: KV "+String(ollamaKvCacheType?.value||"q8_0")+
