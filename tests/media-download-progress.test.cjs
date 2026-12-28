@@ -169,7 +169,7 @@ assert.match(css, /\.store-download-center \.media-download-job\s*\{[\s\S]*?bord
   "download job cards must use the shared 12px glass-card radius");
 assert.match(css, /\.store-download-center \.media-download-job\s*\{[\s\S]*?var\(--ui-glass-panel\)/,
   "download job cards must retain the shared translucent glass surface");
-assert.ok(read("assets/design-tokens.css").includes("--ui-glass-panel: rgba(10, 13, 14, .64);"));
+assert.ok(fs.readFileSync(path.join(root, "assets", "design-tokens.css"), "utf8").includes("--ui-glass-panel: rgba(10, 13, 14, .64);"));
 assert.match(css, /\.store-download-center \.media-download-history\s*\{[\s\S]*?padding-top:13px/,
   "history must be visually separated from the active download area");
 assert.match(css, /backdrop-filter:\s*blur\(22px\)/,
