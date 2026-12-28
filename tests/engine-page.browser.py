@@ -453,6 +453,15 @@ def main() -> int:
             page.wait_for_timeout(120)
             toolbar_metrics = assert_toolbar_has_no_collisions(page)
             graph_metrics = inspect_svg_node_geometry(page)
+            structure_metrics = page.locator(".engine-workspace-structure").evaluate(
+                """panel => ({
+                  width:panel.getBoundingClientRect().width,
+                  gridColumns:getComputedStyle(panel.parentElement).gridTemplateColumns
+                })"""
+            )
+            assert 1.49 <= structure_metrics["width"] / 195 <= 1.51, (
+                f"Desktop model structure panel must be 50% wider than its previous 195px maximum: {structure_metrics}"
+            )
             assert 0.68 <= graph_metrics["graphPanelWidthRatio"] <= 0.72, (
                 f"Desktop graph panel must be 30% narrower than its column: {graph_metrics}"
             )
@@ -547,18 +556,44 @@ def main() -> int:
             view_before_pan = page.locator("#engineGraphSvg").evaluate(
                 "svg => ({x:svg.viewBox.baseVal.x,y:svg.viewBox.baseVal.y})"
             )
-            viewport_box = page.locator("#engineGraphViewport").bounding_box()
-            assert viewport_box, "Graph viewport must remain available for plane panning"
-            page.mouse.move(viewport_box["x"] + 12, viewport_box["y"] + 12)
+            pan_point = page.locator("#engineGraphViewport").evaluate(
+                """viewport => {
+                  const rect=viewport.getBoundingClientRect();
+                  const candidates=[];
+                  for(const x of [0.02,0.05,0.12,0.25,0.5,0.75,0.88,0.95,0.98]){
+                    for(const y of [0.04,0.16,0.32,0.5,0.68,0.84,0.96])candidates.push([x,y]);
+                  }
+                  const inspected=[];
+                  for(const [rx,ry] of candidates){
+                    const x=rect.left+rect.width*rx,y=rect.top+rect.height*ry;
+                    const target=document.elementFromPoint(x,y);
+                    const inside=!!target&&viewport.contains(target);
+                    const blocked=!!target?.closest("[data-engine-node],button");
+                    inspected.push({
+                      x:Math.round(rx*100),y:Math.round(ry*100),
+                      inside,
+                      target:target?target.tagName+"."+String(target.getAttribute("class")||""):"none",
+                      blocked
+                    });
+                    if(inside&&!blocked)return {x,y,target:inspected[inspected.length-1].target};
+                  }
+                  return {missing:true,viewport:{left:rect.left,top:rect.top,width:rect.width,height:rect.height},
+                    candidates:inspected};
+                }"""
+            )
+            assert pan_point and not pan_point.get("missing", False), (
+                f"Graph viewport must expose a blank hit area for plane panning: {pan_point}"
+            )
+            page.mouse.move(pan_point["x"], pan_point["y"])
             page.mouse.down()
-            page.mouse.move(viewport_box["x"] + 42, viewport_box["y"] + 32, steps=4)
+            page.mouse.move(pan_point["x"] + 35, pan_point["y"] + 20, steps=4)
             page.mouse.up()
             view_after_pan = page.locator("#engineGraphSvg").evaluate(
                 "svg => ({x:svg.viewBox.baseVal.x,y:svg.viewBox.baseVal.y})"
             )
             assert abs(view_after_pan["x"] - view_before_pan["x"]) > 0.1 or abs(
                 view_after_pan["y"] - view_before_pan["y"]
-            ) > 0.1, f"Background dragging must still pan the graph plane: before={view_before_pan} after={view_after_pan}"
+            ) > 0.1, f"Background dragging must still pan the graph plane from {pan_point}: before={view_before_pan} after={view_after_pan}"
             page.locator("#engineGraphZoomReset").click()
             page.locator('#engineGraphNodes [data-engine-node="embedding"] > rect').click()
             page.wait_for_function(

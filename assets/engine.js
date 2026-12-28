@@ -827,7 +827,7 @@
       return '<g class="engine-svg-node'+(state.selectedNode===key?" selected":"")+'" data-engine-node="'+key+'" data-node-title="'+escapeHtml(spec.title)+'" data-node-meta="'+escapeHtml(spec.meta||"")+'" data-provenance="'+source+'" data-measured="false" data-node-x="'+position.x+'" data-node-y="'+position.y+'" role="button" tabindex="0" aria-roledescription="Nó arrastável" aria-pressed="'+String(state.selectedNode===key)+'" aria-label="'+escapeHtml(accessible)+'" transform="translate('+position.x+' '+position.y+')"><title>'+escapeHtml(hover)+'</title>'+
         '<rect x="'+left+'" y="0" width="'+width+'" height="'+NODE_HEIGHT+'" rx="4"></rect>'+
         '<text class="engine-svg-node-title" x="'+(left+7)+'" y="16">'+escapeHtml(visibleTitle)+'</text>'+
-        '<text class="engine-svg-node-provenance" x="'+(width/2-6)+'" y="16" text-anchor="end">'+badge+'</text></g>';
+        '<text class="engine-svg-node-provenance" x="'+(width/2-7)+'" y="16" text-anchor="end">'+badge+'</text></g>';
     };
     const edge=(path,kind,from,to)=>'<path class="engine-svg-edge'+(kind==="loop"?" is-loop":"")+'" data-edge-from="'+from+'" data-edge-to="'+to+'" d="'+path+'" marker-end="url(#'+(kind==="loop"?"engineGraphLoopArrow":"engineGraphArrow") +')">'+(kind==="loop"?'<title>Loop conceitual de KV cache no decode; sem medição por camada neste modo.</title>':"")+'</path>';
     const connect=(from,to)=>{
