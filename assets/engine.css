@@ -1316,3 +1316,9 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 @media(max-width:760px){
  .engine-workspace .engine-workspace-graph{width:auto;box-sizing:border-box;justify-self:stretch}
 }
+
+
+/* Model structure rail: increase its desktop width by 50% (195px -> 292.5px). */
+@media(min-width:1081px){
+ .engine-workspace .engine-workspace-main-grid:not(.is-tree-collapsed){grid-template-columns:minmax(252px,292.5px) minmax(0,1fr) minmax(248px,286px)}
+}
