@@ -5437,6 +5437,11 @@ function setupChat(){
       if(Number.isFinite(item.observed_output_tokens_per_second)&&item.observed_output_tokens_per_second>0){
         metricParts.push(item.observed_output_tokens_per_second.toLocaleString("pt-BR",{maximumFractionDigits:1})+" tokens/s");
       }
+      const gpuPlacement=item.performance&&item.performance.gpu_placement;
+      if(gpuPlacement&&gpuPlacement.available===true
+        &&Number.isFinite(gpuPlacement.gpu_offload_percent)){
+        metricParts.push("residência VRAM "+gpuPlacement.gpu_offload_percent.toLocaleString("pt-BR",{maximumFractionDigits:1})+"%");
+      }
       if(metricParts.length){
         const metrics=document.createElement("div");
         metrics.className="chat-message-metrics";
@@ -6643,6 +6648,12 @@ function setupChat(){
               }
               if(Number.isFinite(event.observed_output_tokens_per_second)&&event.observed_output_tokens_per_second>0){
                 details.push("ritmo médio "+Math.round(event.observed_output_tokens_per_second).toLocaleString("pt-BR")+" tokens/s");
+              }
+              const placement=event.gpu_placement;
+              if(placement&&placement.available===true&&Number.isFinite(placement.gpu_offload_percent)){
+                details.push("residência VRAM do modelo "+placement.gpu_offload_percent.toLocaleString("pt-BR",{maximumFractionDigits:1})+"%");
+              }else if(placement&&placement.available===false&&placement.reason!=="model_not_resident"){
+                details.push("residência VRAM não confirmada");
               }
               const detail=details.join(" · ")||"Sua resposta foi concluída.";
               setNotice("Resposta concluída · "+detail+".");
