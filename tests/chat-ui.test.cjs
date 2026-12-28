@@ -471,6 +471,8 @@ assert.match(footerMetricsSource, /observed_output_tokens_per_second/);
 assert.match(footerMetricsSource, /performance\.gpu_placement/);
 assert.match(footerMetricsSource, /metrics\.title=residency/);
 assert.match(footerMetricsSource, /Residência VRAM/);
+assert.match(footerMetricsSource, /gpuPlacement\.available===false/);
+assert.match(footerMetricsSource, /model_not_resident/);
 assert.doesNotMatch(footerMetricsSource, /metricParts\.push\(["']residência VRAM/);
 assert.doesNotMatch(footerMetricsSource, /prompt_eval_count|eval_count|first_fragment_ms|queue_wait_ms/,
   "completed messages must show only output tokens per second");
