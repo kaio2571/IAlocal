@@ -984,8 +984,8 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 .engine-workspace .engine-svg-node:hover rect{fill:#243341;stroke:#8ba9c7}
 .engine-workspace .engine-svg-node.selected rect,.engine-workspace .engine-svg-node:focus-visible rect{fill:#23364a;stroke:#79b4ee;stroke-width:3}
 .engine-workspace .engine-svg-node text{pointer-events:none;font-family:Inter,system-ui,sans-serif}
-.engine-workspace .engine-svg-node-title{fill:#f0f5fa;font-size:18px;font-weight:700}
-.engine-workspace .engine-svg-node-detail{fill:#c2cfdb;font-size:14px;font-weight:550}
+.engine-workspace .engine-svg-node-title{fill:#f0f5fa;font-size:14px;font-weight:700}
+.engine-workspace .engine-svg-node-detail{fill:#c2cfdb;font-size:10.5px;font-weight:550}
 .engine-workspace .engine-svg-node-meta{fill:#91a5b8;font-size:12px}
 .engine-workspace .engine-svg-cluster{fill:#171f27;fill-opacity:.8;stroke:#46596c;stroke-width:1.8;stroke-dasharray:6 5}
 .engine-workspace .engine-svg-cluster-label{fill:#aebdcb;font-size:13px;font-weight:700;letter-spacing:1.2px}
@@ -1225,3 +1225,24 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 .engine-workspace-model-picker select{min-width:90px;max-width:210px;min-height:30px;padding:5px 24px 5px 8px;border:1px solid #46515d;border-radius:5px;background:#161d24;color:#edf2f6;font-size:11px}
 .engine-workspace-model-picker select:focus-visible{outline:2px solid #9aa9b7;outline-offset:2px}
 @media(max-width:760px){.engine-workspace-model-picker{flex:1 1 100%;max-width:100%}.engine-workspace-model-picker select{flex:1 1 auto;max-width:none}}
+
+
+/* IA Engine · compact graph nodes and reduced vertical footprint */
+.engine-workspace .engine-workspace-main-grid{min-height:480px}
+.engine-workspace .engine-graph-viewport{min-height:440px}
+.engine-workspace #engineGraphSvg{min-height:440px}
+.engine-workspace .engine-svg-node rect{stroke-width:1.35}
+.engine-workspace .engine-svg-node.selected rect,
+.engine-workspace .engine-svg-node:focus-visible rect{stroke-width:2}
+.engine-workspace .engine-svg-node-title{font-size:14px;font-weight:700}
+.engine-workspace .engine-svg-node-detail{font-size:10.5px;font-weight:550}
+.engine-workspace .engine-svg-node-provenance{font-size:8px;font-weight:750;letter-spacing:.055em}
+.engine-workspace .engine-svg-cluster{stroke-width:1.4;stroke-dasharray:5 4}
+.engine-workspace .engine-svg-cluster-label{font-size:11px;letter-spacing:.8px}
+.engine-workspace .engine-svg-cluster-detail{font-size:10px;font-weight:550}
+.engine-workspace .engine-svg-loop-label{font-size:10px;font-weight:650;letter-spacing:.02em}
+@media(max-width:760px){
+ .engine-workspace .engine-workspace-main-grid{min-height:0}
+ .engine-workspace .engine-graph-viewport,
+ .engine-workspace #engineGraphSvg{min-height:0}
+}

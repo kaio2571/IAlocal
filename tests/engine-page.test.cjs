@@ -165,8 +165,8 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain d
 assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
-assert.match(page, /engine\.css\?v=0\.8\.5-provenance-workbench\.1/, "workspace stylesheet must use a cache-busted version");
-assert.match(page, /engine\.js\?v=0\.5\.6-node-geometry\.1/, "workspace runtime must use a cache-busted version");
+assert.match(page, /engine\.css\?v=0\.8\.6-compact-graph\.1/, "workspace stylesheet must use a cache-busted version");
+assert.match(page, /engine\.js\?v=0\.5\.7-compact-graph\.1/, "workspace runtime must use a cache-busted version");
 
 assert.ok(page.includes("../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0"), "IA Engine must load the cache-busted shared navigation renderer");
 
@@ -193,20 +193,25 @@ assert.match(runtime, /feed_forward_length/, "architecture inspector must expose
 
 assert.match(runtime, /PREFILL \+ BLOCOS TRANSFORMER/, "prefill must be represented as the first pass through Transformer blocks");
 assert.match(runtime, /Prefill \+ Blocos Transformer/, "the prefill operation is part of the Transformer execution profile");
-assert.match(runtime, /Prefill \+ Camadas Transformer/, "graph represents prefill and Transformer layers as one combined node");
+assert.match(runtime, /Prefill \+ Transformer/, "graph represents prefill and Transformer layers as one compact node");
 assert.doesNotMatch(runtime, /node\("prefill"/, "prefill must not appear as a sequential node before Transformer blocks");
 assert.doesNotMatch(runtime, /item\("prefill"/, "model tree must not present prefill as a separate stage before Transformer");
-assert.ok(runtime.includes('edge("M700 "+loopY+" L925 "+loopY+" L925 "+transformerCenter+" L700 "+transformerCenter,"loop")'), "wide loop must route outside output nodes and return to Transformer");
-assert.ok(runtime.includes('edge("M460 "+loopY+" L520 "+loopY+" L520 "+transformerCenter+" L460 "+transformerCenter,"loop")'), "compact loop must return to Transformer outside node column");
+assert.match(runtime, /const loopX=centerX\+\(compactLayout\?175:190\)/, "KV reuse loop must stay outside the compact node column");
+assert.match(runtime, /edge\("M"\+decodeRight\+" "\+decodeCenter\+" L"\+loopX/, "KV reuse loop connects decode back to Transformer with a compact route");
 assert.doesNotMatch(runtime, /contagem de blocos não reportada|Dimensões não reportadas|Dimensão FFN não reportada|Índice não reportado/, "missing architecture dimensions must not be repeated inside graph nodes");
 assert.match(runtime, /architectureInspection/, "the UI must distinguish a selected-model metadata inspection from missing model dimensions");
-assert.match(styles, /\.engine-svg-node-title\{fill:#f0f5fa;font-size:18px/, "SVG node titles must remain within the node width");
-assert.match(styles, /\.engine-svg-node-detail\{fill:#c2cfdb;font-size:14px/, "SVG details must use compact text sizing");
+assert.match(styles, /\.engine-workspace \.engine-svg-node-title\{fill:#f0f5fa;font-size:14px/, "SVG node titles use compact graph typography");
+assert.match(styles, /\.engine-workspace \.engine-svg-node-detail\{fill:#c2cfdb;font-size:10.5px/, "SVG details use one compact data line");
+assert.match(runtime, /const nodeWidth=\(title,detail,badge\)=>[\s\S]*?Math\.min\(240/, "SVG nodes use content-aware widths capped at 240px");
+assert.match(runtime, /const badge=profileBacked\?"PERFIL":"CONCEITO"/, "provenance moves into the node title row");
+assert.match(runtime, /data-node-meta=/, "secondary labels remain available to assistive technology and node inspection");
+assert.match(runtime, /const node=document\.querySelector\('#engineGraphNodes \[data-engine-node=/, "inspector reads metadata from the selected SVG graph node before tree items");
+assert.match(runtime, /label:"Rótulo complementar",value:node\.getAttribute\("data-node-meta"\)/, "secondary graph labels are shown in the Details inspector");
 assert.doesNotMatch(styles, /engine-svg-node-(?:title|detail|meta)\{font-size:(?:23|18|15)px/, "legacy oversized SVG type overrides must be absent");
-assert.match(runtime, /graphDetailsExpanded\?1460:1240/, "mobile canvas height adapts to collapsed and expanded operations");
+assert.match(runtime, /state\.graphDetailsExpanded\?870:720/, "compact canvas height adapts to collapsed and expanded operations");
 assert.match(styles, /aspect-ratio:auto/, "mobile SVG follows its dynamic viewBox ratio");
-assert.match(page, /engine\.css\?v=0\.8\.5-provenance-workbench\.1/);
-assert.match(page, /engine\.js\?v=0\.5\.6-node-geometry\.1/);
+assert.match(page, /engine\.css\?v=0\.8\.6-compact-graph\.1/);
+assert.match(page, /engine\.js\?v=0\.5\.7-compact-graph\.1/);
 assert.match(styles, /\.engine-workspace \.engine-kicker\{font-size:13px/);
 assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{/);
 assert.match(page, /id="engineGraphDetailsToggle"/, "Transformer internals need an expand/collapse control");

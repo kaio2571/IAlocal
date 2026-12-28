@@ -212,6 +212,7 @@ def inspect_svg_node_geometry(page: Any) -> dict[str, Any]:
     metrics = page.locator("#engineGraphNodes").evaluate(
         """root => {
           const nodes = [...root.querySelectorAll('g.engine-svg-node')];
+          const cluster = root.querySelector(':scope > rect.engine-svg-cluster');
           const failures = [];
           const checked = [];
           const overlaps = (a, b) =>
@@ -220,17 +221,28 @@ def inspect_svg_node_geometry(page: Any) -> dict[str, Any]:
           for (const node of nodes) {
             const rect = node.querySelector(':scope > rect');
             const bounds = rect.getBBox();
+            const title = node.querySelector('.engine-svg-node-title');
+            const badge = node.querySelector('.engine-svg-node-provenance');
             const texts = [...node.querySelectorAll(':scope > text')].map(text => ({
               className: text.getAttribute('class') || '',
               box: text.getBBox()
             }));
+            if (bounds.width > 240.5 || bounds.height > 52.5 || bounds.height < 45) {
+              failures.push({node:node.dataset.engineNode,type:'oversized-node',
+                width:bounds.width,height:bounds.height});
+            }
+            if (!title || !badge || title.getAttribute('y') !== badge.getAttribute('y')) {
+              failures.push({node:node.dataset.engineNode,type:'provenance-not-inline'});
+            }
+            if (!['PERFIL','CONCEITO'].includes(badge?.textContent.trim())) {
+              failures.push({node:node.dataset.engineNode,type:'missing-compact-provenance'});
+            }
             for (const item of texts) {
               const b = item.box;
               if (b.x < bounds.x + 7 || b.x + b.width > bounds.x + bounds.width - 7 ||
                   b.y < bounds.y + 1 || b.y + b.height > bounds.y + bounds.height - 1) {
-                failures.push({node:node.dataset.engineNode, type:'text-outside-card',
-                  className:item.className, text:node.querySelector('title')?.textContent,
-                  textBox:{x:b.x,y:b.y,width:b.width,height:b.height},
+                failures.push({node:node.dataset.engineNode,type:'text-outside-card',
+                  className:item.className,textBox:{x:b.x,y:b.y,width:b.width,height:b.height},
                   card:{x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height}});
               }
             }
@@ -244,13 +256,29 @@ def inspect_svg_node_geometry(page: Any) -> dict[str, Any]:
             }
             checked.push(node.dataset.engineNode);
           }
-          return {nodeCount:nodes.length, checked, failures};
+          const clusterBox = cluster?.getBBox();
+          if (!clusterBox || clusterBox.width > 380.5 || clusterBox.height > 270.5) {
+            failures.push({type:'oversized-transformer-cluster',
+              width:clusterBox?.width,height:clusterBox?.height});
+          }
+          const widths = nodes.map(node => Math.round(node.querySelector(':scope > rect').getBBox().width));
+          return {
+            nodeCount:nodes.length,checked,failures,
+            nodeWidths:widths,
+            uniqueNodeWidths:[...new Set(widths)].length,
+            maxNodeWidth:Math.max(0,...widths),
+            maxNodeHeight:Math.max(0,...nodes.map(node=>node.querySelector(':scope > rect').getBBox().height)),
+            cluster:clusterBox?{width:clusterBox.width,height:clusterBox.height}:null,
+            viewBox:document.querySelector('#engineGraphSvg')?.getAttribute('viewBox')
+          };
         }"""
     )
     assert metrics["nodeCount"] >= 7, f"Expected the complete macro inference graph: {metrics}"
-    assert not metrics["failures"], f"SVG graph text is clipped or overlapping: {metrics}"
+    assert metrics["maxNodeWidth"] <= 240.5, f"Graph nodes must stay within 240px: {metrics}"
+    assert metrics["maxNodeHeight"] <= 52.5, f"Graph nodes must stay compact: {metrics}"
+    assert metrics["uniqueNodeWidths"] >= 3, f"Node widths must adapt to content: {metrics}"
+    assert not metrics["failures"], f"SVG graph geometry is clipped, oversized, or overlapping: {metrics}"
     return metrics
-
 
 def main() -> int:
     artifacts = ROOT / "artifacts"
@@ -370,6 +398,31 @@ def main() -> int:
             page.wait_for_timeout(120)
             toolbar_metrics = assert_toolbar_has_no_collisions(page)
             graph_metrics = inspect_svg_node_geometry(page)
+            graph_toggle = page.locator("#engineGraphDetailsToggle")
+            assert not graph_toggle.is_disabled(), "fixture architecture profile must enable internal graph details"
+            graph_toggle.click()
+            page.wait_for_function(
+                "() => document.querySelector('#engineGraphDetailsToggle')?.getAttribute('aria-expanded') === 'true'"
+            )
+            expanded_graph_metrics = inspect_svg_node_geometry(page)
+            assert expanded_graph_metrics["nodeCount"] >= graph_metrics["nodeCount"] + 2, (
+                f"Expanded graph must expose Attention and MLP without inflating the node cards: {expanded_graph_metrics}"
+            )
+            assert expanded_graph_metrics["cluster"]["height"] > graph_metrics["cluster"]["height"], (
+                f"Expanded Transformer cluster must contain its internal operations: {expanded_graph_metrics}"
+            )
+            graph_toggle.click()
+            page.wait_for_function(
+                "() => document.querySelector('#engineGraphDetailsToggle')?.getAttribute('aria-expanded') === 'false'"
+            )
+            page.locator('#engineGraphNodes [data-engine-node="embedding"] > rect').click()
+            page.wait_for_function(
+                "() => document.querySelector('#engineSelectedNode')?.textContent.trim() === 'Embedding'"
+            )
+            page.wait_for_function(
+                "() => document.querySelector('#enginePropertiesGroups')?.textContent.includes('Rótulo complementar') && document.querySelector('#enginePropertiesGroups')?.textContent.includes('Representação')"
+            )
+            node_meta_in_inspector = page.locator("#enginePropertiesGroups").inner_text()
 
             tree_metrics = page.locator("#engineStructureDisclosure").evaluate(
                 """node => {
@@ -452,6 +505,7 @@ def main() -> int:
             ]
             page.set_viewport_size({"width": 390, "height": 844})
             page.wait_for_timeout(120)
+            mobile_graph_metrics = inspect_svg_node_geometry(page)
             mobile_layout = page.locator(".engine-workspace-main-grid").evaluate(
                 """node => ({
                   columns:getComputedStyle(node).gridTemplateColumns.split(' ').length,
@@ -497,6 +551,9 @@ def main() -> int:
                 "responsive_viewports": list(VIEWPORTS),
                 "toolbar": toolbar_metrics,
                 "graph_svg": graph_metrics,
+                "graph_svg_expanded": expanded_graph_metrics,
+                "graph_svg_mobile": mobile_graph_metrics,
+                "node_meta_in_inspector": node_meta_in_inspector,
                 "model_tree": tree_metrics,
                 "inspector": details_metrics,
                 "dock": {
