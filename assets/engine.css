@@ -1246,3 +1246,25 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
  .engine-workspace .engine-graph-viewport,
  .engine-workspace #engineGraphSvg{min-height:0}
 }
+
+
+/* IA Engine compact node board: preserve node readability while reducing empty canvas. */
+.engine-workspace .engine-workspace-main-grid{min-height:420px}
+.engine-workspace .engine-workspace-graph{align-self:start;min-height:0;gap:8px;padding:11px;overflow:hidden}
+.engine-workspace .engine-graph-viewport{min-height:360px;max-height:380px}
+.engine-workspace #engineGraphSvg{min-height:360px}
+@media(max-width:1080px) and (min-width:761px){
+ .engine-workspace .engine-workspace-main-grid{min-height:0}
+ .engine-workspace .engine-workspace-graph{align-self:start;min-height:0}
+ .engine-workspace .engine-graph-viewport{min-height:340px;max-height:360px}
+ .engine-workspace #engineGraphSvg{min-height:340px}
+}
+@media(max-width:760px){
+ .engine-workspace .engine-workspace-main-grid{min-height:0}
+ .engine-workspace .engine-workspace-graph{align-self:stretch;min-height:0;padding:10px}
+ .engine-workspace .engine-graph-viewport{flex:none;min-height:0;max-height:none;height:auto;overflow:hidden}
+ .engine-workspace #engineGraphSvg{width:100%;height:auto;min-height:0;aspect-ratio:auto}
+}
+@media(max-width:460px){
+ .engine-workspace .engine-workspace-graph{min-height:0}
+}
