@@ -7929,7 +7929,7 @@ function setupSetupPage(){
       const parallel=profileOptions.num_parallel===2
         ?" Duas solicitações simultâneas podem aumentar a pressão de RAM/VRAM e reduzir tokens/s por resposta."
         :" Paralelismo 1 prioriza latência e margem de memória.";
-      const overhead=" Reserva VRAM: "+profileOptions.gpu_overhead_mib+" MiB por GPU.";
+      const overhead=" OLLAMA_GPU_OVERHEAD solicitado: "+profileOptions.gpu_overhead_mib+" MiB/GPU (margem do backend, não reserva física garantida).";
       if(!window.confirm("Aplicar o perfil Ollama selecionado? O serviço do usuário será reiniciado. O tipo de KV Cache é global para todos os modelos."+precision+parallel+overhead+" Nenhuma unidade systemd global será modificada."))return;
     }
     if(!applying&&!window.confirm("Remover apenas o perfil gerenciado pelo IAlocal e restaurar as configurações anteriores do serviço Ollama?"))return;
