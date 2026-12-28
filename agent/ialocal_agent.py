@@ -90,6 +90,7 @@ import openai_compat
 import mcp_server
 import artifact_integrity
 import model_studio
+from backend.api.routes import system as system_routes
 
 VERSION = "0.31.96"
 HOST = "127.0.0.1"
@@ -5552,6 +5553,8 @@ class AgentHandler(BaseHTTPRequestHandler):
         if route.startswith("/v1/codehub/") and not self._codehub_session_valid():
             self._json(401, {"error": "codehub_session_required"})
             return
+        if system_routes.handle_get(self, route, agent_version=VERSION):
+            return
         if route == "/v1/experimental/models/status":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -5621,17 +5624,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(exc.status, {"error": exc.code, "detail": exc.detail})
             except Exception as exc:
                 self._json(500, {"error": "codehub_project_failed", "message": type(exc).__name__})
-        elif route == "/health":
-            self._json(200, {"status": "ok", "agent": "IAlocal Agent", "version": VERSION})
-        elif route == "/v1/update/check":
-            try:
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                self._json(200, self_update.check_update(ai_root, VERSION))
-            except Exception as exc:
-                self._json(503, {"error": "update_check_failed", "message": type(exc).__name__})
-        elif route == "/v1/update/status":
-            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-            self._json(200, self_update.read_status(ai_root))
         elif route == "/v1/storage/overview":
             try:
                 self._json(200, collect_storage_overview())
@@ -5666,15 +5658,6 @@ class AgentHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 logging.getLogger("ialocal.telemetry").exception("GET /v1/telemetry/resources failed")
                 self._json(500, {"error": "resource_telemetry_failed", "message": type(exc).__name__})
-        elif route == "/v1/environment/status":
-            try:
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                self._json(200, environment_provisioner.inspect_environment(ai_root, agent_version=VERSION))
-            except environment_provisioner.ManifestError as exc:
-                self._json(503, {"error": "environment_manifest_invalid", "reason": str(exc)[:160]})
-            except Exception as exc:
-                logging.getLogger("ialocal.environment").exception("GET /v1/environment/status failed")
-                self._json(503, {"error": "environment_diagnostic_failed", "message": type(exc).__name__})
         elif route == "/v1/images/runtime":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -6003,8 +5986,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, local_gpu_fan_configuration())
             except Exception as exc:
                 self._json(503, {"error": "gpu_fan_settings_read_failed", "message": type(exc).__name__})
-        elif route == "/v1/runtime/capabilities":
-            self._json(200, {"python": bool(shutil.which("systemd-run") and os.environ.get("XDG_RUNTIME_DIR"))})
         else:
             self._json(404, {"error": "not_found"})
 

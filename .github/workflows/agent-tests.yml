@@ -50,7 +50,7 @@ jobs:
       - name: Install compatibility static-analysis tools
         run: python -m pip install --disable-pip-version-check "ruff>=0.12" "mypy>=1.18" "jsonschema==4.23.0"
       - name: Lint new compatibility and RAG modules
-        run: ruff check agent/http_router.py agent/openai_compat.py agent/mcp_server.py agent/artifact_integrity.py agent/team_execution_runtime.py agent/rag_chunking.py agent/rag_reranker.py agent/rag_benchmark.py agent/model_studio.py agent/model_studio_engine_bridge.py agent/resource_lease_ledger.py agent/engine_contracts.py
+        run: ruff check agent/http_router.py agent/openai_compat.py agent/mcp_server.py agent/artifact_integrity.py agent/team_execution_runtime.py agent/rag_chunking.py agent/rag_reranker.py agent/rag_benchmark.py agent/model_studio.py agent/model_studio_engine_bridge.py agent/resource_lease_ledger.py agent/engine_contracts.py agent/backend/api/routes/system.py
       - name: Type-check new compatibility modules
         run: mypy --config-file pyproject.toml agent/http_router.py agent/openai_compat.py agent/mcp_server.py agent/artifact_integrity.py
       - name: Test HTTP router and OpenAPI contract
