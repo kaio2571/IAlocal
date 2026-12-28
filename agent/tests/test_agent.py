@@ -656,6 +656,14 @@ class OllamaModelPullTests(unittest.TestCase):
 
 
 class OllamaChatTests(unittest.TestCase):
+    def setUp(self):
+        placement = mock.patch.object(
+            agent, "_ollama_model_placement",
+            return_value={"available": False, "reason": "model_not_resident"},
+        )
+        placement.start()
+        self.addCleanup(placement.stop)
+
     def test_chat_dispatches_rustingstrata_without_contacting_ollama(self):
         expected = {"model": "rustingstrata:test", "content": "Resposta Strata.", "thinking": ""}
         callback = lambda *_args: None
@@ -1667,6 +1675,14 @@ class LocalExecutionTests(unittest.TestCase):
 
 
 class HttpSecurityTests(unittest.TestCase):
+    def setUp(self):
+        placement = mock.patch.object(
+            agent, "_ollama_model_placement",
+            return_value={"available": False, "reason": "model_not_resident"},
+        )
+        placement.start()
+        self.addCleanup(placement.stop)
+
     def test_gguf_inspection_endpoint_returns_metadata_and_capacity_preflight(self):
         headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
                    agent.CLIENT_HEADER: agent.CLIENT_VALUE}
@@ -4779,6 +4795,14 @@ class ArtifactValidatorTests(unittest.TestCase):
 
 
 class ThinkAndGpuPowerTests(unittest.TestCase):
+    def setUp(self):
+        placement = mock.patch.object(
+            agent, "_ollama_model_placement",
+            return_value={"available": False, "reason": "model_not_resident"},
+        )
+        placement.start()
+        self.addCleanup(placement.stop)
+
     def test_ollama_chat_sends_explicit_think_mode(self):
         class FakeResponse:
             def __enter__(self): return self
