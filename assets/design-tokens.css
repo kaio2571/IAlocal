@@ -42,6 +42,9 @@
   --ui-accent-soft: rgba(220, 226, 232, .10);
   --ui-focus: #c3cbd3;
   --ui-focus-ring: rgba(220, 228, 236, .78);
+  --ui-mode-thinking: #3b82f6;
+  --ui-mode-thinking-bg: #111a28;
+  --ui-mode-thinking-border: #29476f;
 
   /* Operational states — always pair color with text/icon */
   --ui-status-success: #70c98d;
