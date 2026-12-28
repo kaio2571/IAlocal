@@ -26,7 +26,7 @@ from typing import Any
 
 MANIFEST_NAME = "environment-manifest.json"
 SOFTWARE_VULKAN_RE = re.compile(r"llvmpipe|lavapipe|swiftshader|software(?:\s+rasterizer)?", re.I)
-SAFE_MODULE_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.py$")
+SAFE_MODULE_RE = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.py$")
 SAFE_SUPPORT_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:sh|json|toml|yaml|yml)$")
 VERSION_RE = re.compile(r"[0-9]+(?:\.[0-9]+){1,3}")
 
@@ -114,6 +114,13 @@ def validate_manifest(data: Any) -> None:
         raise ManifestError("environment_manifest_modules_invalid")
     if any(not SAFE_MODULE_RE.fullmatch(item) for item in modules):
         raise ManifestError("environment_manifest_module_path_invalid")
+    module_set = set(modules)
+    for item in modules:
+        parts = item.split("/")
+        for depth in range(1, len(parts)):
+            initializer = "/".join([*parts[:depth], "__init__.py"])
+            if initializer not in module_set:
+                raise ManifestError("environment_manifest_package_initializer_missing:" + initializer)
     if len(modules) != len(set(modules)):
         raise ManifestError("environment_manifest_modules_duplicate")
     if "environment_provisioner.py" not in modules:
@@ -656,6 +663,24 @@ def inspect_environment(
     }
 
 
+def _package_file(root: Path, relative_path: str, error_prefix: str) -> Path:
+    """Resolve a manifest path while refusing symlinked package directories/files."""
+    parts = relative_path.split("/")
+    current = root
+    for component in parts[:-1]:
+        current = current / component
+        if current.is_symlink() or not current.is_dir():
+            raise ManifestError(error_prefix + relative_path)
+    target = current / parts[-1]
+    if target.is_symlink() or not target.is_file():
+        raise ManifestError(error_prefix + relative_path)
+    try:
+        target.resolve(strict=True).relative_to(root)
+    except (OSError, ValueError) as exc:
+        raise ManifestError(error_prefix + relative_path) from exc
+    return target
+
+
 def validate_package(
     package_dir: str | Path,
     *,
@@ -690,16 +715,17 @@ def validate_package(
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported_modules.add(node.module.split(".", 1)[0])
     internal = imported_modules - set(stdlib)
-    declared = {Path(item).stem for item in manifest["agent_python_modules"]}
+    declared: set[str] = set()
+    for item in manifest["agent_python_modules"]:
+        parts = item.split("/")
+        declared.add(parts[0] if len(parts) > 1 else Path(item).stem)
     missing_declarations = sorted(internal - declared)
     if missing_declarations:
         raise ManifestError("environment_manifest_missing_imports:" + ",".join(missing_declarations))
 
     checked = []
     for filename in manifest["agent_python_modules"]:
-        path = root / filename
-        if path.parent != root or not path.is_file() or path.is_symlink():
-            raise ManifestError("environment_package_module_missing:" + filename)
+        path = _package_file(root, filename, "environment_package_module_missing:")
         try:
             content = path.read_text(encoding="utf-8")
             compile(content, str(path), "exec", dont_inherit=True)

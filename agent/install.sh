@@ -301,7 +301,18 @@ modules = data.get("agent_python_modules")
 support = data.get("agent_support_files", [])
 safe_modules = isinstance(modules, list) and all(isinstance(item, str) for item in modules)
 safe_support = isinstance(support, list) and all(isinstance(item, str) for item in support)
-safe_modules = safe_modules and all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.py", item) for item in modules)
+safe_modules = safe_modules and all(re.fullmatch(r"(?:[A-Za-z_][A-Za-z0-9_]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.py", item) for item in modules)
+if safe_modules:
+    module_set = set(modules)
+    for item in modules:
+        parts = item.split("/")
+        for depth in range(1, len(parts)):
+            initializer = "/".join([*parts[:depth], "__init__.py"])
+            if initializer not in module_set:
+                safe_modules = False
+                break
+        if not safe_modules:
+            break
 safe_support = safe_support and all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:sh|json|toml|yaml|yml)", item) for item in support)
 safe_modules = safe_modules and len(modules) == len(set(modules))
 safe_support = safe_support and len(support) == len(set(support))
@@ -322,8 +333,10 @@ PY
 
 while IFS= read -r module; do
   [[ -n "$module" ]] || continue
-  curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/$module" -o "$STAGING_DIR/$module"
-  python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$STAGING_DIR/$module" || fail "Módulo inválido no pacote: $module"
+  destination="$STAGING_DIR/$module"
+  mkdir -p "$(dirname "$destination")" || fail "Não foi possível preparar o diretório do módulo: $module"
+  curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/$module" -o "$destination"
+  python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$destination" || fail "Módulo inválido no pacote: $module"
 done < "$MODULE_LIST"
 
 while IFS= read -r support_file; do
@@ -334,7 +347,7 @@ done < "$SUPPORT_LIST"
 
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/install_release.py" -o "$RELEASE_HELPER"
 python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$RELEASE_HELPER"
-python3 -m py_compile "$STAGING_DIR"/*.py || fail "O pacote temporário do Agent não passou na compilação Python."
+python3 -m compileall -q "$STAGING_DIR" || fail "O pacote temporário do Agent não passou na compilação Python."
 python3 "$STAGING_DIR/environment_provisioner.py" --validate-package --package-dir "$STAGING_DIR" --manifest "$STAGING_DIR/environment-manifest.json" --agent-version "$EXPECTED_AGENT_VERSION" >/dev/null || fail "O pacote do Agent diverge do manifesto ou contém imports/módulos ausentes."
 DEPLOY_RESULT="$(python3 "$RELEASE_HELPER" "$STAGING_DIR" "$APP_DIR" "$AGENT_ROOT/releases")" || fail "A troca atômica do Agent falhou; a versão ativa foi preservada."
 PREVIOUS_RELEASE="$(printf '%s' "$DEPLOY_RESULT" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("previous_release") or "")')"

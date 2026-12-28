@@ -127,6 +127,13 @@ class InstallerSourceResolutionTests(unittest.TestCase):
         read_write_line = next(line for line in service_block.splitlines() if line.startswith("ReadWritePaths="))
         self.assertNotIn('"$AI_ROOT/Agents"', read_write_line)
 
+    def test_installer_stages_nested_manifest_modules_and_compiles_recursively(self):
+        source = self.installer_source
+        self.assertIn('destination="$STAGING_DIR/$module"', source)
+        self.assertIn('mkdir -p "$(dirname "$destination")"', source)
+        self.assertIn('python3 -m compileall -q "$STAGING_DIR"', source)
+        self.assertIn('initializer = "/".join([*parts[:depth], "__init__.py"])', source)
+
     def test_git_transport_resolves_branch_without_calling_rest_api(self):
         self.executable("git", 'printf "%s\\trefs/heads/main\\n" "$TEST_SHA"\n')
         result = self.run_resolver(TEST_SHA=SHA)

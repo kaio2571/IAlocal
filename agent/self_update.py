@@ -93,7 +93,7 @@ _AGENT_CORE_FILES = frozenset({
     "agent/install.sh",
     "agent/install_release.py",
 })
-_MODULE_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.py$")
+_MODULE_NAME_RE = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.py$")
 _SUPPORT_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:sh|json|toml|yaml|yml)$")
 
 
@@ -109,6 +109,13 @@ def _manifest_agent_package_paths(manifest: dict[str, Any]) -> set[str]:
         or len(support) != len(set(support))
     ):
         raise RuntimeError("agent_manifest_package_path_invalid")
+    module_set = set(modules)
+    for name in modules:
+        parts = name.split("/")
+        for depth in range(1, len(parts)):
+            initializer = "/".join([*parts[:depth], "__init__.py"])
+            if initializer not in module_set:
+                raise RuntimeError("agent_manifest_package_initializer_missing:" + initializer)
     return _AGENT_CORE_FILES | {"agent/" + name for name in modules} | {"agent/" + name for name in support}
 
 
