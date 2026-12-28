@@ -270,7 +270,7 @@
     const panel=$("enginePropertiesPanel"),profile=workspaceNodeProfile(key);
     if(!panel||!profile)return;
     state.selectedNode=key;
-    const node=document.querySelector('[data-engine-node="'+key+'"]');
+    const node=document.querySelector('#engineGraphNodes [data-engine-node="'+key+'"]')||document.querySelector('[data-engine-node="'+key+'"]');
     const title=node&&(node.dataset.nodeTitle||(node.querySelector("strong")&&node.querySelector("strong").textContent))?(node.dataset.nodeTitle||(node.querySelector("strong")&&node.querySelector("strong").textContent)):(key==="draft-root"?"Rascunho vazio":profile.operation);
     const model=getInspectedModel(),currentName=state.workspace&&state.workspace.name?state.workspace.name:"Indisponível";
     const architecture=modelArchitectureProfile(model),inspection=state.architectureInspection&&state.architectureInspection.model===currentName?state.architectureInspection:null;
