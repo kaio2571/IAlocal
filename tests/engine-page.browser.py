@@ -240,8 +240,19 @@ def inspect_svg_node_geometry(page: Any) -> dict[str, Any]:
             if (!title || !badge || title.getAttribute('y') !== badge.getAttribute('y')) {
               failures.push({node:node.dataset.engineNode,type:'provenance-not-inline'});
             }
-            if (!['PERFIL','CONCEITO'].includes(badge?.textContent.trim())) {
-              failures.push({node:node.dataset.engineNode,type:'missing-compact-provenance'});
+            const provenance=badge?.textContent.trim();
+            const accessibleLabel=node.getAttribute('aria-label')||'';
+            if (!['P','C'].includes(provenance)) {
+              failures.push({node:node.dataset.engineNode,type:'missing-compact-provenance-marker',
+                value:provenance});
+            }
+            if (title?.getBBox().width <= 0) {
+              failures.push({node:node.dataset.engineNode,type:'empty-node-title'});
+            }
+            if ((provenance==='P'&&!accessibleLabel.includes('PERFIL · NÃO MEDIDO')) ||
+                (provenance==='C'&&!accessibleLabel.includes('FLUXO · CONCEITUAL'))) {
+              failures.push({node:node.dataset.engineNode,type:'provenance-not-accessible',
+                provenance,accessibleLabel});
             }
             for (const item of texts) {
               const b = item.box;
