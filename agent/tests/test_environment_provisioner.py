@@ -45,6 +45,12 @@ class EnvironmentManifestTests(unittest.TestCase):
         self.assertTrue(all("/" not in item for item in manifest["agent_python_modules"]))
         self.assertIn("backend/api/routes/system.py", _package_modules(manifest))
 
+    def test_legacy_nested_manifest_without_package_field_remains_supported(self):
+        manifest = provisioner.load_manifest()
+        manifest["agent_python_modules"] = _package_modules(manifest)
+        del manifest["agent_python_package_modules"]
+        provisioner.validate_manifest(manifest)
+
     def test_manifest_rejects_path_traversal_and_duplicate_modules(self):
         manifest = provisioner.load_manifest()
         invalid = dict(manifest)
