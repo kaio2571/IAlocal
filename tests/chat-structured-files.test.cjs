@@ -264,7 +264,9 @@ assert.ok(appSource.includes('thinkToggle.classList.toggle("is-active",thinkEnab
 assert.ok(appSource.includes('thinkToggle.setAttribute("aria-pressed",String(thinkEnabled))'));
 assert.ok(appSource.includes('saveLocalPreference("chat_think_enabled",false)'));
 assert.ok(appSource.includes('saveLocalPreference("chat_think_enabled",true)'));
-assert.ok(cssSource.includes(".chat-think-toggle.is-active .chat-think-toggle-icon{color:#3b82f6}"));
+const designTokens = fs.readFileSync(path.join(root, "assets", "design-tokens.css"), "utf8");
+assert.ok(cssSource.includes(".chat-think-toggle.is-active .chat-think-toggle-icon{color:var(--ui-mode-thinking)}"));
+assert.ok(designTokens.includes("--ui-mode-thinking: #3b82f6;"), "the shared active Think accent must remain blue");
 assert.ok(setupSource.includes('id="gpuPowerRange"'));
 assert.ok(appSource.includes('const CHAT_FONT_SIZE_KEY = "ialocal.chat.font-size"'));
 assert.ok(appSource.includes("function applyChatFontSize"));
