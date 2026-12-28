@@ -19,7 +19,7 @@ const requiredTokens = [
   "--ui-resource-gpu", "--ui-resource-gpu-soft", "--ui-resource-gpu-border",
   "--ui-resource-memory", "--ui-resource-memory-soft", "--ui-resource-memory-border",
   "--ui-resource-temperature", "--ui-resource-temperature-soft", "--ui-resource-temperature-border",
-  "--ui-glass-1", "--ui-glass-2",
+  "--ui-glass-1", "--ui-glass-2", "--ui-glass-panel",
   "--ui-radius-xs", "--ui-radius-sm", "--ui-radius-md", "--ui-radius-lg",
   "--ui-space-1", "--ui-space-2", "--ui-space-3", "--ui-space-4",
   "--ui-font-sans", "--ui-font-mono", "--ui-motion-base"
