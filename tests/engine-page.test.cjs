@@ -290,8 +290,8 @@ assert.match(inspectionFlow, /requestId!==state\.architectureRequestId/, "late i
 assert.match(inspectionFlow, /state\.workspace\.name!==name/, "inspection results are bound to the workspace model that requested them");
 assert.match(runtime, /architectureInspectionCache\.clear\(\);state\.architectureRequestId\+=1/, "model changes invalidate cached profiles and pending requests");
 
-assert.match(runtime, /const clusterY=200,clusterWidth=compactLayout\?340:360,clusterHeight=expanded\?226:100/, "Transformer cluster uses compact vertical spacing while retaining node height");
-assert.match(runtime, /output:expanded\?556:430/, "macro and expanded graph layouts fit their reduced vertical bounds");
+assert.match(runtime, /const internalKeys=expanded\?\["transformer","attention","mlp"\]:\["transformer"\]/, "Transformer cluster follows its internal graph nodes when dragged");
+assert.match(runtime, /output:\{x:centerX,y:expanded\?556:430\}/, "macro and expanded graph layouts retain their bounded default output position");
 assert.match(styles, /\.engine-workspace \.engine-graph-viewport\{min-height:300px;max-height:340px\}/, "desktop graph board has a compact bounded viewport");
 assert.match(styles, /\.engine-workspace-graph\{align-self:start;min-height:0/, "graph board does not stretch to the full height of the inspector");
 
