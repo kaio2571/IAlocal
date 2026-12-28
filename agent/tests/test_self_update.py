@@ -70,6 +70,7 @@ class SelfUpdateTests(unittest.TestCase):
             "environment_provisioner.py",
             "backend/__init__.py",
             "backend/api/__init__.py",
+            "backend/api/routes/__init__.py",
             "backend/api/routes/system.py",
         ])
         legacy = manifest["agent_python_modules"]
