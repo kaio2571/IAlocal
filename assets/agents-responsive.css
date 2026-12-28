@@ -864,7 +864,7 @@ body[data-page="agents"] .agents-think-toggle {
   background: rgba(255,255,255,.035);
 }
 body[data-page="agents"] .agents-think-toggle > [data-lucide="brain"] {
-  color: var(--ui-neutral-400);
+  color: var(--ui-mode-thinking);
 }
 body[data-page="agents"] .agents-think-toggle > [data-lucide="chevron-down"] {
   flex-basis: 13px;
@@ -877,19 +877,19 @@ body[data-page="agents"] .agents-think-toggle > [data-lucide="chevron-down"] > s
   height: 100%;
 }
 body[data-page="agents"] .agents-think-toggle.is-active {
-  border-color: var(--ui-focus);
-  background: var(--ui-accent-soft);
-  color: var(--ui-neutral-100);
+  border-color: var(--ui-mode-thinking-border);
+  background: var(--ui-mode-thinking-bg);
+  color: var(--ui-mode-thinking);
 }
 body[data-page="agents"] .agents-think-current-mode {
   display: inline-flex;
   min-height: 22px;
   align-items: center;
   padding: 0 7px;
-  border: 1px solid var(--ui-accent-soft);
+  border: 1px solid var(--ui-mode-thinking-border);
   border-radius:var(--ui-radius-sm);
-  background: var(--ui-accent-soft);
-  color: var(--ui-neutral-200);
+  background: var(--ui-mode-thinking-bg);
+  color: var(--ui-mode-thinking);
   font-size: 10px;
   font-weight: 700;
   line-height: 1;
