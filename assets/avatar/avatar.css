@@ -5,10 +5,10 @@
  * keep mostly opaque neutral surfaces for consistent contrast.
  */
 #avatarSettings{
-  --avatar-accent:#f4f4f4;
+  --avatar-accent:var(--ui-text);
   --avatar-accent-soft:rgba(255,255,255,.10);
   --avatar-glass-border:rgba(255,255,255,.13);
-  --avatar-glass-line:rgba(255,255,255,.09);
+  --avatar-glass-line:var(--ui-glass-border-soft);
   --avatar-muted:#a3a3a3;
 }
 #avatarSettings .avatar-settings-layout{
@@ -26,8 +26,8 @@
   padding:14px 15px;
   border:1px solid var(--avatar-glass-border);
   border-radius:15px;
-  background:#111;
-  box-shadow:0 14px 32px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.045);
+  background:var(--ui-surface);
+  box-shadow:0 14px 32px rgba(0,0,0,.25),inset 0 1px 0 var(--ui-glass-2);
 }
 #avatarSettings .avatar-preview-card::before,
 #avatarSettings .avatar-controls-card::before{
@@ -35,7 +35,7 @@
   position:absolute;
   z-index:0;
   inset:0;
-  border:1px solid rgba(255,255,255,.025);
+  border:1px solid var(--ui-glass-1);
   border-radius:inherit;
   background:linear-gradient(135deg,rgba(255,255,255,.055),transparent 44%);
   pointer-events:none;
@@ -70,16 +70,16 @@
 #avatarSettings .settings-card-heading .status{
   flex:0 0 auto;
   padding:4px 8px;
-  border:1px solid rgba(255,255,255,.14);
+  border:1px solid var(--ui-glass-border);
   border-radius:999px;
-  background:rgba(255,255,255,.045);
+  background:var(--ui-glass-2);
   color:#ededed;
   font-size:.63rem;
 }
 #avatarSettings #avatarPreviewBadge.ok{
-  color:#fff;
+  color:var(--ui-white);
   border-color:rgba(255,255,255,.25);
-  background:rgba(255,255,255,.09);
+  background:var(--ui-glass-border-soft);
 }
 #avatarSettings .avatar-preview-stage{
   position:relative;
@@ -87,10 +87,10 @@
   min-height:240px;
   overflow:hidden;
   border:1px solid rgba(255,255,255,.17);
-  border-radius:12px;
+  border-radius:var(--ui-radius-lg);
   background:
     radial-gradient(ellipse at 50% 43%,rgba(255,255,255,.105),rgba(65,65,65,.11) 43%,rgba(5,5,5,.98) 100%),
-    #080808;
+    var(--ui-canvas);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.055),0 9px 22px rgba(0,0,0,.22);
 }
 #avatarSettings #avatarPreviewCanvas{
@@ -115,7 +115,7 @@
 }
 #avatarSettings .avatar-preview-placeholder[hidden]{display:none}
 #avatarSettings .avatar-preview-placeholder [data-lucide]{width:34px;height:34px;opacity:.68}
-#avatarSettings .avatar-preview-placeholder strong{color:#f3f3f3;font-size:14px}
+#avatarSettings .avatar-preview-placeholder strong{color:var(--ui-text);font-size:14px}
 #avatarSettings .avatar-preview-placeholder span:last-child{
   max-width:270px;
   font-size:11px;
@@ -129,7 +129,7 @@
   margin:0 0 5px;
   padding:6px 8px;
   border:1px solid rgba(255,255,255,.075);
-  border-radius:8px;
+  border-radius:var(--ui-radius-md);
   background:rgba(255,255,255,.022);
   cursor:pointer;
   transition:background-color .14s ease,border-color .14s ease;
@@ -144,7 +144,7 @@
   height:15px;
   flex:0 0 15px;
   margin:0;
-  accent-color:#fff;
+  accent-color:var(--ui-white);
 }
 #avatarSettings .avatar-setting-check span{
   display:flex;
@@ -182,7 +182,7 @@
   margin:0;
   padding:7px 8px;
   border:1px solid rgba(255,255,255,.075);
-  border-radius:8px;
+  border-radius:var(--ui-radius-md);
   background:rgba(255,255,255,.022);
 }
 #avatarSettings .avatar-setting-range>div{
@@ -200,7 +200,7 @@
 }
 #avatarSettings .avatar-setting-range output{
   flex:0 0 auto;
-  color:#f4f4f4;
+  color:var(--ui-text);
   font-size:.61rem;
   font-variant-numeric:tabular-nums;
 }
@@ -208,12 +208,12 @@
   width:100%;
   height:14px;
   margin:0;
-  accent-color:#fff;
+  accent-color:var(--ui-white);
   cursor:pointer;
   background:transparent;
 }
 #avatarSettings .avatar-setting-range input[type="range"]:focus-visible{
-  outline:2px solid #fff;
+  outline:2px solid var(--ui-white);
   outline-offset:3px;
   border-radius:999px;
 }
@@ -226,9 +226,9 @@
   width:13px;
   height:13px;
   margin-top:-5px;
-  border:2px solid #f4f4f4;
+  border:2px solid var(--ui-text);
   border-radius:50%;
-  background:#777;
+  background:var(--ui-neutral-800);
   box-shadow:0 1px 5px rgba(0,0,0,.5);
   -webkit-appearance:none;
 }
@@ -240,9 +240,9 @@
 #avatarSettings .avatar-setting-range input[type="range"]::-moz-range-thumb{
   width:10px;
   height:10px;
-  border:2px solid #f4f4f4;
+  border:2px solid var(--ui-text);
   border-radius:50%;
-  background:#777;
+  background:var(--ui-neutral-800);
   box-shadow:0 1px 5px rgba(0,0,0,.5);
 }
 #avatarSettings .avatar-import-actions{
@@ -255,23 +255,23 @@
   min-height:32px;
   padding:6px 10px;
   border:1px solid rgba(255,255,255,.18);
-  border-radius:7px;
+  border-radius:var(--ui-radius-md);
   background:rgba(255,255,255,.055);
-  color:#eee;
+  color:var(--ui-neutral-100);
   font-size:.64rem;
   font-weight:650;
   transition:background-color .14s ease,border-color .14s ease,color .14s ease;
 }
 #avatarSettings .avatar-import-actions button.primary{
-  border-color:#fff;
-  background:#f1f1f1;
+  border-color:var(--ui-white);
+  background:var(--ui-text);
   color:#090909;
 }
 #avatarSettings .avatar-import-actions button:hover:not(:disabled){
-  border-color:#fff;
-  background:rgba(255,255,255,.14);
+  border-color:var(--ui-white);
+  background:var(--ui-glass-border);
 }
-#avatarSettings .avatar-import-actions button.primary:hover:not(:disabled){background:#fff}
+#avatarSettings .avatar-import-actions button.primary:hover:not(:disabled){background:var(--ui-white)}
 #avatarSettings .avatar-import-actions button:disabled{cursor:not-allowed;opacity:.4}
 #avatarSettings #avatarPreviewStatus{
   min-height:16px;
@@ -297,13 +297,13 @@
   line-height:1.4;
 }
 #avatarSettings .avatar-import-actions button:focus-visible{
-  outline:2px solid #fff;
+  outline:2px solid var(--ui-white);
   outline-offset:3px;
 }
-#avatarSettings #avatarPreviewBadge.ok{color:#fff}
+#avatarSettings #avatarPreviewBadge.ok{color:var(--ui-white)}
 #avatarSettings #chatAvatarToggle[aria-pressed="true"]{
-  border-color:#fff;
-  color:#fff;
+  border-color:var(--ui-white);
+  color:var(--ui-white);
 }
 
 /* Floating Chat avatar is intentionally independent from the Settings palette. */
@@ -352,7 +352,7 @@
 @media(prefers-reduced-transparency:reduce){
   #avatarSettings .avatar-preview-card,
   #avatarSettings .avatar-controls-card{
-    background:#111;
+    background:var(--ui-surface);
     -webkit-backdrop-filter:none;
     backdrop-filter:none;
     box-shadow:0 10px 24px rgba(0,0,0,.2);
