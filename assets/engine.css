@@ -1413,3 +1413,18 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
  .engine-workspace-toolbar-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:100%}
  .engine-workspace-agent-status{grid-column:1/-1}
 }
+
+
+/* Keep the desktop toolbar to a short single-line identity/status rhythm. */
+@media(min-width:761px){
+ .engine-workspace .engine-workspace-identity>.engine-kicker{display:none}
+ .engine-workspace .engine-workspace-identity strong,
+ .engine-workspace .engine-workspace-identity small,
+ .engine-workspace .engine-workspace-origin{
+  display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+ }
+ .engine-workspace .engine-workspace-steps{
+  flex:0 1 150px;min-width:0;max-width:150px;gap:5px;overflow:hidden;
+ }
+ .engine-workspace .engine-workspace-step-status{max-width:88px}
+}
