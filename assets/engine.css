@@ -1251,13 +1251,13 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 /* IA Engine compact node board: preserve node readability while reducing empty canvas. */
 .engine-workspace .engine-workspace-main-grid{min-height:420px}
 .engine-workspace .engine-workspace-graph{align-self:start;min-height:0;gap:8px;padding:11px;overflow:hidden}
-.engine-workspace .engine-graph-viewport{min-height:360px;max-height:380px}
-.engine-workspace #engineGraphSvg{min-height:360px}
+.engine-workspace .engine-graph-viewport{min-height:300px;max-height:340px}
+.engine-workspace #engineGraphSvg{min-height:300px}
 @media(max-width:1080px) and (min-width:761px){
  .engine-workspace .engine-workspace-main-grid{min-height:0}
  .engine-workspace .engine-workspace-graph{align-self:start;min-height:0}
- .engine-workspace .engine-graph-viewport{min-height:340px;max-height:360px}
- .engine-workspace #engineGraphSvg{min-height:340px}
+ .engine-workspace .engine-graph-viewport{min-height:280px;max-height:320px}
+ .engine-workspace #engineGraphSvg{min-height:280px}
 }
 @media(max-width:760px){
  .engine-workspace .engine-workspace-main-grid{min-height:0}
