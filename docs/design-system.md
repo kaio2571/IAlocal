@@ -13,7 +13,7 @@ IAlocal uses a compact, neutral dark interface with restrained glass surfaces. T
 - **Typography:** white and silver neutrals, secondary gray and dim metadata.
 - **Borders:** thin neutral lines; stronger borders only for focus, selection and important boundaries.
 - **Primary actions:** neutral light surface with dark text. No persistent brand hue for ordinary primary buttons.
-- **Glass:** limited to navigation, overlays and floating panels; use low-opacity white, a subtle border and a modest blur. Dense tables, editors and technical panels remain solid.
+- **Glass:** limited to navigation, overlays and floating panels; use low-opacity white, a subtle border and a modest blur. `--ui-glass-panel` is reserved for translucent floating cards such as the download dock. Dense tables, editors and technical panels remain solid.
 - **Geometry:** 4/6/8/12/16 px radius scale; pill radius only for explicitly pill-shaped controls.
 - **Spacing:** 4 px base scale, with 8/12/16/20/24/32/40 px steps.
 - **Typography:** local/system sans-serif stack based on Geist with system fallbacks; monospace stack for code and telemetry values. No mandatory remote font request.
