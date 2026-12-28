@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.1.13",
+  "manifest_version": "1.1.14",
   "agent_version": "0.31.96",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
@@ -97,7 +97,9 @@
     "backend/api/routes/hardware.py",
     "backend/api/routes/images.py",
     "backend/api/routes/catalog.py",
-    "backend/api/routes/ollama_downloads.py"
+    "backend/api/routes/ollama_downloads.py",
+    "backend/agents/__init__.py",
+    "backend/agents/team_orchestrator.py"
   ],
   "agent_support_files": [
     "configure-gpu-power-permissions.sh",
