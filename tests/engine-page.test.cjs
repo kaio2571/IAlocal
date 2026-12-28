@@ -78,6 +78,8 @@ assert.ok(!page.includes('data-engine-tab="resources"'), "Resource metrics belon
 
 assert.match(styles, /\.engine-content\{width:calc\(100% - 48px\);max-width:none;min-width:0;margin-inline:auto\}/, "IA Engine must use the available workspace width without a fixed desktop cap");
 assert.match(styles, /\.engine-workspace-main-grid\{[^}]*grid-template-columns:minmax\(190px,220px\) minmax\(0,1fr\) minmax\(330px,360px\)/, "workspace reserves 220px and 280px rails around a flexible graph");
+assert.match(styles, /@media\\(min-width:1181px\\)\\{\\s*\\.engine-workspace-main-grid:not\\(\\.is-tree-collapsed\\)\\{\\s*width:calc\\(100% \\+ 44px\\);margin-inline:-22px;box-sizing:border-box;\\s*grid-template-columns:minmax\\(284px,324\\.5px\\) minmax\\(0,1fr\\) minmax\\(280px,318px\\);gap:2px;\\s*\\}\\}/, "desktop side rails widen and reduce both gaps while the middle graph column keeps its previous width");
+assert.match(styles, /@media\\(min-width:1081px\\) and \\(max-width:1180px\\)\\{\\s*\\.engine-workspace-main-grid:not\\(\\.is-tree-collapsed\\)\\{\\s*width:calc\\(100% \\+ 44px\\);margin-inline:-22px;box-sizing:border-box;\\s*grid-template-columns:minmax\\(281px,321\\.5px\\) minmax\\(0,1fr\\) minmax\\(277px,315px\\);gap:2px;\\s*\\}\\}/, "intermediate desktop side rails widen without changing the graph column");
 assert.match(styles, /\.engine-graph-node\{[^}]*width:min\(100%,760px\)/, "graph nodes expand inside the central canvas");
 assert.match(styles, /\.engine-graph-group\{display:flex;flex-direction:column;align-items:center;gap:8px;width:min\(100%,780px\)/, "nested Transformer group uses the central canvas width");
 assert.match(styles, /@media\(max-width:760px\)\{\.engine-content\{width:calc\(100% - 30px\)\}\}/, "mobile width must retain compact gutters");
@@ -168,7 +170,7 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain d
 assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
-assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.5/);
+assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.6/);
 assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.7/);
 
 assert.ok(page.includes("../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0"), "IA Engine must load the cache-busted shared navigation renderer");
@@ -214,7 +216,7 @@ assert.match(runtime, /label:"Rótulo complementar",value:node\.getAttribute\("d
 assert.doesNotMatch(styles, /engine-svg-node-(?:title|detail|meta)\{font-size:(?:23|18|15)px/, "legacy oversized SVG type overrides must be absent");
 assert.match(runtime, /state\.graphDetailsExpanded\?645:500/, "compact canvas height adapts to collapsed and expanded operations");
 assert.match(styles, /aspect-ratio:auto/, "mobile SVG follows its dynamic viewBox ratio");
-assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.5/);
+assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.6/);
 assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.7/);
 assert.match(styles, /\.engine-workspace \.engine-kicker\{font-size:13px/);
 assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{/);
