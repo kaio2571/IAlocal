@@ -556,18 +556,33 @@ def main() -> int:
             view_before_pan = page.locator("#engineGraphSvg").evaluate(
                 "svg => ({x:svg.viewBox.baseVal.x,y:svg.viewBox.baseVal.y})"
             )
-            viewport_box = page.locator("#engineGraphViewport").bounding_box()
-            assert viewport_box, "Graph viewport must remain available for plane panning"
-            page.mouse.move(viewport_box["x"] + 12, viewport_box["y"] + 12)
+            pan_point = page.locator("#engineGraphViewport").evaluate(
+                """viewport => {
+                  const rect=viewport.getBoundingClientRect();
+                  const svg=viewport.querySelector("svg");
+                  const candidates=[[0.5,0.92],[0.92,0.92],[0.08,0.92],[0.5,0.08],[0.92,0.5],[0.08,0.5]];
+                  for(const [rx,ry] of candidates){
+                    const x=rect.left+rect.width*rx,y=rect.top+rect.height*ry;
+                    const target=document.elementFromPoint(x,y);
+                    if((target===viewport||svg?.contains(target))&&
+                       !target?.closest("[data-engine-node]")&&!target?.closest("button")){
+                      return {x,y,target:target===viewport?"viewport":target.tagName+"."+String(target.getAttribute("class")||"")};
+                    }
+                  }
+                  return null;
+                }"""
+            )
+            assert pan_point, "Graph viewport must expose a blank hit area for plane panning"
+            page.mouse.move(pan_point["x"], pan_point["y"])
             page.mouse.down()
-            page.mouse.move(viewport_box["x"] + 42, viewport_box["y"] + 32, steps=4)
+            page.mouse.move(pan_point["x"] + 35, pan_point["y"] + 20, steps=4)
             page.mouse.up()
             view_after_pan = page.locator("#engineGraphSvg").evaluate(
                 "svg => ({x:svg.viewBox.baseVal.x,y:svg.viewBox.baseVal.y})"
             )
             assert abs(view_after_pan["x"] - view_before_pan["x"]) > 0.1 or abs(
                 view_after_pan["y"] - view_before_pan["y"]
-            ) > 0.1, f"Background dragging must still pan the graph plane: before={view_before_pan} after={view_after_pan}"
+            ) > 0.1, f"Background dragging must still pan the graph plane from {pan_point}: before={view_before_pan} after={view_after_pan}"
             page.locator("#engineGraphZoomReset").click()
             page.locator('#engineGraphNodes [data-engine-node="embedding"] > rect').click()
             page.wait_for_function(
