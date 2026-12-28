@@ -3081,6 +3081,8 @@ body[data-page="agents"] .agents-chat-content footer{display:none}
 .resource-monitor-card[data-resource-card="gpu"] .resource-monitor-track span,
 .resource-monitor-card[data-resource-card="memory"] .resource-monitor-track span{background:#d0d0d0}
 .resource-monitor-card p{margin:8px 0 0;color:#888;font-size:.59rem;line-height:1.45;overflow-wrap:anywhere}
+.resource-monitor-card[data-resource-card="gpu"]{display:grid;align-content:center;gap:7px}
+.resource-monitor-card[data-resource-card="gpu"] .resource-monitor-gpu-meta{margin:0;padding-left:46px;color:#888;font-size:.57rem;line-height:1.45;font-variant-numeric:tabular-nums}
 .resource-monitor-temperature-sensors{margin-top:11px;color:#aaa;font-size:.63rem;line-height:1.55;overflow-wrap:anywhere}
 .resource-monitor-card[data-available="false"] .resource-monitor-card-heading>b{color:#777}
 .resource-monitor-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:1px;color:#777;font-size:.56rem}
