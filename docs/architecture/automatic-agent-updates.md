@@ -17,13 +17,10 @@ Após a instalação inicial, o IAlocal Agent não deve exigir a execução reco
 ## Compatibilidade do manifesto
 
 
-
 `agent_python_modules` é mantido como uma lista plana de módulos para que versões antigas do atualizador consigam ler o manifesto e detectar uma versão nova. `agent_python_package_modules` é a lista completa e autoritativa, incluindo caminhos de pacotes aninhados. O instalador, o provisionador e o atualizador atuais preferem a lista completa e continuam aceitando manifestos antigos que só declaram `agent_python_modules`.
 
 
-
 Ao adicionar módulos em `backend/` ou em outros pacotes, mantenha a lista legada plana e atualize a lista completa. Não coloque caminhos com diretórios em `agent_python_modules`: versões antigas do verificador rejeitam esses caminhos antes de conseguir agendar a própria atualização.
-
 
 
 ## Frequência e recursos
