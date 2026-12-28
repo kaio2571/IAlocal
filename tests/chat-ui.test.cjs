@@ -19,6 +19,10 @@ const resourceMonitorEnd = app.indexOf("async function initialize()", resourceMo
 const resourceMonitorSource = app.slice(resourceMonitorStart, resourceMonitorEnd);
 
 assert.ok(app.includes("function setupFloatingResourceMonitor()"), "Chat and Agents must share one monitor initializer");
+assert.ok(resourceMonitorSource.includes("function scheduleDockPositionSync()") &&
+  resourceMonitorSource.includes('document.addEventListener("transitionend",scheduleDockPositionSync,true)') &&
+  resourceMonitorSource.includes("scheduleDockPositionSync();"),
+  "the shared resource dock must remeasure after layout transitions and initial paint");
 assert.ok(app.includes("http://127.0.0.1:47653/v1/telemetry/resources"), "the floating monitor must use the Agent resource telemetry endpoint");
 assert.ok(app.includes('if(page==="chat"||page==="agents")setupFloatingResourceMonitor();'), "the monitor must initialize on Chat and Agents");
 assert.equal((app.match(/function setupFloatingResourceMonitor\(\)/g)||[]).length,1,"the shared monitor initializer must exist exactly once");
