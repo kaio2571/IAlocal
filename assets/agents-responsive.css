@@ -355,7 +355,7 @@ body[data-page="agents"] .agents-composer-info small { max-width: 100%; color: v
 body[data-page="agents"] .agents-send-button {
   display: inline-flex; min-width: 128px; min-height: 38px; align-items: center; justify-content: center; gap: 8px;
   padding: 0 13px; border: 1px solid transparent; border-radius:var(--ui-radius-md);
-  background: var(--agents-accent); color: #151a08; font-size: 11px; font-weight: 750; cursor: pointer;
+  background: var(--ui-neutral-100); color: var(--ui-canvas); font-size: 11px; font-weight: 750; cursor: pointer;
 }
 body[data-page="agents"] .agents-send-button:hover:not(:disabled) { background: var(--ui-accent); }
 body[data-page="agents"] .agents-send-button:disabled { opacity: .35; cursor: not-allowed; }
@@ -1070,14 +1070,14 @@ body[data-page="agents"] .agents-send-button {
   justify-content: center;
   gap: 9px;
   padding: 0 17px;
-  border: 1px solid var(--ui-accent-soft);
+  border: 1px solid var(--ui-neutral-100);
   border-radius:var(--ui-radius-lg);
-  background: var(--agents-accent);
-  color: #171d09;
+  background: var(--ui-neutral-100);
+  color: var(--ui-canvas);
   font-size: 12px;
   font-weight: 750;
   line-height: 1;
-  box-shadow: 0 4px 18px var(--ui-accent-soft);
+  box-shadow: none;
 }
 body[data-page="agents"] .agents-send-button > svg,
 body[data-page="agents"] .agents-send-button > [data-lucide] {
@@ -1095,7 +1095,7 @@ body[data-page="agents"] .agents-send-button > [data-lucide] > svg {
   height: 100%;
 }
 body[data-page="agents"] .agents-send-button:hover:not(:disabled) {
-  border-color: #eaff9c;
+  border-color: var(--ui-white);
   background: var(--ui-accent);
   box-shadow: 0 5px 22px var(--ui-accent-soft);
 }
@@ -1125,7 +1125,7 @@ body[data-page="agents"] .agents-token-rate {
   border: 1px solid var(--ui-accent-soft);
   border-radius: 999px;
   background: var(--ui-accent-soft);
-  color: #d9efa0;
+  color: var(--ui-neutral-200);
   font: 650 10px/1.2 ui-monospace,SFMono-Regular,Consolas,monospace;
   white-space: nowrap;
 }
@@ -1169,3 +1169,8 @@ body[data-page="agents"] .agents-chat-result-meta {
   body[data-page="agents"] .agents-composer-footnote { gap: 6px 10px; }
   body[data-page="agents"] .agents-composer-footnote span + span::before { margin-right: 10px; }
 }
+
+/* Design system override: composer actions use the neutral primary action. */
+body[data-page="agents"] .agents-send-button { background: var(--ui-neutral-100); color: var(--ui-canvas); border-color: var(--ui-neutral-100); box-shadow: none; }
+body[data-page="agents"] .agents-send-button:hover:not(:disabled) { background: var(--ui-white); border-color: var(--ui-white); color: var(--ui-canvas); box-shadow: none; }
+body[data-page="agents"] .agents-chat-composer > textarea:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 2px; }
