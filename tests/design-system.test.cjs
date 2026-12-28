@@ -21,11 +21,11 @@ const requiredTokens = [
 ];
 
 for (const token of requiredTokens) {
-  assert.match(tokens, new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*:"),
-    `Missing canonical design token: ${token}`);
+  const defined = tokens.split(/\r?\n/).some((line) => line.trim().startsWith(token + ":"));
+  assert.ok(defined, "Missing canonical design token: " + token);
 }
 
-assert.match(appCss, /^@import\\s+url\\(["']\\.\\/design-tokens\\.css\\?v=1\\.0\\.0["']\\);/m,
+assert.match(appCss, /^@import\s+url\(["']\.\/design-tokens\.css\?v=1\.0\.0["']\);/m,
   "app.css must load the canonical token file before its component rules");
 
 const pageFiles = [
@@ -40,34 +40,34 @@ assert.equal(pageFiles.length, 16, "The design-system contract must cover all 16
 const seenPageIds = new Set();
 for (const pageFile of pageFiles) {
   const html = read(pageFile);
-  const body = html.match(/<body\\b[^>]*>/i)?.[0] || "";
+  const body = html.match(/<body\b[^>]*>/i)?.[0] || "";
   const pageId = body.match(/data-page=["']([^"']+)["']/i)?.[1];
 
-  assert.ok(pageId, `${pageFile} must declare body[data-page] for page-scoped styles`);
-  assert.ok(!seenPageIds.has(pageId), `Duplicate page scope: ${pageId}`);
+  assert.ok(pageId, pageFile + " must declare body[data-page] for page-scoped styles");
+  assert.ok(!seenPageIds.has(pageId), "Duplicate page scope: " + pageId);
   seenPageIds.add(pageId);
-  assert.match(html, /<link\\b[^>]*rel=["']stylesheet["'][^>]*href=["'][^"']*assets\\/app\\.css/i,
-    `${pageFile} must use the shared app stylesheet and token import`);
-  assert.doesNotMatch(html, /<style\\b/i,
-    `${pageFile} must not introduce an untracked inline stylesheet`);
+  assert.match(html, /<link\b[^>]*rel=["']stylesheet["'][^>]*href=["'][^"']*assets\/app\.css/i,
+    pageFile + " must use the shared app stylesheet and token import");
+  assert.doesNotMatch(html, /<style\b/i,
+    pageFile + " must not introduce an untracked inline stylesheet");
 
-  const stylesheetLinks = [...html.matchAll(/<link\\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["']/gi)];
+  const stylesheetLinks = [...html.matchAll(/<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["']/gi)];
   for (const [, href] of stylesheetLinks) {
-    if (/^https?:\\/\\//i.test(href)) {
-      assert.match(href, /^https:\\/\\/cdn\\.jsdelivr\\.net\\/npm\\/katex@/,
-        `Unapproved remote stylesheet in ${pageFile}: ${href}`);
+    if (/^https?:\/\//i.test(href)) {
+      assert.match(href, /^https:\/\/cdn\.jsdelivr\.net\/npm\/katex@/,
+        "Unapproved remote stylesheet in " + pageFile + ": " + href);
       continue;
     }
     const localPath = decodeURIComponent(href.split("?")[0]);
     const resolved = path.resolve(path.dirname(path.join(root, pageFile)), localPath);
-    assert.ok(resolved.startsWith(root + path.sep), `Stylesheet escapes repository root: ${href}`);
-    assert.ok(fs.existsSync(resolved), `Missing stylesheet linked by ${pageFile}: ${href}`);
+    assert.ok(resolved.startsWith(root + path.sep), "Stylesheet escapes repository root: " + href);
+    assert.ok(fs.existsSync(resolved), "Missing stylesheet linked by " + pageFile + ": " + href);
   }
 }
 
 const agentsCss = read("assets/agents-responsive.css");
-assert.match(agentsCss, /--agents-accent:\\s*var\\(--ui-accent\\)/);
-assert.match(agentsCss, /\.agents-send-button\\s*\\{[^}]*background:\\s*var\\(--ui-neutral-100\\)/s,
+assert.match(agentsCss, /--agents-accent:\s*var\(--ui-accent\)/);
+assert.match(agentsCss, /\.agents-send-button\s*\{[^}]*background:\s*var\(--ui-neutral-100\)/s,
   "Agents primary action must use the neutral primary palette");
 assert.doesNotMatch(agentsCss, /#d7f36a|#eaff9c|#d8ee9b|#f0f4e8|215,243,106/i,
   "Agents must not reintroduce its former lime identity accent");
@@ -76,21 +76,26 @@ const storageCss = read("assets/storage.css");
 const settingsCss = read("assets/settings.css");
 assert.doesNotMatch(storageCss, /#a996ff/i, "Storage focus must use the shared neutral focus token");
 assert.doesNotMatch(settingsCss, /#4a88df/i, "Settings focus must use the shared neutral focus token");
-assert.match(settingsCss, /\.settings-think-select:focus-visible\\s*\\{[^}]*var\\(--ui-focus\\)/s);
+assert.match(settingsCss, /\.settings-think-select:focus-visible\s*\{[^}]*var\(--ui-focus\)/s);
 
 const engineCss = read("assets/engine.css");
-for (const token of ["--engine-green: var(--ui-status-success)", "--engine-yellow: var(--ui-status-warning)", "--engine-red: var(--ui-status-danger)"]) {
-  assert.ok(engineCss.includes(token), `Engine status mapping missing: ${token}`);
+for (const token of [
+  "--engine-green: var(--ui-status-success)",
+  "--engine-yellow: var(--ui-status-warning)",
+  "--engine-red: var(--ui-status-danger)"
+]) {
+  assert.ok(engineCss.includes(token), "Engine status mapping missing: " + token);
 }
 
 const homeCss = read("assets/home.css");
-assert.match(homeCss, /--ui-font-display:\\s*"Orbitron",\\s*var\\(--ui-font-sans\\)/,
+assert.match(homeCss, /--ui-font-display:\s*"Orbitron",\s*var\(--ui-font-sans\)/,
   "The approved homepage display typeface remains a scoped exception");
-assert.match(homeCss, /var\\(--ui-canvas\\)/, "Homepage canvas must use the shared palette");
+assert.match(homeCss, /var\(--ui-canvas\)/, "Homepage canvas must use the shared palette");
 
 const imageStudio = read("pages/image-studio.html");
 assert.match(imageStudio, /data-page=["']image-studio["']/);
-assert.match(imageStudio, /assets\\/image-studio\\.css/);
-assert.doesNotMatch(imageStudio, /<style\\b/i);
+assert.match(imageStudio, /assets\/image-studio\.css/);
+assert.doesNotMatch(imageStudio, /<style\b/i);
 
-console.log(`Design system contract: PASS (${pageFiles.length} pages, ${requiredTokens.length} tokens, linked stylesheets checked)`);
+console.log("Design system contract: PASS (" + pageFiles.length + " pages, " +
+  requiredTokens.length + " tokens, linked stylesheets checked)");
