@@ -5438,14 +5438,17 @@ function setupChat(){
         metricParts.push(item.observed_output_tokens_per_second.toLocaleString("pt-BR",{maximumFractionDigits:1})+" tokens/s");
       }
       const gpuPlacement=item.performance&&item.performance.gpu_placement;
-      if(gpuPlacement&&gpuPlacement.available===true
-        &&Number.isFinite(gpuPlacement.gpu_offload_percent)){
-        metricParts.push("residência VRAM "+gpuPlacement.gpu_offload_percent.toLocaleString("pt-BR",{maximumFractionDigits:1})+"%");
-      }
       if(metricParts.length){
         const metrics=document.createElement("div");
         metrics.className="chat-message-metrics";
         metrics.textContent=metricParts.join(" · ");
+        if(gpuPlacement&&gpuPlacement.available===true
+          &&Number.isFinite(gpuPlacement.gpu_offload_percent)){
+          const residency="Residência VRAM "+gpuPlacement.gpu_offload_percent.toLocaleString("pt-BR",{maximumFractionDigits:1})+
+            "% · Memória host "+Number(gpuPlacement.host_resident_percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%";
+          metrics.title=residency;
+          metrics.setAttribute("aria-label",metrics.textContent+" · "+residency);
+        }
         footer.appendChild(metrics);
         hasFooterContent=true;
       }
