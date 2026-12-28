@@ -59,8 +59,8 @@ Color is retained when it encodes domain information rather than visual branding
 - **Hardware telemetry:** CPU, GPU, memory and temperature each retain separate `--ui-resource-*` channel colors so charts and legends remain distinguishable.
 - **Model compatibility:** green/yellow/red/unknown map to the canonical status tokens.
 - **Provider and model identity:** provider-specific marks and brand colors remain attached to their named provider/model cards; the default card accent is neutral.
-- **Storage visualization:** partition, directory, file, free-space and unknown categories may use separate restrained data colors because their hues encode map categories. Focus rings and general controls remain neutral.
-- **Homepage display title:** the existing local Orbitron face remains scoped to the homepage title only; application body text and controls use the canonical sans stack.
+- **Storage visualization:** partition, directory, file, free-space and unknown categories may use separate restrained data colors because their hues encode map categories. Focus rings, disk controls and general surfaces remain neutral.
+- **Homepage display title:** the existing local Orbitron face remains scoped to the homepage title only; application body text and controls use the canonical sans stack. The dark hero scrim remains local to the photographic hero to preserve text legibility.
 - **Engine graph:** selected/focused nodes use the neutral focus accent; status/availability still uses semantic status colors.
 
 Exceptions must be tied to actual data or an approved asset. A new page should not invent its own accent palette.
