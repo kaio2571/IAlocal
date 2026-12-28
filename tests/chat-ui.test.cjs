@@ -10,6 +10,7 @@ const html = fs.readFileSync(path.join(root, "pages", "chat.html"), "utf8");
 const agentsHtml = fs.readFileSync(path.join(root, "pages", "agents.html"), "utf8");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const designTokens = fs.readFileSync(path.join(root, "assets", "design-tokens.css"), "utf8");
 const avatarCss = fs.readFileSync(path.join(root, "assets", "avatar", "avatar-conversation.css"), "utf8");
 const favicon = fs.readFileSync(path.join(root, "favicon.svg"), "utf8");
 const resourceMonitorCss = css.slice(css.indexOf("/* Shared Chat + Agents floating resource monitor. */"));
@@ -32,7 +33,19 @@ assert.doesNotMatch(resourceMonitorCss, /backdrop-filter|linear-gradient|radial-
 assert.doesNotMatch(resourceMonitorCss, /box-shadow/i, "resource monitors must not use glow shadows");
 assert.doesNotMatch(resourceMonitorSource, /PROCESSADOR|PROCESSAMENTO GRÁFICO|MEMÓRIA DO SISTEMA|SENSOR TÉRMICO|data-resource-meta|data-resource-bar/, "resource cards must omit technical category labels, descriptions and bars");
 assert.ok(resourceMonitorSource.includes('<strong>CPU</strong>') && resourceMonitorSource.includes('<strong>GPU</strong>') && resourceMonitorSource.includes('<strong>RAM</strong>') && resourceMonitorSource.includes('<strong>TEMP. GPU</strong>'), "each resource card must show only its short name");
-assert.ok(css.includes("--resource-cpu:#72aaff") && css.includes("--resource-gpu:#b699ff") && css.includes("--resource-memory:#62d5a2") && css.includes("--resource-temperature:#ffad66"), "CPU, GPU, RAM and GPU temperature must each have a distinct accent color");
+const resourceTokens = [
+  "--ui-resource-cpu: #72aaff;",
+  "--ui-resource-gpu: #b699ff;",
+  "--ui-resource-memory: #62d5a2;",
+  "--ui-resource-temperature: #ffad66;"
+];
+assert.ok(resourceTokens.every(token => designTokens.includes(token)),
+  "CPU, GPU, RAM and GPU temperature must retain four distinct semantic accent colors");
+assert.ok(css.includes("--resource-cpu: var(--ui-resource-cpu);") &&
+  css.includes("--resource-gpu: var(--ui-resource-gpu);") &&
+  css.includes("--resource-memory: var(--ui-resource-memory);") &&
+  css.includes("--resource-temperature: var(--ui-resource-temperature);"),
+  "the shared monitor must map each telemetry channel to its canonical resource token");
 assert.ok(resourceMonitorSource.includes('data-resource-tone="cpu"') && resourceMonitorSource.includes('data-resource-tone="gpu"') && resourceMonitorSource.includes('data-resource-tone="memory"') && resourceMonitorSource.includes('data-resource-tone="temperature"'), "the compact monitor strip must use the same four resource accents");
 const metricParserStart=resourceMonitorSource.indexOf("const readFiniteMetric=value=>");
 const metricParserEnd=resourceMonitorSource.indexOf("function renderPercent",metricParserStart);
