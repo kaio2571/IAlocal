@@ -7509,6 +7509,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     "queue_wait_ms", "generation_duration_ms", "request_duration_ms",
                     "load_duration_ms", "prompt_eval_duration_ms",
                     "observed_prompt_tokens_per_second", "observed_output_tokens_per_second",
+                    "gpu_placement", "gpu_placement_check_duration_ms",
                     "estimated_eval_count", "estimated_output_tokens_per_second",
                     "generation_elapsed_ms", "metrics_estimated",
                 ):
