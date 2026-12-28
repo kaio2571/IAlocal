@@ -199,7 +199,8 @@ def assert_toolbar_has_no_collisions(page: Any) -> dict[str, Any]:
               }
             }
           }
-          return {main:a, actions:b, mainActionOverlap:intersects, actionCollisions:collisions};
+          return {main:a, actions:b, height:toolbar.getBoundingClientRect().height,
+            mainActionOverlap:intersects, actionCollisions:collisions};
         }"""
     )
     assert not metrics["mainActionOverlap"] and not metrics["actionCollisions"], (
@@ -452,6 +453,9 @@ def main() -> int:
             page.set_viewport_size({"width": 1280, "height": 900})
             page.wait_for_timeout(120)
             toolbar_metrics = assert_toolbar_has_no_collisions(page)
+            assert toolbar_metrics["height"] <= 116, (
+                f"Compact workspace toolbar must stay within 116px at 1280px: {toolbar_metrics}"
+            )
             graph_metrics = inspect_svg_node_geometry(page)
             rail_metrics = page.locator(".engine-workspace-structure").evaluate(
                 """panel => {
@@ -658,6 +662,21 @@ def main() -> int:
                 "() => document.querySelector('#enginePropertiesGroups')?.textContent.includes('Rótulo complementar') && document.querySelector('#enginePropertiesGroups')?.textContent.includes('Representação')"
             )
             node_meta_in_inspector = page.locator("#enginePropertiesGroups").inner_text()
+            property_groups_metrics = page.locator("#enginePropertiesGroups").evaluate(
+                """root => ({
+                  groups:[...root.querySelectorAll("[data-property-group]")].map(group => ({
+                    title:group.querySelector("summary")?.textContent.trim(),
+                    open:group.open
+                  })),
+                  advancedOpen:document.querySelector("#enginePropertiesAdvanced")?.open === true
+                })"""
+            )
+            assert property_groups_metrics["groups"] and not any(
+                group["open"] for group in property_groups_metrics["groups"]
+            ), f"Every property subdivision must start collapsed: {property_groups_metrics}"
+            assert not property_groups_metrics["advancedOpen"], (
+                f"Advanced engine details must start collapsed: {property_groups_metrics}"
+            )
 
             tree_metrics = page.locator("#engineStructureDisclosure").evaluate(
                 """node => {
@@ -694,6 +713,28 @@ def main() -> int:
                 f"Resource dock must open compact by default, got {initial_size!r}"
             )
             assert dock.locator("#engineWorkspaceResources .engine-workspace-resource-card").count() == 4
+            workspace_spacing = page.evaluate(
+                """() => {
+                  const graph=document.querySelector(".engine-workspace-graph");
+                  const grid=document.querySelector(".engine-workspace-main-grid");
+                  const dock=document.querySelector(".engine-workspace-bottom");
+                  if(!graph||!grid||!dock)return null;
+                  const g=graph.getBoundingClientRect(),m=grid.getBoundingClientRect(),d=dock.getBoundingClientRect();
+                  return {
+                    graphToDockGap:Math.round(d.top-g.bottom),
+                    gridToDockGap:Math.round(d.top-m.bottom),
+                    gridHeight:Math.round(m.height),
+                    graphHeight:Math.round(g.height)
+                  };
+                }"""
+            )
+            assert workspace_spacing is not None, "Workspace graph, grid and bottom dock must all be measurable"
+            assert -1 <= workspace_spacing["gridToDockGap"] <= 16, (
+                f"Only the workspace's normal vertical gap may remain before the dock: {workspace_spacing}"
+            )
+            assert workspace_spacing["graphToDockGap"] <= 16, (
+                f"Large empty main-grid area between the graph and dock must be removed: {workspace_spacing}"
+            )
             compact_metrics = dock.evaluate(
                 """node => ({
                   height:node.getBoundingClientRect().height,

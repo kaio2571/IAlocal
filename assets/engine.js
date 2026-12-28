@@ -304,10 +304,10 @@
     ]:modelInventoryRows(model);
     const architectureRows=isDraft?[unavailableProperty("Perfil arquitetural","O rascunho não possui perfil de modelo associado.")]:modelArchitectureRows(model);
     const groups=[
-      propertyGroupMarkup("Identificação",generalRows,true),
-      propertyGroupMarkup("Modelo",modelRows,true),
+      propertyGroupMarkup("Identificação",generalRows,false),
+      propertyGroupMarkup("Modelo",modelRows,false),
       propertyGroupMarkup("Arquitetura",architectureRows,false).replace('class="engine-property-group"','class="engine-property-group" data-engine-advanced="true"'),
-      propertyGroupMarkup("Operação",operationRows(key,model),true).replace('class="engine-property-group"','class="engine-property-group" data-engine-advanced="true"'),
+      propertyGroupMarkup("Operação",operationRows(key,model),false).replace('class="engine-property-group"','class="engine-property-group" data-engine-advanced="true"'),
       propertyGroupMarkup("Execução",executionRows(model),false).replace('class="engine-property-group"','class="engine-property-group" data-engine-advanced="true"')
     ];
     setHtml("enginePropertiesGroups",groups.join(""));

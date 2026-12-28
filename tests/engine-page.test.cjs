@@ -93,6 +93,9 @@ assert.match(styles, /@media\(max-width:460px\)\{\.engine-content\{width:calc\(1
 assert.match(page, /id="enginePropertiesSearch"/, "Node Properties must provide contextual property search");
 assert.match(page, /id="enginePropertiesModelSelect"/, "Node Properties must allow inspection of a model from the local inventory");
 assert.match(page, /id="enginePropertiesGroups"/, "Node Properties must render categorized property groups");
+assert.match(runtime, /propertyGroupMarkup\("Identificação",generalRows,false\)/, "property groups start collapsed by default");
+assert.match(runtime, /propertyGroupMarkup\("Modelo",modelRows,false\)/, "model properties start collapsed by default");
+assert.match(runtime, /propertyGroupMarkup\("Operação",operationRows\(key,model\),false\)/, "operation properties start collapsed by default");
 assert.match(page, /Detalhes da Engine/, "advanced engine details must remain available without dominating the default view");
 assert.doesNotMatch(page, /engineNodeSchemaForm|Validar payload|ComponentManifest · schema 1\.2/, "internal contract manifests must not be exposed as the default node editor");
 assert.match(runtime, /const graphNodeProfiles=/, "graph stages must have contextual roles instead of generic schema mappings");
@@ -173,8 +176,10 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain d
 assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
-assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.8/);
-assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.7/);
+assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.10/);
+assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.8/);
+assert.match(styles, /\.engine-workspace-toolbar\{[\s\S]*padding:7px 9px/, "the workbench toolbar uses a reduced visual footprint");
+assert.match(styles, /white-space:nowrap;overflow:hidden;text-overflow:ellipsis/, "long toolbar identity and status details must truncate within the compact toolbar");
 
 assert.ok(page.includes("../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0"), "IA Engine must load the cache-busted shared navigation renderer");
 
@@ -219,8 +224,9 @@ assert.match(runtime, /label:"Rótulo complementar",value:node\.getAttribute\("d
 assert.doesNotMatch(styles, /engine-svg-node-(?:title|detail|meta)\{font-size:(?:23|18|15)px/, "legacy oversized SVG type overrides must be absent");
 assert.match(runtime, /state\.graphDetailsExpanded\?645:500/, "compact canvas height adapts to collapsed and expanded operations");
 assert.match(styles, /aspect-ratio:auto/, "mobile SVG follows its dynamic viewBox ratio");
-assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.8/);
-assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.7/);
+assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.10/);
+assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.8/);
+assert.match(styles, /\.engine-workspace-toolbar\{[\s\S]*padding:7px 9px/, "the workbench toolbar uses a reduced visual footprint");
 assert.match(styles, /\.engine-workspace \.engine-kicker\{font-size:13px/);
 assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{/);
 assert.match(page, /id="engineGraphDetailsToggle"/, "Transformer internals need an expand/collapse control");
