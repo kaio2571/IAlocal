@@ -559,20 +559,31 @@ def main() -> int:
             pan_point = page.locator("#engineGraphViewport").evaluate(
                 """viewport => {
                   const rect=viewport.getBoundingClientRect();
-                  const svg=viewport.querySelector("svg");
-                  const candidates=[[0.5,0.92],[0.92,0.92],[0.08,0.92],[0.5,0.08],[0.92,0.5],[0.08,0.5]];
+                  const candidates=[];
+                  for(const x of [0.02,0.05,0.12,0.25,0.5,0.75,0.88,0.95,0.98]){
+                    for(const y of [0.04,0.16,0.32,0.5,0.68,0.84,0.96])candidates.push([x,y]);
+                  }
+                  const inspected=[];
                   for(const [rx,ry] of candidates){
                     const x=rect.left+rect.width*rx,y=rect.top+rect.height*ry;
                     const target=document.elementFromPoint(x,y);
-                    if((target===viewport||svg?.contains(target))&&
-                       !target?.closest("[data-engine-node]")&&!target?.closest("button")){
-                      return {x,y,target:target===viewport?"viewport":target.tagName+"."+String(target.getAttribute("class")||"")};
-                    }
+                    const inside=!!target&&viewport.contains(target);
+                    const blocked=!!target?.closest("[data-engine-node],button");
+                    inspected.push({
+                      x:Math.round(rx*100),y:Math.round(ry*100),
+                      inside,
+                      target:target?target.tagName+"."+String(target.getAttribute("class")||""):"none",
+                      blocked
+                    });
+                    if(inside&&!blocked)return {x,y,target:inspected[inspected.length-1].target};
                   }
-                  return null;
+                  return {missing:true,viewport:{left:rect.left,top:rect.top,width:rect.width,height:rect.height},
+                    candidates:inspected};
                 }"""
             )
-            assert pan_point, "Graph viewport must expose a blank hit area for plane panning"
+            assert pan_point&&!pan_point.missing, (
+                f"Graph viewport must expose a blank hit area for plane panning: {pan_point}"
+            )
             page.mouse.move(pan_point["x"], pan_point["y"])
             page.mouse.down()
             page.mouse.move(pan_point["x"] + 35, pan_point["y"] + 20, steps=4)
