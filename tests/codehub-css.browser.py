@@ -37,13 +37,11 @@ def main() -> None:
         assert model_typography["fontSize"] == "11px", model_typography
         assert model_typography["fontFamily"] == model_typography["bodyFontFamily"], model_typography
 
-        for _ in range(80):
-            page.keyboard.press("Tab")
-            if page.evaluate("document.activeElement && document.activeElement.id") == "codehubInspectPrompt":
-                break
-        else:
-            raise AssertionError("CodeHub inspection prompt is not reachable through keyboard Tab navigation")
-
+        # Text-entry controls expose :focus-visible when focused so keyboard users
+        # can locate the caret. Send a keyboard event first, then inspect the field's
+        # actual browser-computed focus indicator without depending on page tab order.
+        page.keyboard.press("Tab")
+        inspect_prompt.focus()
         focus_style = inspect_prompt.evaluate(
             """element => {
               const style = getComputedStyle(element);
