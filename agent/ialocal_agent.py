@@ -2654,14 +2654,18 @@ def ollama_chat(
     finally:
         gpu_telemetry = gpu_sampler.stop()
 
-    request_finished_ns = time.perf_counter_ns()
+    inference_finished_ns = time.perf_counter_ns()
+    placement_started_ns = time.perf_counter_ns()
     gpu_placement = _ollama_model_placement(model)
+    placement_duration_ms = round(
+        max(0.0, (time.perf_counter_ns() - placement_started_ns) / 1_000_000), 1
+    )
     prompt_eval_count = int(result.get("prompt_eval_count") or 0)
     eval_count = int(result.get("eval_count") or 0)
     load_duration_ns = int(result.get("load_duration") or 0)
     prompt_eval_duration_ns = int(result.get("prompt_eval_duration") or 0)
     eval_duration_ns = int(result.get("eval_duration") or 0)
-    request_duration_ms = max(0.0, (request_finished_ns - request_started_ns) / 1_000_000)
+    request_duration_ms = max(0.0, (inference_finished_ns - request_started_ns) / 1_000_000)
     first_activity_ms = (
         round((first_activity_ns - request_started_ns) / 1_000_000, 1)
         if first_activity_ns is not None else None
@@ -2702,6 +2706,7 @@ def ollama_chat(
         "execution_path_status": execution_path["status"],
         "gpu_telemetry": gpu_telemetry,
         "gpu_placement": gpu_placement,
+        "gpu_placement_check_duration_ms": placement_duration_ms,
         "gpu_first_requested": options.get("num_gpu") == -1,
         "kv_estimate": architecture_kv_estimate,
         "kv_cache_precision": (
