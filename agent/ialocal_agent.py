@@ -96,6 +96,7 @@ from backend.api.routes import agents as agents_routes
 from backend.api.routes import storage as storage_routes
 from backend.api.routes import hardware as hardware_routes
 from backend.api.routes import images as images_routes
+from backend.api.routes import catalog as catalog_routes
 
 VERSION = "0.31.96"
 HOST = "127.0.0.1"
@@ -5598,6 +5599,14 @@ class AgentHandler(BaseHTTPRequestHandler):
             image_model_bridge=image_model_bridge.ImageModelBridge,
         ):
             return
+        if catalog_routes.handle_get(
+            self,
+            route,
+            ai_root=Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser(),
+            catalog_factory=universal_model_catalog.UniversalModelCatalog,
+            db_root_label=os.environ.get("IALOCAL_AI_ROOT", "<default>"),
+        ):
+            return
         if route == "/v1/experimental/models/status":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -5646,41 +5655,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, ollama_setup_status())
             except Exception as exc:
                 self._json(500, {"error": "setup_status_failed", "message": type(exc).__name__})
-        elif route == "/v1/catalog/status":
-            try:
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                catalog = universal_model_catalog.UniversalModelCatalog(ai_root)
-                self._json(200, catalog.status())
-            except Exception as exc:
-                logging.getLogger("ialocal.catalog").exception("GET /v1/catalog/status failed (db_root=%s)", os.environ.get("IALOCAL_AI_ROOT", "<default>"))
-                self._json(500, {"error": "catalog_status_failed", "message": type(exc).__name__})
-        elif route == "/v1/catalog/models":
-            try:
-                params = parse_qs(urlparse(self.path).query)
-                query = params.get("q", [""])[0]
-                category = params.get("category", [""])[0]
-                limit = int(params.get("limit", ["50"])[0])
-                offset = int(params.get("offset", ["0"])[0])
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                catalog = universal_model_catalog.UniversalModelCatalog(ai_root)
-                self._json(200, catalog.list_models(query, category, limit, offset))
-            except (ValueError, TypeError):
-                self._json(400, {"error": "invalid_catalog_query"})
-            except Exception as exc:
-                logging.getLogger("ialocal.catalog").exception("GET /v1/catalog/models failed (db_root=%s)", os.environ.get("IALOCAL_AI_ROOT", "<default>"))
-                self._json(500, {"error": "catalog_models_failed", "message": type(exc).__name__})
-        elif route.startswith("/v1/catalog/jobs/"):
-            job_id = route.rsplit("/", 1)[-1]
-            try:
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                catalog = universal_model_catalog.UniversalModelCatalog(ai_root)
-                self._json(200, catalog.scan_job(job_id))
-            except ValueError:
-                self._json(400, {"error": "invalid_catalog_job_id"})
-            except FileNotFoundError:
-                self._json(404, {"error": "catalog_job_not_found"})
-            except Exception as exc:
-                self._json(500, {"error": "catalog_job_status_failed", "message": type(exc).__name__})
         elif route == "/v1/models/pulls":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
