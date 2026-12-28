@@ -304,5 +304,7 @@ assert.ok(runtime.includes("const originalWidth=Math.max(144,Math.min(240"), "SV
 assert.ok(runtime.includes("const NODE_HEIGHT=25"), "SVG node cards are exactly half their former 50px height");
 assert.ok(runtime.includes("function engineGraphNodePositionStorageKey"), "node positions persist separately by model and layout");
 assert.ok(runtime.includes("data-node-x="), "draggable nodes expose their graph coordinates");
-assert.ok(styles.includes(".engine-workspace .engine-svg-node-title{font-size:10.5px"), "half-size nodes use a readable single-line label");
+assert.ok(runtime.includes('const badge=profileBacked?"P":"C"'), "compact provenance marker keeps full provenance in the accessible label");
+assert.ok(runtime.includes("fitText(spec.title,8.5"), "node titles are measured against the 50% card width");
+assert.ok(styles.includes(".engine-workspace .engine-svg-node-title{font-size:8.5px"), "half-size nodes retain visible titles inside the 72px minimum card width");
 assert.ok(styles.includes(".engine-workspace .engine-svg-node-detail{display:none"), "secondary text remains in node metadata outside the compact card");
