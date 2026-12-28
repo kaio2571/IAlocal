@@ -21,7 +21,7 @@ body[data-page="setup"] .settings-local-mark{
 }
 body[data-page="setup"] .settings-global-status{
   margin-bottom:10px;
-  border-radius:10px;
+  border-radius:var(--ui-radius-lg);
 }
 
 /* Five direct destinations, each with a number, a Lucide symbol and a clear label. */
@@ -40,7 +40,7 @@ body[data-page="setup"] .settings-jump-nav a{
   min-height:48px;
   padding:7px 11px;
   border:1px solid #303030;
-  border-radius:9px;
+  border-radius:var(--ui-radius-md);
   background:linear-gradient(145deg,#171717,#101010);
   color:#dedede;
   font-size:.69rem;
@@ -52,7 +52,7 @@ body[data-page="setup"] .settings-jump-nav a:hover{
   transform:translateY(-1px);
   border-color:#626262;
   background:#1c1c1c;
-  color:#fff;
+  color:var(--ui-white);
 }
 body[data-page="setup"] .settings-jump-nav a>svg{
   width:16px;
@@ -68,9 +68,9 @@ body[data-page="setup"] .settings-jump-index{
   height:23px;
   flex:0 0 23px;
   border:1px solid #363636;
-  border-radius:6px;
-  background:#202020;
-  color:#999;
+  border-radius:var(--ui-radius-sm);
+  background:var(--ui-border-subtle);
+  color:var(--ui-text-secondary);
   font-size:.58rem;
   font-variant-numeric:tabular-nums;
   letter-spacing:.04em;
@@ -89,8 +89,8 @@ body[data-page="setup"] .settings-section-icon{
   height:43px;
   flex-basis:43px;
   border-color:#3b3b3b;
-  border-radius:12px;
-  background:linear-gradient(145deg,#222,#111);
+  border-radius:var(--ui-radius-lg);
+  background:linear-gradient(145deg,#222,var(--ui-surface));
   color:#f0f0f0;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
 }
@@ -107,7 +107,7 @@ body[data-page="setup"] .settings-section-heading h2{
 }
 body[data-page="setup"] .settings-section-heading p{
   max-width:740px;
-  color:#999;
+  color:var(--ui-text-secondary);
 }
 body[data-page="setup"] .settings-card-grid{
   gap:15px;
@@ -115,9 +115,9 @@ body[data-page="setup"] .settings-card-grid{
 body[data-page="setup"] .panel.settings-card{
   padding:19px;
   border-color:#343434;
-  border-radius:12px;
+  border-radius:var(--ui-radius-lg);
   background:linear-gradient(155deg,#171717 0%,#101010 78%);
-  box-shadow:0 10px 26px rgba(0,0,0,.16),inset 0 1px 0 rgba(255,255,255,.025);
+  box-shadow:0 10px 26px rgba(0,0,0,.16),inset 0 1px 0 var(--ui-glass-1);
 }
 body[data-page="setup"] .settings-card-heading{
   align-items:center;
@@ -145,8 +145,8 @@ body[data-page="setup"] .settings-card-symbol{
   height:37px;
   flex:0 0 37px;
   border-color:#3b3b3b;
-  border-radius:10px;
-  background:linear-gradient(145deg,#222,#151515);
+  border-radius:var(--ui-radius-lg);
+  background:linear-gradient(145deg,#222,var(--ui-surface-raised));
   color:#e2e2e2;
 }
 body[data-page="setup"] .settings-card-symbol svg{
@@ -168,7 +168,7 @@ body[data-page="setup"] .settings-card .setup-grid{
 }
 body[data-page="setup"] .settings-card .setup-check{
   border:1px solid rgba(255,255,255,.065);
-  background:rgba(255,255,255,.025);
+  background:var(--ui-glass-1);
 }
 body[data-page="setup"] .settings-voice-control{
   margin-top:16px;
@@ -178,11 +178,11 @@ body[data-page="setup"] .settings-voice-actions{
 }
 body[data-page="setup"] .settings-voice-status{
   padding:11px 12px;
-  border-radius:8px;
+  border-radius:var(--ui-radius-md);
 }
 body[data-page="setup"] .settings-persistence-card{
   margin-bottom:14px;
-  border-radius:11px;
+  border-radius:var(--ui-radius-lg);
 }
 
 /* Keep every setting readable. Hover may lift one card, but must not blur other sections. */
@@ -242,8 +242,8 @@ body[data-page="setup"] #avatarSettings .avatar-control-group-heading>span{
   height:29px;
   flex:0 0 29px;
   border:1px solid rgba(255,255,255,.12);
-  border-radius:8px;
-  background:rgba(255,255,255,.045);
+  border-radius:var(--ui-radius-md);
+  background:var(--ui-glass-2);
   color:#dedede;
 }
 body[data-page="setup"] #avatarSettings .avatar-control-group-heading>span svg{
@@ -275,8 +275,8 @@ body[data-page="setup"] #avatarSettings .avatar-setting-check{
   min-height:0;
   margin:6px 0 0;
   padding:9px 10px;
-  border-color:rgba(255,255,255,.09);
-  border-radius:9px;
+  border-color:var(--ui-glass-border-soft);
+  border-radius:var(--ui-radius-md);
   background:rgba(255,255,255,.028);
 }
 body[data-page="setup"] #avatarSettings .avatar-setting-check input{
@@ -313,8 +313,8 @@ body[data-page="setup"] #avatarSettings .avatar-range-grid{
 body[data-page="setup"] #avatarSettings .avatar-setting-range{
   min-height:68px;
   padding:9px 10px;
-  border-color:rgba(255,255,255,.09);
-  border-radius:9px;
+  border-color:var(--ui-glass-border-soft);
+  border-radius:var(--ui-radius-md);
   background:rgba(255,255,255,.03);
 }
 body[data-page="setup"] #avatarSettings .avatar-setting-range label{
@@ -336,7 +336,7 @@ body[data-page="setup"] #avatarSettings .avatar-control-group-compact{
 }
 body[data-page="setup"] #avatarSettings .avatar-expression-tests{
   margin-top:0;
-  border-radius:9px;
+  border-radius:var(--ui-radius-md);
 }
 body[data-page="setup"] #avatarSettings .settings-footnote{
   margin-top:13px;
@@ -432,8 +432,8 @@ body[data-page="setup"] #gpuFanPanel .gpu-fan-toggle{
   gap:12px;
   padding:12px 13px;
   border:1px solid #343434;
-  border-radius:9px;
-  background:rgba(255,255,255,.025);
+  border-radius:var(--ui-radius-md);
+  background:var(--ui-glass-1);
   cursor:pointer;
 }
 body[data-page="setup"] #gpuFanPanel .gpu-fan-toggle input{
@@ -451,7 +451,7 @@ body[data-page="setup"] #gpuFanPanel .gpu-fan-toggle strong{
   font-size:.82rem;
 }
 body[data-page="setup"] #gpuFanPanel .gpu-fan-toggle small{
-  color:#999;
+  color:var(--ui-text-secondary);
   font-size:.7rem;
   line-height:1.5;
 }
@@ -460,8 +460,8 @@ body[data-page="setup"] #gpuFanPanel .gpu-fan-profile{
   min-height:42px;
   padding:9px 11px;
   border:1px solid #373737;
-  border-radius:8px;
-  background:#151515;
+  border-radius:var(--ui-radius-md);
+  background:var(--ui-surface-raised);
   color:#e5e5e5;
   font:inherit;
 }
@@ -477,8 +477,8 @@ body[data-page="setup"] #gpuFanPanel .gpu-fan-telemetry>div{
   min-width:0;
   padding:11px;
   border:1px solid rgba(255,255,255,.07);
-  border-radius:9px;
-  background:rgba(255,255,255,.025);
+  border-radius:var(--ui-radius-md);
+  background:var(--ui-glass-1);
 }
 body[data-page="setup"] #gpuFanPanel .gpu-fan-telemetry span{
   color:#929292;
@@ -487,7 +487,7 @@ body[data-page="setup"] #gpuFanPanel .gpu-fan-telemetry span{
 }
 body[data-page="setup"] #gpuFanPanel .gpu-fan-telemetry strong{
   overflow-wrap:anywhere;
-  color:#f1f1f1;
+  color:var(--ui-text);
   font-size:1rem;
   font-variant-numeric:tabular-nums;
 }
@@ -499,10 +499,10 @@ body[data-page="setup"] #gpuFanPanel .gpu-fan-telemetry strong{
 
 
 /* User-configurable AMDGPU fan RPM ceiling */
-body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-limit{display:grid;gap:8px;margin-top:5px;padding:12px;border:1px solid rgba(255,255,255,.07);border-radius:9px;background:rgba(255,255,255,.025)}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-limit{display:grid;gap:8px;margin-top:5px;padding:12px;border:1px solid rgba(255,255,255,.07);border-radius:var(--ui-radius-md);background:var(--ui-glass-1)}
 body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-heading label{color:#d8d8d8;font-size:.76rem;font-weight:620}
-body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-heading strong{color:#fff;font-size:.88rem;font-variant-numeric:tabular-nums}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-heading strong{color:var(--ui-white);font-size:.88rem;font-variant-numeric:tabular-nums}
 body[data-page="setup"] #gpuFanPanel #gpuFanMaxRpm{width:100%;min-width:0;accent-color:#dedede;cursor:pointer}
 body[data-page="setup"] #gpuFanPanel #gpuFanMaxRpm:disabled{cursor:not-allowed;opacity:.45}
 body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-scale{display:flex;justify-content:space-between;gap:12px;color:#8f8f8f;font-size:.64rem;font-variant-numeric:tabular-nums}
@@ -516,9 +516,9 @@ body[data-page="setup"] .settings-think-select{
   min-height:42px;
   padding:9px 12px;
   border:1px solid #3a3a3a;
-  border-radius:9px;
-  background:#111;
-  color:#eee;
+  border-radius:var(--ui-radius-md);
+  background:var(--ui-surface);
+  color:var(--ui-neutral-100);
   font:inherit;
 }
 body[data-page="setup"] .settings-think-select:focus-visible{
