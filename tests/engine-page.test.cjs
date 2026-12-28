@@ -294,3 +294,6 @@ assert.match(styles, /\.engine-workspace \.engine-graph-viewport\{min-height:300
 assert.match(styles, /\.engine-workspace-graph\{align-self:start;min-height:0/, "graph board does not stretch to the full height of the inspector");
 
 console.log("IA Engine page contracts: PASS");
+
+assert.match(styles, /engine-workspace \.engine-graph-controls\{display:grid;grid-template-columns:minmax\(0,1fr\);gap:6px\}/, "mobile graph controls use a compact vertical stack");
+assert.match(styles, /engine-workspace \.engine-workspace-state\{display:none\}/, "mobile graph header removes duplicate state metadata");
