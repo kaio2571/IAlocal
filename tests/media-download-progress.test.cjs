@@ -165,8 +165,11 @@ assert.match(css, /\.store-download-center\.is-expanded \.store-download-content
   "expanded panel must provide balanced inner padding");
 assert.match(css, /\.store-download-center\.is-expanded::before/,
   "glass highlight must be clipped to the panel geometry");
-assert.match(css, /\.store-download-center \.media-download-job\s*\{[\s\S]*?border-radius:11px/,
-  "download job cards must match the panel's layered glass surface");
+assert.match(css, /\.store-download-center \.media-download-job\s*\{[\s\S]*?border-radius:var\(--ui-radius-lg\)/,
+  "download job cards must use the shared 12px glass-card radius");
+assert.match(css, /\.store-download-center \.media-download-job\s*\{[\s\S]*?var\(--ui-glass-panel\)/,
+  "download job cards must retain the shared translucent glass surface");
+assert.ok(read("assets/design-tokens.css").includes("--ui-glass-panel: rgba(10, 13, 14, .64);"));
 assert.match(css, /\.store-download-center \.media-download-history\s*\{[\s\S]*?padding-top:13px/,
   "history must be visually separated from the active download area");
 assert.match(css, /backdrop-filter:\s*blur\(22px\)/,
