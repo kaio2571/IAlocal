@@ -98,6 +98,7 @@ from backend.api.routes import hardware as hardware_routes
 from backend.api.routes import images as images_routes
 from backend.api.routes import catalog as catalog_routes
 from backend.api.routes import ollama_downloads as ollama_downloads_routes
+from backend.api.routes import chat_models as chat_model_routes
 
 VERSION = "0.31.96"
 HOST = "127.0.0.1"
@@ -5616,6 +5617,13 @@ class AgentHandler(BaseHTTPRequestHandler):
             pull_manager_factory=_ollama_pull_manager,
         ):
             return
+        if chat_model_routes.handle_get(
+            self,
+            route,
+            inspect_model=inspect_ollama_chat_model,
+            list_models=ollama_chat_models,
+        ):
+            return
         if route == "/v1/experimental/models/status":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -5635,30 +5643,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, llama_cpp_runtime.LlamaCppRuntimeManager(ai_root).status())
             except Exception as exc:
                 self._json(503, {"error": "llama_runtime_status_failed", "message": type(exc).__name__})
-        elif route == "/v1/chat/models/inspect":
-            params = parse_qs(urlparse(self.path).query, keep_blank_values=True)
-            model_values = params.get("model", [])
-            if len(model_values) != 1 or not model_values[0].strip():
-                self._json(400, {"error": "invalid_model_inspection_request"})
-                return
-            try:
-                self._json(200, inspect_ollama_chat_model(model_values[0]))
-            except ValueError:
-                self._json(400, {"error": "invalid_or_unavailable_model"})
-            except Exception as exc:
-                self._json(500, {"error": "model_inspection_failed", "message": type(exc).__name__})
-        elif route == "/v1/chat/models":
-            params = parse_qs(urlparse(self.path).query, keep_blank_values=True)
-            inspect_values = params.get("inspect", [])
-            if len(inspect_values) > 1 or (inspect_values and not inspect_values[0].strip()):
-                self._json(400, {"error": "invalid_model_inspection_request"})
-                return
-            try:
-                self._json(200, ollama_chat_models(inspect_model=inspect_values[0] if inspect_values else None))
-            except ValueError:
-                self._json(400, {"error": "invalid_or_unavailable_model"})
-            except Exception as exc:
-                self._json(500, {"error": "chat_models_failed", "message": type(exc).__name__})
         elif route == "/v1/setup/status":
             try:
                 self._json(200, ollama_setup_status())
