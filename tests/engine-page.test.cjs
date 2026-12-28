@@ -293,10 +293,11 @@ assert.match(runtime, /architectureInspectionCache\.clear\(\);state\.architectur
 
 assert.match(runtime, /const internalKeys=expanded\?\["transformer","attention","mlp"\]:\["transformer"\]/, "Transformer cluster follows its internal graph nodes when dragged");
 assert.match(runtime, /output:\{x:centerX,y:expanded\?556:430\}/, "macro and expanded graph layouts retain their bounded default output position");
-assert.match(styles, /\.engine-workspace \.engine-graph-viewport\{min-height:420px;max-height:476px\}/, "desktop graph board is 40% taller while keeping an upper bound");
-assert.match(styles, /\.engine-workspace \.engine-graph-viewport\{min-height:392px;max-height:448px\}/, "intermediate graph board is 40% taller while keeping an upper bound");
-assert.match(runtime, /Math\.round\(height\*1\.4\)/, "mobile graph canvas receives the same 40% height increase");
-assert.match(styles, /\.engine-workspace-graph\{align-self:start;min-height:0/, "graph board does not stretch to the full height of the inspector");
+assert.match(styles, /\.engine-workspace \.engine-graph-viewport\{min-height:588px;max-height:none\}/, "desktop visualization viewport grows by 40% without changing graph coordinates");
+assert.match(styles, /\.engine-workspace \.engine-graph-viewport\{min-height:549px;max-height:none\}/, "intermediate visualization viewport grows by 40% without changing graph coordinates");
+assert.match(runtime, /return compact\?\{width:560,height:height,layout:"compact"\}/, "mobile graph keeps its original logical canvas height");
+assert.doesNotMatch(runtime, /Math\.round\(height\*1\.4\)/, "logical graph canvas must not be inflated to fake a larger viewing area");
+assert.match(styles, /\.engine-workspace-graph\{align-self:start;min-height:0/, "graph board remains independent of the inspector height");
 
 console.log("IA Engine page contracts: PASS");
 
