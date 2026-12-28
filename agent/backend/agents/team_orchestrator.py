@@ -12,9 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
-import shutil
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -24,7 +22,6 @@ import artifact_runtime_verifier
 import artifact_validator
 import artifact_workspace
 import chat_context_budget
-import generation_guard
 
 from agents_runtime import (
     AGENT_ID_RE,
@@ -1384,6 +1381,7 @@ class TeamOrchestrator:
                             )
                         ):
                             retry_error = self._format_exception_diagnostic(exc)
+                            retry_error_type = type(exc).__name__
 
                             def record_specialist_retry() -> None:
                                 session.setdefault("recovered_errors", []).append({
@@ -1408,7 +1406,7 @@ class TeamOrchestrator:
                                         "com a mesma atribuição e os mesmos critérios."
                                     ),
                                     "retry_attempt": 1,
-                                    "error_type": type(exc).__name__,
+                                    "error_type": retry_error_type,
                                     "created_at": _now(),
                                 })
 
@@ -2002,6 +2000,7 @@ class TeamOrchestrator:
                             ):
                                 audit_retry_compact = audit_budget_error
                                 audit_retry_error = self._format_exception_diagnostic(audit_attempt_error)
+                                audit_attempt_error_type = type(audit_attempt_error).__name__
 
                                 def record_audit_retry() -> None:
                                     session.setdefault("recovered_errors", []).append({
@@ -2024,7 +2023,7 @@ class TeamOrchestrator:
                                             )
                                         ),
                                         "retry_attempt": 1,
-                                        "error_type": type(audit_attempt_error).__name__,
+                                        "error_type": audit_attempt_error_type,
                                         "created_at": _now(),
                                     })
 
@@ -2749,6 +2748,10 @@ class TeamOrchestrator:
                 )
             return {"success": True, "conversation_id": conversation_id, "session": session}
         except Exception as exc:
+            unexpected_failure_detail = (
+                self._safe_exception_detail(exc, maximum=240)
+                or "agent_team_execution_failed"
+            )
             if conversation is not None and session_id in conversation.get("execution_ids", []):
                 if cancel_event.is_set():
                     def mark_team_cancelled() -> None:
@@ -2775,7 +2778,7 @@ class TeamOrchestrator:
                         session["status"] = "failed"
                         session["finished_at"] = _now()
                         session["errors"].append({
-                            "error": self._safe_exception_detail(exc, maximum=240) or "agent_team_execution_failed"
+                            "error": unexpected_failure_detail
                         })
                     try:
                         persist_progress(mark_unexpected_failure)
