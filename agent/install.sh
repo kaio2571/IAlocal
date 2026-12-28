@@ -301,12 +301,15 @@ legacy_modules = data.get("agent_python_modules")
 modules = data.get("agent_python_package_modules", legacy_modules)
 support = data.get("agent_support_files", [])
 safe_modules = isinstance(modules, list) and all(isinstance(item, str) for item in modules)
-safe_legacy_modules = (
-    isinstance(legacy_modules, list)
-    and all(isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.py", item) for item in legacy_modules)
-    and len(legacy_modules) == len(set(legacy_modules))
-    and "environment_provisioner.py" in legacy_modules
-)
+if "agent_python_package_modules" in data:
+    safe_legacy_modules = (
+        isinstance(legacy_modules, list)
+        and all(isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.py", item) for item in legacy_modules)
+        and len(legacy_modules) == len(set(legacy_modules))
+        and "environment_provisioner.py" in legacy_modules
+    )
+else:
+    safe_legacy_modules = True
 safe_support = isinstance(support, list) and all(isinstance(item, str) for item in support)
 safe_modules = safe_modules and all(re.fullmatch(r"(?:[A-Za-z_][A-Za-z0-9_]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.py", item) for item in modules)
 if safe_modules:
