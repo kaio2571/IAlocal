@@ -56,7 +56,7 @@ def _read_current_clock_mhz(path: Path) -> int | None:
         return None
     active: list[int] = []
     for line in raw.splitlines():
-        match = re.match(r"^\\s*\\d+\\s*:\\s*(\\d+)\\s*MHz\\b(.*)$", line, re.IGNORECASE)
+        match = re.match(r"^\s*\d+\s*:\s*(\d+)\s*MHz\b(.*)$", line, re.IGNORECASE)
         if match and "*" in match.group(2):
             active.append(int(match.group(1)))
     return max(active) if active else None
