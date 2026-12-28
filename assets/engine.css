@@ -129,7 +129,8 @@
 
 
 /* Execution Workbench · restrained glass surfaces */
-.engine-content{--engine-glass: var(--ui-glass-2);--engine-glass-strong: var(--ui-glass-strong);--engine-line: var(--ui-glass-border);--engine-neutral: var(--ui-text-secondary);backdrop-filter:blur(12px) saturate(110%);-webkit-backdrop-filter:blur(12px) saturate(110%);border:1px solid rgba(255,255,255,.2);border-radius:var(--ui-radius-md);box-shadow:none}
+.engine-content{--engine-glass:var(--ui-glass-2);--engine-glass-strong:var(--ui-glass-strong);--engine-line:var(--ui-glass-border);--engine-neutral:var(--ui-text-secondary)}
+.engine-card,.engine-stat-card{background:var(--engine-glass);backdrop-filter:blur(12px) saturate(110%);-webkit-backdrop-filter:blur(12px) saturate(110%);border:1px solid var(--ui-glass-border);border-radius:var(--ui-radius-md);box-shadow:none}
 .engine-stat-card{padding:14px 16px}
 .engine-tabs{display:flex;align-items:stretch;gap:20px;flex-wrap:wrap;padding:8px 0 12px;border-bottom:1px solid var(--engine-line)}
 .engine-nav-group{display:flex;align-items:center;gap:4px}
