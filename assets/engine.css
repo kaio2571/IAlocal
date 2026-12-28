@@ -1322,3 +1322,20 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 @media(min-width:1081px){
  .engine-workspace .engine-workspace-main-grid:not(.is-tree-collapsed){grid-template-columns:minmax(252px,292.5px) minmax(0,1fr) minmax(248px,286px)}
 }
+
+/* Widen only the two lateral rails; preserve the middle graph column exactly.
+   The workspace grid extends into the existing 24px content gutters, leaving 2px
+   at each side. Rail growth and reduced gaps are balanced against that extension. */
+@media(min-width:1181px){
+ .engine-workspace .engine-workspace-main-grid:not(.is-tree-collapsed){
+  width:calc(100% + 44px);margin-inline:-22px;box-sizing:border-box;
+  grid-template-columns:minmax(284px,324.5px) minmax(0,1fr) minmax(280px,318px);gap:2px;
+ }
+}
+@media(min-width:1081px) and (max-width:1180px){
+ .engine-workspace .engine-workspace-main-grid:not(.is-tree-collapsed){
+  width:calc(100% + 44px);margin-inline:-22px;box-sizing:border-box;
+  grid-template-columns:minmax(281px,321.5px) minmax(0,1fr) minmax(277px,315px);gap:2px;
+ }
+}
+
