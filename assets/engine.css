@@ -214,7 +214,7 @@
 .engine-properties-kind{font-size:9px;color:var(--engine-muted)}
 .engine-properties-close{width:28px;height:28px;flex:0 0 28px;border:1px solid var(--engine-line);border-radius:var(--ui-radius-sm);background:rgba(255,255,255,.04);color:var(--engine-text);font-size:19px;line-height:1;cursor:pointer}
 .engine-properties-description{margin:0;font-size:10px;line-height:1.55;color:var(--engine-muted)}
-.engine-properties-search{display:flex;align-items:center;gap:8px;min-height:34px;padding:0 9px;border:1px solid rgba(255,255,255,.2);border-radius:var(--ui-radius-sm);background:rgba(8,10,12,.62);color:var(--engine-muted)}
+.engine-properties-search{display:flex;align-items:center;gap:8px;min-height:34px;padding:0 9px;border:1px solid rgba(255,255,255,.2);border-radius:var(--ui-radius-sm);background:var(--ui-surface-overlay);color:var(--engine-muted)}
 .engine-properties-search>span{font-size:18px;line-height:1}
 .engine-properties-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--engine-text);font:inherit;font-size:11px}
 .engine-properties-search input::placeholder{color:#858d96}
