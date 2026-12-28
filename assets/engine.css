@@ -1248,16 +1248,16 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 }
 
 
-/* IA Engine node board: 40% more vertical workspace without changing node dimensions. */
+/* IA Engine graph viewport: enlarge the viewing window, not the logical canvas. */
 .engine-workspace .engine-workspace-main-grid{min-height:420px}
 .engine-workspace .engine-workspace-graph{align-self:start;min-height:0;gap:8px;padding:11px;overflow:hidden}
-.engine-workspace .engine-graph-viewport{min-height:420px;max-height:476px}
-.engine-workspace #engineGraphSvg{min-height:420px}
+.engine-workspace .engine-graph-viewport{min-height:588px;max-height:none}
+.engine-workspace #engineGraphSvg{height:100%;min-height:0}
 @media(max-width:1080px) and (min-width:761px){
  .engine-workspace .engine-workspace-main-grid{min-height:0}
  .engine-workspace .engine-workspace-graph{align-self:start;min-height:0}
- .engine-workspace .engine-graph-viewport{min-height:392px;max-height:448px}
- .engine-workspace #engineGraphSvg{min-height:392px}
+ .engine-workspace .engine-graph-viewport{min-height:549px;max-height:none}
+ .engine-workspace #engineGraphSvg{height:100%;min-height:0}
 }
 @media(max-width:760px){
  .engine-workspace .engine-workspace-main-grid{min-height:0}

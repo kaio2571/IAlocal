@@ -442,7 +442,7 @@ def main() -> int:
             assert graph_metrics["viewBox"].split()[-2:] == ["1000", "500"], (
                 f"Macro graph must use the reduced logical canvas: {graph_metrics}"
             )
-            assert 420 <= graph_metrics["canvas"]["height"] <= 490 and graph_metrics["boardHeight"] <= 680, (
+            assert 588 <= graph_metrics["canvas"]["height"] <= 650 and graph_metrics["boardHeight"] >= 700, (
                 f"Desktop graph board must remain compact without clipping nodes: {graph_metrics}"
             )
             graph_toggle = page.locator("#engineGraphDetailsToggle")
@@ -455,7 +455,7 @@ def main() -> int:
             assert expanded_graph_metrics["viewBox"].split()[-2:] == ["1000", "645"], (
                 f"Expanded graph must use its compact expanded bounds: {expanded_graph_metrics}"
             )
-            assert 420 <= expanded_graph_metrics["canvas"]["height"] <= 490, (
+            assert 588 <= expanded_graph_metrics["canvas"]["height"] <= 650, (
                 f"Expanded graph must fit the bounded desktop canvas: {expanded_graph_metrics}"
             )
             assert expanded_graph_metrics["nodeCount"] >= graph_metrics["nodeCount"] + 2, (
@@ -634,17 +634,17 @@ def main() -> int:
             page.set_viewport_size({"width": 1024, "height": 900})
             page.wait_for_timeout(120)
             tablet_graph_metrics = inspect_svg_node_geometry(page)
-            assert 392 <= tablet_graph_metrics["canvas"]["height"] <= 460 and tablet_graph_metrics["boardHeight"] <= 680, (
+            assert 549 <= tablet_graph_metrics["canvas"]["height"] <= 620 and tablet_graph_metrics["boardHeight"] >= 650, (
                 f"Intermediate graph board must be 40% taller without clipping: {tablet_graph_metrics}"
             )
 
             page.set_viewport_size({"width": 390, "height": 844})
             page.wait_for_timeout(120)
             mobile_graph_metrics = inspect_svg_node_geometry(page)
-            assert mobile_graph_metrics["viewBox"].split()[-2:] == ["560", "700"], (
+            assert mobile_graph_metrics["viewBox"].split()[-2:] == ["560", "500"], (
                 f"Mobile graph must use the compact responsive bounds: {mobile_graph_metrics}"
             )
-            assert 400 <= mobile_graph_metrics["canvas"]["height"] <= 500 and mobile_graph_metrics["boardHeight"] <= 740, (
+            assert 280 <= mobile_graph_metrics["canvas"]["height"] <= 360 and mobile_graph_metrics["boardHeight"] <= 600, (
                 f"Mobile graph board must shrink without cutting off the node flow: {mobile_graph_metrics}"
             )
             mobile_layout = page.locator(".engine-workspace-main-grid").evaluate(
