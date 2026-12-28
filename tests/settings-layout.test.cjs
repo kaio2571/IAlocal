@@ -116,8 +116,8 @@ assert.match(css, /\.settings-card-grid\{display:grid;grid-template-columns:repe
 assert.match(css, /\.settings-card-grid>\.panel\.settings-card\{margin:0;align-self:stretch\}/,
   "settings cards must ignore the generic adjacent-panel margin and stretch to the same row height");
 assert.match(css, /\.settings-card\{[^}]*border:1px solid var\(--ui-border-card\);border-radius:var\(--ui-radius-md\);background:var\(--ui-surface-raised\);box-shadow:none/);
-assert.match(designTokens, /--ui-border-card:\\s*#303030/);
-assert.match(designTokens, /--ui-radius-md:\\s*8px/);
+assert.ok(designTokens.includes("--ui-border-card: #303030;"));
+assert.ok(designTokens.includes("--ui-radius-md: 8px;"));
 assert.match(settingsCss, /filter:none!important/,
   "settings cards must remain readable when another card is hovered");
 assert.match(settingsCss, /\.settings-card-grid \.settings-card:hover/,
