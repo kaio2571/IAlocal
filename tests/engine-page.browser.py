@@ -550,6 +550,7 @@ def main() -> int:
                 "graph_svg": graph_metrics,
                 "graph_svg_expanded": expanded_graph_metrics,
                 "graph_svg_mobile": mobile_graph_metrics,
+                "node_meta_in_inspector": node_meta_in_inspector,
                 "model_tree": tree_metrics,
                 "inspector": details_metrics,
                 "dock": {
