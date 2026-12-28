@@ -47,6 +47,23 @@ class EnvironmentManifestTests(unittest.TestCase):
         with self.assertRaisesRegex(provisioner.ManifestError, "modules_duplicate"):
             provisioner.validate_manifest(invalid)
 
+    def test_manifest_accepts_nested_python_packages_when_initializers_are_declared(self):
+        manifest = provisioner.load_manifest()
+        manifest["agent_python_modules"] = list(manifest["agent_python_modules"]) + [
+            "backend/__init__.py",
+            "backend/chat/__init__.py",
+            "backend/chat/service.py",
+        ]
+        provisioner.validate_manifest(manifest)
+
+    def test_manifest_rejects_nested_python_packages_without_initializers(self):
+        manifest = provisioner.load_manifest()
+        manifest["agent_python_modules"] = list(manifest["agent_python_modules"]) + [
+            "backend/chat/service.py",
+        ]
+        with self.assertRaisesRegex(provisioner.ManifestError, "package_initializer_missing"):
+            provisioner.validate_manifest(manifest)
+
     def test_manifest_rejects_unhashable_entries_and_unsafe_package_names(self):
         manifest = provisioner.load_manifest()
         invalid = dict(manifest)
@@ -58,6 +75,32 @@ class EnvironmentManifestTests(unittest.TestCase):
         invalid["package_sets"]["arch"]["packages"]["development"] = ["cmake; touch /tmp/unsafe"]
         with self.assertRaisesRegex(provisioner.ManifestError, "package_name_invalid"):
             provisioner.validate_manifest(invalid)
+
+    def test_package_validation_accepts_nested_package_files_and_import_roots(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = json.loads(json.dumps(provisioner.load_manifest()))
+            manifest["agent_python_modules"] += [
+                "backend/__init__.py",
+                "backend/chat/__init__.py",
+                "backend/chat/service.py",
+            ]
+            (root / provisioner.MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
+            (root / "ialocal_agent.py").write_text(
+                f'import backend.chat.service\nVERSION = "{manifest["agent_version"]}"\n',
+                encoding="utf-8",
+            )
+            for filename in manifest["agent_python_modules"]:
+                path = root / filename
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("# valid python\\n", encoding="utf-8")
+            for filename in manifest["agent_support_files"]:
+                (root / filename).write_text("# support\\n", encoding="utf-8")
+
+            report = provisioner.validate_package(root)
+            self.assertTrue(report["valid"])
+            self.assertIn("backend/chat/service.py", report["files"])
+            self.assertEqual(report["python_modules_checked"], len(manifest["agent_python_modules"]) + 1)
 
     def test_package_validation_rejects_agent_and_manifest_version_drift(self):
         with tempfile.TemporaryDirectory() as temporary:

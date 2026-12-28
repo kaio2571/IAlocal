@@ -44,6 +44,22 @@ class SelfUpdateTests(unittest.TestCase):
             "files": [{"filename": name, "status": "modified"} for name in filenames],
         }).encode("utf-8")
 
+    def test_package_manifest_paths_accept_nested_python_packages(self):
+        manifest = package_manifest(modules=[
+            "self_update.py",
+            "backend/__init__.py",
+            "backend/chat/__init__.py",
+            "backend/chat/service.py",
+        ])
+        paths = self_update._manifest_agent_package_paths(manifest)
+        self.assertIn("agent/backend/chat/service.py", paths)
+        self.assertIn("agent/backend/__init__.py", paths)
+
+    def test_package_manifest_paths_reject_nested_modules_without_initializers(self):
+        manifest = package_manifest(modules=["self_update.py", "backend/chat/service.py"])
+        with self.assertRaisesRegex(RuntimeError, "package_initializer_missing"):
+            self_update._manifest_agent_package_paths(manifest)
+
     def test_check_reports_update_when_no_commit_marker_exists(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
             self_update, "latest_commit", return_value=LATEST_SHA
