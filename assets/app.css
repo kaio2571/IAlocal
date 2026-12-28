@@ -1556,7 +1556,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   padding:16px 17px;
   border-color:rgba(218,230,232,.2);
   border-radius:var(--ui-radius-lg);
-  background:linear-gradient(132deg,rgba(36,40,41,.62),var(--ui-surface-overlay) 72%);
+  background:linear-gradient(132deg,rgba(36,40,41,.62),var(--ui-glass-panel) 72%);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.075),0 9px 22px rgba(0,0,0,.18);
 }
 .store-download-center .media-download-job-head{align-items:flex-start;gap:14px}
