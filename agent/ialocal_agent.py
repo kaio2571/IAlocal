@@ -1248,6 +1248,32 @@ def _ollama_model_placement_and_unload(model: str) -> dict[str, Any]:
     return placement
 
 
+CHAT_STREAM_METRIC_KEYS = (
+    "phase", "channel", "eval_count", "prompt_eval_count",
+    "total_duration_ns", "load_duration_ns", "prompt_eval_duration_ns",
+    "eval_duration_ns", "first_activity_ms", "first_fragment_ms",
+    "queue_wait_ms", "generation_duration_ms", "request_duration_ms",
+    "load_duration_ms", "prompt_eval_duration_ms",
+    "observed_prompt_tokens_per_second", "observed_output_tokens_per_second",
+    "gpu_placement", "gpu_placement_check_duration_ms",
+    "estimated_eval_count", "estimated_output_tokens_per_second",
+    "generation_elapsed_ms", "metrics_estimated",
+)
+
+
+def _chat_stream_metrics_event(
+    metadata: dict[str, Any] | None, backend: str,
+) -> dict[str, Any] | None:
+    """Filter a stable, explicit set of performance fields for the Chat SSE contract."""
+    if not isinstance(metadata, dict) or not metadata.get("phase"):
+        return None
+    event: dict[str, Any] = {"type": "metrics", "backend": backend}
+    for key in CHAT_STREAM_METRIC_KEYS:
+        if key in metadata:
+            event[key] = metadata[key]
+    return event
+
+
 def _ollama_server_memory_settings() -> dict[str, Any]:
     """Read performance-related environment values from the actual Ollama server."""
     observed = ollama_runtime_tuning.read_server_environment()
@@ -7499,23 +7525,9 @@ class AgentHandler(BaseHTTPRequestHandler):
             )
 
             def emit_metrics(metadata: dict[str, Any], backend: str) -> None:
-                if not metadata or not metadata.get("phase"):
-                    return
-                metrics_event = {"type": "metrics", "backend": backend}
-                for metric_key in (
-                    "phase", "channel", "eval_count", "prompt_eval_count",
-                    "total_duration_ns", "load_duration_ns", "prompt_eval_duration_ns",
-                    "eval_duration_ns", "first_activity_ms", "first_fragment_ms",
-                    "queue_wait_ms", "generation_duration_ms", "request_duration_ms",
-                    "load_duration_ms", "prompt_eval_duration_ms",
-                    "observed_prompt_tokens_per_second", "observed_output_tokens_per_second",
-                    "gpu_placement", "gpu_placement_check_duration_ms",
-                    "estimated_eval_count", "estimated_output_tokens_per_second",
-                    "generation_elapsed_ms", "metrics_estimated",
-                ):
-                    if metric_key in metadata:
-                        metrics_event[metric_key] = metadata[metric_key]
-                emit(metrics_event)
+                metrics_event = _chat_stream_metrics_event(metadata, backend)
+                if metrics_event is not None:
+                    emit(metrics_event)
 
             def file_metrics(metadata: dict[str, Any]) -> None:
                 emit_metrics(metadata, "Ollama")
