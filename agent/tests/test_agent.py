@@ -1120,6 +1120,24 @@ class OllamaChatTests(unittest.TestCase):
                         {"role": "user", "content": "crie um arquivo"}
                     ])
 
+    def test_chat_stream_metrics_event_forwards_confirmed_gpu_placement(self):
+        placement = {
+            "available": True,
+            "gpu_offload_percent": 100.0,
+            "host_resident_percent": 0.0,
+        }
+        event = agent._chat_stream_metrics_event({
+            "phase": "complete",
+            "gpu_placement": placement,
+            "gpu_placement_check_duration_ms": 1.2,
+            "unapproved_field": "must not cross the SSE boundary",
+        }, "Ollama")
+        self.assertEqual(event["type"], "metrics")
+        self.assertEqual(event["gpu_placement"], placement)
+        self.assertEqual(event["gpu_placement_check_duration_ms"], 1.2)
+        self.assertNotIn("unapproved_field", event)
+        self.assertIsNone(agent._chat_stream_metrics_event({"eval_count": 2}, "Ollama"))
+
     def test_chat_stream_forwards_real_chunks_and_final_metrics(self):
         class FakeResponse:
             def __init__(self):
