@@ -233,8 +233,8 @@ def inspect_svg_node_geometry(page: Any) -> dict[str, Any]:
               className: text.getAttribute('class') || '',
               box: text.getBBox()
             }));
-            if (bounds.width > 84.5 || bounds.width < 49.5 || bounds.height > 25.5 || bounds.height < 24.5) {
-              failures.push({node:node.dataset.engineNode,type:'node-not-30-percent-narrower',
+            if (bounds.width > 120.5 || bounds.width < 71.5 || bounds.height > 25.5 || bounds.height < 24.5) {
+              failures.push({node:node.dataset.engineNode,type:'node-width-changed-during-panel-resize',
                 width:bounds.width,height:bounds.height});
             }
             if (!title || !badge || title.getAttribute('y') !== badge.getAttribute('y')) {
@@ -296,12 +296,26 @@ def inspect_svg_node_geometry(page: Any) -> dict[str, Any]:
           const boardNode = document.querySelector('.engine-workspace-graph');
           const canvas = canvasNode?.getBoundingClientRect();
           const board = boardNode?.getBoundingClientRect();
+          const gridNode = boardNode?.parentElement;
+          const grid = gridNode?.getBoundingClientRect();
+          const structure = gridNode?.querySelector('.engine-workspace-structure')?.getBoundingClientRect();
+          const details = gridNode?.querySelector('.engine-workspace-details')?.getBoundingClientRect();
+          const columnGap = parseFloat(getComputedStyle(gridNode).columnGap) || 0;
+          const mobile = window.matchMedia('(max-width:760px)').matches;
+          const structureSharesRow = structure && board && Math.abs(structure.top-board.top) < 2 && structure.width > 0;
+          const panelTrackWidth = mobile ? (grid?.width || 0) : structureSharesRow
+            ? details.left - structure.right - columnGap
+            : details.left - grid.left - columnGap;
+          const boardWidthRatio = panelTrackWidth > 0 ? board.width / panelTrackWidth : 0;
           const boardParts = boardNode ? [...boardNode.children].map(node => ({
             className:typeof node.className === 'string' ? node.className : node.tagName,
             height:Math.round(node.getBoundingClientRect().height)
           })) : [];
           return {
             canvas:{width:Math.round(canvas?.width||0),height:Math.round(canvas?.height||0)},
+            boardWidth:Math.round(board?.width||0),
+            boardWidthRatio:Number(boardWidthRatio.toFixed(3)),
+            gridWidth:Math.round(grid?.width||0),
             boardHeight:Math.round(board?.height||0),
             boardParts,
             nodeCount:nodes.length,checked,failures,
@@ -315,8 +329,8 @@ def inspect_svg_node_geometry(page: Any) -> dict[str, Any]:
         }"""
     )
     assert metrics["nodeCount"] >= 7, f"Expected the complete macro inference graph: {metrics}"
-    assert metrics["maxNodeWidth"] <= 84.5, f"30%-narrower graph nodes must stay within 84px: {metrics}"
-    assert min(metrics["nodeWidths"]) >= 49.5, f"30%-narrower graph nodes must stay at or above 50px: {metrics}"
+    assert metrics["maxNodeWidth"] <= 120.5, f"Original graph node cards must stay within 120px: {metrics}"
+    assert min(metrics["nodeWidths"]) >= 71.5, f"Original graph node cards must stay at or above 72px: {metrics}"
     assert metrics["maxNodeHeight"] <= 25.5, f"Half-size graph nodes must stay within 25px: {metrics}"
     assert metrics["uniqueNodeWidths"] >= 3, f"Node widths must adapt to content: {metrics}"
     assert not metrics["failures"], f"SVG graph geometry is clipped, oversized, or overlapping: {metrics}"
@@ -440,6 +454,9 @@ def main() -> int:
             page.wait_for_timeout(120)
             toolbar_metrics = assert_toolbar_has_no_collisions(page)
             graph_metrics = inspect_svg_node_geometry(page)
+            assert 0.68 <= graph_metrics["boardWidthRatio"] <= 0.72, (
+                f"Desktop graph panel must occupy 70% of its previous track width: {graph_metrics}"
+            )
             assert graph_metrics["viewBox"].split()[-2:] == ["1000", "500"], (
                 f"Macro graph must use the reduced logical canvas: {graph_metrics}"
             )
@@ -635,6 +652,9 @@ def main() -> int:
             page.set_viewport_size({"width": 1024, "height": 900})
             page.wait_for_timeout(120)
             tablet_graph_metrics = inspect_svg_node_geometry(page)
+            assert 0.68 <= tablet_graph_metrics["boardWidthRatio"] <= 0.72, (
+                f"Intermediate graph panel must occupy 70% of its available track width: {tablet_graph_metrics}"
+            )
             assert 549 <= tablet_graph_metrics["canvas"]["height"] <= 620 and tablet_graph_metrics["boardHeight"] >= 650, (
                 f"Intermediate graph board must be 40% taller without clipping: {tablet_graph_metrics}"
             )
@@ -642,6 +662,9 @@ def main() -> int:
             page.set_viewport_size({"width": 390, "height": 844})
             page.wait_for_timeout(120)
             mobile_graph_metrics = inspect_svg_node_geometry(page)
+            assert mobile_graph_metrics["boardWidthRatio"] >= 0.98, (
+                f"Mobile graph panel must keep its full available width: {mobile_graph_metrics}"
+            )
             assert mobile_graph_metrics["viewBox"].split()[-2:] == ["560", "500"], (
                 f"Mobile graph must use the compact responsive bounds: {mobile_graph_metrics}"
             )
