@@ -166,7 +166,7 @@ assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-templat
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
 assert.match(page, /engine\.css\?v=0\.8\.5-provenance-workbench\.1/, "workspace stylesheet must use a cache-busted version");
-assert.match(page, /engine\.js\?v=0\.5\.5-provenance-workbench\.1/, "workspace runtime must use a cache-busted version");
+assert.match(page, /engine\.js\?v=0\.5\.6-node-geometry\.1/, "workspace runtime must use a cache-busted version");
 
 assert.ok(page.includes("../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0"), "IA Engine must load the cache-busted shared navigation renderer");
 
@@ -206,7 +206,7 @@ assert.doesNotMatch(styles, /engine-svg-node-(?:title|detail|meta)\{font-size:(?
 assert.match(runtime, /graphDetailsExpanded\?1460:1240/, "mobile canvas height adapts to collapsed and expanded operations");
 assert.match(styles, /aspect-ratio:auto/, "mobile SVG follows its dynamic viewBox ratio");
 assert.match(page, /engine\.css\?v=0\.8\.5-provenance-workbench\.1/);
-assert.match(page, /engine\.js\?v=0\.5\.5-provenance-workbench\.1/);
+assert.match(page, /engine\.js\?v=0\.5\.6-node-geometry\.1/);
 assert.match(styles, /\.engine-workspace \.engine-kicker\{font-size:13px/);
 assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{/);
 assert.match(page, /id="engineGraphDetailsToggle"/, "Transformer internals need an expand/collapse control");
