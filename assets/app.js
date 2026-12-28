@@ -8424,16 +8424,6 @@ function setupStoreDownloadOverlay(){
   if(!center||!toggle||!content||center.dataset.overlayBound==="true")return;
   center.dataset.overlayBound="true";
   let hovered=false,focused=false,pinned=false,hoverSuppressed=false;
-  let dockPositionSyncFrame=0;
-  function scheduleDockPositionSync(){
-    if(dockPositionSyncFrame)window.cancelAnimationFrame(dockPositionSyncFrame);
-    dockPositionSyncFrame=window.requestAnimationFrame(()=>{
-      dockPositionSyncFrame=window.requestAnimationFrame(()=>{
-        dockPositionSyncFrame=0;
-        syncDockPosition();
-      });
-    });
-  }
   function measureExpandedHeight(){
     const borderHeight=Math.max(0,center.offsetHeight-center.clientHeight)||2;
     const targetHeight=Math.max(54,Math.ceil(content.scrollHeight+borderHeight));
@@ -10753,6 +10743,16 @@ function setupFloatingResourceMonitor(){
       }
       document.body.style.removeProperty("--agents-resource-monitor-rail-max-height");
     }
+  }
+  let dockPositionSyncFrame=0;
+  function scheduleDockPositionSync(){
+    if(dockPositionSyncFrame)window.cancelAnimationFrame(dockPositionSyncFrame);
+    dockPositionSyncFrame=window.requestAnimationFrame(()=>{
+      dockPositionSyncFrame=window.requestAnimationFrame(()=>{
+        dockPositionSyncFrame=0;
+        syncDockPosition();
+      });
+    });
   }
   function measureExpandedHeight(){
     const borderHeight=Math.max(0,root.offsetHeight-root.clientHeight)||2;
