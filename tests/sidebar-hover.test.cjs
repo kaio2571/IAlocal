@@ -7,6 +7,7 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const designTokens = fs.readFileSync(path.join(root, "assets", "design-tokens.css"), "utf8");
 
 const start = app.indexOf("function setupSidebar(){");
 const end = app.indexOf("\nfunction shellMarkup", start);
@@ -30,8 +31,10 @@ assert.match(css, /@media\(min-width:781px\)\{body\.sidebar-collapsed \.sidebar-
 assert.match(css, /body\.sidebar-collapsed \.app-shell\{grid-template-columns:var\(--sidebar-small\)/);
 assert.match(css, /body\.sidebar-collapsed \.nav-label\{opacity:0;visibility:hidden/);
 assert.match(css, /body\.sidebar-collapsed \.nav-group\{margin-top:22px\}/, "collapsed groups must preserve expanded-state vertical spacing");
-assert.match(css, /\.app-shell\{[^}]*transition:grid-template-columns \.28s/);
-assert.match(css, /\.nav-link\{[^}]*padding \.24s ease,gap \.24s ease/);
+assert.match(css, /\.app-shell\{[^}]*transition:grid-template-columns var\(--ui-motion-enter\) var\(--ui-motion-ease\)/);
+assert.match(css, /\.nav-link\{[^}]*padding var\(--ui-motion-base\) ease,gap var\(--ui-motion-base\) ease/);
+assert.match(designTokens, /--ui-motion-enter:\s*240ms/);
+assert.match(designTokens, /--ui-motion-base:\s*200ms/);
 assert.match(css, /body\.sidebar-collapsed \.nav-text\{max-width:0;opacity:0;visibility:hidden/);
 assert.match(css, /@media\(max-width:780px\)/);
 assert.match(css, /\.sidebar\.open\{transform:translateX\(0\)\}/);
