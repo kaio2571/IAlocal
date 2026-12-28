@@ -1301,8 +1301,8 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 .engine-workspace .engine-svg-node rect{stroke-width:1}
 .engine-workspace .engine-svg-node.selected rect,
 .engine-workspace .engine-svg-node:focus-visible rect{stroke-width:1.5}
-.engine-workspace .engine-svg-node-title{font-size:10.5px;font-weight:700}
-.engine-workspace .engine-svg-node-provenance{font-size:6px;font-weight:750;letter-spacing:0}
+.engine-workspace .engine-svg-node-title{font-size:8.5px;font-weight:700}
+.engine-workspace .engine-svg-node-provenance{font-size:6px;font-weight:800;letter-spacing:0}
 .engine-workspace .engine-svg-node-detail{display:none}
 .engine-workspace .engine-svg-cluster-label{font-size:8.5px;letter-spacing:.3px}
 .engine-workspace .engine-svg-cluster-detail{font-size:8px;font-weight:550}
