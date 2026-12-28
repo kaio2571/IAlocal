@@ -415,6 +415,11 @@ def main() -> int:
             page.wait_for_function(
                 "() => document.querySelector('#engineGraphDetailsToggle')?.getAttribute('aria-expanded') === 'false'"
             )
+            page.locator('#engineGraphNodes [data-engine-node="embedding"]').click()
+            page.wait_for_function(
+                "() => document.querySelector('#enginePropertiesGroups')?.textContent.includes('Rótulo complementar') && document.querySelector('#enginePropertiesGroups')?.textContent.includes('Representação')"
+            )
+            node_meta_in_inspector = page.locator("#enginePropertiesGroups").inner_text()
 
             tree_metrics = page.locator("#engineStructureDisclosure").evaluate(
                 """node => {
