@@ -1339,3 +1339,25 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
  }
 }
 
+ 
+/* Fill the unused sides of the centered 70% graph track with the two lateral panels.
+   This preserves the graph's previous physical width and left position while making
+   the three visible panel borders exactly 2px apart. */
+@media(min-width:1181px){
+ .engine-workspace .engine-workspace-main-grid:not(.is-tree-collapsed){
+  justify-items:stretch;
+  grid-template-columns:minmax(0,calc(15% + 227.525px)) minmax(0,calc(70% - 452.55px)) minmax(0,calc(15% + 221.025px));
+ }
+ .engine-workspace .engine-workspace-structure,
+ .engine-workspace .engine-workspace-details,
+ .engine-workspace .engine-workspace-graph{width:100%;justify-self:stretch;box-sizing:border-box}
+}
+@media(min-width:1081px) and (max-width:1180px){
+ .engine-workspace .engine-workspace-main-grid:not(.is-tree-collapsed){
+  justify-items:stretch;
+  grid-template-columns:minmax(0,calc(15% + 225.425px)) minmax(0,calc(70% - 448.35px)) minmax(0,calc(15% + 218.925px));
+ }
+ .engine-workspace .engine-workspace-structure,
+ .engine-workspace .engine-workspace-details,
+ .engine-workspace .engine-workspace-graph{width:100%;justify-self:stretch;box-sizing:border-box}
+}

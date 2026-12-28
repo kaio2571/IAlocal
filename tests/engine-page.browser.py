@@ -464,40 +464,61 @@ def main() -> int:
                   const contentRect=content.getBoundingClientRect();
                   const workspaceRect=workspace.getBoundingClientRect();
                   const columns=getComputedStyle(grid).gridTemplateColumns.split(" ").map(value=>parseFloat(value));
-                  const expectedMiddleWidth=contentRect.width-292.5-286-24;
+                  const previousMiddleWidth=contentRect.width-292.5-286-24;
+                  const expectedGraphWidth=previousMiddleWidth*.7;
+                  const expectedStructureWidth=gridRect.width*.15+227.525;
+                  const expectedDetailsWidth=gridRect.width*.15+221.025;
+                  const structureRect=panel.getBoundingClientRect();
+                  const graphRect=graph.getBoundingClientRect();
+                  const detailsRect=details.getBoundingClientRect();
                   return {
-                    structureWidth:panel.getBoundingClientRect().width,
-                    detailsWidth:details.getBoundingClientRect().width,
+                    structureWidth:structureRect.width,
+                    expectedStructureWidth,
+                    detailsWidth:detailsRect.width,
+                    expectedDetailsWidth,
                     gap:parseFloat(getComputedStyle(grid).columnGap),
                     middleWidth:columns[1],
-                    expectedMiddleWidth,
-                    graphWidth:graph.getBoundingClientRect().width,
-                    expectedGraphWidth:expectedMiddleWidth*.7,
+                    expectedMiddleWidth:expectedGraphWidth,
+                    graphWidth:graphRect.width,
+                    expectedGraphWidth,
+                    graphLeft:graphRect.left,
+                    expectedGraphLeft:gridRect.left+expectedStructureWidth+2,
+                    structureToGraphGap:graphRect.left-structureRect.right,
+                    graphToDetailsGap:detailsRect.left-graphRect.right,
                     leftMargin:gridRect.left-workspaceRect.left,
                     rightMargin:workspaceRect.right-gridRect.right
                   };
                 }"""
             )
-            assert abs(rail_metrics["structureWidth"]-324.5)<=1, (
-                f"Left model structure rail must widen to 324.5px: {rail_metrics}"
+            assert abs(rail_metrics["structureWidth"]-rail_metrics["expectedStructureWidth"])<=1, (
+                f"Left rail must absorb the unused left side of the old graph track: {rail_metrics}"
             )
-            assert abs(rail_metrics["detailsWidth"]-318)<=1, (
-                f"Right details rail must widen to 318px: {rail_metrics}"
+            assert abs(rail_metrics["detailsWidth"]-rail_metrics["expectedDetailsWidth"])<=1, (
+                f"Right rail must absorb the unused right side of the old graph track: {rail_metrics}"
             )
             assert abs(rail_metrics["gap"]-2)<=0.1, (
-                f"Both gaps around the center graph must be 2px: {rail_metrics}"
+                f"Grid track gap must be 2px: {rail_metrics}"
             )
-            assert abs(rail_metrics["middleWidth"]-rail_metrics["expectedMiddleWidth"])<=1, (
-                f"Center graph column width must remain unchanged: {rail_metrics}"
+            assert abs(rail_metrics["middleWidth"]-rail_metrics["expectedGraphWidth"])<=1, (
+                f"Middle track must match the original graph panel width: {rail_metrics}"
             )
             assert abs(rail_metrics["graphWidth"]-rail_metrics["expectedGraphWidth"])<=1, (
-                f"Center graph panel width must remain unchanged: {rail_metrics}"
+                f"Central graph panel must retain its original physical width: {rail_metrics}"
+            )
+            assert abs(rail_metrics["graphLeft"]-rail_metrics["expectedGraphLeft"])<=1, (
+                f"Central graph panel must retain its original horizontal position: {rail_metrics}"
+            )
+            assert abs(rail_metrics["structureToGraphGap"]-2)<=0.5, (
+                f"Actual border gap from structure to graph must be 2px: {rail_metrics}"
+            )
+            assert abs(rail_metrics["graphToDetailsGap"]-2)<=0.5, (
+                f"Actual border gap from graph to details must be 2px: {rail_metrics}"
             )
             assert 1.5<=rail_metrics["leftMargin"]<=2.5 and 1.5<=rail_metrics["rightMargin"]<=2.5, (
                 f"Workspace must keep exactly 2px outer lateral margins: {rail_metrics}"
             )
-            assert 0.68 <= graph_metrics["graphPanelWidthRatio"] <= 0.72, (
-                f"Desktop graph panel must be 30% narrower than its column: {graph_metrics}"
+            assert 0.98 <= graph_metrics["graphPanelWidthRatio"] <= 1.02, (
+                f"Desktop graph must fill its recalculated track with no visible empty grid area: {graph_metrics}"
             )
             assert graph_metrics["viewBox"].split()[-2:] == ["1000", "500"], (
                 f"Macro graph must use the reduced logical canvas: {graph_metrics}"
