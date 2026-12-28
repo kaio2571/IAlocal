@@ -10744,6 +10744,16 @@ function setupFloatingResourceMonitor(){
       document.body.style.removeProperty("--agents-resource-monitor-rail-max-height");
     }
   }
+  let dockPositionSyncFrame=0;
+  function scheduleDockPositionSync(){
+    if(dockPositionSyncFrame)window.cancelAnimationFrame(dockPositionSyncFrame);
+    dockPositionSyncFrame=window.requestAnimationFrame(()=>{
+      dockPositionSyncFrame=window.requestAnimationFrame(()=>{
+        dockPositionSyncFrame=0;
+        syncDockPosition();
+      });
+    });
+  }
   function measureExpandedHeight(){
     const borderHeight=Math.max(0,root.offsetHeight-root.clientHeight)||2;
     root.style.setProperty("--resource-monitor-expanded-height",Math.max(58,Math.ceil(content.scrollHeight+borderHeight))+"px");
@@ -10822,8 +10832,9 @@ function setupFloatingResourceMonitor(){
     const progressRail=workbench&&workbench.querySelector(".agents-team-progress-rail");
     if(progressRail)resizeObserver.observe(progressRail);
   }
-  window.addEventListener("resize",syncDockPosition,{passive:true});
-  window.addEventListener("scroll",syncDockPosition,{passive:true,capture:true});
+  window.addEventListener("resize",scheduleDockPositionSync,{passive:true});
+  window.addEventListener("scroll",scheduleDockPositionSync,{passive:true,capture:true});
+  document.addEventListener("transitionend",scheduleDockPositionSync,true);
   let workbenchObserver=null;
   if(workbench&&typeof MutationObserver==="function"){
     workbenchObserver=new MutationObserver(records=>{
@@ -10831,7 +10842,7 @@ function setupFloatingResourceMonitor(){
       const currentComposer=resolveComposer();
       const composerChanged=currentComposer!==previousComposer;
       const layoutAttributeChanged=records.some(record=>record.type==="attributes");
-      if(composerChanged||layoutAttributeChanged)syncDockPosition();
+      if(composerChanged||layoutAttributeChanged)scheduleDockPositionSync();
     });
     workbenchObserver.observe(workbench,{
       attributes:true,
@@ -10974,6 +10985,7 @@ function setupFloatingResourceMonitor(){
     }
   }
   syncDockPosition();
+  scheduleDockPositionSync();
   pollTimer=window.setInterval(()=>void refresh(),RESOURCE_MONITOR_REFRESH_INTERVAL_MS);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)void refresh();});
   window.addEventListener("beforeunload",()=>{

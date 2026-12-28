@@ -10,6 +10,7 @@ on:
       - "assets/image-studio.js"
       - "tests/ia-roadmap-integration.browser.py"
       - "tests/codehub-css.browser.py"
+      - "tests/design-system-visual.browser.py"
       - "docs/roadmap/ia-roadmap-integration-consolidation-2026-12-03.md"
       - "assets/*.css"
       - "assets/**/*.css"
@@ -44,6 +45,7 @@ on:
       - "assets/image-studio.js"
       - "tests/ia-roadmap-integration.browser.py"
       - "tests/codehub-css.browser.py"
+      - "tests/design-system-visual.browser.py"
       - "docs/roadmap/ia-roadmap-integration-consolidation-2026-12-03.md"
       - "assets/*.css"
       - "assets/**/*.css"
@@ -151,6 +153,8 @@ jobs:
 
       - name: Run isolated generated-artifact Chromium acceptance tests
         run: python tests/artifact-runtime-verifier.browser.py
+      - name: Run responsive design-system Chromium matrix for all 16 pages
+        run: python tests/design-system-visual.browser.py
 
       - name: Run real Chromium composer smoke tests (V2)
         run: python tests/chat-composer.browser.py

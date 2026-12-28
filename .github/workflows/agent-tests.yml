@@ -100,6 +100,8 @@ jobs:
         run: node tests/settings-layout.test.cjs
       - name: Test home product presentation
         run: node tests/home-presentation.test.cjs
+      - name: Test shared design system across all first-party pages
+        run: node tests/design-system.test.cjs
       - name: Test live storage treemap explorer
         run: node tests/storage-treemap.test.cjs
       - name: Test download lifecycle progress

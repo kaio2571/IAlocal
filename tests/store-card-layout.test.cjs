@@ -46,12 +46,32 @@ for (const className of [
   ".store-model-card .model-store-card-compatibility",
   ".store-model-card .model-store-card-actions",
   "@container store-cards (max-width:900px)",
-  "@container store-cards (max-width:590px)"
+  "@container store-cards (max-width:590px)",
+  ".model-store-card-horizontal.store-model-card {",
+  "@media (max-width:640px)"
 ]) {
   assert.ok(css.includes(className), "shared responsive CSS must define " + className);
 }
 assert.ok(css.includes("container-type:inline-size"), "card grids must use available container width");
 assert.ok(css.includes("prefers-reduced-motion:reduce"), "shared cards must respect reduced motion");
+const fitStateTokens = {
+  green: ["--ui-status-success", "--ui-status-success-border", "--ui-status-success-soft"],
+  yellow: ["--ui-status-warning", "--ui-status-warning-border", "--ui-status-warning-soft"],
+  red: ["--ui-status-danger", "--ui-status-danger-border", "--ui-status-danger-soft"],
+  unknown: ["--ui-status-neutral", "--ui-status-neutral-border", "--ui-status-neutral-soft"]
+};
+for (const [state, tokens] of Object.entries(fitStateTokens)) {
+  const selector = `.model-store-card-horizontal.fit-${state}{`;
+  assert.equal(css.split(selector).length - 1, 1,
+    `horizontal ${state} compatibility state must have exactly one rule`);
+  const rule = css.slice(css.indexOf(selector), css.indexOf("}", css.indexOf(selector)) + 1);
+  assert.ok(tokens.every(token => rule.includes(`var(${token})`)),
+    `horizontal ${state} state must use its matching semantic status tokens`);
+}
+assert.ok(css.includes("@media(max-width:1050px){.model-store-card-horizontal{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:13px}"),
+  "legacy horizontal cards must retain the 1050px two-column layout");
+assert.ok(css.includes("@media (max-width:640px)"), "mobile cards must have a viewport fallback");
+
 
 assert.equal((app.match(/createModelGuidanceBox\(/g) || []).length, 0,
   "long compatibility explanations must not be reinserted into every card");

@@ -10,6 +10,7 @@ const html = fs.readFileSync(path.join(root, "pages", "chat.html"), "utf8");
 const agentsHtml = fs.readFileSync(path.join(root, "pages", "agents.html"), "utf8");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const designTokens = fs.readFileSync(path.join(root, "assets", "design-tokens.css"), "utf8");
 const avatarCss = fs.readFileSync(path.join(root, "assets", "avatar", "avatar-conversation.css"), "utf8");
 const favicon = fs.readFileSync(path.join(root, "favicon.svg"), "utf8");
 const resourceMonitorCss = css.slice(css.indexOf("/* Shared Chat + Agents floating resource monitor. */"));
@@ -18,6 +19,10 @@ const resourceMonitorEnd = app.indexOf("async function initialize()", resourceMo
 const resourceMonitorSource = app.slice(resourceMonitorStart, resourceMonitorEnd);
 
 assert.ok(app.includes("function setupFloatingResourceMonitor()"), "Chat and Agents must share one monitor initializer");
+assert.ok(resourceMonitorSource.includes("function scheduleDockPositionSync()") &&
+  resourceMonitorSource.includes('document.addEventListener("transitionend",scheduleDockPositionSync,true)') &&
+  resourceMonitorSource.includes("scheduleDockPositionSync();"),
+  "the shared resource dock must remeasure after layout transitions and initial paint");
 assert.ok(app.includes("http://127.0.0.1:47653/v1/telemetry/resources"), "the floating monitor must use the Agent resource telemetry endpoint");
 assert.ok(app.includes('if(page==="chat"||page==="agents")setupFloatingResourceMonitor();'), "the monitor must initialize on Chat and Agents");
 assert.equal((app.match(/function setupFloatingResourceMonitor\(\)/g)||[]).length,1,"the shared monitor initializer must exist exactly once");
@@ -32,7 +37,19 @@ assert.doesNotMatch(resourceMonitorCss, /backdrop-filter|linear-gradient|radial-
 assert.doesNotMatch(resourceMonitorCss, /box-shadow/i, "resource monitors must not use glow shadows");
 assert.doesNotMatch(resourceMonitorSource, /PROCESSADOR|PROCESSAMENTO GRÁFICO|MEMÓRIA DO SISTEMA|SENSOR TÉRMICO|data-resource-meta|data-resource-bar/, "resource cards must omit technical category labels, descriptions and bars");
 assert.ok(resourceMonitorSource.includes('<strong>CPU</strong>') && resourceMonitorSource.includes('<strong>GPU</strong>') && resourceMonitorSource.includes('<strong>RAM</strong>') && resourceMonitorSource.includes('<strong>TEMP. GPU</strong>'), "each resource card must show only its short name");
-assert.ok(css.includes("--resource-cpu:#72aaff") && css.includes("--resource-gpu:#b699ff") && css.includes("--resource-memory:#62d5a2") && css.includes("--resource-temperature:#ffad66"), "CPU, GPU, RAM and GPU temperature must each have a distinct accent color");
+const resourceTokens = [
+  "--ui-resource-cpu: #72aaff;",
+  "--ui-resource-gpu: #b699ff;",
+  "--ui-resource-memory: #62d5a2;",
+  "--ui-resource-temperature: #ffad66;"
+];
+assert.ok(resourceTokens.every(token => designTokens.includes(token)),
+  "CPU, GPU, RAM and GPU temperature must retain four distinct semantic accent colors");
+assert.ok(css.includes("--resource-cpu: var(--ui-resource-cpu);") &&
+  css.includes("--resource-gpu: var(--ui-resource-gpu);") &&
+  css.includes("--resource-memory: var(--ui-resource-memory);") &&
+  css.includes("--resource-temperature: var(--ui-resource-temperature);"),
+  "the shared monitor must map each telemetry channel to its canonical resource token");
 assert.ok(resourceMonitorSource.includes('data-resource-tone="cpu"') && resourceMonitorSource.includes('data-resource-tone="gpu"') && resourceMonitorSource.includes('data-resource-tone="memory"') && resourceMonitorSource.includes('data-resource-tone="temperature"'), "the compact monitor strip must use the same four resource accents");
 const metricParserStart=resourceMonitorSource.indexOf("const readFiniteMetric=value=>");
 const metricParserEnd=resourceMonitorSource.indexOf("function renderPercent",metricParserStart);
@@ -245,11 +262,12 @@ assert.match(agentsHtml, /chatRuntimePreview=0\.1\.1/, "Agents must stay cache-c
 assert.match(html, /chatCodeCards=0\.2\.1/, "Chat must refresh shared app.css after removing the legacy generated-file arrow");
 assert.ok(html.indexOf("chat-file-cards.css?v=0.3.0") > html.indexOf("../assets/app.css?"), "Chat must load the redesigned attachment and file-card stylesheet after the base styles");
 const fileCardsCss = fs.readFileSync(path.join(root, "assets", "chat-file-cards.css"), "utf8");
-assert.ok(fileCardsCss.includes(".chat-code-artifact") && fileCardsCss.includes("border-radius:12px"), "Markdown file cards must use the refreshed container treatment");
+assert.ok(fileCardsCss.includes(".chat-code-artifact") && fileCardsCss.includes("border-radius:var(--ui-radius-lg)"), "Markdown file cards must use the shared large container radius");
+assert.ok(fs.readFileSync(path.join(root, "assets", "design-tokens.css"), "utf8").includes("--ui-radius-lg: 12px;"), "the shared large radius must remain 12px");
 assert.ok(fileCardsCss.includes('.chat-code-file-details::before') && fileCardsCss.includes('content:"ARQUIVO DE CÓDIGO"'), "Markdown file cards must identify the content as a source artifact");
-assert.ok(fileCardsCss.includes(".chat-code-action-preview") && fileCardsCss.includes("background:#202020"), "Preview must remain a neutral secondary action");
+assert.ok(fileCardsCss.includes(".chat-code-action-preview") && fileCardsCss.includes("background:var(--ui-border-subtle)"), "Preview must remain a neutral secondary action");
 assert.ok(fileCardsCss.includes("align-self:flex-start"), "Desktop file actions must align with the metadata row");
-assert.ok(fileCardsCss.includes(".chat-code-action-download") && fileCardsCss.includes("background:#ededed"), "Download must remain the high-contrast primary action");
+assert.ok(fileCardsCss.includes(".chat-code-action-download") && fileCardsCss.includes("background:var(--ui-neutral-100)"), "Download must remain the high-contrast primary action");
 assert.ok(fileCardsCss.includes("@container chat-main"), "File cards must adapt to the actual Chat column width");
 assert.ok(fileCardsCss.includes("@media(prefers-reduced-motion:reduce)"), "Card transitions must respect reduced-motion preferences");
 assert.match(agentsHtml, /chatCodeCards=0\.1\.1/, "Agents must refresh shared app.css after removing the legacy generated-file arrow");
