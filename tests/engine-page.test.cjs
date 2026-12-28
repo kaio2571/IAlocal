@@ -165,8 +165,8 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain d
 assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
-assert.match(page, /engine\.css\?v=0\.8\.6-compact-graph\.1/, "workspace stylesheet must use a cache-busted version");
-assert.match(page, /engine\.js\?v=0\.5\.7-compact-graph\.1/, "workspace runtime must use a cache-busted version");
+assert.match(page, /engine\.css\?v=0\.8\.7-compact-board\.1/, "workspace stylesheet must use a cache-busted version");
+assert.match(page, /engine\.js\?v=0\.5\.8-compact-board\.1/, "workspace runtime must use a cache-busted version");
 
 assert.ok(page.includes("../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0"), "IA Engine must load the cache-busted shared navigation renderer");
 
@@ -208,10 +208,10 @@ assert.match(runtime, /data-node-meta=/, "secondary labels remain available to a
 assert.match(runtime, /const node=document\.querySelector\('#engineGraphNodes \[data-engine-node=/, "inspector reads metadata from the selected SVG graph node before tree items");
 assert.match(runtime, /label:"Rótulo complementar",value:node\.getAttribute\("data-node-meta"\)/, "secondary graph labels are shown in the Details inspector");
 assert.doesNotMatch(styles, /engine-svg-node-(?:title|detail|meta)\{font-size:(?:23|18|15)px/, "legacy oversized SVG type overrides must be absent");
-assert.match(runtime, /state\.graphDetailsExpanded\?870:720/, "compact canvas height adapts to collapsed and expanded operations");
+assert.match(runtime, /state\.graphDetailsExpanded\?710:580/, "compact canvas height adapts to collapsed and expanded operations");
 assert.match(styles, /aspect-ratio:auto/, "mobile SVG follows its dynamic viewBox ratio");
-assert.match(page, /engine\.css\?v=0\.8\.6-compact-graph\.1/);
-assert.match(page, /engine\.js\?v=0\.5\.7-compact-graph\.1/);
+assert.match(page, /engine\.css\?v=0\.8\.7-compact-board\.1/);
+assert.match(page, /engine\.js\?v=0\.5\.8-compact-board\.1/);
 assert.match(styles, /\.engine-workspace \.engine-kicker\{font-size:13px/);
 assert.match(styles, /\.engine-workspace-details \.engine-properties-panel\{/);
 assert.match(page, /id="engineGraphDetailsToggle"/, "Transformer internals need an expand/collapse control");
@@ -289,3 +289,8 @@ assert.match(inspectionFlow, /state\.workspace\.name!==name/, "inspection result
 assert.match(runtime, /architectureInspectionCache\.clear\(\);state\.architectureRequestId\+=1/, "model changes invalidate cached profiles and pending requests");
 
 console.log("IA Engine page contracts: PASS");
+
+assert.match(runtime, /const clusterY=240,clusterWidth=compactLayout\\?340:360,clusterHeight=expanded\\?226:100/, "Transformer cluster uses compact vertical spacing while retaining node height");
+assert.match(runtime, /output:expanded\\?626:500/, "macro and expanded graph layouts fit their reduced vertical bounds");
+assert.match(styles, /\\.engine-workspace \\.engine-graph-viewport\\{min-height:360px;max-height:380px\\}/, "desktop graph board has a compact bounded viewport");
+assert.match(styles, /\\.engine-workspace-graph\\{align-self:start;min-height:0/, "graph board does not stretch to the full height of the inspector");
