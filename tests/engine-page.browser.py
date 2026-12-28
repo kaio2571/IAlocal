@@ -257,12 +257,27 @@ def inspect_svg_node_geometry(page: Any) -> dict[str, Any]:
             checked.push(node.dataset.engineNode);
           }
           const clusterBox = cluster?.getBBox();
+          const svg = document.querySelector('#engineGraphSvg');
+          const view = svg?.viewBox.baseVal;
+          if (view) {
+            for (const node of nodes) {
+              const box = node.querySelector(':scope > rect').getBBox();
+              if (box.x < view.x || box.y < view.y || box.x + box.width > view.x + view.width ||
+                  box.y + box.height > view.y + view.height) {
+                failures.push({node:node.dataset.engineNode,type:'outside-viewbox'});
+              }
+            }
+          }
           if (!clusterBox || clusterBox.width > 380.5 || clusterBox.height > 270.5) {
             failures.push({type:'oversized-transformer-cluster',
               width:clusterBox?.width,height:clusterBox?.height});
           }
           const widths = nodes.map(node => Math.round(node.querySelector(':scope > rect').getBBox().width));
+          const canvas = document.querySelector('#engineGraphViewport')?.getBoundingClientRect();
+          const board = document.querySelector('.engine-workspace-graph')?.getBoundingClientRect();
           return {
+            canvas:{width:Math.round(canvas?.width||0),height:Math.round(canvas?.height||0)},
+            boardHeight:Math.round(board?.height||0),
             nodeCount:nodes.length,checked,failures,
             nodeWidths:widths,
             uniqueNodeWidths:[...new Set(widths)].length,
@@ -398,6 +413,12 @@ def main() -> int:
             page.wait_for_timeout(120)
             toolbar_metrics = assert_toolbar_has_no_collisions(page)
             graph_metrics = inspect_svg_node_geometry(page)
+            assert graph_metrics["viewBox"].split()[-2:] == ["1000", "580"], (
+                f"Macro graph must use the reduced logical canvas: {graph_metrics}"
+            )
+            assert graph_metrics["canvas"]["height"] <= 390 and graph_metrics["boardHeight"] <= 540, (
+                f"Desktop graph board must remain compact without clipping nodes: {graph_metrics}"
+            )
             graph_toggle = page.locator("#engineGraphDetailsToggle")
             assert not graph_toggle.is_disabled(), "fixture architecture profile must enable internal graph details"
             graph_toggle.click()
@@ -405,6 +426,12 @@ def main() -> int:
                 "() => document.querySelector('#engineGraphDetailsToggle')?.getAttribute('aria-expanded') === 'true'"
             )
             expanded_graph_metrics = inspect_svg_node_geometry(page)
+            assert expanded_graph_metrics["viewBox"].split()[-2:] == ["1000", "710"], (
+                f"Expanded graph must use its compact expanded bounds: {expanded_graph_metrics}"
+            )
+            assert expanded_graph_metrics["canvas"]["height"] <= 390, (
+                f"Expanded graph must fit the bounded desktop canvas: {expanded_graph_metrics}"
+            )
             assert expanded_graph_metrics["nodeCount"] >= graph_metrics["nodeCount"] + 2, (
                 f"Expanded graph must expose Attention and MLP without inflating the node cards: {expanded_graph_metrics}"
             )
@@ -506,6 +533,12 @@ def main() -> int:
             page.set_viewport_size({"width": 390, "height": 844})
             page.wait_for_timeout(120)
             mobile_graph_metrics = inspect_svg_node_geometry(page)
+            assert mobile_graph_metrics["viewBox"].split()[-2:] == ["560", "580"], (
+                f"Mobile graph must use the compact responsive bounds: {mobile_graph_metrics}"
+            )
+            assert mobile_graph_metrics["canvas"]["height"] <= 390 and mobile_graph_metrics["boardHeight"] <= 560, (
+                f"Mobile graph board must shrink without cutting off the node flow: {mobile_graph_metrics}"
+            )
             mobile_layout = page.locator(".engine-workspace-main-grid").evaluate(
                 """node => ({
                   columns:getComputedStyle(node).gridTemplateColumns.split(' ').length,
