@@ -91,7 +91,7 @@ assert.doesNotMatch(agentRoutes, /\/v1\/agents\/team\/run/);
 assert.match(agent, /TeamExecutionController/);
 assert.match(agent, /team_controller\.run\(/);
 assert.match(manifest.agent_version, /^0\.31\.96$/);
-assert.match(manifest.manifest_version, /^1\.1\.9$/);
+assert.match(manifest.manifest_version, /^1\.1\.10$/);
 assert.ok(manifest.agent_python_modules.includes("team_execution_runtime.py"));
 
 assert.match(workspace, /gpu_partial_offload_available/);

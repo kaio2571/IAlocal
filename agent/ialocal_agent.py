@@ -93,6 +93,8 @@ import model_studio
 from backend.api.routes import system as system_routes
 from backend.api.routes import codehub as codehub_routes
 from backend.api.routes import agents as agents_routes
+from backend.api.routes import storage as storage_routes
+from backend.api.routes import hardware as hardware_routes
 
 VERSION = "0.31.96"
 HOST = "127.0.0.1"
@@ -5571,6 +5573,20 @@ class AgentHandler(BaseHTTPRequestHandler):
             ai_root=Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser(),
         ):
             return
+        if storage_routes.handle_get(
+            self,
+            route,
+            collect_storage_overview=collect_storage_overview,
+            browse_storage_directory=browse_storage_directory,
+        ):
+            return
+        if hardware_routes.handle_get(
+            self,
+            route,
+            collect_hardware_snapshot=collect_hardware_snapshot,
+            collect_resource_telemetry=collect_resource_telemetry,
+        ):
+            return
         if route == "/v1/experimental/models/status":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -5579,40 +5595,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(409, {"error": str(exc) if str(exc).startswith("experimental_") else "experimental_status_failed"})
             except Exception as exc:
                 self._json(500, {"error": "experimental_status_failed", "message": type(exc).__name__})
-        elif route == "/v1/storage/overview":
-            try:
-                self._json(200, collect_storage_overview())
-            except Exception as exc:
-                logging.getLogger("ialocal.storage").exception("GET /v1/storage/overview failed")
-                self._json(500, {"error": "storage_overview_failed", "message": type(exc).__name__})
-        elif route == "/v1/storage/browse":
-            try:
-                params = parse_qs(urlparse(self.path).query)
-                requested_path = params.get("path", [""])[0]
-                limit = int(params.get("limit", ["250"])[0])
-                self._json(200, browse_storage_directory(requested_path, limit))
-            except ValueError:
-                self._json(400, {"error": "invalid_storage_path_or_limit"})
-            except PermissionError:
-                self._json(403, {"error": "storage_path_outside_mounted_volume"})
-            except FileNotFoundError:
-                self._json(404, {"error": "storage_path_not_found"})
-            except NotADirectoryError:
-                self._json(400, {"error": "storage_path_not_directory"})
-            except Exception as exc:
-                logging.getLogger("ialocal.storage").exception("GET /v1/storage/browse failed")
-                self._json(500, {"error": "storage_browse_failed", "message": type(exc).__name__})
-        elif route == "/v1/hardware":
-            try:
-                self._json(200, collect_hardware_snapshot())
-            except Exception as exc:
-                self._json(500, {"error": "hardware_snapshot_failed", "message": type(exc).__name__})
-        elif route == "/v1/telemetry/resources":
-            try:
-                self._json(200, collect_resource_telemetry())
-            except Exception as exc:
-                logging.getLogger("ialocal.telemetry").exception("GET /v1/telemetry/resources failed")
-                self._json(500, {"error": "resource_telemetry_failed", "message": type(exc).__name__})
         elif route == "/v1/images/runtime":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()

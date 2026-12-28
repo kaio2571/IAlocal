@@ -7,6 +7,7 @@ const html = fs.readFileSync(path.join(root, "pages", "storage.html"), "utf8");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "storage.css"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
+const storageRoutes = fs.readFileSync(path.join(root, "agent/backend/api/routes/storage.py"), "utf8");
 
 for (const id of [
   "storageDiskList", "storageTreemap", "storageBreadcrumb", "storageEntryList",
@@ -60,6 +61,11 @@ assert.match(agent, /partition_size_bytes/);
 assert.match(agent, /def browse_storage_directory\(/);
 assert.match(agent, /def _storage_directory_size\(/);
 assert.match(agent, /storage_symlink_not_followed/);
-assert.match(agent, /elif route == "\/v1\/storage\/overview":/);
-assert.match(agent, /elif route == "\/v1\/storage\/browse":/);
+assert.ok(agent.includes("storage_routes.handle_get("), "AgentHandler must dispatch storage routes");
+assert.ok(agent.includes("collect_storage_overview=collect_storage_overview"));
+assert.ok(agent.includes("browse_storage_directory=browse_storage_directory"));
+assert.ok(storageRoutes.includes("/v1/storage/overview"));
+assert.ok(storageRoutes.includes("/v1/storage/browse"));
+assert.ok(!agent.includes("elif route == \"/v1/storage/overview\":"));
+assert.ok(!agent.includes("elif route == \"/v1/storage/browse\":"));
 console.log("Storage explorer visual and regression checks passed.");
