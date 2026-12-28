@@ -33,7 +33,7 @@ body.sidebar-collapsed .app-shell{grid-template-columns:var(--sidebar-small) min
 .nav-group{margin-top:22px}
 .nav-label{margin:0 0 8px;padding:0 11px;color:var(--dim);font-size:.59rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;opacity:1;visibility:visible;transition:opacity .16s ease,visibility 0s}
 .sidebar-nav{display:flex;flex-direction:column;gap:3px}
-.nav-link{display:flex;align-items:center;gap:11px;min-height:41px;padding:0 11px;border:1px solid transparent;border-radius:var(--ui-radius-sm);color:var(--muted);font-size:.77rem;white-space:nowrap;transition:background .14s ease,color .14s ease,border-color .14s ease,padding var(--ui-motion-base) ease,gap .24s ease}
+.nav-link{display:flex;align-items:center;gap:11px;min-height:41px;padding:0 11px;border:1px solid transparent;border-radius:var(--ui-radius-sm);color:var(--muted);font-size:.77rem;white-space:nowrap;transition:background .14s ease,color .14s ease,border-color .14s ease,padding var(--ui-motion-base) ease,gap var(--ui-motion-enter) var(--ui-motion-ease)}
 .nav-link:hover{color:var(--ui-white);background:var(--ui-surface-raised)}
 .nav-link.active{color:var(--ui-white);background:#191919;border-color:#303030}
 .nav-link.is-disabled{opacity:.28;pointer-events:none}
