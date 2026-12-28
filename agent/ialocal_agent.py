@@ -95,6 +95,7 @@ from backend.api.routes import codehub as codehub_routes
 from backend.api.routes import agents as agents_routes
 from backend.api.routes import storage as storage_routes
 from backend.api.routes import hardware as hardware_routes
+from backend.api.routes import images as images_routes
 
 VERSION = "0.31.96"
 HOST = "127.0.0.1"
@@ -5587,6 +5588,16 @@ class AgentHandler(BaseHTTPRequestHandler):
             collect_resource_telemetry=collect_resource_telemetry,
         ):
             return
+        if images_routes.handle_get(
+            self,
+            route,
+            ai_root=Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser(),
+            comfyui_runtime_manager=comfyui_runtime.ComfyUIRuntimeManager,
+            stable_diffusion_cpp_runtime_manager=stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager,
+            image_generation_manager=image_generation.ImageGenerationManager,
+            image_model_bridge=image_model_bridge.ImageModelBridge,
+        ):
+            return
         if route == "/v1/experimental/models/status":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -5595,73 +5606,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(409, {"error": str(exc) if str(exc).startswith("experimental_") else "experimental_status_failed"})
             except Exception as exc:
                 self._json(500, {"error": "experimental_status_failed", "message": type(exc).__name__})
-        elif route == "/v1/images/runtime":
-            try:
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                self._json(200, comfyui_runtime.ComfyUIRuntimeManager(ai_root).status())
-            except Exception as exc:
-                self._json(503, {"state": "error", "available": False, "can_start": False, "reason": str(exc)[:160]})
-        elif route == "/v1/images/sd-cpp/runtime":
-            try:
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                self._json(200, stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root).status())
-            except Exception as exc:
-                self._json(503, {"backend": "stable-diffusion.cpp", "available": False, "state": "error", "reason": str(exc)[:160]})
-        elif route == "/v1/images/sd-cpp/models":
-            try:
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                self._json(200, stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root).models())
-            except RuntimeError as exc:
-                self._json(503, {"error": str(exc)[:160]})
-            except Exception:
-                self._json(500, {"error": "sd_cpp_model_catalog_failed"})
-        elif route == "/v1/images/status":
-            try:
-                self._json(200, image_generation.ImageGenerationManager().status())
-            except ValueError:
-                self._json(503, {"available": False, "error": "invalid_comfyui_url"})
-        elif route == "/v1/images/models":
-            try:
-                self._json(200, image_generation.ImageGenerationManager().models())
-            except ValueError:
-                self._json(503, {"error": "invalid_comfyui_url"})
-            except RuntimeError as exc:
-                self._json(503, {"error": str(exc)})
-        elif route == "/v1/images/library":
-            try:
-                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                self._json(200, image_model_bridge.ImageModelBridge(ai_root).list_models())
-            except Exception as exc:
-                self._json(500, {"error": "image_model_library_failed", "message": type(exc).__name__})
-        elif route.startswith("/v1/images/history/"):
-            prompt_id = route.rsplit("/", 1)[-1]
-            try:
-                if prompt_id.startswith("sdcpp_"):
-                    ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                    result = stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root).history(prompt_id)
-                else:
-                    result = image_generation.ImageGenerationManager().history(prompt_id)
-                self._json(200, result)
-            except ValueError:
-                self._json(400, {"error": "invalid_image_prompt_id"})
-            except RuntimeError as exc:
-                self._json(503, {"error": str(exc)})
-        elif route == "/v1/images/view":
-            try:
-                query = urllib.parse.parse_qs(urlparse(self.path).query, keep_blank_values=True)
-                filename = query.get("filename", [""])[0]
-                subfolder = query.get("subfolder", [""])[0]
-                image_type = query.get("type", ["output"])[0]
-                if subfolder == "sdcpp":
-                    ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                    body, content_type = stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root).view_image(filename, subfolder, image_type)
-                else:
-                    body, content_type = image_generation.ImageGenerationManager().view_image(filename, subfolder, image_type)
-                self._binary(200, body, content_type)
-            except ValueError:
-                self._json(400, {"error": "invalid_image_reference"})
-            except RuntimeError as exc:
-                self._json(503, {"error": str(exc)})
         elif route == "/v1/inventory":
             try:
                 self._json(200, collect_inventory())
