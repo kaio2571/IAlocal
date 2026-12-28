@@ -185,7 +185,7 @@ class GpuResourceManagerTests(unittest.TestCase):
         self.assertEqual(result["model_vram_bytes"], 6 * 1024**3)
         self.assertEqual(
             result["interpretation"],
-            "model_weight_residency_not_compute_utilization",
+            "model_vram_residency_not_compute_utilization",
         )
 
     def test_ollama_model_placement_does_not_guess_when_api_omits_vram(self):
