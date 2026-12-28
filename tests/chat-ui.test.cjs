@@ -59,7 +59,8 @@ assert.ok(resourceMonitorSource.includes("const hasRpm=Number.isFinite(rpm)&&rpm
 assert.ok(resourceMonitorSource.includes("Number.isFinite(temperatureValue)&&temperatureValue>=0&&temperatureValue<=150"), "GPU temperature availability must match the displayed safe range");
 assert.ok(resourceMonitorSource.includes("function renderFanSnapshot(fan)"), "the shared monitor must render live GPU fan RPM telemetry");
 assert.ok(resourceMonitorSource.includes('data-resource-gpu-meta'), "the expanded GPU card must expose VRAM, GTT, clocks and power telemetry");
-assert.ok(resourceMonitorSource.includes("gpu&&gpu.gtt_used_bytes")
+assert.ok(resourceMonitorSource.includes("gpu&&gpu.vram_available_bytes")
+  && resourceMonitorSource.includes("gpu&&gpu.gtt_used_bytes")
   && resourceMonitorSource.includes("gpu&&gpu.gpu_clock_mhz")
   && resourceMonitorSource.includes("gpu&&gpu.memory_clock_mhz")
   && resourceMonitorSource.includes("gpu&&gpu.power_w"),
