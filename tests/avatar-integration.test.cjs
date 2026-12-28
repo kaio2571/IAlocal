@@ -293,7 +293,8 @@ assert.match(setup, /assets\/avatar\/avatar\.css\?v=0\.6\.3/,
   "setup must request the refreshed facial settings stylesheet");
 assert.ok(stylesheet.includes("--avatar-accent:var(--ui-text);"), "avatar accent must use the shared neutral text token");
 assert.ok(read("assets/design-tokens.css").includes("--ui-text: #f4f4f4;"), "shared avatar accent token must remain neutral white");
-assert.match(stylesheet, /background:#111/, "fallback panels must remain neutral and legible");
+assert.ok(stylesheet.includes("background:var(--ui-surface);"), "fallback panels must use the shared surface token");
+assert.ok(read("assets/design-tokens.css").includes("--ui-surface: #111111;"), "shared fallback surface must remain neutral and legible");
 assert.doesNotMatch(setup, /avatar-animation-library|avatar-animation-grid/);
 assert.doesNotMatch(stylesheet, /avatar-animation/);
 assert.match(setup, /avatar-range-grid/);
