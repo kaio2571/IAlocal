@@ -25,7 +25,7 @@ assert.match(html, /href="pages\/store\.html"/);
 
 const videoPosition = html.indexOf('id="homeIntroVideo"');
 const titlePosition = html.indexOf('<h1 id="pageHeading">');
-assert(videoPosition >= 0 && videoPosition < titlePosition, "the intro video must appear above the hero title");
+assert(titlePosition >= 0 && videoPosition > titlePosition, "keyboard and reading order must follow the visual title-before-video composition");
 assert.match(html, /<video id="homeIntroVideo"[^>]*autoplay[^>]*muted[^>]*playsinline/, "the intro video must start with muted autoplay");
 assert.match(html, /<source src="HeyGen%20Video_original\.mp4" type="video\/mp4">/);
 assert.match(html, /id="homeIntroVideoStart"[^>]*hidden/);
