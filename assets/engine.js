@@ -292,6 +292,7 @@
     renderInspectedModelOptions();
     const generalRows=[
       {label:"Identificador",value:key,source:"conceptual"},
+      ...(node&&node.dataset.nodeMeta?[{label:"Rótulo complementar",value:node.dataset.nodeMeta,source:"conceptual"}]:[]),
       {label:"Edição",value:"Somente leitura",source:"unavailable",hint:"Não há operação de mutação conectada a este item."}
     ];
     const isDraft=state.workspace&&state.workspace.kind==="draft";
