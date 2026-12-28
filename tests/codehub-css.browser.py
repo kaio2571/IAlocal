@@ -38,6 +38,12 @@ def main() -> None:
             assert inspect_model.count() == 1, "CodeHub model selector must exist"
             assert inspect_prompt.count() == 1, "CodeHub inspection prompt must exist"
 
+            # The project detail is intentionally hidden until a repository is
+            # selected. Reveal it only in this isolated CSS test so the real
+            # controls can be measured without changing production behavior.
+            page.locator("#codehubEmptyState").evaluate("element => { element.hidden = true; }")
+            page.locator("#codehubProjectDetail").evaluate("element => { element.hidden = false; }")
+
             model_typography = inspect_model.evaluate(
                 """element => {
                   const style = getComputedStyle(element);
