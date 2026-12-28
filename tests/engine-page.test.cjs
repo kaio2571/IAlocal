@@ -293,7 +293,9 @@ assert.match(runtime, /architectureInspectionCache\.clear\(\);state\.architectur
 
 assert.match(runtime, /const internalKeys=expanded\?\["transformer","attention","mlp"\]:\["transformer"\]/, "Transformer cluster follows its internal graph nodes when dragged");
 assert.match(runtime, /output:\{x:centerX,y:expanded\?556:430\}/, "macro and expanded graph layouts retain their bounded default output position");
-assert.match(styles, /\.engine-workspace \.engine-graph-viewport\{min-height:300px;max-height:340px\}/, "desktop graph board has a compact bounded viewport");
+assert.match(styles, /\.engine-workspace \.engine-graph-viewport\{min-height:420px;max-height:476px\}/, "desktop graph board is 40% taller while keeping an upper bound");
+assert.match(styles, /\.engine-workspace \.engine-graph-viewport\{min-height:392px;max-height:448px\}/, "intermediate graph board is 40% taller while keeping an upper bound");
+assert.match(runtime, /Math\.round\(height\*1\.4\)/, "mobile graph canvas receives the same 40% height increase");
 assert.match(styles, /\.engine-workspace-graph\{align-self:start;min-height:0/, "graph board does not stretch to the full height of the inspector");
 
 console.log("IA Engine page contracts: PASS");
