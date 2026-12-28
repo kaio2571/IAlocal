@@ -5448,6 +5448,12 @@ function setupChat(){
             "% · Memória host "+Number(gpuPlacement.host_resident_percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%";
           metrics.title=residency;
           metrics.setAttribute("aria-label",metrics.textContent+" · "+residency);
+        }else if(gpuPlacement&&gpuPlacement.available===false){
+          const residency=gpuPlacement.reason==="model_not_resident"
+            ?"Residência VRAM não confirmada: o modelo já não consta como residente após a resposta."
+            :"Residência VRAM não confirmada: o Ollama não forneceu dados de posicionamento verificáveis.";
+          metrics.title=residency;
+          metrics.setAttribute("aria-label",metrics.textContent+" · "+residency);
         }
         footer.appendChild(metrics);
         hasFooterContent=true;
@@ -6655,8 +6661,10 @@ function setupChat(){
               const placement=event.gpu_placement;
               if(placement&&placement.available===true&&Number.isFinite(placement.gpu_offload_percent)){
                 details.push("residência VRAM do modelo "+placement.gpu_offload_percent.toLocaleString("pt-BR",{maximumFractionDigits:1})+"%");
-              }else if(placement&&placement.available===false&&placement.reason!=="model_not_resident"){
-                details.push("residência VRAM não confirmada");
+              }else if(placement&&placement.available===false){
+                details.push(placement.reason==="model_not_resident"
+                  ?"residência VRAM não confirmada: o modelo já não consta como residente após a resposta"
+                  :"residência VRAM não confirmada: dados de posicionamento indisponíveis");
               }
               const detail=details.join(" · ")||"Sua resposta foi concluída.";
               setNotice("Resposta concluída · "+detail+".");
