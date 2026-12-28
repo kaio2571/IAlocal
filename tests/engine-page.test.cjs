@@ -294,5 +294,3 @@ assert.match(styles, /\.engine-workspace \.engine-graph-viewport\{min-height:300
 assert.match(styles, /\.engine-workspace-graph\{align-self:start;min-height:0/, "graph board does not stretch to the full height of the inspector");
 
 console.log("IA Engine page contracts: PASS");
-
-assert.match(styles, /\\.engine-workspace \\.engine-graph-viewport\\{min-height:300px;max-height:340px\\}/, "desktop node board no longer carries the oversized viewport minimum");
