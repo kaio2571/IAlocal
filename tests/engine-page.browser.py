@@ -233,8 +233,8 @@ def inspect_svg_node_geometry(page: Any) -> dict[str, Any]:
               className: text.getAttribute('class') || '',
               box: text.getBBox()
             }));
-            if (bounds.width > 120.5 || bounds.width < 71.5 || bounds.height > 25.5 || bounds.height < 24.5) {
-              failures.push({node:node.dataset.engineNode,type:'node-not-half-size',
+            if (bounds.width > 84.5 || bounds.width < 49.5 || bounds.height > 25.5 || bounds.height < 24.5) {
+              failures.push({node:node.dataset.engineNode,type:'node-not-30-percent-narrower',
                 width:bounds.width,height:bounds.height});
             }
             if (!title || !badge || title.getAttribute('y') !== badge.getAttribute('y')) {
@@ -315,7 +315,8 @@ def inspect_svg_node_geometry(page: Any) -> dict[str, Any]:
         }"""
     )
     assert metrics["nodeCount"] >= 7, f"Expected the complete macro inference graph: {metrics}"
-    assert metrics["maxNodeWidth"] <= 120.5, f"Half-size graph nodes must stay within 120px: {metrics}"
+    assert metrics["maxNodeWidth"] <= 84.5, f"30%-narrower graph nodes must stay within 84px: {metrics}"
+    assert min(metrics["nodeWidths"]) >= 49.5, f"30%-narrower graph nodes must stay at or above 50px: {metrics}"
     assert metrics["maxNodeHeight"] <= 25.5, f"Half-size graph nodes must stay within 25px: {metrics}"
     assert metrics["uniqueNodeWidths"] >= 3, f"Node widths must adapt to content: {metrics}"
     assert not metrics["failures"], f"SVG graph geometry is clipped, oversized, or overlapping: {metrics}"
