@@ -1172,7 +1172,11 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 /* Approved horizontal hardware-fit card layout for the quick Ollama catalog. */
 .model-store-grid{display:grid;gap:14px}
 .model-store-card-horizontal{display:grid;grid-template-columns:minmax(235px,1.15fr) minmax(205px,.95fr) minmax(185px,.8fr) auto;align-items:center;gap:18px;min-height:150px;padding:18px 20px;border:2px solid var(--fit-border,var(--border));border-radius:var(--ui-radius-xl);background:linear-gradient(105deg,var(--fit-soft,var(--ui-glass-1)),rgba(13,15,18,.97) 60%);box-shadow:inset 0 0 24px rgba(255,255,255,.012)}
-.model-store-card-horizontal.fit-green{--fit-color: var(--ui-status-success);--fit-border: var(--ui-status-success-border);--fit-soft: var(--ui-status-success-soft);--fit-border: var(--ui-status-warning-border);--fit-soft: var(--ui-status-warning-soft);--fit-border: var(--ui-status-danger-border);--fit-soft: var(--ui-status-danger-soft);--fit-border: var(--ui-status-neutral-border);--fit-soft: var(--ui-status-neutral-soft);align-items:center;gap:15px;min-width:0}
+.model-store-card-horizontal.fit-green{--fit-color:var(--ui-status-success);--fit-border:var(--ui-status-success-border);--fit-soft:var(--ui-status-success-soft)}
+.model-store-card-horizontal.fit-yellow{--fit-color:var(--ui-status-warning);--fit-border:var(--ui-status-warning-border);--fit-soft:var(--ui-status-warning-soft)}
+.model-store-card-horizontal.fit-red{--fit-color:var(--ui-status-danger);--fit-border:var(--ui-status-danger-border);--fit-soft:var(--ui-status-danger-soft)}
+.model-store-card-horizontal.fit-unknown{--fit-color:var(--ui-status-neutral);--fit-border:var(--ui-status-neutral-border);--fit-soft:var(--ui-status-neutral-soft)}
+.model-store-horizontal-identity{display:flex;align-items:center;gap:15px;min-width:0}
 .model-store-horizontal-identity .model-brand-mark{display:grid;place-items:center;flex:0 0 76px;width:76px;height:76px;border:1px solid #46505d;border-radius:var(--ui-radius-lg);background:#f7f7f7;overflow:hidden}
 .model-store-horizontal-identity .model-brand-logo{width:65px;height:65px;object-fit:contain}
 .model-store-horizontal-identity .model-store-title-wrap{display:grid;gap:6px;min-width:0}
@@ -2027,21 +2031,11 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   text-decoration:none;
 }
 .store-model-card .model-store-card-details:hover{color:var(--accent,var(--ui-white))}
-.store-model-card.fit-green{--fit-color: var(--ui-status-success);
-    gap:12px;
-    min-height:0;
-  }
-  .store-model-card .model-store-card-specs{
-    border-right:0;
-  }
-  .store-model-card .model-store-card-compatibility{
-    grid-column:1;
-  }
-  .store-model-card .model-store-card-actions{
-    grid-column:2;
-    justify-content:flex-end;
-  }
-}
+.store-model-card.fit-green{--fit-color:var(--ui-status-success)}
+.store-model-card.fit-yellow{--fit-color:var(--ui-status-warning)}
+.store-model-card.fit-red{--fit-color:var(--ui-status-danger)}
+.store-model-card.fit-unknown{--fit-color:var(--ui-status-neutral)}
+
 @container store-cards (max-width:900px){
   .model-store-card-horizontal.store-model-card{
     grid-template-columns:minmax(0,1fr) minmax(0,.9fr);
