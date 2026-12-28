@@ -764,7 +764,7 @@
       return chars.length?chars.join("")+"…":"";
     };
     const NODE_HEIGHT=25;
-    const NODE_WIDTH_SCALE=.35; // 30% narrower than the previous .5 scale.
+    const NODE_WIDTH_SCALE=.5; // Preserve the original node-card width; the outer graph panel is resized instead.
     const nodeWidth=(title,detail,badge)=>{
       const titleWidth=textWidth(title,14,700),badgeWidth=textWidth(badge,8,750,.44),detailWidth=textWidth(detail,10.5,550);
       const originalWidth=Math.max(144,Math.min(240,Math.ceil(Math.max(titleWidth+badgeWidth+32,detailWidth+22))));
