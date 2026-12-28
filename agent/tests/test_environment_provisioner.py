@@ -50,9 +50,9 @@ class EnvironmentManifestTests(unittest.TestCase):
     def test_manifest_accepts_nested_python_packages_when_initializers_are_declared(self):
         manifest = provisioner.load_manifest()
         manifest["agent_python_modules"] = list(manifest["agent_python_modules"]) + [
-            "backend/__init__.py",
-            "backend/chat/__init__.py",
-            "backend/chat/service.py",
+            "test_backend/__init__.py",
+            "test_backend/chat/__init__.py",
+            "test_backend/chat/service.py",
         ]
         provisioner.validate_manifest(manifest)
 
@@ -81,13 +81,13 @@ class EnvironmentManifestTests(unittest.TestCase):
             root = Path(temporary)
             manifest = json.loads(json.dumps(provisioner.load_manifest()))
             manifest["agent_python_modules"] += [
-                "backend/__init__.py",
-                "backend/chat/__init__.py",
-                "backend/chat/service.py",
+                "test_backend/__init__.py",
+                "test_backend/chat/__init__.py",
+                "test_backend/chat/service.py",
             ]
             (root / provisioner.MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
             (root / "ialocal_agent.py").write_text(
-                f'import backend.chat.service\nVERSION = "{manifest["agent_version"]}"\n',
+                f'import test_backend.chat.service\nVERSION = "{manifest["agent_version"]}"\n',
                 encoding="utf-8",
             )
             for filename in manifest["agent_python_modules"]:
@@ -99,7 +99,7 @@ class EnvironmentManifestTests(unittest.TestCase):
 
             report = provisioner.validate_package(root)
             self.assertTrue(report["valid"])
-            self.assertIn("backend/chat/service.py", report["files"])
+            self.assertIn("test_backend/chat/service.py", report["files"])
             self.assertEqual(report["python_modules_checked"], len(manifest["agent_python_modules"]) + 1)
 
     def test_package_validation_rejects_agent_and_manifest_version_drift(self):
@@ -110,7 +110,9 @@ class EnvironmentManifestTests(unittest.TestCase):
             (root / "ialocal_agent.py").write_text('import dependency_manager\nVERSION = "0.28.0"\n', encoding="utf-8")
             (root / "environment_provisioner.py").write_text("# provisioner\n", encoding="utf-8")
             for filename in manifest["agent_python_modules"]:
-                (root / filename).write_text("# valid python\n", encoding="utf-8")
+                path = root / filename
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("# valid python\n", encoding="utf-8")
             for filename in manifest["agent_support_files"]:
                 (root / filename).write_text("#!/usr/bin/env bash\n", encoding="utf-8")
             with self.assertRaisesRegex(provisioner.ManifestError, "agent_version_mismatch"):
@@ -125,7 +127,9 @@ class EnvironmentManifestTests(unittest.TestCase):
             (root / "environment_provisioner.py").write_text("# provisioner\n", encoding="utf-8")
             for filename in manifest["agent_python_modules"]:
                 if filename != "dependency_manager.py":
-                    (root / filename).write_text("# valid python\n", encoding="utf-8")
+                    path = root / filename
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("# valid python\n", encoding="utf-8")
             for filename in manifest["agent_support_files"]:
                 (root / filename).write_text("#!/usr/bin/env bash\n", encoding="utf-8")
             with self.assertRaisesRegex(provisioner.ManifestError, "module_missing:dependency_manager.py"):
