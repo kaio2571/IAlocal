@@ -68,7 +68,7 @@ class EnvironmentManifestTests(unittest.TestCase):
 
     def test_manifest_rejects_nested_python_packages_without_initializers(self):
         manifest = provisioner.load_manifest()
-        manifest["agent_python_modules"] = list(manifest["agent_python_modules"]) + [
+        manifest["agent_python_package_modules"] = list(_package_modules(manifest)) + [
             "backend/chat/service.py",
         ]
         with self.assertRaisesRegex(provisioner.ManifestError, "package_initializer_missing"):
