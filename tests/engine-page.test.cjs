@@ -292,6 +292,8 @@ assert.match(inspectionFlow, /state\.workspace\.name!==name/, "inspection result
 assert.match(runtime, /architectureInspectionCache\.clear\(\);state\.architectureRequestId\+=1/, "model changes invalidate cached profiles and pending requests");
 
 assert.match(runtime, /const internalKeys=expanded\?\["transformer","attention","mlp"\]:\["transformer"\]/, "Transformer cluster follows its internal graph nodes when dragged");
+assert.match(runtime, /viewport\.setPointerCapture\(event\.pointerId\);drag\.captured=true/, "node drag captures its pointer at pointerdown");
+assert.match(runtime, /else if\(drag\.captured\)\{\s*graphNodeClickGuard=\{key:drag\.key,at:Date\.now\(\)\};\s*selectEngineNode\(drag\.key\);/, "captured pointer clicks still select nodes without a drag");
 assert.match(runtime, /output:\{x:centerX,y:expanded\?556:430\}/, "macro and expanded graph layouts retain their bounded default output position");
 assert.match(styles, /\.engine-workspace \.engine-graph-viewport\{min-height:420px;max-height:476px\}/, "desktop graph board is 40% taller while keeping an upper bound");
 assert.match(styles, /\.engine-workspace \.engine-graph-viewport\{min-height:392px;max-height:448px\}/, "intermediate graph board is 40% taller while keeping an upper bound");
