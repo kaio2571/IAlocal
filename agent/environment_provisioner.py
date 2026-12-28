@@ -27,6 +27,7 @@ from typing import Any
 MANIFEST_NAME = "environment-manifest.json"
 SOFTWARE_VULKAN_RE = re.compile(r"llvmpipe|lavapipe|swiftshader|software(?:\s+rasterizer)?", re.I)
 SAFE_MODULE_RE = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.py$")
+LEGACY_MODULE_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.py$")
 SAFE_SUPPORT_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:sh|json|toml|yaml|yml)$")
 VERSION_RE = re.compile(r"[0-9]+(?:\.[0-9]+){1,3}")
 
@@ -101,6 +102,12 @@ def load_manifest(path: str | Path | None = None) -> dict[str, Any]:
     return data
 
 
+def _manifest_python_modules(data: dict[str, Any]) -> Any:
+    """Return the complete module list, falling back to legacy manifests."""
+    if "agent_python_package_modules" in data:
+        return data.get("agent_python_package_modules")
+    return data.get("agent_python_modules")
+
 def validate_manifest(data: Any) -> None:
     if not isinstance(data, dict) or data.get("schema_version") != 1:
         raise ManifestError("environment_manifest_schema_unsupported")
@@ -109,11 +116,28 @@ def validate_manifest(data: Any) -> None:
     if not isinstance(data.get("agent_version"), str) or not re.fullmatch(r"\d+\.\d+\.\d+", data["agent_version"]):
         raise ManifestError("environment_manifest_agent_version_invalid")
 
-    modules = data.get("agent_python_modules")
+    legacy_modules = data.get("agent_python_modules")
+    modules = _manifest_python_modules(data)
     if not isinstance(modules, list) or not modules or any(not isinstance(item, str) for item in modules):
         raise ManifestError("environment_manifest_modules_invalid")
     if any(not SAFE_MODULE_RE.fullmatch(item) for item in modules):
         raise ManifestError("environment_manifest_module_path_invalid")
+    if "agent_python_package_modules" in data:
+        if (
+            not isinstance(legacy_modules, list)
+            or not legacy_modules
+            or any(not isinstance(item, str) for item in legacy_modules)
+        ):
+            raise ManifestError("environment_manifest_legacy_modules_invalid")
+        if any(not LEGACY_MODULE_RE.fullmatch(item) for item in legacy_modules):
+            raise ManifestError("environment_manifest_module_path_invalid")
+        if len(legacy_modules) != len(set(legacy_modules)):
+            raise ManifestError("environment_manifest_modules_duplicate")
+        if (
+            "environment_provisioner.py" not in legacy_modules
+            or not set(legacy_modules).issubset(set(modules))
+        ):
+            raise ManifestError("environment_manifest_legacy_modules_invalid")
     module_set = set(modules)
     for item in modules:
         parts = item.split("/")
@@ -716,7 +740,7 @@ def validate_package(
             imported_modules.add(node.module.split(".", 1)[0])
     internal = imported_modules - set(stdlib)
     declared: set[str] = set()
-    for item in manifest["agent_python_modules"]:
+    for item in _manifest_python_modules(manifest):
         parts = item.split("/")
         declared.add(parts[0] if len(parts) > 1 else Path(item).stem)
     missing_declarations = sorted(internal - declared)
@@ -724,7 +748,7 @@ def validate_package(
         raise ManifestError("environment_manifest_missing_imports:" + ",".join(missing_declarations))
 
     checked = []
-    for filename in manifest["agent_python_modules"]:
+    for filename in _manifest_python_modules(manifest):
         path = _package_file(root, filename, "environment_package_module_missing:")
         try:
             content = path.read_text(encoding="utf-8")
