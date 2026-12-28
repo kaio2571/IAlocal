@@ -3336,6 +3336,28 @@ body[data-page="agents"] .agents-chat-content footer{display:none}
 }
 
 
+/* Explicit narrow-viewport fallback: outrank the legacy four-track card rule. */
+@media (max-width:640px) {
+  .model-store-card-horizontal.store-model-card {
+    grid-template-columns:minmax(0,1fr);
+    align-items:stretch;
+    gap:11px;
+    min-height:0;
+    padding:12px;
+  }
+  .store-model-card .model-store-card-specs {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    padding:10px 0;
+    border:0;
+    border-top:1px solid var(--ui-border-subtle);
+    border-bottom:1px solid var(--ui-border-subtle);
+  }
+  .store-model-card .model-store-card-compatibility,
+  .store-model-card .model-store-card-actions { grid-column:1; }
+  .store-model-card .model-store-card-actions { justify-content:flex-start; flex-wrap:wrap; }
+  .store-model-card .model-store-install { flex:1 1 120px; min-width:0; }
+}
+
 /* Intermediate Store card layout for constrained desktop and tablet widths. */
 @media (min-width:651px) and (max-width:1100px) {
   .model-store-card-horizontal.store-model-card {
