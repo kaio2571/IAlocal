@@ -11,7 +11,7 @@ Este perfil otimiza o caminho padrão do Chat, que usa Ollama, sem presumir que 
 | `OLLAMA_KV_CACHE_TYPE` | `q8_0` | Reduzir o consumo do KV Cache em relação a F16, com pequena alteração numérica possível. |
 | `OLLAMA_NUM_PARALLEL` | `1` | Priorizar latência e margem de memória para uma conversa por vez. |
 | `OLLAMA_MAX_LOADED_MODELS` | `1` | Evitar acumular modelos simultaneamente na GPU/RAM limitada. |
-| `OLLAMA_GPU_OVERHEAD` | `536870912` bytes | Reservar 512 MiB para buffers/driver fora dos pesos. |
+| `OLLAMA_GPU_OVERHEAD` | `536870912` bytes | Solicitar ao scheduler/backend uma margem de 512 MiB; não representa reserva física garantida. |
 | `RADV_PERFTEST` | Preservar flags atuais e anexar `nogttspill` quando elegível | Só ativar a opção Mesa em RADV com Mesa >= 25.2. |
 
 O perfil **não** define `OLLAMA_CONTEXT_LENGTH`: o Agent já escolhe `num_ctx` por requisição a partir do prompt, metadados do modelo e orçamento de memória. Um limite global fixo substituiria essa decisão adaptativa.
@@ -23,11 +23,11 @@ Também não define `GGML_VK_VISIBLE_DEVICES`: não há identificação confiáv
 A página Configuração permite ajustar, com validação do Agent:
 - KV Cache: `f16`, `q8_0` ou `q4_0`;
 - paralelismo: 1 (padrão recomendado) ou 2 solicitações;
-- reserva de VRAM por GPU: 256, 384, 512, 768 ou 1024 MiB.
+- valor configurado de `OLLAMA_GPU_OVERHEAD`: 256, 384, 512, 768 ou 1024 MiB.
 
 Flash Attention permanece habilitado para dar suporte à quantização do KV Cache. `OLLAMA_MAX_LOADED_MODELS=1` continua fixo no perfil recomendado para evitar residência concorrente de pesos nesta classe de hardware.
 
-Q8_0 usa aproximadamente metade da memória de F16 e costuma preservar qualidade com pequena perda; Q4_0 reduz mais a memória, mas pode introduzir perda numérica mais perceptível. O paralelismo 2 aumenta concorrência e potencial throughput total, mas pode multiplicar o KV Cache simultâneo e reduzir tokens/s individuais ou pressionar RAM/VRAM. Aumentar `OLLAMA_GPU_OVERHEAD` reserva mais VRAM ao driver/backend e deixa menos espaço ao scheduler para pesos; diminuir a reserva pode permitir maior offload, mas reduz margem para buffers e alocações internas. Não existe um valor universalmente mais rápido.
+Q8_0 usa aproximadamente metade da memória de F16 e costuma preservar qualidade com pequena perda; Q4_0 reduz mais a memória, mas pode introduzir perda numérica mais perceptível. O paralelismo 2 aumenta concorrência e potencial throughput total, mas pode multiplicar o KV Cache simultâneo e reduzir tokens/s individuais ou pressionar RAM/VRAM. Alterar `OLLAMA_GPU_OVERHEAD` solicita uma margem ao scheduler/backend, mas não garante que exatamente essa quantidade permaneça livre na VRAM: a eficácia depende da integração entre a versão do Ollama e o backend de inferência. O IAlocal exibe o valor efetivo do processo, sem tratá-lo como reserva física comprovada. `LLAMA_ARG_FIT_TARGET` é uma configuração distinta do llama.cpp, expressa em MiB; o IAlocal apenas a lê e apresenta, sem sobrescrevê-la. Não existe um valor universalmente mais rápido.
 
 As escolhas avançadas são validadas por allowlist e limites discretos no Agent. A interface não aceita comandos, nomes de variáveis arbitrários nem valores livres de ambiente.
 
@@ -50,7 +50,7 @@ Serviços systemd globais (`system`) e processos manuais/externos não são alte
 - `OLLAMA_KV_CACHE_TYPE` é configuração global do servidor, não por modelo. O perfil afeta todos os modelos atendidos por essa instância Ollama.
 - Q8_0 reduz a memória, não garante aumento de tokens/s; velocidade depende de GPU placement, kernel, driver, modelo, contexto e quantização.
 - `OLLAMA_NUM_PARALLEL=1` favorece uma resposta individual e reduz concorrência; pode diminuir throughput total com várias requisições simultâneas.
-- `OLLAMA_GPU_OVERHEAD` é uma margem de segurança, não memória física adicional.
+- `OLLAMA_GPU_OVERHEAD` é um parâmetro de margem do scheduler/backend, não uma reserva física garantida nem memória adicional. Não confundir com `LLAMA_ARG_FIT_TARGET`, que controla o alvo de memória do mecanismo de fitting do llama.cpp e é apenas observado pelo IAlocal.
 - `nogttspill` é uma opção de driver; não é uma otimização de inferência garantida.
 - A leitura de `/proc/<pid>/environ` pode não estar disponível conforme permissões locais. Nesse caso o estado é reportado como desconhecido, não presumido.
 - A confirmação da escrita do drop-in e do pedido de reinício não substitui a verificação posterior do ambiente do novo processo.

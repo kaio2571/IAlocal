@@ -172,13 +172,14 @@ class OllamaProcessEnvironmentTests(unittest.TestCase):
             process.mkdir()
             (process / "cmdline").write_bytes(b"/usr/bin/ollama\x00serve\x00")
             (process / "environ").write_bytes(
-                b"OLLAMA_KV_CACHE_TYPE=q8_0\x00RADV_PERFTEST=nogttspill\x00SECRET_TOKEN=never\x00"
+                b"OLLAMA_KV_CACHE_TYPE=q8_0\x00RADV_PERFTEST=nogttspill\x00LLAMA_ARG_FIT_TARGET=512\x00SECRET_TOKEN=never\x00"
             )
             found = tuning.read_server_environment(temporary)
         self.assertTrue(found["running"])
         self.assertTrue(found["readable"])
         self.assertEqual(found["pid"], 1234)
         self.assertEqual(found["environment"]["OLLAMA_KV_CACHE_TYPE"], "q8_0")
+        self.assertEqual(found["environment"]["LLAMA_ARG_FIT_TARGET"], "512")
         self.assertNotIn("SECRET_TOKEN", found["environment"])
 
     def test_ignores_unrelated_processes(self):

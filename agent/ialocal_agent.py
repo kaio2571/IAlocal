@@ -384,7 +384,7 @@ def _gpu_temperature_info(device_path: Path) -> dict[str, Any]:
 
 
 def _gpu_telemetry_info() -> dict[str, Any] | None:
-    """Read live GPU utilization and temperature without PCI or model inventory scans."""
+    """Expose the shared read-only GPU snapshot to the hardware resource monitor."""
     nvidia_smi = shutil.which("nvidia-smi")
     if nvidia_smi:
         output = _run([
@@ -414,31 +414,53 @@ def _gpu_telemetry_info() -> dict[str, Any] | None:
                     pass
                 return result
 
+    snapshot = gpu_resource_manager.read_snapshot()
+    devices = snapshot.get("devices") if isinstance(snapshot, dict) else None
     candidates: list[dict[str, Any]] = []
-    for device_dir in sorted(glob.glob("/sys/class/drm/card[0-9]*/device")):
-        device_path = Path(device_dir)
-        vendor_id = _read_text(device_path / "vendor").strip().lower()
-        vendor = {"0x1002": "AMD", "0x10de": "NVIDIA", "0x8086": "Intel"}.get(vendor_id)
+    if not isinstance(devices, list):
+        return None
+    vendor_names = {"0x1002": "AMD", "0x10de": "NVIDIA", "0x8086": "Intel"}
+    for device in devices[:8]:
+        if not isinstance(device, dict):
+            continue
+        vendor_id = str(device.get("vendor") or "").lower()
+        vendor = vendor_names.get(vendor_id)
         if not vendor:
             continue
-        result: dict[str, Any] = {
-            "name": _read_text(device_path / "product_name").strip() or f"{vendor} GPU",
+        temperatures = device.get("temperatures_celsius")
+        temperatures = temperatures if isinstance(temperatures, dict) else {}
+        sensor_labels = {"edge": "edge", "junction": "junction", "memory": "mem"}
+        sensors = [
+            {"label": label, "temperature_celsius": temperatures[key]}
+            for key, label in sensor_labels.items()
+            if isinstance(temperatures.get(key), (int, float))
+        ]
+        core_sensors = [item for item in sensors if item["label"] in {"edge", "junction"}]
+        selected_sensor = max(core_sensors or sensors, key=lambda item: item["temperature_celsius"], default=None)
+        result = {
+            "device": device.get("device"),
+            "name": str(device.get("name") or f"{vendor} GPU"),
             "vendor": vendor,
+            "temperature_sensors": sensors,
+            "_discrete_rank": 0 if vendor in {"AMD", "NVIDIA"} else 1,
+            "_vram_rank": int(device.get("vram_total_bytes") or 0),
         }
-        try:
-            utilization = int(_read_text(device_path / "gpu_busy_percent"))
-            if 0 <= utilization <= 100:
-                result["utilization_percent"] = utilization
-        except (OSError, TypeError, ValueError):
-            pass
-        result.update(_gpu_temperature_info(device_path))
-        try:
-            vram_total = int(_read_text(device_path / "mem_info_vram_total"))
-        except (OSError, TypeError, ValueError):
-            vram_total = 0
-        result["_discrete_rank"] = 0 if vendor in {"AMD", "NVIDIA"} else 1
-        result["_vram_rank"] = max(0, vram_total)
-        if len(result) > 2:
+        if selected_sensor:
+            result["temperature_celsius"] = round(float(selected_sensor["temperature_celsius"]), 1)
+            result["temperature_sensor"] = selected_sensor["label"]
+        utilization = device.get("gpu_busy_percent")
+        if isinstance(utilization, int) and not isinstance(utilization, bool) and 0 <= utilization <= 100:
+            result["utilization_percent"] = utilization
+        for key in (
+            "vram_total_bytes", "vram_used_bytes", "vram_available_bytes",
+            "vram_visible_total_bytes", "vram_visible_used_bytes", "vram_visible_available_bytes",
+            "gtt_total_bytes", "gtt_used_bytes", "gtt_available_bytes",
+            "gpu_clock_mhz", "memory_clock_mhz", "power_w", "fan_rpm",
+        ):
+            value = device.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
+                result[key] = value
+        if len(result) > 4:
             candidates.append(result)
     if not candidates:
         return None
@@ -1196,6 +1218,15 @@ def _ollama_running_models() -> list[str] | None:
     return names
 
 
+def _ollama_model_placement(model: str) -> dict[str, Any]:
+    """Read per-model VRAM residency after Chat without changing runner lifetime."""
+    try:
+        payload = _local_json_api("http://127.0.0.1:11434/api/ps", timeout=0.8)
+    except Exception:
+        payload = None
+    return gpu_resource_manager.model_placement(payload, model)
+
+
 def _ollama_model_placement_and_unload(model: str) -> dict[str, Any]:
     """Measure actual VRAM residency from /api/ps, then release the sole runner."""
     payload = _local_json_api("http://127.0.0.1:11434/api/ps", timeout=1.0)
@@ -1217,6 +1248,32 @@ def _ollama_model_placement_and_unload(model: str) -> dict[str, Any]:
     return placement
 
 
+CHAT_STREAM_METRIC_KEYS = (
+    "phase", "channel", "eval_count", "prompt_eval_count",
+    "total_duration_ns", "load_duration_ns", "prompt_eval_duration_ns",
+    "eval_duration_ns", "first_activity_ms", "first_fragment_ms",
+    "queue_wait_ms", "generation_duration_ms", "request_duration_ms",
+    "load_duration_ms", "prompt_eval_duration_ms",
+    "observed_prompt_tokens_per_second", "observed_output_tokens_per_second",
+    "gpu_placement", "gpu_placement_check_duration_ms",
+    "estimated_eval_count", "estimated_output_tokens_per_second",
+    "generation_elapsed_ms", "metrics_estimated",
+)
+
+
+def _chat_stream_metrics_event(
+    metadata: dict[str, Any] | None, backend: str,
+) -> dict[str, Any] | None:
+    """Filter a stable, explicit set of performance fields for the Chat SSE contract."""
+    if not isinstance(metadata, dict) or not metadata.get("phase"):
+        return None
+    event: dict[str, Any] = {"type": "metrics", "backend": backend}
+    for key in CHAT_STREAM_METRIC_KEYS:
+        if key in metadata:
+            event[key] = metadata[key]
+    return event
+
+
 def _ollama_server_memory_settings() -> dict[str, Any]:
     """Read performance-related environment values from the actual Ollama server."""
     observed = ollama_runtime_tuning.read_server_environment()
@@ -1228,6 +1285,11 @@ def _ollama_server_memory_settings() -> dict[str, Any]:
         overhead_bytes = int(overhead_raw) if overhead_raw else 0
     except (TypeError, ValueError):
         overhead_bytes = 0
+    fit_target_raw = selected.get("LLAMA_ARG_FIT_TARGET", "")
+    try:
+        fit_target_mib = int(fit_target_raw) if fit_target_raw else None
+    except (TypeError, ValueError):
+        fit_target_mib = None
     return {
         "readable": True,
         "running": True,
@@ -1238,6 +1300,7 @@ def _ollama_server_memory_settings() -> dict[str, Any]:
         "num_parallel": selected.get("OLLAMA_NUM_PARALLEL") or "backend_default",
         "max_loaded_models": selected.get("OLLAMA_MAX_LOADED_MODELS") or "backend_default",
         "gpu_overhead_bytes": max(0, overhead_bytes),
+        "llama_fit_target_mib": fit_target_mib if fit_target_mib is not None and fit_target_mib >= 0 else None,
         "radv_perftest": selected.get("RADV_PERFTEST") or "",
         "context_length_environment": selected.get("OLLAMA_CONTEXT_LENGTH") or "backend_default",
         "llm_library": selected.get("OLLAMA_LLM_LIBRARY") or "automatic",
@@ -2617,13 +2680,18 @@ def ollama_chat(
     finally:
         gpu_telemetry = gpu_sampler.stop()
 
-    request_finished_ns = time.perf_counter_ns()
+    inference_finished_ns = time.perf_counter_ns()
+    placement_started_ns = time.perf_counter_ns()
+    gpu_placement = _ollama_model_placement(model)
+    placement_duration_ms = round(
+        max(0.0, (time.perf_counter_ns() - placement_started_ns) / 1_000_000), 1
+    )
     prompt_eval_count = int(result.get("prompt_eval_count") or 0)
     eval_count = int(result.get("eval_count") or 0)
     load_duration_ns = int(result.get("load_duration") or 0)
     prompt_eval_duration_ns = int(result.get("prompt_eval_duration") or 0)
     eval_duration_ns = int(result.get("eval_duration") or 0)
-    request_duration_ms = max(0.0, (request_finished_ns - request_started_ns) / 1_000_000)
+    request_duration_ms = max(0.0, (inference_finished_ns - request_started_ns) / 1_000_000)
     first_activity_ms = (
         round((first_activity_ns - request_started_ns) / 1_000_000, 1)
         if first_activity_ns is not None else None
@@ -2663,6 +2731,8 @@ def ollama_chat(
         "execution_backend": execution_path["selected_backend"],
         "execution_path_status": execution_path["status"],
         "gpu_telemetry": gpu_telemetry,
+        "gpu_placement": gpu_placement,
+        "gpu_placement_check_duration_ms": placement_duration_ms,
         "gpu_first_requested": options.get("num_gpu") == -1,
         "kv_estimate": architecture_kv_estimate,
         "kv_cache_precision": (
@@ -7455,22 +7525,9 @@ class AgentHandler(BaseHTTPRequestHandler):
             )
 
             def emit_metrics(metadata: dict[str, Any], backend: str) -> None:
-                if not metadata or not metadata.get("phase"):
-                    return
-                metrics_event = {"type": "metrics", "backend": backend}
-                for metric_key in (
-                    "phase", "channel", "eval_count", "prompt_eval_count",
-                    "total_duration_ns", "load_duration_ns", "prompt_eval_duration_ns",
-                    "eval_duration_ns", "first_activity_ms", "first_fragment_ms",
-                    "queue_wait_ms", "generation_duration_ms", "request_duration_ms",
-                    "load_duration_ms", "prompt_eval_duration_ms",
-                    "observed_prompt_tokens_per_second", "observed_output_tokens_per_second",
-                    "estimated_eval_count", "estimated_output_tokens_per_second",
-                    "generation_elapsed_ms", "metrics_estimated",
-                ):
-                    if metric_key in metadata:
-                        metrics_event[metric_key] = metadata[metric_key]
-                emit(metrics_event)
+                metrics_event = _chat_stream_metrics_event(metadata, backend)
+                if metrics_event is not None:
+                    emit(metrics_event)
 
             def file_metrics(metadata: dict[str, Any]) -> None:
                 emit_metrics(metadata, "Ollama")

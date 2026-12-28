@@ -58,6 +58,17 @@ assert.ok(resourceMonitorSource.includes("const number=readFiniteMetric(value);"
 assert.ok(resourceMonitorSource.includes("const hasRpm=Number.isFinite(rpm)&&rpm>=0;") && resourceMonitorSource.includes("const hasCeiling=Number.isFinite(maxRpm)&&maxRpm>0;"), "the fan gauge must distinguish absent RPM data from a real 0 RPM reading");
 assert.ok(resourceMonitorSource.includes("Number.isFinite(temperatureValue)&&temperatureValue>=0&&temperatureValue<=150"), "GPU temperature availability must match the displayed safe range");
 assert.ok(resourceMonitorSource.includes("function renderFanSnapshot(fan)"), "the shared monitor must render live GPU fan RPM telemetry");
+assert.ok(resourceMonitorSource.includes("gpuCard.title=detailText")
+  && resourceMonitorSource.includes('gpuCard.setAttribute("aria-label","GPU · "+detailText);'),
+  "the GPU card must expose detailed telemetry through its tooltip and accessible label without adding visual children");
+assert.ok(resourceMonitorSource.includes("gpu&&gpu.vram_available_bytes")
+  && resourceMonitorSource.includes("gpu&&gpu.gtt_used_bytes")
+  && resourceMonitorSource.includes("gpu&&gpu.gpu_clock_mhz")
+  && resourceMonitorSource.includes("gpu&&gpu.memory_clock_mhz")
+  && resourceMonitorSource.includes("gpu&&gpu.power_w"),
+  "the GPU monitor must display shared snapshot values without inventing unavailable readings");
+assert.doesNotMatch(resourceMonitorSource, /resource-monitor-gpu-meta|data-resource-gpu-meta/,
+  "detailed GPU telemetry must not add a visual child to the compact resource card");
 assert.ok(resourceMonitorSource.includes('data-resource-fan-compact'), "the collapsed dock must retain a compact fan gauge above the resource strip");
 assert.ok(resourceMonitorSource.includes("compactFanGauge=expandedFanGauge.cloneNode(true)"), "the collapsed gauge must reuse the expanded fan gauge markup");
 assert.ok(resourceMonitorSource.includes("fanRpmNodes.forEach") && resourceMonitorSource.includes("fanRings.forEach"), "both fan gauges must receive the same live RPM, percentage and ring progress");
@@ -154,7 +165,7 @@ assert.ok(css.includes('.resource-monitor-dock.is-expanded .resource-monitor-clo
 assert.ok(app.includes("const RESOURCE_MONITOR_REFRESH_INTERVAL_MS = 1250;"), "resource telemetry must use a 1.25-second refresh interval");
 assert.ok(app.includes("window.setInterval(()=>void refresh(),RESOURCE_MONITOR_REFRESH_INTERVAL_MS)"), "resource telemetry polling must use the configured refresh interval");
 for(const pageHtml of [html,agentsHtml]){
-  assert.equal((pageHtml.match(/resourceMonitor=1\.0.8/g)||[]).length,2,"each page must cache-bust both the shared resource CSS and runtime with the same version");
+  assert.equal((pageHtml.match(/resourceMonitor=1\.0.9/g)||[]).length,2,"each page must cache-bust both the shared resource CSS and runtime with the same version");
 }
 assert.match(html, /data-lucide="mic"/, "the automatic speech control must show a microphone icon");
 assert.match(html, /data-auto-speak-label>Voz desligada/);
@@ -457,6 +468,12 @@ assert.ok(footerMetricsStart >= 0 && footerMetricsEnd > footerMetricsStart,
   "the completed-message metric renderer must exist");
 const footerMetricsSource = app.slice(footerMetricsStart, footerMetricsEnd);
 assert.match(footerMetricsSource, /observed_output_tokens_per_second/);
+assert.match(footerMetricsSource, /performance\.gpu_placement/);
+assert.match(footerMetricsSource, /metrics\.title=residency/);
+assert.match(footerMetricsSource, /Residência VRAM/);
+assert.match(footerMetricsSource, /gpuPlacement\.available===false/);
+assert.match(footerMetricsSource, /model_not_resident/);
+assert.doesNotMatch(footerMetricsSource, /metricParts\.push\(["']residência VRAM/);
 assert.doesNotMatch(footerMetricsSource, /prompt_eval_count|eval_count|first_fragment_ms|queue_wait_ms/,
   "completed messages must show only output tokens per second");
 

@@ -5437,10 +5437,24 @@ function setupChat(){
       if(Number.isFinite(item.observed_output_tokens_per_second)&&item.observed_output_tokens_per_second>0){
         metricParts.push(item.observed_output_tokens_per_second.toLocaleString("pt-BR",{maximumFractionDigits:1})+" tokens/s");
       }
+      const gpuPlacement=item.performance&&item.performance.gpu_placement;
       if(metricParts.length){
         const metrics=document.createElement("div");
         metrics.className="chat-message-metrics";
         metrics.textContent=metricParts.join(" · ");
+        if(gpuPlacement&&gpuPlacement.available===true
+          &&Number.isFinite(gpuPlacement.gpu_offload_percent)){
+          const residency="Residência VRAM "+gpuPlacement.gpu_offload_percent.toLocaleString("pt-BR",{maximumFractionDigits:1})+
+            "% · Memória host "+Number(gpuPlacement.host_resident_percent||0).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%";
+          metrics.title=residency;
+          metrics.setAttribute("aria-label",metrics.textContent+" · "+residency);
+        }else if(gpuPlacement&&gpuPlacement.available===false){
+          const residency=gpuPlacement.reason==="model_not_resident"
+            ?"Residência VRAM não confirmada: o modelo já não consta como residente após a resposta."
+            :"Residência VRAM não confirmada: o Ollama não forneceu dados de posicionamento verificáveis.";
+          metrics.title=residency;
+          metrics.setAttribute("aria-label",metrics.textContent+" · "+residency);
+        }
         footer.appendChild(metrics);
         hasFooterContent=true;
       }
@@ -6643,6 +6657,14 @@ function setupChat(){
               }
               if(Number.isFinite(event.observed_output_tokens_per_second)&&event.observed_output_tokens_per_second>0){
                 details.push("ritmo médio "+Math.round(event.observed_output_tokens_per_second).toLocaleString("pt-BR")+" tokens/s");
+              }
+              const placement=event.gpu_placement;
+              if(placement&&placement.available===true&&Number.isFinite(placement.gpu_offload_percent)){
+                details.push("residência VRAM do modelo "+placement.gpu_offload_percent.toLocaleString("pt-BR",{maximumFractionDigits:1})+"%");
+              }else if(placement&&placement.available===false){
+                details.push(placement.reason==="model_not_resident"
+                  ?"residência VRAM não confirmada: o modelo já não consta como residente após a resposta"
+                  :"residência VRAM não confirmada: dados de posicionamento indisponíveis");
               }
               const detail=details.join(" · ")||"Sua resposta foi concluída.";
               setNotice("Resposta concluída · "+detail+".");
@@ -7855,10 +7877,14 @@ function setupSetupPage(){
           "KV Cache: "+String(activeEnvironment.OLLAMA_KV_CACHE_TYPE||"F16/padrão"),
           "Paralelismo: "+String(activeEnvironment.OLLAMA_NUM_PARALLEL||"padrão"),
           "Modelos residentes: "+String(activeEnvironment.OLLAMA_MAX_LOADED_MODELS||"padrão"),
-          "GPU overhead: "+(Number(activeEnvironment.OLLAMA_GPU_OVERHEAD)>0?bytes(Number(activeEnvironment.OLLAMA_GPU_OVERHEAD)):"padrão"),
+          "OLLAMA_GPU_OVERHEAD configurado (não é reserva física confirmada): "+
+            (Number(activeEnvironment.OLLAMA_GPU_OVERHEAD)>0?bytes(Number(activeEnvironment.OLLAMA_GPU_OVERHEAD)):"padrão"),
+          "LLAMA_ARG_FIT_TARGET: "+(activeEnvironment.LLAMA_ARG_FIT_TARGET&&activeEnvironment.LLAMA_ARG_FIT_TARGET!=="default"
+            ?String(activeEnvironment.LLAMA_ARG_FIT_TARGET)+" MiB"
+            :"padrão do llama.cpp"),
           "Perfil selecionado: KV "+String(ollamaKvCacheType?.value||"q8_0")+
             " · paralelismo "+String(ollamaNumParallel?.value||"1")+
-            " · reserva VRAM "+String(ollamaGpuOverhead?.value||"512")+" MiB/GPU"
+            " · GPU overhead "+String(ollamaGpuOverhead?.value||"512")+" MiB/GPU"
         ];
         if(!process.readable)lines.push("Ambiente efetivo do processo: indisponível (permissão de leitura /proc ou processo ausente).");
         if(optimization.context_policy)lines.push(String(optimization.context_policy));
@@ -7914,7 +7940,7 @@ function setupSetupPage(){
       const parallel=profileOptions.num_parallel===2
         ?" Duas solicitações simultâneas podem aumentar a pressão de RAM/VRAM e reduzir tokens/s por resposta."
         :" Paralelismo 1 prioriza latência e margem de memória.";
-      const overhead=" Reserva VRAM: "+profileOptions.gpu_overhead_mib+" MiB por GPU.";
+      const overhead=" OLLAMA_GPU_OVERHEAD solicitado: "+profileOptions.gpu_overhead_mib+" MiB/GPU (margem do backend, não reserva física garantida).";
       if(!window.confirm("Aplicar o perfil Ollama selecionado? O serviço do usuário será reiniciado. O tipo de KV Cache é global para todos os modelos."+precision+parallel+overhead+" Nenhuma unidade systemd global será modificada."))return;
     }
     if(!applying&&!window.confirm("Remover apenas o perfil gerenciado pelo IAlocal e restaurar as configurações anteriores do serviço Ollama?"))return;
@@ -10872,6 +10898,38 @@ function setupFloatingResourceMonitor(){
     renderPercent("cpu",cpu.usage_percent);
     renderPercent("gpu",gpu?gpu.utilization_percent:null);
     renderPercent("memory",memory.usage_percent);
+    const gpuCard=root.querySelector('[data-resource-card="gpu"]');
+    if(gpuCard){
+      const detail=[];
+      const vramUsed=readFiniteMetric(gpu&&gpu.vram_used_bytes);
+      const vramTotal=readFiniteMetric(gpu&&gpu.vram_total_bytes);
+      const vramFree=readFiniteMetric(gpu&&gpu.vram_available_bytes);
+      const gttUsed=readFiniteMetric(gpu&&gpu.gtt_used_bytes);
+      const gttTotal=readFiniteMetric(gpu&&gpu.gtt_total_bytes);
+      const formatGiB=value=>(value/1073741824).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})+" GiB";
+      if(Number.isFinite(vramUsed)&&vramUsed>=0&&Number.isFinite(vramTotal)&&vramTotal>0){
+        detail.push("VRAM "+formatGiB(vramUsed)+" / "+formatGiB(vramTotal)+
+          (Number.isFinite(vramFree)&&vramFree>=0?" · livre "+formatGiB(vramFree):""));
+      }
+      if(Number.isFinite(gttUsed)&&gttUsed>=0&&Number.isFinite(gttTotal)&&gttTotal>0){
+        detail.push("GTT "+formatGiB(gttUsed)+" / "+formatGiB(gttTotal));
+      }
+      const gpuClock=readFiniteMetric(gpu&&gpu.gpu_clock_mhz);
+      const memoryClock=readFiniteMetric(gpu&&gpu.memory_clock_mhz);
+      if(Number.isFinite(gpuClock)&&gpuClock>0)detail.push("SCLK "+Math.round(gpuClock)+" MHz");
+      if(Number.isFinite(memoryClock)&&memoryClock>0)detail.push("MCLK "+Math.round(memoryClock)+" MHz");
+      const power=readFiniteMetric(gpu&&gpu.power_w);
+      if(Number.isFinite(power)&&power>=0)detail.push(power.toLocaleString("pt-BR",{maximumFractionDigits:1})+" W");
+      const sensors=Array.isArray(gpu&&gpu.temperature_sensors)?gpu.temperature_sensors:[];
+      const memorySensor=sensors.find(sensor=>sensor&&sensor.label==="mem");
+      const memoryTemperature=readFiniteMetric(memorySensor&&memorySensor.temperature_celsius);
+      if(Number.isFinite(memoryTemperature)&&memoryTemperature>=0&&memoryTemperature<=150){
+        detail.push("VRAM temp "+formatTemperature(memoryTemperature));
+      }
+      const detailText=detail.length?detail.join(" · "):"Telemetria detalhada indisponível";
+      gpuCard.title=detailText;
+      gpuCard.setAttribute("aria-label","GPU · "+detailText);
+    }
     const rawTemperature=gpu&&gpu.temperature_celsius;
     const temperatureValue=readFiniteMetric(rawTemperature);
     const temperature=formatTemperature(rawTemperature);
