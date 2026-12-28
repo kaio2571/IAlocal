@@ -62,7 +62,7 @@ const fitStateTokens = {
 };
 for (const [state, tokens] of Object.entries(fitStateTokens)) {
   const selector = `.model-store-card-horizontal.fit-${state}{`;
-  assert.equal((css.match(new RegExp(selector.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\assert.ok(css.includes("prefers-reduced-motion:reduce"), "shared cards must respect reduced motion");"), "g")) || []).length, 1,
+  assert.equal(css.split(selector).length - 1, 1,
     `horizontal ${state} compatibility state must have exactly one rule`);
   const rule = css.slice(css.indexOf(selector), css.indexOf("}", css.indexOf(selector)) + 1);
   assert.ok(tokens.every(token => rule.includes(`var(${token})`)),
