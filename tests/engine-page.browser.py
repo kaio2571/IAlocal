@@ -453,6 +453,15 @@ def main() -> int:
             page.wait_for_timeout(120)
             toolbar_metrics = assert_toolbar_has_no_collisions(page)
             graph_metrics = inspect_svg_node_geometry(page)
+            structure_metrics = page.locator(".engine-workspace-structure").evaluate(
+                """panel => ({
+                  width:panel.getBoundingClientRect().width,
+                  gridColumns:getComputedStyle(panel.parentElement).gridTemplateColumns
+                })"""
+            )
+            assert 1.49 <= structure_metrics["width"] / 195 <= 1.51, (
+                f"Desktop model structure panel must be 50% wider than its previous 195px maximum: {structure_metrics}"
+            )
             assert 0.68 <= graph_metrics["graphPanelWidthRatio"] <= 0.72, (
                 f"Desktop graph panel must be 30% narrower than its column: {graph_metrics}"
             )
