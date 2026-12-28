@@ -735,24 +735,33 @@
       attention:!!(heads||kvHeads||headDim||traits.linear_attention||traits.state_space_or_mamba),
       mlp:!!(ffn||traits.mixture_of_experts),lm_head:!!vocab
     })[key]===true;
-    const textWidth=(value,size)=>Array.from(String(value||"")).reduce((total,char)=>{
-      if(/\s/u.test(char))return total+size*.3;
-      if(/[ilí.,:;!'|·]/iu.test(char))return total+size*.28;
-      if(/[MW@%]/u.test(char))return total+size*.82;
-      if(/[A-ZÁÉÍÓÚÃÕÇ]/u.test(char))return total+size*.58;
-      return total+size*.52;
-    },0);
-    const fitText=(value,size,maxWidth)=>{
+    const measureCanvas=document.createElement("canvas");
+    const measureContext=measureCanvas.getContext("2d");
+    const textWidth=(value,size,weight=550,tracking=0)=>{
+      const text=String(value||"");
+      if(measureContext){
+        measureContext.font=weight+" "+size+"px Inter, system-ui, sans-serif";
+        return measureContext.measureText(text).width+Array.from(text).length*tracking;
+      }
+      return Array.from(text).reduce((total,char)=>{
+        if(/\s/u.test(char))return total+size*.3;
+        if(/[ilí.,:;!'|·]/iu.test(char))return total+size*.28;
+        if(/[MW@%]/u.test(char))return total+size*.82;
+        if(/[A-ZÁÉÍÓÚÃÕÇ]/u.test(char))return total+size*.58;
+        return total+size*.52;
+      },0)*1.2;
+    };
+    const fitText=(value,size,maxWidth,weight=550,tracking=0)=>{
       const chars=Array.from(String(value||""));
-      if(textWidth(chars.join(""),size)<=maxWidth)return chars.join("");
-      while(chars.length&&textWidth(chars.join("")+"…",size)>maxWidth)chars.pop();
+      if(textWidth(chars.join(""),size,weight,tracking)<=maxWidth)return chars.join("");
+      while(chars.length&&textWidth(chars.join("")+"…",size,weight,tracking)>maxWidth)chars.pop();
       return chars.length?chars.join("")+"…":"";
     };
     const nodeWidth=(title,detail,badge)=>{
-      const titleWidth=textWidth(title,14);
-      const badgeWidth=textWidth(badge,8);
-      const detailWidth=textWidth(detail,10.5);
-      return Math.max(132,Math.min(240,Math.ceil(Math.max(titleWidth+badgeWidth+32,detailWidth+22))));
+      const titleWidth=textWidth(title,14,700);
+      const badgeWidth=textWidth(badge,8,750,.44);
+      const detailWidth=textWidth(detail,10.5,550);
+      return Math.max(144,Math.min(240,Math.ceil(Math.max(titleWidth+badgeWidth+32,detailWidth+22))));
     };
     const centerX=bounds.width/2;
     const node=(key,y,title,detail,meta)=>{
@@ -762,7 +771,7 @@
       const provenance=profileBacked?"PERFIL · NÃO MEDIDO":"FLUXO · CONCEITUAL";
       const provenanceTitle=profileBacked?"Dimensões estáticas do architecture_profile; sem medição por camada ou tensor.":"Estágio conceitual do fluxo; sem trace de execução.";
       const width=nodeWidth(title,detail,badge),height=50,x=centerX-width/2;
-      const visibleTitle=fitText(title,14,width-textWidth(badge,8)-28);
+      const visibleTitle=fitText(title,14,width-textWidth(badge,8,750,.44)-28,700);
       const visibleDetail=fitText(detail,10.5,width-22);
       const accessible=[title,detail,meta,provenance].filter(Boolean).join(". ");
       const hover=[title,detail,meta,provenanceTitle].filter(Boolean).join(". ");
