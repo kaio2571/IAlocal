@@ -581,7 +581,7 @@ def main() -> int:
                     candidates:inspected};
                 }"""
             )
-            assert pan_point&&!pan_point.missing, (
+            assert pan_point and not pan_point["missing"], (
                 f"Graph viewport must expose a blank hit area for plane panning: {pan_point}"
             )
             page.mouse.move(pan_point["x"], pan_point["y"])
