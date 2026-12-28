@@ -24,6 +24,12 @@
 .codehub-form-row { display:flex; gap:9px; }
 .codehub-page input:not([type="checkbox"]) { min-width:0; width:100%; background:#080808; border:1px solid rgba(255,255,255,.13); color:#f3f3f3; border-radius:9px; padding:11px 12px; font:inherit; font-size:13px; outline:none; }
 .codehub-page input:focus { border-color:rgba(255,255,255,.4); box-shadow:0 0 0 3px rgba(255,255,255,.05); }
+.codehub-page input:focus-visible,
+.codehub-inspect-fields select:focus-visible,
+.codehub-inspect-fields textarea:focus-visible {
+  outline:2px solid rgba(220,228,236,.78);
+  outline-offset:2px;
+}
 .codehub-page input::placeholder { color:#686868; }
 .codehub-page button { cursor:pointer; }
 .codehub-page button:disabled { opacity:.42; cursor:not-allowed; }
@@ -94,7 +100,7 @@
 .codehub-inspect-fields select, .codehub-inspect-fields textarea {
   width:100%; min-width:0; padding:10px 11px; color:#e4e4e4;
   background:#141414; border:1px solid var(--codehub-line); border-radius:8px;
-  font:11px inherit; outline:none;
+  font-family:inherit; font-size:11px; outline:none;
 }
 .codehub-inspect-fields textarea { min-height:88px; resize:vertical; line-height:1.55; }
 .codehub-inspect-fields select:focus, .codehub-inspect-fields textarea:focus { border-color:rgba(124,168,255,.55); }

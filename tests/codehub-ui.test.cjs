@@ -56,6 +56,12 @@ assert.match(script, /window\.confirm/, "Checkpoint restoration must require an 
 assert.doesNotMatch(script, /\beval\s*\(|new Function\s*\(/, "Dynamic code execution is forbidden");
 assert.doesNotMatch(script, /shell\s*:\s*true/i, "The UI must not enable shell execution");
 assert.match(css, /max-width:\s*760px/, "Codehub needs a narrow viewport layout");
+assert.doesNotMatch(css, /font\s*:\s*11px\s+inherit/i,
+  "the inspect fields must not use an invalid font shorthand");
+assert.match(css, /\.codehub-inspect-fields select, \.codehub-inspect-fields textarea\s*\{[\s\S]*?font-family:\s*inherit;[\s\S]*?font-size:\s*11px;/,
+  "inspect fields must inherit the interface font and apply the intended 11px size");
+assert.match(css, /\.codehub-page input:focus-visible,[\s\S]*?\.codehub-inspect-fields textarea:focus-visible\s*\{[\s\S]*?outline:\s*2px solid/,
+  "keyboard focus must remain visibly outlined on CodeHub fields");
 assert.doesNotMatch(css, /transition\s*:\s*all\b/i, "Global transition: all is not allowed");
 assert.match(agent, /_CODEHUB_SESSION_TTL_SECONDS\s*=\s*1800/, "Temporary Codehub sessions need a finite TTL");
 assert.match(agent, /codehub_session_required/, "Codehub reads must require a session");
