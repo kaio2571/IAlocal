@@ -8,7 +8,7 @@
 .codehub-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:24px; }
 .codehub-agent-status { display:flex; align-items:center; gap:9px; padding:9px 12px; border:1px solid var(--codehub-line); border-radius:999px; color:var(--ui-neutral-500); font-size:12px; white-space:nowrap; background:var(--codehub-panel); }
 .codehub-status-dot { width:7px; height:7px; border-radius:50%; background:var(--ui-neutral-800); box-shadow:0 0 0 3px rgba(255,255,255,.06); }
-.codehub-status-dot.online { background:var(--ui-status-success); box-shadow:0 0 0 3px rgba(120,200,156,.12); }
+.codehub-status-dot.online { background:var(--ui-status-success); box-shadow:0 0 0 3px var(--ui-status-success-soft); }
 .codehub-notice { margin:0 0 18px; color:var(--ui-neutral-500); font-size:13px; min-height:20px; }
 .codehub-notice[data-kind="success"] { color:var(--ui-status-success); }
 .codehub-notice[data-kind="error"] { color:var(--ui-status-danger); }
