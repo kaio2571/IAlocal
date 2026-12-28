@@ -815,12 +815,12 @@
     const node=key=>{
       const spec=nodeSpecs[key];if(!spec)return "";
       const profileBacked=profileBackedFor(key),source=profileBacked?"profile":"conceptual";
-      const badge=profileBacked?"PERFIL":"CONCEITO";
+      const badge=profileBacked?"P":"C";
       const provenance=profileBacked?"PERFIL · NÃO MEDIDO":"FLUXO · CONCEITUAL";
       const provenanceTitle=profileBacked?"Dimensões estáticas do architecture_profile; sem medição por camada ou tensor.":"Estágio conceitual do fluxo; sem trace de execução.";
       const width=nodeWidths[key],position=positionFor(key),left=-width/2;
       const badgeWidth=textWidth(badge,6,750,.18);
-      const visibleTitle=fitText(spec.title,10.5,Math.max(10,width-badgeWidth-19),700);
+      const visibleTitle=fitText(spec.title,8.5,Math.max(8,width-badgeWidth-20),700);
       const accessible=[spec.title,spec.detail,spec.meta,provenance].filter(Boolean).join(". ");
       const hover=[spec.title,spec.detail,spec.meta,provenanceTitle].filter(Boolean).join(". ");
       return '<g class="engine-svg-node'+(state.selectedNode===key?" selected":"")+'" data-engine-node="'+key+'" data-node-title="'+escapeHtml(spec.title)+'" data-node-meta="'+escapeHtml(spec.meta||"")+'" data-provenance="'+source+'" data-measured="false" data-node-x="'+position.x+'" data-node-y="'+position.y+'" role="button" tabindex="0" aria-roledescription="Nó arrastável" aria-pressed="'+String(state.selectedNode===key)+'" aria-label="'+escapeHtml(accessible)+'" transform="translate('+position.x+' '+position.y+')"><title>'+escapeHtml(hover)+'</title>'+
