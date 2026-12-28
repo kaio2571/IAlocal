@@ -60,12 +60,22 @@
   --ui-status-neutral-soft: rgba(156, 163, 175, .07);
   --ui-status-neutral-border: rgba(156, 163, 175, .30);
   --ui-status-info: #72aaff;
+  --ui-status-info-soft: rgba(114, 170, 255, .10);
+  --ui-status-info-border: rgba(114, 170, 255, .35);
 
   /* Resource-monitor channels keep distinct, meaningful identities */
   --ui-resource-cpu: #72aaff;
+  --ui-resource-cpu-soft: rgba(114, 170, 255, .10);
+  --ui-resource-cpu-border: rgba(114, 170, 255, .35);
   --ui-resource-gpu: #b699ff;
+  --ui-resource-gpu-soft: rgba(182, 153, 255, .10);
+  --ui-resource-gpu-border: rgba(182, 153, 255, .35);
   --ui-resource-memory: #62d5a2;
+  --ui-resource-memory-soft: rgba(98, 213, 162, .10);
+  --ui-resource-memory-border: rgba(98, 213, 162, .35);
   --ui-resource-temperature: #ffad66;
+  --ui-resource-temperature-soft: rgba(255, 173, 102, .10);
+  --ui-resource-temperature-border: rgba(255, 173, 102, .35);
 
   /* Glass is limited to floating surfaces and overlays */
   --ui-glass-1: rgba(255, 255, 255, .025);
