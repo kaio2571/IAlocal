@@ -3355,6 +3355,7 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(result["metrics"]["gpu_first_requested"], True)
         self.assertIn("gpu_telemetry", result["metrics"])
         self.assertEqual(result["metrics"]["gpu_placement"]["gpu_offload_percent"], 100.0)
+        self.assertIn("gpu_placement_check_duration_ms", result["metrics"])
 
     def test_ollama_server_memory_settings_exposes_llama_fit_target(self):
         with mock.patch.object(
