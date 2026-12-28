@@ -46,7 +46,9 @@ for (const className of [
   ".store-model-card .model-store-card-compatibility",
   ".store-model-card .model-store-card-actions",
   "@container store-cards (max-width:900px)",
-  "@container store-cards (max-width:590px)"
+  "@container store-cards (max-width:590px)",
+  ".model-store-card-horizontal.store-model-card {",
+  "@media (max-width:640px)"
 ]) {
   assert.ok(css.includes(className), "shared responsive CSS must define " + className);
 }
