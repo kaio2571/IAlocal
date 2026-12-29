@@ -118,7 +118,7 @@ assert.match(execution, /max_concurrent_generations/);
 assert.match(execution, /_configured_server_parallelism/);
 assert.match(orchestrator, /ThreadPoolExecutor/);
 assert.match(orchestrator, /batch = ready_assignments\[:_workers\]/);
-assert.match(workspace, /planner_dependency_target_missing/);
+assert.match(planning, /planner_dependency_target_missing/);
 assert.match(orchestrator, /specialist_retry/);
 assert.match(orchestrator, /peer_review_retry/);
 assert.match(orchestrator, /synthesis_retry_reason/);
