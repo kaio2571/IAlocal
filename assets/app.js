@@ -7605,6 +7605,32 @@ function setupSetupPage(){
     }finally{gpuApply.disabled=gpuRange.disabled;}
   }
   function setGpuFanDetail(message){if(gpuFanDetail)gpuFanDetail.textContent=message;}
+  function updateGpuFanPendingFeedback(){
+    if(!gpuFanFeedback)return;
+    if(!gpuFanSavedSettings){
+      setSettingsFeedback(gpuFanFeedback,"Aguardando a leitura do perfil salvo pelo Agent.","loading");
+      return;
+    }
+    const currentEnabled=Boolean(gpuFanEnabled?.checked);
+    const currentProfile=String(gpuFanProfile?.value||"balanced");
+    const currentMax=Number(gpuFanMaxRpm?.value);
+    const maxChanged=gpuFanSavedSettings.maxRpm!==null&&Number.isFinite(currentMax)
+      &&Math.round(currentMax)!==Math.round(gpuFanSavedSettings.maxRpm);
+    const changed=currentEnabled!==gpuFanSavedSettings.enabled
+      ||currentProfile!==gpuFanSavedSettings.profile
+      ||maxChanged;
+    if(changed){
+      setSettingsFeedback(gpuFanFeedback,"Alterações pendentes · aplique o perfil para atualizar o controlador em segundo plano.","pending");
+    }else if(gpuFanSavedSettings.restorePending){
+      setSettingsFeedback(gpuFanFeedback,"Preferências salvas · ativação do controlador ainda pendente.","pending");
+    }else if(gpuFanSavedSettings.supported){
+      setSettingsFeedback(gpuFanFeedback,gpuFanSavedSettings.enabled
+        ?"Perfil salvo · controlador térmico "+(gpuFanSavedSettings.active?"ativo":"aguardando ativação")+"."
+        :"Perfil salvo · controle adaptativo desligado e modo automático do driver preservado.","saved");
+    }else{
+      setSettingsFeedback(gpuFanFeedback,"Leitura do controlador indisponível; nenhuma alteração foi presumida.","unknown");
+    }
+  }
   function updateGpuFanRpmLabel(){
     if(!gpuFanMaxRpmValue||!gpuFanMaxRpm)return;
     const value=Number(gpuFanMaxRpm.value);
@@ -7625,6 +7651,15 @@ function setupSetupPage(){
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
       const sensors=data.sensors||{};
+      gpuFanSavedSettings={
+        enabled:data.saved_enabled===true,
+        profile:String(data.saved_profile||"balanced"),
+        maxRpm:data.saved_max_rpm!==null&&data.saved_max_rpm!==undefined&&Number.isFinite(Number(data.saved_max_rpm))
+          ?Number(data.saved_max_rpm):null,
+        restorePending:data.restore_pending===true,
+        supported:data.supported===true,
+        active:data.service_active===true
+      };
       if(syncControls){
         if(gpuFanEnabled)gpuFanEnabled.checked=data.saved_enabled===true;
         if(gpuFanProfile)gpuFanProfile.value=data.saved_profile||"balanced";
@@ -7693,9 +7728,11 @@ function setupSetupPage(){
       if(gpuFanPermissionCommand){gpuFanPermissionCommand.textContent=data.permission_setup_command||"";gpuFanPermissionCommand.hidden=Boolean(data.writable)||!data.permission_setup_command;}
       if(gpuFanCopyPermission)gpuFanCopyPermission.hidden=Boolean(data.writable)||!data.permission_setup_command;
       updateGpuFanApplyState(data);
+      updateGpuFanPendingFeedback();
     }catch(error){
       gpuFanStatus.textContent="Agent indisponível";gpuFanStatus.className="status warn";
       setGpuFanDetail("Não foi possível consultar os sensores da ventoinha: "+(error.message||"erro de conexão"));
+      setSettingsFeedback(gpuFanFeedback,"Falha ao consultar o controlador: "+(error.message||"erro de conexão"),"error");
       if(gpuFanApply)gpuFanApply.disabled=true;
     }finally{gpuFanRefreshing=false;if(gpuFanRefresh)gpuFanRefresh.disabled=false;}
   }
@@ -7707,6 +7744,7 @@ function setupSetupPage(){
     const fanPayload={enabled,profile};
     if(gpuFanMaxRpm&&!gpuFanMaxRpm.disabled)fanPayload.max_rpm=Number(gpuFanMaxRpm.value);
     gpuFanStatus.textContent=enabled?"Ativando controle térmico…":"Restaurando controle automático…";
+    setSettingsFeedback(gpuFanFeedback,"Enviando o perfil térmico ao controlador…","saving");
     try{
       const response=await fetch(GPU_FAN_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
@@ -7736,10 +7774,13 @@ function setupSetupPage(){
       if(gpuFanMaxRpm&&Number.isFinite(Number(data.saved_max_rpm)))gpuFanMaxRpm.value=String(data.saved_max_rpm);
       updateGpuFanRpmLabel();
       if(enabled&&data.service_active){
+        setSettingsFeedback(gpuFanFeedback,"Perfil salvo e controlador adaptativo confirmado como ativo.","saved");
         setNotice("Controle térmico adaptativo ativado. O serviço permanece ativo em segundo plano.");
       }else if(!enabled){
+        setSettingsFeedback(gpuFanFeedback,"Preferências salvas · controle automático original do driver restaurado.","saved");
         setNotice("Controle automático da ventoinha restaurado.");
       }else{
+        setSettingsFeedback(gpuFanFeedback,"Preferências salvas, mas a ativação do controlador continua pendente.","pending");
         setNotice("Preferências salvas, mas a ativação do controlador está pendente.");
       }
     }catch(error){
@@ -7747,6 +7788,7 @@ function setupSetupPage(){
       await refreshGpuFan(false);
       gpuFanStatus.textContent="Falha no controlador";gpuFanStatus.className="status warn";
       setGpuFanDetail(failureMessage);
+      setSettingsFeedback(gpuFanFeedback,failureMessage,"error");
     }finally{
       gpuFanBusy=false;
       if(!failureMessage)await refreshGpuFan(false);
