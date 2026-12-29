@@ -420,7 +420,6 @@ function setLocalSettingsStatus(message,available=false){
   const writePending=message.startsWith("Não foi possível gravar");
   if(title)title.textContent=writePending?"Gravação local pendente":"Agente local desconectado";
   target.textContent=message;
-  if(card)card.dataset.state=writePending?"pending":"offline";
   if(path){
     path.textContent="As configurações estão temporariamente neste navegador.";
     path.title="";
