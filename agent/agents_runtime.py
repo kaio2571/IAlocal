@@ -3701,6 +3701,10 @@ class AgentWorkspace:
             create_conversation=create_conversation,
         )
 
+    def record_team_resource_lifecycle(self, session_id: str, report: dict[str, Any]) -> dict[str, Any]:
+        """Preserve the workspace contract used by TeamExecutionController."""
+        return _TeamOrchestrator(self).record_team_resource_lifecycle(session_id, report)
+
     def update_agent(self, agent_id: str, payload: Any) -> dict[str, Any]:
         current = self._read_profile(agent_id)
         profile = self._normalize_profile(payload, existing=current)
