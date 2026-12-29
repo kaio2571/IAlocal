@@ -1,0 +1,119 @@
+name: llama.cpp pinned upstream compatibility
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "agent/llama_cpp_runtime.py"
+      - "agent/tests/test_llama_cpp_runtime.py"
+      - ".github/workflows/llama-cpp-upstream-compatibility.yml"
+  push:
+    branches: [main]
+    paths:
+      - "agent/llama_cpp_runtime.py"
+      - "agent/tests/test_llama_cpp_runtime.py"
+      - ".github/workflows/llama-cpp-upstream-compatibility.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  patched-vulkan-build:
+    name: Apply IAlocal patch and compile pinned b13792 Vulkan runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      LLAMA_CPP_TAG: b13792
+      LLAMA_CPP_COMMIT: 4ce0974e706b419540b3b3e94d08210963761654
+    steps:
+      - name: Checkout IAlocal
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Vulkan build toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential cmake ninja-build libvulkan-dev
+
+      - name: Clone the exact upstream commit
+        run: |
+          source_dir="$RUNNER_TEMP/ialocal-llama/AI/Executors/llama.cpp/source"
+          mkdir -p "$(dirname "$source_dir")"
+          git clone --filter=blob:none --no-checkout --recurse-submodules \
+            https://github.com/ggml-org/llama.cpp.git "$source_dir"
+          git -C "$source_dir" checkout --detach "$LLAMA_CPP_COMMIT"
+          git -C "$source_dir" submodule update --init --recursive --depth 1
+          actual="$(git -C "$source_dir" rev-parse HEAD)"
+          test "$actual" = "$LLAMA_CPP_COMMIT"
+
+      - name: Apply the production Qwen3-Next and Direct-I/O patch
+        run: |
+          PYTHONPATH=agent python - <<'PY'
+          import os
+          import subprocess
+          from pathlib import Path
+
+          import llama_cpp_runtime
+
+          ai_root = Path(os.environ["RUNNER_TEMP"]) / "ialocal-llama" / "AI"
+          manager = llama_cpp_runtime.LlamaCppRuntimeManager(
+              ai_root=ai_root,
+              environ=dict(os.environ),
+          )
+          expected_commit = os.environ["LLAMA_CPP_COMMIT"]
+          actual_commit = subprocess.run(
+              ["git", "-C", str(manager.source_dir), "rev-parse", "HEAD"],
+              capture_output=True, text=True, check=True,
+          ).stdout.strip()
+          assert actual_commit == expected_commit, (actual_commit, expected_commit)
+
+          receipt = manager._prepare_qwen3next_source_patch()
+          assert receipt["version"] == llama_cpp_runtime.QWEN3NEXT_PATCH_VERSION
+          assert receipt["path"] == "src/models/qwen3next.cpp;src/llama-moe-cache.cpp"
+
+          status = subprocess.run(
+              ["git", "-C", str(manager.source_dir), "status", "--porcelain", "--untracked-files=normal"],
+              capture_output=True, text=True, check=True,
+          ).stdout.splitlines()
+          expected = sorted([
+              " M src/llama-moe-cache.cpp",
+              " M src/models/qwen3next.cpp",
+          ])
+          assert sorted(status) == expected, status
+
+          subprocess.run(
+              ["git", "-C", str(manager.source_dir), "diff", "--check"],
+              check=True,
+          )
+          print("Pinned source:", actual_commit)
+          print("IAlocal patch:", receipt["version"])
+          print("Base SHA-256:", receipt["base_sha256"])
+          print("Patched SHA-256:", receipt["sha256"])
+          PY
+
+      - name: Configure Release Vulkan build
+        run: |
+          source_dir="$RUNNER_TEMP/ialocal-llama/AI/Executors/llama.cpp/source"
+          cmake -S "$source_dir" -B "$RUNNER_TEMP/ialocal-llama/build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_BUILD_TOOLS=ON \
+            -DLLAMA_BUILD_SERVER=ON \
+            -DLLAMA_BUILD_UI=OFF \
+            -DLLAMA_USE_PREBUILT_UI=OFF \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_BUILD_APP=OFF \
+            -DGGML_NATIVE=ON \
+            -DGGML_VULKAN=ON
+
+      - name: Compile llama-server and llama-cli with Vulkan
+        run: |
+          cmake --build "$RUNNER_TEMP/ialocal-llama/build" \
+            --target llama-server llama-cli --parallel 2
+          "$RUNNER_TEMP/ialocal-llama/build/bin/llama-server" --version
+          "$RUNNER_TEMP/ialocal-llama/build/bin/llama-cli" --version
