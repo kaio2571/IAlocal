@@ -588,8 +588,7 @@ body[data-page="setup"] .settings-feedback-line[data-state="saving"]:before{back
 body[data-page="setup"] .settings-feedback-line[data-state="saved"]:before{background:#9bc69f}
 body[data-page="setup"] .settings-feedback-line[data-state="pending"]:before{background:#d6b66c}
 body[data-page="setup"] .settings-feedback-line[data-state="error"]:before{background:#df9696}
-body[data-page="setup"] .settings-settings-control,
-body[data-page="setup"] .settings-voice-select,
+body[data-page="setup"] .settings-field select,
 body[data-page="setup"] .settings-think-select,
 body[data-page="setup"] .gpu-fan-profile{min-height:36px;padding:7px 9px;font-size:.72rem}
 body[data-page="setup"] .setup-actions{gap:7px}
