@@ -651,9 +651,9 @@ def main() -> int:
                 "The floating resource monitor must treat the hidden team rail as inactive."
             )
             page.locator("#agentTeamProgress").evaluate("(rail) => rail.hidden = false")
-            page.wait_for_function(
-                "document.querySelector('#ialocalResourceMonitor')?.dataset.agentsProgress === 'true'",
-                timeout=5000,
+            # The Agents page has strict CSP; CSS locator polling avoids eval-based wait_for_function.
+            page.locator("#ialocalResourceMonitor[data-agents-progress='true']").wait_for(
+                state="attached", timeout=5000,
             )
             visible_rail_columns = page.locator(".agents-chat-workbench").evaluate(
                 "workbench => getComputedStyle(workbench).gridTemplateColumns.trim().split(/\\s+/).length"
@@ -663,9 +663,8 @@ def main() -> int:
             )
             page.locator("#agentTeamProgress").evaluate("(rail) => rail.hidden = true")
             page.locator(".agents-chat-workbench").evaluate("(workbench) => workbench.classList.remove('has-team-progress')")
-            page.wait_for_function(
-                "document.querySelector('#ialocalResourceMonitor')?.dataset.agentsProgress === 'false'",
-                timeout=5000,
+            page.locator("#ialocalResourceMonitor[data-agents-progress='false']").wait_for(
+                state="attached", timeout=5000,
             )
             page.locator("#ialocalResourceMonitor").wait_for(state="visible", timeout=10000)
             page.locator('[data-resource-value="cpu"]').wait_for(state="visible", timeout=10000)
@@ -673,9 +672,8 @@ def main() -> int:
             assert page.locator('[data-resource-value="gpu"]').inner_text() == "57%"
             assert page.locator('[data-resource-value="memory"]').inner_text() == "43%"
             assert page.locator('[data-resource-value="temperature"]').inner_text() == "68°C"
-            page.wait_for_function(
-                "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'side'",
-                timeout=5000,
+            page.locator("#ialocalResourceMonitor[data-placement='side']").wait_for(
+                state="attached", timeout=5000,
             )
             collapsed_width = page.locator("#ialocalResourceMonitor").evaluate("dock => dock.getBoundingClientRect().width")
             assert abs(collapsed_width - 400) <= 1, (
