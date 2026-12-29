@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-import { AvatarStore } from './avatar-store.mjs?v=0.4.1';
+import { AvatarStore } from './avatar-store.mjs?v=0.4.2';
 import { resolveAvatarGazeTarget } from './avatar-state.mjs?v=0.4.0';
 
 const $ = id => document.getElementById(id);
@@ -32,7 +32,7 @@ const PREVIEW_PROTECTED_POINTER_SELECTOR =
 async function ensureAvatarModules() {
   if (!modulesPromise) {
     modulesPromise = Promise.all([
-      import('./avatar-renderer.mjs?v=0.5.6'),
+      import('./avatar-renderer.mjs?v=0.5.7'),
       import('./avatar-extractor.mjs?v=0.3.2')
     ]).then(([rendererModule, extractorModule]) => {
       AvatarRendererClass = rendererModule.AvatarRenderer;

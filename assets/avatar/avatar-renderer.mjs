@@ -163,17 +163,19 @@ export class AvatarRenderer {
       return { active: false, reason: 'avatar_humanoid_unavailable', boneCount: 0, faceCount: 0 };
     }
     const humanoid = this.vrm.humanoid;
-    const previousBoneCount = this.liveBonePose.size;
     const rotations = normalizeOpenAniRotations(
       input && input.rotations,
       name => Boolean(humanoid.getNormalizedBoneNode(name))
     );
     const face = normalizeOpenAniFace(input && input.face);
 
-    this.liveBonePose = rotations;
+    // A rejected/face-only sample must not erase the last valid body pose.
+    // Report the current sample's bone count so readiness/watchdog stays honest.
     this.liveFacePose = new Map(Object.entries(face));
-    if (rotations.size) this.applyLiveBonePose();
-    else if (previousBoneCount) humanoid.resetNormalizedPose();
+    if (rotations.size) {
+      this.liveBonePose = rotations;
+      this.applyLiveBonePose();
+    }
     this.renderOnce();
     return {
       active: this.hasLivePose,
@@ -193,6 +195,10 @@ export class AvatarRenderer {
     // Reset first so omitted joints cannot retain a pose from an earlier sample.
     humanoid.resetNormalizedPose();
     humanoid.setNormalizedPose(pose);
+  }
+
+  clearLiveFacePose() {
+    this.liveFacePose.clear();
   }
 
   clearLivePose() {

@@ -88,6 +88,7 @@ export class AvatarSessionCoordinator {
     this.starting = false;
     this.active = false;
     this.stopRequested = false;
+    this.stopPromise = null;
     this.sessionId = null;
     this.startedAtMs = 0;
     this.latestTimeMs = 0;
@@ -213,6 +214,7 @@ export class AvatarSessionCoordinator {
     this.pendingSpeech = [];
     try {
       const status = await this.request('/status', { timeoutMs: 5000 });
+      if (this.stopRequested) return { ready: false, stopped: true };
       if (!status.available) throw new Error('openani_runtime_not_installed');
       await this.request('/avatar', {
         method: 'POST',
@@ -220,6 +222,7 @@ export class AvatarSessionCoordinator {
         body: avatarBlob,
         timeoutMs: 30000
       });
+      if (this.stopRequested) return { ready: false, stopped: true };
       const ready = await this.request('/start', {
         method: 'POST',
         contentType: 'application/json',
@@ -236,11 +239,7 @@ export class AvatarSessionCoordinator {
           .filter(Boolean)
       );
       if (this.stopRequested) {
-        await this.request('/stop', {
-          method: 'POST', contentType: 'application/json',
-          body: JSON.stringify({ session_id: this.sessionId }), timeoutMs: 8000
-        });
-        this.sessionId = null;
+        await this.stop();
         return { ...ready, stopped: true };
       }
       this.startedAtMs = this.now();
@@ -258,6 +257,10 @@ export class AvatarSessionCoordinator {
         }),
         timeoutMs: 5000
       });
+      if (this.stopRequested || !this.active || this.sessionId !== ready.session_id) {
+        await this.stop();
+        return { ...ready, stopped: true };
+      }
       this.streamController = new AbortController();
       this.streamPromise = this.consumePoseStream(this.sessionId, this.streamController.signal);
       this.ready = ready;
@@ -274,10 +277,7 @@ export class AvatarSessionCoordinator {
       this.pendingSpeech = [];
       if (sessionId) {
         try {
-          await this.request('/stop', {
-            method: 'POST', contentType: 'application/json',
-            body: JSON.stringify({ session_id: sessionId }), timeoutMs: 8000
-          });
+          await this.stopProducer(sessionId);
         } catch {}
       }
       throw error;
@@ -378,6 +378,8 @@ export class AvatarSessionCoordinator {
   async consumePoseStream(sessionId, signal) {
     let reader = null;
     try {
+      // Include the HTTP handshake in the first-pose deadline.
+      this.resetStreamWatchdog();
       const response = await this.fetchImpl(
         this.apiBase + '/stream?session_id=' + encodeURIComponent(sessionId),
         {
@@ -390,6 +392,10 @@ export class AvatarSessionCoordinator {
           signal
         }
       );
+      if (!this.active || this.sessionId !== sessionId || signal.aborted) {
+        try { await response.body?.cancel(); } catch {}
+        return;
+      }
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
         throw new Error(String(payload.error || 'openani_stream_http_' + response.status));
@@ -399,12 +405,11 @@ export class AvatarSessionCoordinator {
       }
       reader = response.body.getReader();
       this.streamReader = reader;
-      this.resetStreamWatchdog();
       const decoder = new TextDecoder();
       let pending = '';
       while (this.active && this.sessionId === sessionId) {
         const result = await reader.read();
-        if (result.done) break;
+        if (result.done || !this.active || this.sessionId !== sessionId || signal.aborted) break;
         pending += decoder.decode(result.value, { stream: true });
         const rows = pending.split('\n');
         pending = rows.pop() || '';
@@ -453,15 +458,21 @@ export class AvatarSessionCoordinator {
     if (this.streamWatchdog) this.clearTimer(this.streamWatchdog);
     this.streamWatchdog = null;
     this.firstPoseReceived = false;
+    this.ready = null;
+    if (sessionId) void this.stopProducer(sessionId).catch(() => {});
     this.onError(error);
-    if (sessionId) {
-      void this.request('/stop', {
+  }
+
+  stopProducer(sessionId) {
+    if (!this.stopPromise) {
+      this.stopPromise = this.request('/stop', {
         method: 'POST',
         contentType: 'application/json',
         body: JSON.stringify({ session_id: sessionId }),
         timeoutMs: 8000
-      }).catch(() => {});
+      }).finally(() => { this.stopPromise = null; });
     }
+    return this.stopPromise;
   }
 
   async stop() {
@@ -476,21 +487,17 @@ export class AvatarSessionCoordinator {
     this.streamController = null;
     const reader = this.streamReader;
     this.streamReader = null;
-    try { await reader?.cancel(); } catch {}
     if (this.streamWatchdog) this.clearTimer(this.streamWatchdog);
     this.streamWatchdog = null;
     this.ready = null;
-    if (!sessionId) return false;
-    try {
-      await this.request('/stop', {
-        method: 'POST',
-        contentType: 'application/json',
-        body: JSON.stringify({ session_id: sessionId }),
-        timeoutMs: 8000
-      });
-    } catch (error) {
+    const stopping = sessionId ? this.stopProducer(sessionId) : this.stopPromise;
+    // Attach the error handler before awaiting reader cancellation.
+    const completion = stopping?.catch(() => {
       this.onStatus('OpenANI encerrou a sessão com uma resposta parcial.');
-    }
+    });
+    try { await reader?.cancel(); } catch {}
+    if (!completion) return false;
+    await completion;
     return true;
   }
 }

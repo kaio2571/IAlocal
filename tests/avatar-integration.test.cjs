@@ -182,7 +182,7 @@ assert.ok(avatarState.includes("inspectAvatarFacePose"));
 assert.ok(chatModule.includes("generationState"));
 assert.match(chatModule, /api\.setLivePose = input/);
 assert.match(chatModule, /renderer\.setLivePose\(pose\)/);
-assert.match(chatModule, /avatar-renderer\.mjs\?v=0\.5\.6/);
+assert.match(chatModule, /avatar-renderer\.mjs\?v=0\.5\.7/);
 assert.ok(chatModule.includes("speechState"));
 assert.match(chatModule, /eventType === 'draining'/);
 assert.ok(chatModule.includes("verifyFaceRuntime"));
