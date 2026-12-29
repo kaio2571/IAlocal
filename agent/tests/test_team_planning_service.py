@@ -18,10 +18,10 @@ from backend.agents.team_planning import TeamPlanningService
 
 class TeamPlanningServiceTests(unittest.TestCase):
     @staticmethod
-    def make_service(selector):
+    def make_service(selector, *, error_type=None):
         return TeamPlanningService(
             select_auto_model=selector,
-            error_type=agents_runtime.AgentWorkspaceError,
+            error_type=error_type or agents_runtime.AgentWorkspaceError,
             max_team_parallelism=agents_runtime.MAX_TEAM_PARALLELISM,
             max_team_specialists=agents_runtime.MAX_TEAM_SPECIALISTS,
             model_pattern=agents_runtime.MODEL_RE,
@@ -85,6 +85,27 @@ class TeamPlanningServiceTests(unittest.TestCase):
             context_tokens=4096,
             return_details=True,
         )
+
+    def test_planner_uses_the_injected_error_contract(self):
+        class InjectedPlannerError(RuntimeError):
+            def __init__(self, code, status=400, *, diagnostics=None):
+                super().__init__(code)
+                self.code = code
+                self.status = status
+                self.diagnostics = diagnostics or {}
+
+        service = self.make_service(mock.Mock(), error_type=InjectedPlannerError)
+        with self.assertRaises(InjectedPlannerError) as caught:
+            service._plan_team(
+                {"id": "a" * 32, "context_tokens": 4096},
+                [],
+                "Analise a arquitetura do projeto.",
+                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                generate=mock.Mock(),
+                requested_model="invalid model name",
+            )
+        self.assertEqual(caught.exception.code, "invalid_agent_team_model")
+        self.assertEqual(caught.exception.status, 400)
 
     def test_workspace_static_planning_facade_delegates_without_changing_arguments(self):
         message = "Prepare um roadmap de desenvolvimento."
