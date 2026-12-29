@@ -1,8 +1,8 @@
 # Decisão arquitetural — atualização do llama.cpp b13024 → b13792
 
-**Status da implementação:** integrada na \`main\` pela PR [#507](https://github.com/kaio2571/IAlocal/pull/507).  
-**Commit de integração:** \`2818b36cdd2daac617fa4e2d418e7da9ece4deb7\`.  
-**Pin upstream de produção:** \`b13792\` / \`4ce0974e706b419540b3b3e94d08210963761654\`.  
+**Status da implementação:** integrada na `main` pela PR [#507](https://github.com/kaio2571/IAlocal/pull/507).  
+**Commit de integração:** `2818b36cdd2daac617fa4e2d418e7da9ece4deb7`.  
+**Pin upstream de produção:** `b13792` / `4ce0974e706b419540b3b3e94d08210963761654`.  
 **Status de validação:** CI e compilação Vulkan aprovados; ensaio físico na RX 5700 XT continua pendente.
 
 Este documento registra a decisão, os limites técnicos, o que foi incorporado, o que foi deliberadamente adiado e como validar a execução no Zyphon. Não transforma resultados de outras GPUs em resultados da RX 5700 XT.
@@ -13,15 +13,15 @@ O runtime nativo do IAlocal estava fixado em b13024, enquanto o upstream já hav
 
 A decisão foi atualizar a base inteira para um commit upstream imutável, reaplicar os patches locais com âncoras estritas e manter o runtime anterior como referência recuperável durante a migração.
 
-A atualização diz respeito ao executor nativo \`llama.cpp\` do IAlocal. O runtime Ollama é independente e não é atualizado nem reconfigurado por esta alteração.
+A atualização diz respeito ao executor nativo `llama.cpp` do IAlocal. O runtime Ollama é independente e não é atualizado nem reconfigurado por esta alteração.
 
 ## 2. Decisão
 
 Adotar:
 
-- upstream \`ggml-org/llama.cpp\`, tag \`b13792\`;
-- commit exato \`4ce0974e706b419540b3b3e94d08210963761654\`;
-- build de \`llama-server\` e \`llama-cli\`;
+- upstream `ggml-org/llama.cpp`, tag `b13792`;
+- commit exato `4ce0974e706b419540b3b3e94d08210963761654`;
+- build de `llama-server` e `llama-cli`;
 - backend Vulkan quando pré-requisitos e GPU física forem confirmados, com CPU como fallback de build;
 - patch local Qwen3-Next v4, incluindo carregamento lazy dos especialistas e staging Direct I/O seguro para Vulkan;
 - cache MoE no host como opção manual, restrita e desligada por padrão;
@@ -33,7 +33,7 @@ A atualização foi integrada na [PR #507](https://github.com/kaio2571/IAlocal/p
 
 O objetivo é manter a leitura de especialistas sob demanda sem confundir memória do sistema, staging do backend e VRAM. O caminho conceitual é:
 
-\`\`\`text
+```text
 GGUF / armazenamento
         |
         v
@@ -52,32 +52,32 @@ Upload assíncrono / cache MoE da GPU
         |
         v
 Execução dos especialistas
-\`\`\`
+```
 
 As caixas representam fronteiras funcionais, não uma afirmação de que todo acesso percorre sempre a mesma sequência. O upstream controla a política do cache MoE; o patch local protege a fronteira de memória usada pelo Direct I/O e pelo backend.
 
 ### 3.1 Staging Direct I/O
 
-O kernel deve escrever em memória CPU ordinária, alinhada para Direct I/O. O patch copia os dados para o buffer pinned/host administrado pelo backend Vulkan antes do upload assíncrono. Não se deve passar um endereço mapeado pelo Vulkan diretamente como destino de \`pread\`/\`O_DIRECT\`.
+O kernel deve escrever em memória CPU ordinária, alinhada para Direct I/O. O patch copia os dados para o buffer pinned/host administrado pelo backend Vulkan antes do upload assíncrono. Não se deve passar um endereço mapeado pelo Vulkan diretamente como destino de `pread`/`O_DIRECT`.
 
-Essa separação preserva a propriedade de que os buffers de origem de upload pertencem ao backend, evita a falha \`EFAULT\` observada no caminho anterior e mantém a sincronização dos slots. A preparação precisa validar âncoras conhecidas e rejeitar o patch quando o upstream mudar de forma inesperada. Não se deve enfraquecer o patcher para fazer uma versão desconhecida compilar.
+Essa separação preserva a propriedade de que os buffers de origem de upload pertencem ao backend, evita a falha `EFAULT` observada no caminho anterior e mantém a sincronização dos slots. A preparação precisa validar âncoras conhecidas e rejeitar o patch quando o upstream mudar de forma inesperada. Não se deve enfraquecer o patcher para fazer uma versão desconhecida compilar.
 
 ### 3.2 Cache MoE na GPU
 
-O cache de dispositivo continua sendo opcional. O perfil atual aceita \`0\` (desligado) ou 64–4096 MiB e inclui uma margem adicional de VRAM no pré-flight. A configuração exige pelo menos uma camada GPU e telemetria confiável de VRAM livre. Uma estimativa aprovada não garante que a alocação real terá sucesso.
+O cache de dispositivo continua sendo opcional. O perfil atual aceita `0` (desligado) ou 64–4096 MiB e inclui uma margem adicional de VRAM no pré-flight. A configuração exige pelo menos uma camada GPU e telemetria confiável de VRAM livre. Uma estimativa aprovada não garante que a alocação real terá sucesso.
 
 ### 3.3 Cache MoE no host
 
-A camada host upstream da [PR #33248](https://github.com/ggml-org/llama.cpp/pull/33248) foi exposta por \`--moe-cache-host-mib\`.
+A camada host upstream da [PR #33248](https://github.com/ggml-org/llama.cpp/pull/33248) foi exposta por `--moe-cache-host-mib`.
 
 Contrato no IAlocal:
 
 | Parâmetro | Regra |
 |---|---|
-| \`moe_cache_host_mib=0\` | desligado; default |
+| `moe_cache_host_mib=0` | desligado; default |
 | Cache host positivo | 64–2048 MiB |
-| Cache GPU | obrigatório, \`moe_cache_mib > 0\` |
-| Camadas GPU | obrigatório, \`gpu_layers > 0\` |
+| Cache GPU | obrigatório, `moe_cache_mib > 0` |
+| Camadas GPU | obrigatório, `gpu_layers > 0` |
 | Modelo | perfil Qwen3-Next validado pelo inventário |
 | Seleção automática | não; somente configuração manual |
 
@@ -89,19 +89,19 @@ O cache host começa em zero. O recomendador adaptativo não escolhe esse valor;
 
 ## 4. Segurança da migração e identidade da revisão
 
-O runtime mantém o pin centralizado em \`UPSTREAM_TAG\` e \`UPSTREAM_COMMIT\`. Revisões antigas são reconhecidas apenas como legado para permitir a migração/arquivamento da árvore anterior; não são consideradas binários compatíveis com o pin atual.
+O runtime mantém o pin centralizado em `UPSTREAM_TAG` e `UPSTREAM_COMMIT`. Revisões antigas são reconhecidas apenas como legado para permitir a migração/arquivamento da árvore anterior; não são consideradas binários compatíveis com o pin atual.
 
 A integridade operacional é protegida por estes gates:
 
 1. o checkout novo precisa estar no commit upstream exato;
 2. o patch Qwen3-Next/Direct I/O precisa reconhecer todas as âncoras esperadas;
 3. o resultado do patch precisa modificar exatamente os arquivos autorizados;
-4. \`git diff --check\` não pode reportar problemas;
+4. `git diff --check` não pode reportar problemas;
 5. o marcador do binário precisa corresponder ao commit fixado;
 6. start e descoberta do modelo no Chat ficam bloqueados quando a revisão não corresponde;
 7. o modelo só é anunciado como validado após serviço saudável e smoke test aprovado.
 
-O checkout legado deve ser preservado durante a migração. Não usar \`git reset --hard\` para forçar a transição nem apagar a única fonte anterior antes de validar a nova árvore e os novos binários.
+O checkout legado deve ser preservado durante a migração. Não usar `git reset --hard` para forçar a transição nem apagar a única fonte anterior antes de validar a nova árvore e os novos binários.
 
 ## 5. Melhorias consideradas e decisão de integração
 
@@ -128,14 +128,14 @@ O checkout legado deve ser preservado durante a migração. Não usar \`git rese
 
 ## 6. Validação automatizada registrada
 
-A PR #507 foi integrada no commit \`2818b36cdd2daac617fa4e2d418e7da9ece4deb7\`. Os quatro workflows associados ao commit de integração foram consultados após o merge e apresentaram conclusão \`success\`:
+A PR #507 foi integrada no commit `2818b36cdd2daac617fa4e2d418e7da9ece4deb7`. Os quatro workflows associados ao commit de integração foram consultados após o merge e apresentaram conclusão `success`:
 
 - IAlocal Agent tests;
 - Native GTK4 Launcher;
 - llama.cpp pinned upstream compatibility;
 - IAlocal web quality · IA Roadmap V1–V2.
 
-O workflow nativo clona o commit b13792, aplica o patch de produção do IAlocal, verifica os arquivos modificados e compila \`llama-server\` e \`llama-cli\` em Release com \`GGML_VULKAN=ON\`. O gate comprova compatibilidade de fonte e compilação Vulkan no runner Linux.
+O workflow nativo clona o commit b13792, aplica o patch de produção do IAlocal, verifica os arquivos modificados e compila `llama-server` e `llama-cli` em Release com `GGML_VULKAN=ON`. O gate comprova compatibilidade de fonte e compilação Vulkan no runner Linux.
 
 As matrizes de teste Python, os testes de integração Agent/UI, os benchmarks de regressão e os gates do Launcher/Rust/Arch fazem parte da validação da PR. A conclusão verde desses workflows não deve ser reinterpretada como benchmark físico.
 
@@ -159,8 +159,8 @@ A compilação em runner Linux não valida o driver físico do Zyphon. O fato de
 
 ### 8.1 Pré-condições
 
-1. Confirmar que o runtime informa tag b13792 e commit \`4ce0974e706b419540b3b3e94d08210963761654\`.
-2. Confirmar que \`llama-server\` e \`llama-cli\` foram reconstruídos e que o marcador do binário corresponde ao pin.
+1. Confirmar que o runtime informa tag b13792 e commit `4ce0974e706b419540b3b3e94d08210963761654`.
+2. Confirmar que `llama-server` e `llama-cli` foram reconstruídos e que o marcador do binário corresponde ao pin.
 3. Confirmar Vulkan/RADV e VRAM livre por telemetria real.
 4. Confirmar que Ollama e outros executores não estão disputando GPU/RAM durante o ensaio.
 5. Inspecionar o GGUF e confirmar a identidade/arquitetura Qwen3-Next suportada pelo perfil.
@@ -182,9 +182,9 @@ Não alterar contexto, batch, ubatch, precisão KV, camadas GPU, sampler, prompt
 Registrar por execução:
 
 - SHA-256 do GGUF, revisão do runtime e parâmetros exatos;
-- RAM disponível, RSS/PSS, \`memory.current\`, \`memory.peak\`, \`memory.high\`, \`memory.max\` e eventos de pressão;
+- RAM disponível, RSS/PSS, `memory.current`, `memory.peak`, `memory.high`, `memory.max` e eventos de pressão;
 - VRAM antes/durante/depois, camadas GPU e cache MoE GPU;
-- bytes lidos do armazenamento, major faults, \`workingset_refault_file\` e I/O PSI;
+- bytes lidos do armazenamento, major faults, `workingset_refault_file` e I/O PSI;
 - TTFT, prefill tok/s, decode tok/s, duração e tokens emitidos;
 - temperatura e potência da GPU;
 - integridade da resposta e qualidade em um conjunto fixo de prompts.
