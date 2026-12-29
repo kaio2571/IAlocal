@@ -2114,6 +2114,8 @@ def llama_cpp_chat_models() -> list[dict[str, Any]]:
     manager = llama_cpp_runtime.LlamaCppRuntimeManager(ai_root)
     try:
         state = manager._read_state()
+        if manager._read_executor_marker() != llama_cpp_runtime.UPSTREAM_COMMIT:
+            return []
     except RuntimeError:
         return []
     relative_path = state.get("model_relative_path")

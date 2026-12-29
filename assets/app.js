@@ -1012,6 +1012,7 @@ function llamaRuntimeErrorLabel(code){
     llama_vulkan_build_required:"O executor precisa ser compilado com Vulkan para usar GPU",
     llama_context_exceeds_native_limit:"Contexto solicitado excede o limite declarado no GGUF",
     llama_not_built:"llama.cpp ainda não foi compilado",
+    llama_runtime_revision_mismatch:"Os binários pertencem a outra revisão do llama.cpp; recompile a base fixada antes de iniciar.",
     systemd_user_unavailable:"systemd --user indisponível nesta sessão",
     llama_build_in_progress:"A compilação já está em andamento",
     llama_runtime_start_in_progress:"O runtime ainda está inicializando ou encerrando; aguarde a estabilização antes de trocar de modelo",
@@ -1140,9 +1141,11 @@ async function llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan=false){
       throw new Error(status.build_error||"llama_build_failed");
     }
     const ready=Boolean(status.binary_ready);
+    const revisionReady=status.pinned_revision_ready===true;
     const patchReady=!selected.isQwen||status.qwen3next_patch_ready===true;
     const backendReady=!requireVulkan||status.build_backend==="vulkan";
-    if(!status.build_active&&ready&&patchReady&&backendReady)return status;
+    if(!status.build_active&&ready&&revisionReady&&patchReady&&backendReady)return status;
+    if(!status.build_active&&ready&&!revisionReady)throw new Error("llama_runtime_revision_mismatch");
     if(!status.build_active&&ready&&!patchReady)throw new Error("llama_qwen3next_patch_rebuild_required");
     if(!status.build_active&&ready&&patchReady&&!backendReady)throw new Error("llama_vulkan_build_not_selected");
     if(!status.build_active&&!ready)throw new Error(status.reason||"llama_build_did_not_produce_binaries");
@@ -1153,9 +1156,9 @@ async function llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan=false){
 }
 async function llamaRuntimeEnsureBuild(selected,status,onUpdate,manualOptions=null){
   const qwenNeedsPatch=selected.isQwen&&status.qwen3next_patch_ready!==true;
-  const gpuWasRequested=Number(manualOptions?.gpu_layers||0)>0;
+  const revisionNeedsRebuild=status.pinned_revision_ready!==true;
   const vulkanNeedsRebuild=status.vulkan_ready===true&&status.build_backend!=="vulkan";
-  const needsBuild=!status.binary_ready||qwenNeedsPatch||vulkanNeedsRebuild;
+  const needsBuild=!status.binary_ready||revisionNeedsRebuild||qwenNeedsPatch||vulkanNeedsRebuild;
   const requireVulkan=status.vulkan_ready===true;
   if(status.build_active)return llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan);
   if(!needsBuild)return status;

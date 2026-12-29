@@ -1676,6 +1676,22 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn("1579b02545274244eb159d204218d8dfab37baf0", runtime.LEGACY_UPSTREAM_COMMITS)
         self.assertRegex(runtime.UPSTREAM_COMMIT, r"^[0-9a-f]{40}$")
 
+    def test_start_rejects_legacy_upstream_binaries_before_managed_service_actions(self):
+        self.manager.server_binary.parent.mkdir(parents=True, exist_ok=True)
+        for binary in (self.manager.server_binary, self.manager.cli_binary):
+            binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
+            binary.chmod(0o755)
+        with mock.patch.object(
+            self.manager,
+            "_read_executor_marker",
+            return_value="2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737",
+        ):
+            with self.assertRaisesRegex(RuntimeError, "llama_runtime_revision_mismatch"):
+                self.manager.start(
+                    self.ai_root / "not-opened.gguf", [self.ai_root],
+                    context_size=2048, gpu_layers=0,
+                )
+
     def test_runtime_unit_can_opt_into_resident_user_session_start(self):
         model = self.ai_root / "small.gguf"
         model.write_bytes(b"GGUF-fixture")

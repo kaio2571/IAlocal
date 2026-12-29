@@ -62,6 +62,8 @@ assert.match(modelsHtml, /llamaRuntime=adaptive-0\.9\.0/);
 assert.match(chatHtml, /llamaRuntime=adaptive-0\.9\.0/);
 assert.match(llamaRuntime, /moe_cache_cpu_share/);
 assert.match(llamaRuntime, /moe_cache_host_mib/, "runtime must expose the optional upstream MoE host tier");
+assert.match(llamaRuntime, /pinned_revision_ready/, "the runtime must reject executables built from an older upstream pin");
+assert.match(appJs, /revisionNeedsRebuild/, "the UI must rebuild executables when the upstream pin changes");
 assert.match(llamaRuntime, /llama_smoke_test_http_/, "smoke-test failures must preserve HTTP status diagnostics");
 assert.match(agent, /\/v1\/models\/gguf\/runtime\/recommend/, "Agent must allow the adaptive recommendation route");
 assert.match(agent, /recommend_profile\(/, "Agent must delegate profile selection to the runtime manager");

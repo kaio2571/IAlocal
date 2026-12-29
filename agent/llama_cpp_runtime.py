@@ -622,6 +622,12 @@ class LlamaCppRuntimeManager:
     def _server_health(self) -> bool:
         return self._http_json("GET", "/health", timeout=2.0) is not None
 
+    def _marker_matches_current_revision(self) -> bool:
+        try:
+            return self._read_executor_marker() == UPSTREAM_COMMIT
+        except RuntimeError:
+            return False
+
     def status(self) -> dict[str, Any]:
         prerequisites = self.build_prerequisites()
         state = self._read_state()
@@ -632,10 +638,20 @@ class LlamaCppRuntimeManager:
         build_unit_conflict = self._unit_conflict(self.build_unit_path, BUILD_UNIT_MARKER)
         service_active = bool(systemd and unit_owned and self._systemd_state(UNIT_NAME) in {"activating", "active", "reloading"})
         server_healthy = self._server_health()
-        managed_available = bool(server_healthy and service_active and unit_owned)
+        managed_available = bool(
+            server_healthy and service_active and unit_owned
+            and self._marker_matches_current_revision()
+        )
         binaries_ready = all(
             path.is_file() and os.access(path, os.X_OK)
             for path in (self.server_binary, self.cli_binary)
+        )
+        try:
+            binary_upstream_commit = self._read_executor_marker()
+        except RuntimeError:
+            binary_upstream_commit = ""
+        pinned_revision_ready = bool(
+            binaries_ready and binary_upstream_commit == UPSTREAM_COMMIT
         )
         # Build and runtime previously shared "status". Older state files may
         # therefore say "starting" while carrying a stale build failure. Keep a
@@ -669,6 +685,8 @@ class LlamaCppRuntimeManager:
         reason = ""
         if unit_conflict:
             reason = "llama_service_unit_conflict"
+        elif server_healthy and service_active and unit_owned and not pinned_revision_ready:
+            reason = "llama_runtime_revision_mismatch"
         elif server_healthy and not managed_available:
             reason = "llama_external_server_not_managed"
         elif build_unit_conflict:
@@ -682,6 +700,8 @@ class LlamaCppRuntimeManager:
             reason = "systemd_user_unavailable"
         elif not binaries_ready:
             reason = build_error or "llama_not_built"
+        elif not pinned_revision_ready:
+            reason = "llama_runtime_revision_mismatch"
         last_smoke_test = state.get("last_smoke_test") if isinstance(state.get("last_smoke_test"), dict) else {}
         last_warmup = state.get("last_warmup") if isinstance(state.get("last_warmup"), dict) else {}
         resident_enabled = bool(systemd and unit_owned and self._resident_unit_is_enabled())
@@ -726,7 +746,7 @@ class LlamaCppRuntimeManager:
             "verified_at": int(time.time()),
             "transport_mode": "local_loopback_http",
             "trust_level": "same_user_systemd_unit",
-            "streaming": "implemented_unverified" if binaries_ready else "unknown",
+            "streaming": "implemented_unverified" if pinned_revision_ready else "unknown",
             "structured_tool_calls": "unknown",
             "structured_output": "unknown",
             "cancellation": "unsupported",
@@ -775,6 +795,8 @@ class LlamaCppRuntimeManager:
             "build_log": self.log_path.name if self.log_path.exists() else "",
             "build_log_tail": build_log_tail,
             "binary_ready": binaries_ready,
+            "pinned_revision_ready": pinned_revision_ready,
+            "binary_upstream_commit": binary_upstream_commit,
             "server_binary": str(self.server_binary) if binaries_ready else "",
             "cli_binary": str(self.cli_binary) if binaries_ready else "",
             "build_backend": state.get("build_backend", prerequisites["backend"]),
@@ -797,8 +819,8 @@ class LlamaCppRuntimeManager:
             "memory": self._memory_snapshot(),
             "kv_cache_ram": kv_cache_ram,
             "can_build": prerequisites["ready"] and systemd and not build_active and not service_active and not server_healthy and not build_unit_conflict,
-            "can_start": binaries_ready and systemd and not build_active and not service_active and not server_healthy and not unit_conflict,
-            "can_switch_model": binaries_ready and systemd and not build_active and managed_available and not unit_conflict,
+            "can_start": binaries_ready and pinned_revision_ready and systemd and not build_active and not service_active and not server_healthy and not unit_conflict,
+            "can_switch_model": binaries_ready and pinned_revision_ready and systemd and not build_active and managed_available and not unit_conflict,
             "can_stop": service_active and unit_owned,
             "can_smoke_test": managed_available,
             "missing_dependencies": prerequisites["missing"],
@@ -2225,6 +2247,8 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_not_built")
         if not self.cli_binary.is_file() or not os.access(self.cli_binary, os.X_OK):
             raise RuntimeError("llama_not_built")
+        if self._read_executor_marker() != UPSTREAM_COMMIT:
+            raise RuntimeError("llama_runtime_revision_mismatch")
         if not self._systemd_available():
             raise RuntimeError("systemd_user_unavailable")
         if self._unit_conflict(self.unit_path, UNIT_MARKER):
