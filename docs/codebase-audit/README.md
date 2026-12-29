@@ -24,3 +24,9 @@ Agent: 0.31.96. Manifesto: 1.1.18.
 - [Achados](findings.md)
 
 Esta é uma documentação estática e não modifica o comportamento do IAlocal.
+
+## Evolução após o snapshot
+
+Os números e inventários acima descrevem exclusivamente o commit-base indicado no início deste arquivo; eles não são uma contagem dinâmica da árvore atual. Modularizações posteriores são registradas separadamente para preservar a rastreabilidade histórica.
+
+- [Normalização de texto para TTS](../architecture/speech-text-normalization.md): extração da função pura de normalização do módulo principal para `agent/speech_text.py`, mantendo o acesso legado por `ialocal_agent.normalize_speech_text`.

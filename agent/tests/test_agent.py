@@ -14,6 +14,7 @@ from unittest import mock
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ialocal_agent as agent
+import speech_text
 import settings_store
 
 
@@ -23,19 +24,8 @@ class UtilityTests(unittest.TestCase):
         self.assertEqual(agent._format_bytes(1024), "1 KB")
         self.assertEqual(agent._format_bytes(1024 ** 3), "1.0 GB")
 
-    def test_speech_text_removes_emoji_graphemes_without_corrupting_words_numbers_or_punctuation(self):
-        self.assertEqual(
-            agent.normalize_speech_text("Olá 👋🏽, tudo bem? 😀🚀"),
-            "Olá, tudo bem?",
-        )
-        self.assertEqual(
-            agent.normalize_speech_text("Família 👨‍👩‍👧‍👦 e bandeira 🇧🇷."),
-            "Família e bandeira.",
-        )
-        self.assertEqual(agent.normalize_speech_text("Passo 1️⃣: avance 2.5°C."), "Passo: avance 2.5°C.")
-        self.assertEqual(agent.normalize_speech_text("😀🚀👋"), "")
-        self.assertEqual(agent.normalize_speech_text("Texto sem emoji mantém acentos: ação, coração."), "Texto sem emoji mantém acentos: ação, coração.")
-        self.assertEqual(agent.normalize_speech_text("Copyright © 2026. A marca é ™."), "Copyright © 2026. A marca é ™.")
+    def test_speech_text_normalizer_remains_available_through_agent_facade(self):
+        self.assertIs(agent.normalize_speech_text, speech_text.normalize_speech_text)
 
     def test_ollama_manifest_is_discovered_without_server(self):
         with tempfile.TemporaryDirectory() as temp:
