@@ -832,73 +832,51 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             baseline["system_ram_required_estimate_bytes"],
         )
 
-    def test_managed_source_reset_accepts_only_the_known_two_file_patch(self):
+    def test_archive_legacy_source_checkout_preserves_the_original_tree(self):
         manager = self.manager
+        manager.executor_root.mkdir(parents=True, exist_ok=True)
         manager.source_dir.mkdir(parents=True, exist_ok=True)
-        responses = [
-            subprocess.CompletedProcess(["git"], 0, stdout=runtime.UPSTREAM_COMMIT + chr(10), stderr=""),
-            subprocess.CompletedProcess(
-                ["git"], 0,
-                stdout=" M src/llama-moe-cache.cpp" + chr(10) + " M src/models/qwen3next.cpp" + chr(10),
-                stderr="",
-            ),
-        ]
-        with mock.patch.object(runtime.subprocess, "run", side_effect=responses) as run, mock.patch.object(
-            manager, "_run_build_command"
-        ) as reset:
-            manager._reset_managed_source_checkout(runtime.UPSTREAM_COMMIT)
-        self.assertEqual(run.call_count, 2)
-        reset.assert_called_once_with(
-            ["git", "-C", str(manager.source_dir), "reset", "--hard", "HEAD"],
-            manager.log_path, "Resetting verified IAlocal upstream patch", manager.environ,
+        tracked = manager.source_dir / "src" / "llama-moe-cache.cpp"
+        local_edit = manager.source_dir / "local-notes.txt"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text("legacy patch plus local edits", encoding="utf-8")
+        local_edit.write_text("preserve me", encoding="utf-8")
+
+        archive = manager._archive_legacy_source_checkout(
+            "2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737"
+        )
+        self.assertFalse(manager.source_dir.exists())
+        self.assertEqual(
+            (archive / "src" / "llama-moe-cache.cpp").read_text(encoding="utf-8"),
+            "legacy patch plus local edits",
+        )
+        self.assertEqual(
+            (archive / "local-notes.txt").read_text(encoding="utf-8"),
+            "preserve me",
         )
 
-    def test_managed_source_reset_accepts_known_legacy_head_after_interrupted_update(self):
+    def test_archive_legacy_source_checkout_refuses_to_overwrite_an_existing_archive(self):
         manager = self.manager
+        manager.executor_root.mkdir(parents=True, exist_ok=True)
         manager.source_dir.mkdir(parents=True, exist_ok=True)
-        responses = [
-            subprocess.CompletedProcess(["git"], 0, stdout="2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737" + chr(10), stderr=""),
-            subprocess.CompletedProcess(["git"], 0, stdout="", stderr=""),
-        ]
-        with mock.patch.object(runtime.subprocess, "run", side_effect=responses) as run, mock.patch.object(
-            manager, "_run_build_command"
-        ) as reset:
-            manager._reset_managed_source_checkout("1579b02545274244eb159d204218d8dfab37baf0")
-        self.assertEqual(run.call_count, 2)
-        reset.assert_called_once()
+        original = manager.source_dir / "local-edit.txt"
+        original.write_text("do not delete", encoding="utf-8")
+        archive = manager.executor_root / "source-legacy-2ed8d0971bdc"
+        archive.mkdir()
 
-    def test_managed_source_reset_refuses_unknown_edits_without_resetting(self):
-        manager = self.manager
-        manager.source_dir.mkdir(parents=True, exist_ok=True)
-        responses = [
-            subprocess.CompletedProcess(["git"], 0, stdout=runtime.UPSTREAM_COMMIT + chr(10), stderr=""),
-            subprocess.CompletedProcess(
-                ["git"], 0,
-                stdout=" M src/llama-moe-cache.cpp" + chr(10) + " M src/README.md" + chr(10),
-                stderr="",
-            ),
-        ]
-        with mock.patch.object(runtime.subprocess, "run", side_effect=responses) as run, mock.patch.object(
-            manager, "_run_build_command"
-        ) as reset:
-            with self.assertRaisesRegex(RuntimeError, "llama_source_tree_dirty"):
-                manager._reset_managed_source_checkout(runtime.UPSTREAM_COMMIT)
-        self.assertEqual(run.call_count, 2)
-        reset.assert_not_called()
+        with self.assertRaisesRegex(RuntimeError, "llama_source_archive_conflict"):
+            manager._archive_legacy_source_checkout(
+                "2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737"
+            )
+        self.assertEqual(original.read_text(encoding="utf-8"), "do not delete")
+        self.assertTrue(manager.source_dir.is_dir())
 
-    def test_managed_source_reset_rejects_an_unknown_head_without_resetting(self):
+    def test_archive_legacy_source_checkout_rejects_an_invalid_revision(self):
         manager = self.manager
         manager.source_dir.mkdir(parents=True, exist_ok=True)
-        response = subprocess.CompletedProcess(
-            ["git"], 0, stdout="deadbeef" + chr(10), stderr=""
-        )
-        with mock.patch.object(runtime.subprocess, "run", return_value=response) as run, mock.patch.object(
-            manager, "_run_build_command"
-        ) as reset:
-            with self.assertRaisesRegex(RuntimeError, "llama_source_revision_unknown"):
-                manager._reset_managed_source_checkout(runtime.UPSTREAM_COMMIT)
-        run.assert_called_once()
-        reset.assert_not_called()
+        with self.assertRaisesRegex(RuntimeError, "llama_source_revision_unknown"):
+            manager._archive_legacy_source_checkout("../unknown")
+        self.assertTrue(manager.source_dir.is_dir())
 
     def test_qwen3next_preflight_rejects_moe_cache_when_vram_is_insufficient(self):
         gib = 1024 ** 3

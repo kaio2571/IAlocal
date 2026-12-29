@@ -1248,34 +1248,19 @@ class LlamaCppRuntimeManager:
         actual = sorted(status_output.splitlines())
         return actual == expected
 
-    def _reset_managed_source_checkout(self, previous_marker: str) -> None:
-        """Discard only the known two-file IAlocal patch before changing upstream pins."""
-        head = subprocess.run(
-            ["git", "-C", str(self.source_dir), "rev-parse", "HEAD"],
-            capture_output=True, text=True, timeout=8, check=False, env=self.environ,
-        )
-        known_revisions = set(LEGACY_UPSTREAM_COMMITS) | {previous_marker, UPSTREAM_COMMIT}
-        if head.returncode != 0 or head.stdout.strip() not in known_revisions:
+    def _archive_legacy_source_checkout(self, head_sha: str) -> Path:
+        """Preserve the previous managed source tree before cloning a new upstream pin."""
+        if not re.fullmatch(r"[0-9a-f]{40}", head_sha):
             raise RuntimeError("llama_source_revision_unknown")
-
-        status = subprocess.run(
-            ["git", "-C", str(self.source_dir), "status", "--porcelain", "--untracked-files=normal"],
-            capture_output=True, text=True, timeout=8, check=False, env=self.environ,
-        )
-        status_output = status.stdout or ""
-        known_patch_paths = "src/models/qwen3next.cpp;src/llama-moe-cache.cpp"
-        if status.returncode != 0 or (
-            status_output.strip()
-            and not self._patch_worktree_matches_expected(status_output, known_patch_paths)
-        ):
-            raise RuntimeError("llama_source_tree_dirty")
-
-        # The reset is reached only after HEAD and every modified/untracked path
-        # have been checked. Any unknown user edit fails closed without mutation.
-        self._run_build_command(
-            ["git", "-C", str(self.source_dir), "reset", "--hard", "HEAD"],
-            self.log_path, "Resetting verified IAlocal upstream patch", self.environ,
-        )
+        archive = self.executor_root / ("source-legacy-" + head_sha[:12])
+        _reject_symlink_components(archive, "llama_executor_path_unsafe")
+        if archive.exists():
+            raise RuntimeError("llama_source_archive_conflict")
+        try:
+            os.replace(self.source_dir, archive)
+        except OSError:
+            raise RuntimeError("llama_source_archive_failed") from None
+        return archive
 
     def build_worker(self) -> int:
         for path in (self.executor_root, self.source_dir, self.build_dir, self.log_path.parent, self.state_path.parent):
@@ -1284,7 +1269,7 @@ class LlamaCppRuntimeManager:
         self.state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._write_state("building", log_file=str(self.log_path))
         try:
-            previous_marker = self._read_executor_marker()
+            self._read_executor_marker()
             source_preexisting = self.source_dir.exists()
             if source_preexisting:
                 if self.source_dir.is_symlink() or not (self.source_dir / ".git").is_dir():
@@ -1295,6 +1280,18 @@ class LlamaCppRuntimeManager:
                 )
                 if origin.returncode != 0 or origin.stdout.strip().rstrip("/") != UPSTREAM_REPOSITORY.rstrip("/"):
                     raise RuntimeError("llama_source_remote_mismatch")
+                current_head = subprocess.run(
+                    ["git", "-C", str(self.source_dir), "rev-parse", "HEAD"],
+                    capture_output=True, text=True, timeout=8, check=False, env=self.environ,
+                )
+                if current_head.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", current_head.stdout.strip()):
+                    raise RuntimeError("llama_source_revision_unknown")
+                if current_head.stdout.strip() != UPSTREAM_COMMIT:
+                    # Keep the old checkout intact, including user edits and the
+                    # historical local patch. Never reset a legacy source tree.
+                    self._archive_legacy_source_checkout(current_head.stdout.strip())
+                    source_preexisting = False
+            if source_preexisting:
                 self._run_build_command(
                     ["git", "-C", str(self.source_dir), "fetch", "--depth", "1", "origin", UPSTREAM_COMMIT],
                     self.log_path, "Fetching pinned commit", self.environ,
@@ -1308,8 +1305,6 @@ class LlamaCppRuntimeManager:
                     ["git", "-C", str(self.source_dir), "fetch", "--depth", "1", "origin", UPSTREAM_COMMIT],
                     self.log_path, "Fetching pinned commit", self.environ,
                 )
-            if source_preexisting:
-                self._reset_managed_source_checkout(previous_marker)
             self._run_build_command(
                 ["git", "-C", str(self.source_dir), "checkout", "--detach", UPSTREAM_COMMIT],
                 self.log_path, "Checking out pinned commit", self.environ,
