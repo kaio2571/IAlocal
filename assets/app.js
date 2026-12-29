@@ -420,6 +420,7 @@ function setLocalSettingsStatus(message,available=false){
   const writePending=message.startsWith("Não foi possível gravar");
   if(title)title.textContent=writePending?"Gravação local pendente":"Agente local desconectado";
   target.textContent=message;
+  if(card)card.dataset.state=writePending?"pending":"offline";
   if(path){
     path.textContent="As configurações estão temporariamente neste navegador.";
     path.title="";
@@ -540,6 +541,12 @@ function saveLocalPreference(key,value){
     if(!localSettingsAvailable)return;
     const patch=readPendingLocalSettings();
     if(!Object.keys(patch).length)return;
+    const card=$("settingsPersistenceCard");
+    const title=$("settingsPersistenceTitle");
+    const status=$("settingsPersistenceStatus");
+    if(card)card.dataset.state="saving";
+    if(title)title.textContent="Salvando preferências";
+    if(status)status.textContent="Gravando as alterações no IAlocal Agent…";
     try{
       const data=await requestLocalSettings("POST",patch);
       localSettings={...localSettings,...data.settings,image_generation:normalizeImageGenerationSettings(data.settings.image_generation)};
@@ -6971,6 +6978,7 @@ function setupSetupPage(){
   const runtimeInfo=$("setupRuntimeInfo"),refresh=$("setupRefreshButton");
   const start=$("setupStartButton"),stop=$("setupStopButton"),restart=$("setupRestartButton");
   const ollamaOptimizationInfo=$("ollamaOptimizationInfo");
+  const ollamaOptimizationFeedback=$("ollamaOptimizationFeedback");
   const ollamaOptimizationStatus=$("ollamaOptimizationStatus");
   const ollamaOptimizationApply=$("ollamaOptimizationApply");
   const ollamaOptimizationRestore=$("ollamaOptimizationRestore");
@@ -6981,6 +6989,8 @@ function setupSetupPage(){
   const copy=$("setupCopyInstall"),command=$("setupInstallCommand");
   const gpuStatus=$("gpuPowerStatus"),gpuValue=$("gpuPowerValue"),gpuWatts=$("gpuPowerWatts");
   const gpuRange=$("gpuPowerRange"),gpuDetail=$("gpuPowerDetail"),gpuApply=$("gpuPowerApply");
+  const gpuPowerPreviewStatus=$("gpuPowerPreviewStatus");
+  let gpuPowerSavedPercent=null;
   const gpuRefresh=$("gpuPowerRefresh"),gpuPermissionCommand=$("gpuPowerPermissionCommand");
   const gpuCopyPermission=$("gpuPowerCopyPermission");
   const gpuFanStatus=$("gpuFanStatus"),gpuFanEnabled=$("gpuFanEnabled"),gpuFanProfile=$("gpuFanProfile");
@@ -6990,6 +7000,8 @@ function setupSetupPage(){
   const gpuFanEdge=$("gpuFanEdge"),gpuFanJunction=$("gpuFanJunction"),gpuFanMemory=$("gpuFanMemory");
   const gpuFanApply=$("gpuFanApply"),gpuFanRefresh=$("gpuFanRefresh"),gpuFanDetail=$("gpuFanDetail");
   const gpuFanPermissionCommand=$("gpuFanPermissionCommand"),gpuFanCopyPermission=$("gpuFanCopyPermission");
+  const gpuFanFeedback=$("gpuFanFeedback");
+  let gpuFanSavedSettings=null;
   let gpuFanBusy=false,gpuFanRefreshing=false;
   const settingsPersistenceCopy=$("settingsPersistenceCopy");
   const settingsPersistencePath=$("settingsPersistencePath");
@@ -7193,6 +7205,11 @@ function setupSetupPage(){
   if(!notice||!checks||!runtimeInfo||!refresh)return;
 
   function setNotice(message){notice.textContent=message||"";}
+  function setSettingsFeedback(node,message,state="unknown"){
+    if(!node)return;
+    node.textContent=message||"";
+    node.dataset.state=state;
+  }
   function voiceErrorMessage(code){
     const messages={
       voice_runtime_port_conflict:"A porta local 47655 está ocupada por um runtime que o Agent não reconhece. Reinicie o serviço IAlocal Agent e execute o teste novamente; o IAlocal não encerra processos desconhecidos automaticamente.",
