@@ -853,6 +853,20 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             manager.log_path, "Resetting verified IAlocal upstream patch", manager.environ,
         )
 
+    def test_managed_source_reset_accepts_known_legacy_head_after_interrupted_update(self):
+        manager = self.manager
+        manager.source_dir.mkdir(parents=True, exist_ok=True)
+        responses = [
+            subprocess.CompletedProcess(["git"], 0, stdout="2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737" + chr(10), stderr=""),
+            subprocess.CompletedProcess(["git"], 0, stdout="", stderr=""),
+        ]
+        with mock.patch.object(runtime.subprocess, "run", side_effect=responses) as run, mock.patch.object(
+            manager, "_run_build_command"
+        ) as reset:
+            manager._reset_managed_source_checkout("1579b02545274244eb159d204218d8dfab37baf0")
+        self.assertEqual(run.call_count, 2)
+        reset.assert_called_once()
+
     def test_managed_source_reset_refuses_unknown_edits_without_resetting(self):
         manager = self.manager
         manager.source_dir.mkdir(parents=True, exist_ok=True)

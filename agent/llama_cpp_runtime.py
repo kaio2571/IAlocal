@@ -1254,7 +1254,8 @@ class LlamaCppRuntimeManager:
             ["git", "-C", str(self.source_dir), "rev-parse", "HEAD"],
             capture_output=True, text=True, timeout=8, check=False, env=self.environ,
         )
-        if head.returncode != 0 or head.stdout.strip() not in {previous_marker, UPSTREAM_COMMIT}:
+        known_revisions = set(LEGACY_UPSTREAM_COMMITS) | {previous_marker, UPSTREAM_COMMIT}
+        if head.returncode != 0 or head.stdout.strip() not in known_revisions:
             raise RuntimeError("llama_source_revision_unknown")
 
         status = subprocess.run(
