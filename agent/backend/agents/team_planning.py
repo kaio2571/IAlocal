@@ -52,7 +52,8 @@ class TeamPlanningService:
         self._resolve_model_context_window = resolve_model_context_window
         self._valid_text = valid_text
 
-    def _team_parallelism(self, resource_snapshot: Any,
+    def _team_parallelism(
+        self,
         resource_snapshot: Any,
         requested: Any,
         task_count: int,
@@ -171,7 +172,11 @@ class TeamPlanningService:
             "valeu", "obg",
         }
 
-    def _team_fallback_tasks(self, specialists: list[dict[str, Any]],specialists: list[dict[str, Any]], user_message: str) -> list[dict[str, Any]]:
+    def _team_fallback_tasks(
+        self,
+        specialists: list[dict[str, Any]],
+        user_message: str,
+    ) -> list[dict[str, Any]]:
         """Role-aware safety net; the Coordinator model remains the primary planner."""
         by_role = {item.get("preset_id"): item for item in specialists}
         software_request = self._is_software_artifact_request(user_message)
@@ -349,7 +354,8 @@ class TeamPlanningService:
         )
         return complexity_markers.search(normalized) is None
 
-    def _ensure_software_engineer_assignment(self, plan: dict[str, Any],
+    def _ensure_software_engineer_assignment(
+        self,
         plan: dict[str, Any],
         specialists: list[dict[str, Any]],
         *,
@@ -423,7 +429,8 @@ class TeamPlanningService:
         plan["assignments"] = assignments[:self._max_team_specialists]
         return True
 
-    def _ensure_software_tester_assignment(self, plan: dict[str, Any],
+    def _ensure_software_tester_assignment(
+        self,
         plan: dict[str, Any],
         specialists: list[dict[str, Any]],
         *,
