@@ -168,6 +168,10 @@ assert.match(app, /function updateGpuFanPendingFeedback\(/,
   "GPU fan settings must distinguish local edits from the saved driver profile");
 assert.match(app, /Alteração pendente/,
   "the GPU power slider must not imply that an unsaved selection is already applied");
+assert.match(app, /gpuPowerCurrentPercent!==gpuPowerTargetPercent/,
+  "the power-cap feedback must compare the saved preference with the live driver reading");
+assert.match(app, /Confirmado · preferência salva e limite atual do driver em /,
+  "the saved state must require the current driver limit to match the saved preference");
 assert.match(app, /setSettingsFeedback\(ollamaOptimizationFeedback,applying\?"Aplicando o perfil e reiniciando o serviço Ollama…":"Restaurando as configurações anteriores do Ollama…","saving"\)/);
 assert.match(avatar, /avatarSettingsFeedback/);
 assert.match(avatar, /Configurações do avatar salvas neste navegador/);
