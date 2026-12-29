@@ -10,26 +10,49 @@ from typing import Any, Callable
 
 import artifact_validator
 
-from agents_runtime import (
-    AgentWorkspaceError,
-    MAX_TEAM_PARALLELISM,
-    MAX_TEAM_SPECIALISTS,
-    MODEL_RE,
-    _fit_agent_generation_context,
-    _resolve_model_context_window,
-    _valid_text,
-)
+
 
 class TeamPlanningService:
     """Plan and validate team work without owning persistence or execution state."""
 
-    def __init__(self, *, select_auto_model: Callable[..., Any]) -> None:
-        if not callable(select_auto_model):
-            raise TypeError("team_planning_model_selector_must_be_callable")
+    def __init__(
+        self,
+        *,
+        select_auto_model: Callable[..., Any],
+        error_type: type[Exception],
+        max_team_parallelism: int,
+        max_team_specialists: int,
+        model_pattern: re.Pattern[str],
+        fit_agent_generation_context: Callable[..., Any],
+        resolve_model_context_window: Callable[..., Any],
+        valid_text: Callable[..., Any],
+    ) -> None:
+        dependencies = {
+            "select_auto_model": select_auto_model,
+            "fit_agent_generation_context": fit_agent_generation_context,
+            "resolve_model_context_window": resolve_model_context_window,
+            "valid_text": valid_text,
+        }
+        if not all(callable(value) for value in dependencies.values()):
+            raise TypeError("team_planning_runtime_dependencies_must_be_callable")
+        if not isinstance(error_type, type) or not issubclass(error_type, Exception):
+            raise TypeError("team_planning_error_type_must_extend_exception")
+        if type(max_team_parallelism) is not int or max_team_parallelism < 1:
+            raise ValueError("team_planning_parallelism_limit_invalid")
+        if type(max_team_specialists) is not int or max_team_specialists < 1:
+            raise ValueError("team_planning_specialist_limit_invalid")
+        if not isinstance(model_pattern, re.Pattern):
+            raise TypeError("team_planning_model_pattern_invalid")
         self._select_auto_model = select_auto_model
+        self._error_type = error_type
+        self._max_team_parallelism = max_team_parallelism
+        self._max_team_specialists = max_team_specialists
+        self._model_pattern = model_pattern
+        self._fit_agent_generation_context = fit_agent_generation_context
+        self._resolve_model_context_window = resolve_model_context_window
+        self._valid_text = valid_text
 
-    @staticmethod
-    def _team_parallelism(
+    def _team_parallelism(self, resource_snapshot: Any,
         resource_snapshot: Any,
         requested: Any,
         task_count: int,
@@ -38,13 +61,13 @@ class TeamPlanningService:
         model_admission: dict[str, Any] | None = None,
     ) -> tuple[int, dict[str, Any]]:
         if requested != "auto" and requested is not None and (
-            type(requested) is not int or not 1 <= requested <= MAX_TEAM_PARALLELISM
+            type(requested) is not int or not 1 <= requested <= self._max_team_parallelism
         ):
-            raise AgentWorkspaceError("invalid_agent_team_parallelism", 400)
-        if type(server_parallelism) is not int or not 1 <= server_parallelism <= MAX_TEAM_PARALLELISM:
-            raise AgentWorkspaceError("invalid_agent_team_server_parallelism", 400)
+            raise self._error_type("invalid_agent_team_parallelism", 400)
+        if type(server_parallelism) is not int or not 1 <= server_parallelism <= self._max_team_parallelism:
+            raise self._error_type("invalid_agent_team_server_parallelism", 400)
         if type(task_count) is not int or task_count < 0:
-            raise AgentWorkspaceError("invalid_agent_team_task_count", 400)
+            raise self._error_type("invalid_agent_team_task_count", 400)
 
         hardware = resource_snapshot if isinstance(resource_snapshot, dict) else {}
         cpu = hardware.get("cpu") if isinstance(hardware.get("cpu"), dict) else {}
@@ -54,7 +77,7 @@ class TeamPlanningService:
         available_ram = memory.get("available_bytes")
 
         requested_limit = server_parallelism if requested in (None, "auto") else min(requested, server_parallelism)
-        task_limit = max(1, min(task_count, MAX_TEAM_PARALLELISM)) if task_count else 1
+        task_limit = max(1, min(task_count, self._max_team_parallelism)) if task_count else 1
         safe_memory_limit = 1
         memory_reason = "parallel_memory_admission_unavailable"
         admission = model_admission if isinstance(model_admission, dict) else {}
@@ -73,7 +96,7 @@ class TeamPlanningService:
             host_budget = max(0, available_ram - system_reserve)
             host_kv_capacity = max(0, host_budget - host_weights - runtime_headroom)
             host_slots = host_kv_capacity // kv_bytes
-            safe_memory_limit = max(1, min(MAX_TEAM_PARALLELISM, int(host_slots)))
+            safe_memory_limit = max(1, min(self._max_team_parallelism, int(host_slots)))
             memory_reason = "host_kv_budget_allows_parallelism"
 
             if gpus:
@@ -97,7 +120,7 @@ class TeamPlanningService:
                         gpu_usable = max(0, gpu_budget - gpu_reserve)
                         gpu_kv_capacity = max(0, gpu_usable - gpu_weights - runtime_headroom)
                         gpu_slots = gpu_kv_capacity // kv_bytes
-                        safe_memory_limit = max(1, min(safe_memory_limit, MAX_TEAM_PARALLELISM, int(gpu_slots)))
+                        safe_memory_limit = max(1, min(safe_memory_limit, self._max_team_parallelism, int(gpu_slots)))
                         memory_reason = (
                             "host_and_gpu_kv_budgets_allow_parallelism"
                             if safe_memory_limit > 1 else "gpu_kv_budget_requires_serial_inference"
@@ -148,11 +171,10 @@ class TeamPlanningService:
             "valeu", "obg",
         }
 
-    @staticmethod
-    def _team_fallback_tasks(specialists: list[dict[str, Any]], user_message: str) -> list[dict[str, Any]]:
+    def _team_fallback_tasks(self, specialists: list[dict[str, Any]],specialists: list[dict[str, Any]], user_message: str) -> list[dict[str, Any]]:
         """Role-aware safety net; the Coordinator model remains the primary planner."""
         by_role = {item.get("preset_id"): item for item in specialists}
-        software_request = TeamPlanningService._is_software_artifact_request(user_message)
+        software_request = self._is_software_artifact_request(user_message)
         hardware_request = bool(re.search(
             r"\b(cpu|gpu|vram|ram|memoria|memória|hardware|zyphon|placa de video|placa de vídeo)\b",
             user_message,
@@ -211,7 +233,7 @@ class TeamPlanningService:
                     "deliverable": "Resposta especializada, evidências e limitações.",
                     "acceptance_criteria": ["Pedido atendido", "Fatos e hipóteses separados", "Lacunas declaradas"],
                 }]
-        return tasks[:MAX_TEAM_SPECIALISTS]
+        return tasks[:self._max_team_specialists]
 
     @staticmethod
     def _parse_team_audit_output(output: str) -> dict[str, Any] | None:
@@ -327,8 +349,7 @@ class TeamPlanningService:
         )
         return complexity_markers.search(normalized) is None
 
-    @staticmethod
-    def _ensure_software_engineer_assignment(
+    def _ensure_software_engineer_assignment(self, plan: dict[str, Any],
         plan: dict[str, Any],
         specialists: list[dict[str, Any]],
         *,
@@ -336,13 +357,13 @@ class TeamPlanningService:
     ) -> bool:
         """Guarantee that a software deliverable has an Engineer owner and concrete acceptance criteria."""
         if not isinstance(plan, dict) or not isinstance(plan.get("assignments"), list):
-            raise AgentWorkspaceError("agent_team_software_plan_invalid", 502)
+            raise self._error_type("agent_team_software_plan_invalid", 502)
         engineer = next(
             (item for item in specialists if item.get("preset_id") == "engenheiro-software"),
             None,
         )
         if engineer is None:
-            raise AgentWorkspaceError("agent_team_software_engineer_missing", 409)
+            raise self._error_type("agent_team_software_engineer_missing", 409)
         assignments = [
             item for item in plan["assignments"]
             if isinstance(item, dict) and isinstance(item.get("agent_id"), str)
@@ -352,8 +373,8 @@ class TeamPlanningService:
             None,
         )
         if engineer_assignment is None:
-            if len(assignments) >= MAX_TEAM_SPECIALISTS:
-                assignments = assignments[:MAX_TEAM_SPECIALISTS - 1]
+            if len(assignments) >= self._max_team_specialists:
+                assignments = assignments[:self._max_team_specialists - 1]
             dependencies = [
                 item["agent_id"] for item in assignments
                 if item.get("agent_id") != engineer["id"]
@@ -399,11 +420,10 @@ class TeamPlanningService:
             ]
         if required_task.strip() not in task:
             engineer_assignment["task"] = (task + required_task).strip()
-        plan["assignments"] = assignments[:MAX_TEAM_SPECIALISTS]
+        plan["assignments"] = assignments[:self._max_team_specialists]
         return True
 
-    @staticmethod
-    def _ensure_software_tester_assignment(
+    def _ensure_software_tester_assignment(self, plan: dict[str, Any],
         plan: dict[str, Any],
         specialists: list[dict[str, Any]],
         *,
@@ -411,7 +431,7 @@ class TeamPlanningService:
     ) -> bool:
         """Place the software Tester after the Engineer as a mandatory DAG quality gate."""
         if not isinstance(plan, dict) or not isinstance(plan.get("assignments"), list):
-            raise AgentWorkspaceError("agent_team_software_plan_invalid", 502)
+            raise self._error_type("agent_team_software_plan_invalid", 502)
         engineer = next(
             (item for item in specialists if item.get("preset_id") == "engenheiro-software"),
             None,
@@ -421,9 +441,9 @@ class TeamPlanningService:
             None,
         )
         if engineer is None:
-            raise AgentWorkspaceError("agent_team_software_engineer_missing", 409)
+            raise self._error_type("agent_team_software_engineer_missing", 409)
         if tester is None:
-            raise AgentWorkspaceError("agent_team_software_tester_missing", 409)
+            raise self._error_type("agent_team_software_tester_missing", 409)
 
         assignments = [
             item for item in plan["assignments"]
@@ -434,14 +454,14 @@ class TeamPlanningService:
             None,
         )
         if engineer_assignment is None:
-            raise AgentWorkspaceError("agent_team_software_engineer_assignment_missing", 409)
+            raise self._error_type("agent_team_software_engineer_assignment_missing", 409)
 
         tester_assignment = next(
             (item for item in assignments if item.get("agent_id") == tester["id"]),
             None,
         )
         if tester_assignment is None:
-            if len(assignments) >= MAX_TEAM_SPECIALISTS:
+            if len(assignments) >= self._max_team_specialists:
                 protected_ids = {engineer["id"]}
                 researcher = next(
                     (item for item in specialists if item.get("preset_id") == "pesquisador-tecnico"),
@@ -459,7 +479,7 @@ class TeamPlanningService:
                     None,
                 )
                 if removable_index is None:
-                    raise AgentWorkspaceError("agent_team_software_specialist_capacity_exceeded", 409)
+                    raise self._error_type("agent_team_software_specialist_capacity_exceeded", 409)
                 assignments.pop(removable_index)
             tester_assignment = {
                 "agent_id": tester["id"],
@@ -515,7 +535,7 @@ class TeamPlanningService:
                 "Defeitos e lacunas de cobertura registrados sem resultados inventados",
             ]
 
-        plan["assignments"] = assignments[:MAX_TEAM_SPECIALISTS]
+        plan["assignments"] = assignments[:self._max_team_specialists]
         return True
 
     @staticmethod
@@ -549,22 +569,22 @@ class TeamPlanningService:
         artifact_intent_message: str | None = None,
     ) -> tuple[dict[str, Any], str, dict[str, Any]]:
         if not isinstance(requested_model, str) or (
-            requested_model != "auto" and not MODEL_RE.fullmatch(requested_model)
+            requested_model != "auto" and not self._model_pattern.fullmatch(requested_model)
         ):
-            raise AgentWorkspaceError("invalid_agent_team_model", 400)
+            raise self._error_type("invalid_agent_team_model", 400)
         ready = [
             item for item in available_models
             if isinstance(item, dict) and item.get("ready") is True and item.get("backend") in (None, "ollama")
-            and isinstance(item.get("name"), str) and MODEL_RE.fullmatch(item["name"])
+            and isinstance(item.get("name"), str) and self._model_pattern.fullmatch(item["name"])
         ]
         if not ready:
-            raise AgentWorkspaceError("agent_ollama_model_unavailable", 503)
+            raise self._error_type("agent_ollama_model_unavailable", 503)
         # The UI selection is authoritative: "auto" must never inherit a stale
         # coordinator-profile preference that is invisible to the user.
         configured_model = requested_model
         admission_tokens = admission_context_tokens or int(coordinator.get("context_tokens", 4096))
         if type(admission_tokens) is not int or not 2048 <= admission_tokens <= 16384:
-            raise AgentWorkspaceError("invalid_agent_context_tokens", 400)
+            raise self._error_type("invalid_agent_context_tokens", 400)
         if configured_model == "auto":
             model_admission = self._select_auto_model(
                 ready,
@@ -576,7 +596,7 @@ class TeamPlanningService:
         else:
             configured = next((item for item in ready if item["name"] == configured_model), None)
             if configured is None:
-                raise AgentWorkspaceError("agent_model_not_available", 409)
+                raise self._error_type("agent_model_not_available", 409)
             try:
                 model_admission = self._select_auto_model(
                     [configured],
@@ -585,17 +605,17 @@ class TeamPlanningService:
                     context_tokens=admission_tokens,
                     return_details=True,
                 )
-            except AgentWorkspaceError as exc:
+            except self._error_type as exc:
                 if exc.code != "agent_auto_model_exceeds_safe_memory_budget":
                     raise
-                raise AgentWorkspaceError(
+                raise self._error_type(
                     "agent_selected_model_exceeds_safe_memory_budget",
                     409,
                     diagnostics={**exc.diagnostics, "requested_model": configured_model},
                 ) from exc
         model = str(model_admission.get("name") or "")
-        if not MODEL_RE.fullmatch(model):
-            raise AgentWorkspaceError("agent_model_not_available", 409)
+        if not self._model_pattern.fullmatch(model):
+            raise self._error_type("agent_model_not_available", 409)
 
         policy_message = (
             artifact_intent_message
@@ -646,7 +666,7 @@ class TeamPlanningService:
 
         candidates = [
             {"agent_id": item["id"], "name": item["name"], "role": item["role"], "description": item.get("description", "")}
-            for item in specialists[:MAX_TEAM_SPECIALISTS]
+            for item in specialists[:self._max_team_specialists]
         ]
         schema = {
             "type": "object",
@@ -655,15 +675,15 @@ class TeamPlanningService:
                 "tasks": {
                     "type": "array",
                     "minItems": 1,
-                    "maxItems": MAX_TEAM_SPECIALISTS,
+                    "maxItems": self._max_team_specialists,
                     "items": {
                         "type": "object",
                         "properties": {
-                            "agent_id": {"type": "string", "enum": [item["id"] for item in specialists[:MAX_TEAM_SPECIALISTS]]},
+                            "agent_id": {"type": "string", "enum": [item["id"] for item in specialists[:self._max_team_specialists]]},
                             "task": {"type": "string", "minLength": 12},
                             "depends_on": {
                                 "type": "array",
-                                "items": {"type": "string", "enum": [item["id"] for item in specialists[:MAX_TEAM_SPECIALISTS]]},
+                                "items": {"type": "string", "enum": [item["id"] for item in specialists[:self._max_team_specialists]]},
                             },
                             "deliverable": {"type": "string"},
                             "acceptance_criteria": {
@@ -719,10 +739,10 @@ class TeamPlanningService:
             planner_output = max(512, min(int(coordinator.get("output_tokens", 1536)), 1536))
             planner_messages_to_send = planner_messages
             if context_window_resolver is not None:
-                planner_context, _context_source = _resolve_model_context_window(
+                planner_context, _context_source = self._resolve_model_context_window(
                     context_window_resolver, model, planner_context,
                 )
-                planner_messages_to_send, planner_admission = _fit_agent_generation_context(
+                planner_messages_to_send, planner_admission = self._fit_agent_generation_context(
                     planner_messages,
                     anchor_message=planner_messages[-1]["content"],
                     maximum_context_tokens=planner_context,
@@ -732,7 +752,7 @@ class TeamPlanningService:
                 planner_output = planner_admission["output_reserve_tokens"]
             def observe_planner_chunk(_chunk: str, _metadata: dict[str, Any] | None = None) -> None:
                 if cancel_event is not None and cancel_event.is_set():
-                    raise AgentWorkspaceError("agent_team_cancelled", 409)
+                    raise self._error_type("agent_team_cancelled", 409)
             planner_options = {
                 "temperature": min(float(coordinator.get("temperature", 0.2)), 0.2),
                 "num_ctx": planner_context,
@@ -755,12 +775,12 @@ class TeamPlanningService:
                 plan = None
         except Exception as exc:
             if cancel_event is not None and cancel_event.is_set():
-                raise AgentWorkspaceError("agent_team_cancelled", 409) from exc
+                raise self._error_type("agent_team_cancelled", 409) from exc
             planner_error = str(getattr(exc, "code", type(exc).__name__))[:160]
             metrics = {"planner_error": planner_error}
             plan = None
 
-        candidate_ids = {item["id"] for item in specialists[:MAX_TEAM_SPECIALISTS]}
+        candidate_ids = {item["id"] for item in specialists[:self._max_team_specialists]}
 
         def parse_assignments(candidate_plan: Any) -> list[dict[str, Any]]:
             parsed: list[dict[str, Any]] = []
@@ -778,7 +798,7 @@ class TeamPlanningService:
                 ):
                     continue
                 try:
-                    cleaned = _valid_text(task_text, minimum=12, maximum=2400, field="agent_team_task")
+                    cleaned = self._valid_text(task_text, minimum=12, maximum=2400, field="agent_team_task")
                 except ValueError:
                     continue
                 raw_dependencies = task.get("depends_on", [])
@@ -805,7 +825,7 @@ class TeamPlanningService:
                     "acceptance_criteria": criteria,
                 })
                 seen.add(agent_id)
-                if len(parsed) >= MAX_TEAM_SPECIALISTS:
+                if len(parsed) >= self._max_team_specialists:
                     break
             return parsed
 
@@ -836,7 +856,7 @@ class TeamPlanningService:
             metrics = {
                 **(metrics if isinstance(metrics, dict) else {}),
                 "planner_validation_error": "planner_dependency_target_missing",
-                "missing_dependency_targets": missing_dependency_targets[:MAX_TEAM_SPECIALISTS],
+                "missing_dependency_targets": missing_dependency_targets[:self._max_team_specialists],
             }
         if len(assignments) >= 2 and has_dependency_cycle(assignments):
             assignments = []
@@ -850,7 +870,7 @@ class TeamPlanningService:
         else:
             plan_source = "coordinator_model"
             try:
-                plan_objective = _valid_text(plan.get("objective"), minimum=1, maximum=500, field="agent_team_objective")
+                plan_objective = self._valid_text(plan.get("objective"), minimum=1, maximum=500, field="agent_team_objective")
             except ValueError:
                 plan_objective = user_message[:500]
 
@@ -876,7 +896,7 @@ class TeamPlanningService:
                     "deliverable": "Implementação executável, instruções e evidências disponíveis.",
                     "acceptance_criteria": ["Requisitos atendidos", "Casos de borda tratados", "Limitações declaradas"],
                 }
-                if len(assignments) >= MAX_TEAM_SPECIALISTS:
+                if len(assignments) >= self._max_team_specialists:
                     assignments[-1] = forced
                 else:
                     assignments.append(forced)
@@ -895,7 +915,7 @@ class TeamPlanningService:
                         "deliverable": "Requisitos e especificação técnica.",
                         "acceptance_criteria": ["Requisitos rastreáveis", "Regras e casos de borda identificados"],
                     }
-                    if len(assignments) >= MAX_TEAM_SPECIALISTS:
+                    if len(assignments) >= self._max_team_specialists:
                         replace_index = next(
                             (index for index, item in enumerate(assignments) if item["agent_id"] != (engineer or {}).get("id")),
                             None,
