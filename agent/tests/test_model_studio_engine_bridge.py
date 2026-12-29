@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import sys
 import tempfile
 import unittest
@@ -35,6 +36,27 @@ class ModelStudioEngineBridgeTests(unittest.TestCase):
         self.assertTrue(all(sample.provenance.source_asset_id==record["dataset_id"] for sample in samples))
         self.assertTrue(all(sample.metadata["dataset_source"]=="curated-source" for sample in samples))
         self.assertTrue(all(sample.metadata["dataset_license"]=="CC-BY-4.0" for sample in samples))
+
+    @staticmethod
+    def _record(content, count=1):
+        return {"dataset_id": "test-dataset", "sha256": hashlib.sha256(content).hexdigest(),
+                "example_count": count}
+
+    def test_bridge_rejects_coerced_example_counts(self):
+        from model_studio_engine_bridge import DatasetBridgeError, validate_dataset_record
+        content = b'{"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"ok"}]}\n'
+        for count in (True, 1.5, "1", None):
+            with self.subTest(count=count), self.assertRaisesRegex(
+                    DatasetBridgeError, "engine_dataset_example_count_invalid"):
+                validate_dataset_record(self._record(content, count), content)
+
+    def test_bridge_reports_invalid_message_types_and_contracts(self):
+        from model_studio_engine_bridge import DatasetBridgeError, validate_dataset_record
+        for message in ('{"role":[],"content":"hi"}', '{"role":"user","content":" "}',
+                        '{"role":"user","content":"\\ud800"}'):
+            content = ('{"messages":[' + message + ',{"role":"assistant","content":"ok"}]}\n').encode()
+            with self.subTest(message=message), self.assertRaises(DatasetBridgeError):
+                validate_dataset_record(self._record(content), content)
 
     def test_bridge_rejects_content_that_does_not_match_registry_hash(self):
         from model_studio_engine_bridge import DatasetBridgeError, validate_dataset_record

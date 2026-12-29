@@ -3,6 +3,7 @@ from __future__ import annotations
 import multiprocessing
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import sys
@@ -91,6 +92,48 @@ class SQLiteResourceLeaseLedgerTests(unittest.TestCase):
         second=self.reserve(owner="worker-b",ttl=2)
         self.assertGreater(second.reservation.lease_epoch,first.reservation.lease_epoch)
         self.assertEqual(self.ledger.get_reservation(first.reservation.reservation_id).state.value,"expired")
+
+    def _advance_clock_on_write_lock(self, seconds):
+        """Use real SQLite, advancing the test clock as BEGIN IMMEDIATE returns."""
+        connect = self.ledger._connect
+        now = self.now
+
+        class DelayedConnection:
+            def __init__(self):
+                self.connection = connect()
+
+            def execute(self, sql, *args):
+                result = self.connection.execute(sql, *args)
+                if sql == "BEGIN IMMEDIATE":
+                    now[0] += seconds * 1_000_000_000
+                return result
+
+            def __getattr__(self, name):
+                return getattr(self.connection, name)
+
+        return patch.object(self.ledger, "_connect", side_effect=DelayedConnection)
+
+    def test_reservation_ttl_starts_after_write_lock(self):
+        with self._advance_clock_on_write_lock(3):
+            grant = self.reserve(ttl=1)
+        self.assertEqual(self.ledger.run_guarded(
+            grant, consumer_id="runtime-worker", operation=lambda: "safe"), "safe")
+
+    def test_expired_while_waiting_for_lock_cannot_mutate_renew_or_release(self):
+        for action in ("guard", "renew", "release"):
+            with self.subTest(action=action):
+                self.now[0] += 10_000_000_000
+                grant = self.reserve(ttl=1)
+                calls = []
+                with self._advance_clock_on_write_lock(2), self.assertRaises(StaleLeaseError):
+                    if action == "guard":
+                        self.ledger.run_guarded(grant, consumer_id="runtime-worker",
+                                                operation=lambda: calls.append("unsafe"))
+                    elif action == "renew":
+                        self.ledger.renew(grant, consumer_id="runtime-worker", ttl_seconds=5)
+                    else:
+                        self.ledger.release(grant, consumer_id="runtime-worker")
+                self.assertEqual(calls, [])
 
     def test_two_independent_processes_cannot_acquire_same_scope(self):
         context=multiprocessing.get_context("spawn")
