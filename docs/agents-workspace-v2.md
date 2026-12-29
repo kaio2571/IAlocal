@@ -10,7 +10,7 @@ SPDX-License-Identifier: GPL-2.0-only
 - `TeamExecutionController` owns a request-scoped resource lifecycle around the run.
 - `TeamExecutionRuntime` wraps each Ollama inference, applies current GPU placement policy, records telemetry, and owns final unload.
 - The runtime also serializes inference calls independently of the orchestrator. Shutdown closes the admission gate, waits for an in-flight generation to finish, then performs one verified unload; concurrent close requests share the same final report.
-- `backend/agents/team_planning.py::TeamPlanningService` owns request classification, model-admission selection through an injected callback, assignment policy, planner output validation and dependency DAG construction. `AgentWorkspace` exposes lazy compatibility facades for the previous planning methods while retaining persistence/profile/memory ownership.
+- `backend/agents/team_planning.py::TeamPlanningService` owns request classification, model-admission selection through an injected callback, assignment policy, planner output validation and dependency DAG construction. Its runtime contracts (error type, limits, model pattern and context helpers) are injected by the runtime composition factory; the service does not import `agents_runtime`. `AgentWorkspace` exposes lazy compatibility facades for the previous planning methods while retaining persistence/profile/memory ownership.
 - `backend/agents/team_orchestrator.py::TeamOrchestrator` owns execution scheduling, specialist lifecycle, peer review, artifact routing, checkpoints, recovery and synthesis. It consumes `TeamPlanningService` explicitly and retains a lazy `_TeamOrchestrator` compatibility constructor in `agents_runtime.py`.
 
 ## Shared-model execution
