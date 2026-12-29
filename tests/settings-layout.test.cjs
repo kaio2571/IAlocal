@@ -164,7 +164,7 @@ assert.match(settingsCss, /:focus-visible/);
 assert.match(settingsCss, /prefers-reduced-motion:reduce/);
 assert.match(app, /card.dataset.state="saving"/,
   "local preference writes must announce the saving state");
-assert.match(app, /function updateGpuFanPendingFeedback(/,
+assert.match(app, /function updateGpuFanPendingFeedback\\(/,
   "GPU fan settings must distinguish local edits from the saved driver profile");
 assert.match(app, /Alteração pendente/,
   "the GPU power slider must not imply that an unsaved selection is already applied");
