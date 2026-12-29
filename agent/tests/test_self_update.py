@@ -102,8 +102,8 @@ class SelfUpdateTests(unittest.TestCase):
         manifest = json.loads((agent_root / "environment-manifest.json").read_text(encoding="utf-8"))
         start_marker = """python3 - "$STAGING_DIR/environment-manifest.json" "$EXPECTED_AGENT_VERSION" > "$MODULE_LIST" <<'PY'"""
         start = installer_source.index(start_marker)
-        start = installer_source.index("\\n", start) + 1
-        end = installer_source.index("\\nPY\\n", start)
+        start = installer_source.index("\n", start) + 1
+        end = installer_source.index("\nPY\n", start)
         validator_source = installer_source[start:end]
 
         candidates = [json.loads(json.dumps(manifest))]
