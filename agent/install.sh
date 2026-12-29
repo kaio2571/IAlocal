@@ -297,9 +297,19 @@ import sys
 path, expected = sys.argv[1], sys.argv[2]
 with open(path, encoding="utf-8") as handle:
     data = json.load(handle)
-modules = data.get("agent_python_modules")
+legacy_modules = data.get("agent_python_modules")
+modules = data.get("agent_python_package_modules", legacy_modules)
 support = data.get("agent_support_files", [])
 safe_modules = isinstance(modules, list) and all(isinstance(item, str) for item in modules)
+if "agent_python_package_modules" in data:
+    safe_legacy_modules = (
+        isinstance(legacy_modules, list)
+        and all(isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.py", item) for item in legacy_modules)
+        and len(legacy_modules) == len(set(legacy_modules))
+        and "environment_provisioner.py" in legacy_modules
+    )
+else:
+    safe_legacy_modules = True
 safe_support = isinstance(support, list) and all(isinstance(item, str) for item in support)
 safe_modules = safe_modules and all(re.fullmatch(r"(?:[A-Za-z_][A-Za-z0-9_]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.py", item) for item in modules)
 if safe_modules:
@@ -318,7 +328,7 @@ safe_modules = safe_modules and len(modules) == len(set(modules))
 safe_support = safe_support and len(support) == len(set(support))
 if data.get("schema_version") != 1 or data.get("agent_version") != expected:
     raise SystemExit(2)
-if not safe_modules or "environment_provisioner.py" not in modules or not safe_support:
+if not safe_modules or not safe_legacy_modules or "environment_provisioner.py" not in modules or not safe_support:
     raise SystemExit(3)
 print("\n".join(modules))
 PY

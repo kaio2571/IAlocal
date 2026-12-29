@@ -35,6 +35,7 @@ def handle_get(request_handler: Any, route: str, *, agent_version: str) -> bool:
                 self_update.check_update(_ai_root(), agent_version),
             )
         except Exception as exc:
+            logging.getLogger("ialocal.updates").exception("GET /v1/update/check failed")
             request_handler._json(
                 503,
                 {"error": "update_check_failed", "message": type(exc).__name__},

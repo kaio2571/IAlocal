@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,10 +17,14 @@ AGENT_VERSION = "0.31.10"
 
 
 def package_manifest(version: str = AGENT_VERSION, modules: list[str] | None = None) -> dict:
+    package_modules = list(modules or ["self_update.py", "llama_cpp_runtime.py", "environment_provisioner.py"])
+    if "environment_provisioner.py" not in package_modules:
+        package_modules.insert(1, "environment_provisioner.py")
     return {
         "schema_version": 1,
         "agent_version": version,
-        "agent_python_modules": modules or ["self_update.py", "llama_cpp_runtime.py"],
+        "agent_python_modules": [name for name in package_modules if "/" not in name],
+        "agent_python_package_modules": package_modules,
         "agent_support_files": ["configure-gpu-power-permissions.sh"],
     }
 
@@ -59,6 +64,79 @@ class SelfUpdateTests(unittest.TestCase):
         manifest = package_manifest(modules=["self_update.py", "backend/chat/service.py"])
         with self.assertRaisesRegex(RuntimeError, "package_initializer_missing"):
             self_update._manifest_agent_package_paths(manifest)
+
+    def test_legacy_manifest_module_list_is_flat_while_package_list_can_be_nested(self):
+        manifest = package_manifest(modules=[
+            "self_update.py",
+            "environment_provisioner.py",
+            "backend/__init__.py",
+            "backend/api/__init__.py",
+            "backend/api/routes/__init__.py",
+            "backend/api/routes/system.py",
+        ])
+        legacy = manifest["agent_python_modules"]
+        self.assertEqual(legacy, ["self_update.py", "environment_provisioner.py"])
+        self.assertTrue(all(self_update._LEGACY_MODULE_NAME_RE.fullmatch(name) for name in legacy))
+        self.assertIn("backend/api/routes/system.py", manifest["agent_python_package_modules"])
+        self.assertIn(
+            "agent/backend/api/routes/system.py",
+            self_update._manifest_agent_package_paths(manifest),
+        )
+
+    def test_old_nested_manifest_without_package_field_remains_supported(self):
+        manifest = package_manifest(modules=[
+            "self_update.py",
+            "backend/__init__.py",
+            "backend/api/__init__.py",
+            "backend/api/routes/__init__.py",
+            "backend/api/routes/system.py",
+        ])
+        manifest["agent_python_modules"] = manifest["agent_python_package_modules"]
+        del manifest["agent_python_package_modules"]
+        paths = self_update._manifest_agent_package_paths(manifest)
+        self.assertIn("agent/backend/api/routes/system.py", paths)
+
+    def test_installer_manifest_parser_supports_dual_and_previous_schemas(self):
+        agent_root = Path(__file__).resolve().parents[1]
+        installer_source = (agent_root / "install.sh").read_text(encoding="utf-8")
+        manifest = json.loads((agent_root / "environment-manifest.json").read_text(encoding="utf-8"))
+        start_marker = """python3 - "$STAGING_DIR/environment-manifest.json" "$EXPECTED_AGENT_VERSION" > "$MODULE_LIST" <<'PY'"""
+        start = installer_source.index(start_marker)
+        start = installer_source.index("\n", start) + 1
+        end = installer_source.index("\nPY\n", start)
+        validator_source = installer_source[start:end]
+
+        candidates = [json.loads(json.dumps(manifest))]
+        previous_schema = json.loads(json.dumps(manifest))
+        previous_schema["agent_python_modules"] = previous_schema["agent_python_package_modules"]
+        del previous_schema["agent_python_package_modules"]
+        candidates.append(previous_schema)
+
+        for candidate in candidates:
+            with tempfile.TemporaryDirectory() as temporary:
+                manifest_path = Path(temporary) / "environment-manifest.json"
+                manifest_path.write_text(json.dumps(candidate), encoding="utf-8")
+                result = subprocess.run(
+                    [sys.executable, "-c", validator_source, str(manifest_path), candidate["agent_version"]],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("backend/api/routes/system.py", result.stdout.splitlines())
+
+        invalid_legacy = json.loads(json.dumps(manifest))
+        invalid_legacy["agent_python_modules"].append("backend/api/routes/system.py")
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest_path = Path(temporary) / "environment-manifest.json"
+            manifest_path.write_text(json.dumps(invalid_legacy), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, "-c", validator_source, str(manifest_path), invalid_legacy["agent_version"]],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertNotEqual(result.returncode, 0)
 
     def test_check_reports_update_when_no_commit_marker_exists(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(

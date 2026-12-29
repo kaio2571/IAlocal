@@ -94,14 +94,30 @@ _AGENT_CORE_FILES = frozenset({
     "agent/install_release.py",
 })
 _MODULE_NAME_RE = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.py$")
+_LEGACY_MODULE_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.py$")
 _SUPPORT_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:sh|json|toml|yaml|yml)$")
 
 
 def _manifest_agent_package_paths(manifest: dict[str, Any]) -> set[str]:
-    modules = manifest.get("agent_python_modules")
+    legacy_modules = manifest.get("agent_python_modules")
+    modules = (
+        manifest.get("agent_python_package_modules")
+        if "agent_python_package_modules" in manifest
+        else legacy_modules
+    )
     support = manifest.get("agent_support_files", [])
     if not isinstance(modules, list) or not modules or not isinstance(support, list):
         raise RuntimeError("agent_manifest_package_list_invalid")
+    if "agent_python_package_modules" in manifest:
+        if (
+            not isinstance(legacy_modules, list)
+            or not legacy_modules
+            or any(not isinstance(name, str) or not _LEGACY_MODULE_NAME_RE.fullmatch(name) for name in legacy_modules)
+            or len(legacy_modules) != len(set(legacy_modules))
+            or "environment_provisioner.py" not in legacy_modules
+            or not set(legacy_modules).issubset(set(modules))
+        ):
+            raise RuntimeError("agent_manifest_legacy_module_list_invalid")
     if (
         any(not isinstance(name, str) or not _MODULE_NAME_RE.fullmatch(name) for name in modules)
         or any(not isinstance(name, str) or not _SUPPORT_NAME_RE.fullmatch(name) for name in support)
