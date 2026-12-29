@@ -7676,8 +7676,8 @@ function setupSetupPage(){
       gpuFanSavedSettings={
         enabled:data.saved_enabled===true,
         profile:String(data.saved_profile||"balanced"),
-        maxRpm:data.saved_max_rpm!==null&&data.saved_max_rpm!==undefined&&Number.isFinite(Number(data.saved_max_rpm))
-          ?Number(data.saved_max_rpm):(Number.isFinite(Number(data.fan_max_rpm))?Number(data.fan_max_rpm):null),
+        maxRpm:data.saved_max_rpm!==null&&data.saved_max_rpm!==undefined&&Number.isFinite(Number(data.saved_max_rpm))&&Number(data.saved_max_rpm)>0
+          ?Number(data.saved_max_rpm):(data.fan_max_rpm!==null&&data.fan_max_rpm!==undefined&&Number.isFinite(Number(data.fan_max_rpm))&&Number(data.fan_max_rpm)>0?Number(data.fan_max_rpm):null),
         restorePending:data.restore_pending===true,
         supported:data.supported===true,
         active:data.service_active===true
