@@ -13,6 +13,7 @@ const resourceRuntime = read("assets/app.js");
 const agent = read("agent/ialocal_agent.py");
 const workspace = read("agent/agents_runtime.py");
 const orchestrator = read("agent/backend/agents/team_orchestrator.py");
+const planning = read("agent/backend/agents/team_planning.py");
 const teamImplementation = workspace + "\n" + orchestrator;
 const agentRoutes = read("agent/backend/api/routes/agents.py");
 const execution = read("agent/team_execution_runtime.py");
@@ -96,6 +97,10 @@ assert.match(manifest.agent_version, /^0\.31\.96$/);
 assert.match(manifest.manifest_version, /^1\.1\.17$/);
 assert.ok(manifest.agent_python_modules.includes("team_execution_runtime.py"));
 assert.ok(manifest.agent_python_package_modules.includes("backend/agents/team_orchestrator.py"));
+assert.ok(manifest.agent_python_package_modules.includes("backend/agents/team_planning.py"));
+assert.match(planning, /class TeamPlanningService/);
+assert.match(planning, /def plan\(/);
+assert.match(workspace, /return self\._planning_service\(\)\.plan\(/);
 
 assert.match(workspace, /gpu_partial_offload_available/);
 assert.match(workspace, /execution_mode": "gpu_candidate" if gpu_partial_offload_available else "ollama_auto"/);
