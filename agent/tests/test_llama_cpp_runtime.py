@@ -214,6 +214,8 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         baseline_text = "void load_block() {" + chr(10) + original + chr(10) + "}" + chr(10)
         source_path.write_text(baseline_text, encoding="utf-8")
 
+        # This fixture follows the b13792 Direct-I/O upload sequence, including
+        # host-tier writes before the device upload and event bookkeeping after it.
         moe_baseline = chr(10).join([
             "#elif defined(_WIN32)",
             "#define WIN32_LEAN_AND_MEAN",
@@ -233,9 +235,19 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "#ifdef _WIN32",
             "        for (const file & f : files) {",
             "                pieces[n_disp].buf = s.data;",
+            "            const uint8_t * data = p.buf != nullptr && state[i] == 1 ? p.buf + p.skew : p.src;",
+            "            if (p.host_dst != nullptr) {",
+            "                memcpy(p.host_dst, data, p.n);",
+            "            }",
+            "            ggml_backend_tensor_set_async(backend, p.dst, data, p.dst_offs, p.n);",
             "            if (p.buf != nullptr && state[i] == 1) {",
-            "                ggml_backend_tensor_set_async(backend, p.dst, p.buf + p.skew, p.dst_offs, p.n);",
             "                slot & s = st.slots[(st.next + i) % st.slots.size()];",
+            "                if (s.event) {",
+            "                    ggml_backend_event_record(s.event, backend);",
+            "                }",
+            "                s.busy = true;",
+            "                bytes += p.n;",
+            "            }",
         ]) + chr(10)
         moe_path = manager.source_dir / "src" / "llama-moe-cache.cpp"
         moe_path.write_text(moe_baseline, encoding="utf-8")
@@ -260,46 +272,16 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn("uint8_t            * dio_data;", patched_moe)
         self.assertIn("posix_memalign(&dio_base, dio_align, n_slots * slot_size)", patched_moe)
         self.assertIn("pieces[n_disp].buf = s.dio_data;", patched_moe)
-        self.assertIn("memcpy(s.data, p.buf + p.skew, p.n);", patched_moe)
+        self.assertIn("memcpy(slot_used->data, data, p.n);", patched_moe)
+        self.assertIn("data = slot_used->data;", patched_moe)
+        self.assertIn("memcpy(p.host_dst, data, p.n);", patched_moe)
         self.assertIn("_aligned_free(st.dio_buf);", patched_moe)
         self.assertIn("free(st.dio_buf);", patched_moe)
-        slot_decl = "slot & s = st.slots[(st.next + i) % st.slots.size()];"
-        patched_upload = patched_moe.split(
-            "            if (p.buf != nullptr && state[i] == 1) {", 1
-        )[1].split("            } else {", 1)[0]
-        self.assertEqual(patched_upload.count(slot_decl), 1)
-        self.assertLess(patched_upload.index(slot_decl), patched_upload.index(
-            "memcpy(s.data, p.buf + p.skew, p.n);"
-        ))
+        self.assertIn("slot * slot_used = nullptr;", patched_moe)
+        self.assertIn("ggml_backend_event_record(slot_used->event, backend);", patched_moe)
+        self.assertNotIn("slot & s = st.slots[(st.next + i) % st.slots.size()];", patched_moe)
 
-        # Reconstruct the exact previous v3 output: it retained the original
-        # upstream slot declaration after async upload, duplicating the one it
-        # inserted before memcpy. The new reconciler must converge it safely.
-        upload_call = "                ggml_backend_tensor_set_async(backend, p.dst, s.data, p.dst_offs, p.n);"
-        previous_v3_moe = patched_moe.replace(
-            upload_call, upload_call + chr(10) + "                " + slot_decl, 1
-        )
-        previous_upload = previous_v3_moe.split(
-            "            if (p.buf != nullptr && state[i] == 1) {", 1
-        )[1].split("            } else {", 1)[0]
-        self.assertEqual(previous_upload.count(slot_decl), 2)
-        source_path.write_text(baseline_text, encoding="utf-8")
-        moe_path.write_text(previous_v3_moe, encoding="utf-8")
-        with mock.patch.object(runtime.subprocess, "run", side_effect=git_show):
-            manager._prepare_qwen3next_source_patch()
-        self.assertEqual(moe_path.read_text(encoding="utf-8"), patched_moe)
-
-        # The first v3 release also had an over-escaped mmap fallback log.
-        legacy_moe = previous_v3_moe.replace("mmap\\n", "mmap\\\\n", 1)
-        self.assertNotEqual(legacy_moe, patched_moe)
-        source_path.write_text(baseline_text, encoding="utf-8")
-        moe_path.write_text(legacy_moe, encoding="utf-8")
-        with mock.patch.object(runtime.subprocess, "run", side_effect=git_show):
-            manager._prepare_qwen3next_source_patch()
-        self.assertEqual(moe_path.read_text(encoding="utf-8"), patched_moe)
-
-        # Migrate a source file that contains one exact transformation from an
-        # earlier/partial patch attempt, while retaining all other v3 anchors.
+        # An interrupted build may have applied an exact subset of the patch.
         partial_moe = moe_baseline.replace(
             "                pieces[n_disp].buf = s.data;",
             "                pieces[n_disp].buf = s.dio_data;",
@@ -309,11 +291,10 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         moe_path.write_text(partial_moe, encoding="utf-8")
         with mock.patch.object(runtime.subprocess, "run", side_effect=git_show):
             manager._prepare_qwen3next_source_patch()
-        self.assertIn("memcpy(s.data, p.buf + p.skew, p.n);", moe_path.read_text(encoding="utf-8"))
-        self.assertIn("const int expert_flags = flags | TENSOR_READ_LAZY;", source_path.read_text(encoding="utf-8"))
+        self.assertEqual(moe_path.read_text(encoding="utf-8"), patched_moe)
+        self.assertEqual(source_path.read_text(encoding="utf-8"), patched)
 
-        # Unknown local edits are not absorbed, and neither source file is
-        # changed before both files pass the patch-state validation.
+        # Unknown local edits must not be absorbed or partially mutate either file.
         source_path.write_text(baseline_text, encoding="utf-8")
         moe_path.write_text(partial_moe + "// unrelated local change\\n", encoding="utf-8")
         with mock.patch.object(runtime.subprocess, "run", side_effect=git_show):
@@ -321,6 +302,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
                 manager._prepare_qwen3next_source_patch()
         self.assertEqual(source_path.read_text(encoding="utf-8"), baseline_text)
         self.assertIn("its experts are read through mmap\\n", patched_moe)
+
     def test_qwen3next_source_tree_accepts_only_the_two_expected_patch_files(self):
         expected = " M src/llama-moe-cache.cpp\n M src/models/qwen3next.cpp\n"
         patch_paths = "src/models/qwen3next.cpp;src/llama-moe-cache.cpp"
@@ -406,6 +388,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "shards": [{"name": model_path.name, "size_bytes": model_path.stat().st_size}],
         }
         with (
+            mock.patch.object(self.manager, "_read_executor_marker", return_value=runtime.UPSTREAM_COMMIT),
             mock.patch.object(self.manager, "_systemd_available", return_value=True),
             mock.patch.object(self.manager, "_unit_conflict", return_value=False),
             mock.patch.object(self.manager, "_systemd_state", return_value="inactive"),
@@ -437,6 +420,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
             binary.chmod(0o755)
         with (
+            mock.patch.object(self.manager, "_read_executor_marker", return_value=runtime.UPSTREAM_COMMIT),
             mock.patch.object(self.manager, "_systemd_available", return_value=True),
             mock.patch.object(self.manager, "_unit_conflict", return_value=False),
             mock.patch.object(self.manager, "_systemd_state", return_value="inactive"),
@@ -728,6 +712,18 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             self.manager._validate_moe_cache_options(256, 0.5, 4),
             (256, 0.5),
         )
+        self.assertEqual(self.manager._validate_moe_cache_host_option(0, 0, 0), 0)
+        self.assertEqual(self.manager._validate_moe_cache_host_option(256, 256, 4), 256)
+        for value in (True, -1, 2049, 1.5):
+            with self.subTest(moe_cache_host_mib=value):
+                with self.assertRaisesRegex(ValueError, "llama_invalid_moe_cache_host_mib"):
+                    self.manager._validate_moe_cache_host_option(value, 256, 4)
+        with self.assertRaisesRegex(ValueError, "llama_moe_cache_host_mib_below_minimum"):
+            self.manager._validate_moe_cache_host_option(32, 256, 4)
+        with self.assertRaisesRegex(ValueError, "llama_moe_cache_host_requires_gpu_cache"):
+            self.manager._validate_moe_cache_host_option(256, 0, 4)
+        with self.assertRaisesRegex(ValueError, "llama_moe_cache_requires_gpu_layers"):
+            self.manager._validate_moe_cache_host_option(256, 256, 0)
         for value in (True, -1, 4097, 1.5):
             with self.subTest(moe_cache_mib=value):
                 with self.assertRaises(ValueError):
@@ -768,9 +764,16 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         }):
             result = self.manager._capacity_preflight(
                 inspection, 2048, 4, {"vulkan_ready": True},
-                moe_cache_mib=256, moe_cache_cpu_share=0.5,
+                moe_cache_mib=256, moe_cache_cpu_share=0.5, moe_cache_host_mib=256,
             )
         self.assertTrue(result["moe_cache_enabled"])
+        self.assertEqual(result["moe_cache_host_mib"], 256)
+        self.assertEqual(result["moe_cache_host_bytes"], 256 * 1024 ** 2)
+        self.assertEqual(result["system_ram_moe_cache_host_estimate_bytes"], 256 * 1024 ** 2)
+        self.assertGreaterEqual(
+            result["resident_working_set_estimate_bytes"],
+            result["system_ram_moe_cache_host_estimate_bytes"],
+        )
         self.assertEqual(result["moe_cache_mib"], 256)
         self.assertEqual(result["moe_cache_cpu_share"], 0.5)
         self.assertEqual(result["moe_cache_gpu_bytes"], 256 * 1024 ** 2)
@@ -784,6 +787,96 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             + result["moe_cache_gpu_bytes"]
             + result["moe_cache_vram_guard_bytes"],
         )
+
+    def test_qwen3next_preflight_counts_pinned_host_tier_and_blocks_memory_pressure(self):
+        gib = 1024 ** 3
+        inspection = {
+            "total_size_bytes": int(148.51 * gib),
+            "header": {
+                "architecture": "qwen3next",
+                "parameter_count": 80_000_000_000,
+                "file_type_label": "MOSTLY_F16",
+                "block_count": 48,
+                "expert_count": 512,
+                "expert_used_count": 10,
+                "attention_head_count_kv": 2,
+            },
+        }
+        memory = {
+            "available_bytes": int(4.4 * gib),
+            "total_bytes": 15 * gib,
+            "swap_available_bytes": 4 * gib,
+            "swap_total_bytes": 4 * gib,
+        }
+        vram = {"available": True, "available_bytes": 6 * gib}
+        with mock.patch.object(self.manager, "_memory_snapshot", return_value=memory), mock.patch.object(
+            self.manager, "_vram_snapshot", return_value=vram
+        ):
+            baseline = self.manager._capacity_preflight(
+                inspection, 512, 1, {"vulkan_ready": True},
+                moe_cache_mib=64, moe_cache_cpu_share=0.0,
+            )
+            with_host_tier = self.manager._capacity_preflight(
+                inspection, 512, 1, {"vulkan_ready": True},
+                moe_cache_mib=64, moe_cache_cpu_share=0.0, moe_cache_host_mib=2048,
+            )
+        self.assertEqual(baseline["status"], "pass")
+        self.assertEqual(with_host_tier["status"], "pressure")
+        self.assertEqual(with_host_tier["moe_cache_host_bytes"], 2 * gib)
+        self.assertGreater(
+            with_host_tier["resident_working_set_estimate_bytes"],
+            baseline["resident_working_set_estimate_bytes"],
+        )
+        self.assertGreater(
+            with_host_tier["system_ram_required_estimate_bytes"],
+            baseline["system_ram_required_estimate_bytes"],
+        )
+
+    def test_archive_legacy_source_checkout_preserves_the_original_tree(self):
+        manager = self.manager
+        manager.executor_root.mkdir(parents=True, exist_ok=True)
+        manager.source_dir.mkdir(parents=True, exist_ok=True)
+        tracked = manager.source_dir / "src" / "llama-moe-cache.cpp"
+        local_edit = manager.source_dir / "local-notes.txt"
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text("legacy patch plus local edits", encoding="utf-8")
+        local_edit.write_text("preserve me", encoding="utf-8")
+
+        archive = manager._archive_legacy_source_checkout(
+            "2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737"
+        )
+        self.assertFalse(manager.source_dir.exists())
+        self.assertEqual(
+            (archive / "src" / "llama-moe-cache.cpp").read_text(encoding="utf-8"),
+            "legacy patch plus local edits",
+        )
+        self.assertEqual(
+            (archive / "local-notes.txt").read_text(encoding="utf-8"),
+            "preserve me",
+        )
+
+    def test_archive_legacy_source_checkout_refuses_to_overwrite_an_existing_archive(self):
+        manager = self.manager
+        manager.executor_root.mkdir(parents=True, exist_ok=True)
+        manager.source_dir.mkdir(parents=True, exist_ok=True)
+        original = manager.source_dir / "local-edit.txt"
+        original.write_text("do not delete", encoding="utf-8")
+        archive = manager.executor_root / "source-legacy-2ed8d0971bdc"
+        archive.mkdir()
+
+        with self.assertRaisesRegex(RuntimeError, "llama_source_archive_conflict"):
+            manager._archive_legacy_source_checkout(
+                "2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737"
+            )
+        self.assertEqual(original.read_text(encoding="utf-8"), "do not delete")
+        self.assertTrue(manager.source_dir.is_dir())
+
+    def test_archive_legacy_source_checkout_rejects_an_invalid_revision(self):
+        manager = self.manager
+        manager.source_dir.mkdir(parents=True, exist_ok=True)
+        with self.assertRaisesRegex(RuntimeError, "llama_source_revision_unknown"):
+            manager._archive_legacy_source_checkout("../unknown")
+        self.assertTrue(manager.source_dir.is_dir())
 
     def test_qwen3next_preflight_rejects_moe_cache_when_vram_is_insufficient(self):
         gib = 1024 ** 3
@@ -848,6 +941,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "lazy_mode": "on",
             "moe_cache_mib": 256,
             "moe_cache_cpu_share": 0.5,
+            "moe_cache_host_mib": 256,
             "runtime_memory_high_bytes": 4 * 1024 ** 3,
             "runtime_memory_swap_max_bytes": 1024 * 1024 ** 3,
         }
@@ -857,6 +951,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         unit = manager.unit_path.read_text(encoding="utf-8")
         self.assertIn('"--moe-cache-mib" "256"', unit)
         self.assertIn('"--moe-cache-cpu-share" "0.5"', unit)
+        self.assertIn('"--moe-cache-host-mib" "256"', unit)
         self.assertIn('"--n-gpu-layers" "4"', unit)
 
     def test_model_capacity_preflight_blocks_qwen_sized_weights(self):
@@ -1022,6 +1117,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "vulkan_devices": [], "missing": [],
         }
         with mock.patch.object(self.manager, "build_prerequisites", return_value=prerequisites), \
+             mock.patch.object(self.manager, "_read_executor_marker", return_value=runtime.UPSTREAM_COMMIT), \
              mock.patch.object(self.manager, "_systemd_available", return_value=True), \
              mock.patch.object(self.manager, "_unit_owned", side_effect=lambda path, marker: path == self.manager.unit_path), \
              mock.patch.object(self.manager, "_unit_conflict", return_value=False), \
@@ -1667,10 +1763,27 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertTrue(first.startswith("llama.cpp:"))
 
     def test_upstream_revision_is_immutable_and_versioned(self):
-        self.assertEqual(runtime.UPSTREAM_TAG, "b13024")
-        self.assertEqual(runtime.UPSTREAM_COMMIT, "2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737")
+        self.assertEqual(runtime.UPSTREAM_TAG, "b13792")
+        self.assertEqual(runtime.UPSTREAM_COMMIT, "4ce0974e706b419540b3b3e94d08210963761654")
+        self.assertIn("2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737", runtime.LEGACY_UPSTREAM_COMMITS)
         self.assertIn("1579b02545274244eb159d204218d8dfab37baf0", runtime.LEGACY_UPSTREAM_COMMITS)
         self.assertRegex(runtime.UPSTREAM_COMMIT, r"^[0-9a-f]{40}$")
+
+    def test_start_rejects_legacy_upstream_binaries_before_managed_service_actions(self):
+        self.manager.server_binary.parent.mkdir(parents=True, exist_ok=True)
+        for binary in (self.manager.server_binary, self.manager.cli_binary):
+            binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
+            binary.chmod(0o755)
+        with mock.patch.object(
+            self.manager,
+            "_read_executor_marker",
+            return_value="2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737",
+        ):
+            with self.assertRaisesRegex(RuntimeError, "llama_runtime_revision_mismatch"):
+                self.manager.start(
+                    self.ai_root / "not-opened.gguf", [self.ai_root],
+                    context_size=2048, gpu_layers=0,
+                )
 
     def test_runtime_unit_can_opt_into_resident_user_session_start(self):
         model = self.ai_root / "small.gguf"

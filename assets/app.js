@@ -1012,6 +1012,7 @@ function llamaRuntimeErrorLabel(code){
     llama_vulkan_build_required:"O executor precisa ser compilado com Vulkan para usar GPU",
     llama_context_exceeds_native_limit:"Contexto solicitado excede o limite declarado no GGUF",
     llama_not_built:"llama.cpp ainda não foi compilado",
+    llama_runtime_revision_mismatch:"Os binários pertencem a outra revisão do llama.cpp; recompile a base fixada antes de iniciar.",
     systemd_user_unavailable:"systemd --user indisponível nesta sessão",
     llama_build_in_progress:"A compilação já está em andamento",
     llama_runtime_start_in_progress:"O runtime ainda está inicializando ou encerrando; aguarde a estabilização antes de trocar de modelo",
@@ -1023,6 +1024,9 @@ function llamaRuntimeErrorLabel(code){
     llama_smoke_test_empty_response:"O servidor não gerou conteúdo",
     llama_invalid_moe_cache_mib:"O tamanho do cache MoE deve ser 0 ou entre 64 e 4096 MiB",
     llama_moe_cache_mib_below_minimum:"O cache MoE mínimo é de 64 MiB",
+    llama_invalid_moe_cache_host_mib:"O cache MoE no host deve ser 0 ou entre 64 e 2048 MiB",
+    llama_moe_cache_host_mib_below_minimum:"O cache MoE no host mínimo é de 64 MiB",
+    llama_moe_cache_host_requires_gpu_cache:"O cache MoE no host exige o cache MoE na GPU",
     llama_invalid_moe_cache_cpu_share:"A proporção de faltas calculadas pela CPU deve estar entre 0 e 1",
     llama_invalid_speculative_mode:"Modo de speculative decoding não suportado",
     llama_speculative_mode_requires_reload:"O perfil speculative mudou. Descarregue o modelo ativo e carregue-o novamente para aplicar a nova configuração.",
@@ -1093,6 +1097,7 @@ function llamaRuntimeManualOptions(){
     gpu_layers:Number($("llamaGpuLayers")?.value||0),
     moe_cache_mib:Number($("llamaMoeCacheMiB")?.value||0),
     moe_cache_cpu_share:Number($("llamaMoeCacheCpuShare")?.value||0),
+    moe_cache_host_mib:Number($("llamaMoeCacheHostMiB")?.value||0),
     speculative_mode:String($("llamaSpeculativeMode")?.value||"off")
   };
 }
@@ -1136,9 +1141,11 @@ async function llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan=false){
       throw new Error(status.build_error||"llama_build_failed");
     }
     const ready=Boolean(status.binary_ready);
+    const revisionReady=status.pinned_revision_ready===true;
     const patchReady=!selected.isQwen||status.qwen3next_patch_ready===true;
     const backendReady=!requireVulkan||status.build_backend==="vulkan";
-    if(!status.build_active&&ready&&patchReady&&backendReady)return status;
+    if(!status.build_active&&ready&&revisionReady&&patchReady&&backendReady)return status;
+    if(!status.build_active&&ready&&!revisionReady)throw new Error("llama_runtime_revision_mismatch");
     if(!status.build_active&&ready&&!patchReady)throw new Error("llama_qwen3next_patch_rebuild_required");
     if(!status.build_active&&ready&&patchReady&&!backendReady)throw new Error("llama_vulkan_build_not_selected");
     if(!status.build_active&&!ready)throw new Error(status.reason||"llama_build_did_not_produce_binaries");
@@ -1149,9 +1156,9 @@ async function llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan=false){
 }
 async function llamaRuntimeEnsureBuild(selected,status,onUpdate,manualOptions=null){
   const qwenNeedsPatch=selected.isQwen&&status.qwen3next_patch_ready!==true;
-  const gpuWasRequested=Number(manualOptions?.gpu_layers||0)>0;
+  const revisionNeedsRebuild=status.pinned_revision_ready!==true;
   const vulkanNeedsRebuild=status.vulkan_ready===true&&status.build_backend!=="vulkan";
-  const needsBuild=!status.binary_ready||qwenNeedsPatch||vulkanNeedsRebuild;
+  const needsBuild=!status.binary_ready||revisionNeedsRebuild||qwenNeedsPatch||vulkanNeedsRebuild;
   const requireVulkan=status.vulkan_ready===true;
   if(status.build_active)return llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan);
   if(!needsBuild)return status;
@@ -1168,6 +1175,7 @@ function llamaRuntimeRecommendationText(result){
     "Contexto: "+String(plan.context_size||capacity.context_size||"desconhecido")+" tokens",
     "Camadas GPU: "+String(plan.gpu_layers??0),
     "Cache MoE GPU: "+String(plan.moe_cache_mib??0)+" MiB",
+    "Cache MoE Host: "+String(plan.moe_cache_host_mib??capacity.moe_cache_host_mib??0)+" MiB",
     "Faltas do cache na CPU: "+(Number(plan.moe_cache_cpu_share||0)*100).toFixed(0)+"%",
     "KV Cache: "+String(capacity.kv_cache_type||"f16").toUpperCase(),
     "Flash Attention: "+String(capacity.flash_attention||"auto").toUpperCase(),
@@ -1429,6 +1437,7 @@ async function runLlamaRuntimeWorkflow(){
           gpu_layers:Number(status.last_gpu_layers||0),
           moe_cache_mib:Number(status.last_moe_cache_mib||0),
           moe_cache_cpu_share:Number(status.last_moe_cache_cpu_share||0),
+          moe_cache_host_mib:Number(status.last_moe_cache_host_mib||0),
           resident_mode:true,
           speculative_mode:String(status.last_speculative_mode||"off")
         }});
@@ -1482,6 +1491,7 @@ async function runLlamaRuntimeWorkflow(){
       recommendation:{
         profile_id:"manual",context_size:config.context_size,gpu_layers:config.gpu_layers,
         moe_cache_mib:config.moe_cache_mib,moe_cache_cpu_share:config.moe_cache_cpu_share,
+        moe_cache_host_mib:config.moe_cache_host_mib,
         capacity_status:capacity.status,reason:"Configuração manual solicitada pelo usuário.",
         estimate_only:capacity.estimate_only===true,requires_host_measurement:true
       },capacity
@@ -1496,6 +1506,7 @@ async function runLlamaRuntimeWorkflow(){
     profile={
       context_size:Number(plan.context_size),gpu_layers:Number(plan.gpu_layers||0),
       moe_cache_mib:Number(plan.moe_cache_mib||0),moe_cache_cpu_share:Number(plan.moe_cache_cpu_share||0),
+      moe_cache_host_mib:Number(plan.moe_cache_host_mib||0),
       speculative_mode:String(plan.speculative_mode||"off")
     };
   }
@@ -1567,6 +1578,7 @@ async function runLlamaRuntimeAction(action){
           gpu_layers:config.gpu_layers,
           moe_cache_mib:config.moe_cache_mib,
           moe_cache_cpu_share:config.moe_cache_cpu_share,
+          moe_cache_host_mib:config.moe_cache_host_mib,
           capacity_status:config.status,
           estimate_only:config.estimate_only,
           requires_host_measurement:true

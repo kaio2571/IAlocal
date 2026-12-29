@@ -44,6 +44,7 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
             "gpu_layers": 0,
             "moe_cache_mib": 256,
             "moe_cache_cpu_share": 0.5,
+            "moe_cache_host_mib": 0,
             "last_smoke_test": {
                 "status": "passed",
                 "model_id": "llama.cpp:" + hashlib.sha256(str(self.model_root.resolve()).encode("utf-8")).hexdigest()[:16] + ":" + self.relative_path,
@@ -52,6 +53,7 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
         }
         self.manager = mock.Mock()
         self.manager._read_state.return_value = self.state
+        self.manager._read_executor_marker.return_value = ialocal_agent.llama_cpp_runtime.UPSTREAM_COMMIT
         self.manager.model_id_for.side_effect = lambda root, relative: (
             "llama.cpp:" + hashlib.sha256(str(Path(root).resolve()).encode("utf-8")).hexdigest()[:16] + ":" + relative
         )
@@ -97,6 +99,7 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
         self.assertTrue(models[0]["inference_validated"])
         self.assertEqual(models[0]["moe_cache_mib"], 256)
         self.assertEqual(models[0]["moe_cache_cpu_share"], 0.5)
+        self.assertEqual(models[0]["moe_cache_host_mib"], 0)
         self.assertTrue(models[0]["ready"])
 
     def test_chat_hides_model_when_smoke_test_is_missing_or_for_another_file(self):
@@ -112,6 +115,10 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
 
     def test_chat_hides_model_when_runtime_health_is_lost(self):
         self.manager._server_health.return_value = False
+        self.assertEqual(ialocal_agent.llama_cpp_chat_models(), [])
+
+    def test_chat_hides_model_when_runtime_binary_pin_is_stale(self):
+        self.manager._read_executor_marker.return_value = "2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737"
         self.assertEqual(ialocal_agent.llama_cpp_chat_models(), [])
 
     def test_chat_hides_model_when_duplicate_relative_path_exists_in_another_root(self):

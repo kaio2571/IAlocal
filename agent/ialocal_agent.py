@@ -2114,6 +2114,8 @@ def llama_cpp_chat_models() -> list[dict[str, Any]]:
     manager = llama_cpp_runtime.LlamaCppRuntimeManager(ai_root)
     try:
         state = manager._read_state()
+        if manager._read_executor_marker() != llama_cpp_runtime.UPSTREAM_COMMIT:
+            return []
     except RuntimeError:
         return []
     relative_path = state.get("model_relative_path")
@@ -2173,6 +2175,7 @@ def llama_cpp_chat_models() -> list[dict[str, Any]]:
         "gpu_layers": int(state.get("gpu_layers") or 0),
         "moe_cache_mib": int(state.get("moe_cache_mib") or 0),
         "moe_cache_cpu_share": float(state.get("moe_cache_cpu_share") or 0.0),
+        "moe_cache_host_mib": int(state.get("moe_cache_host_mib") or 0),
         "inference_validated": True,
     }
     return [_annotate_model_architecture(model_record, gguf_header=header)]
@@ -6242,6 +6245,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     gpu_layers = payload.get("gpu_layers", 0)
                     moe_cache_mib = payload.get("moe_cache_mib", 0)
                     moe_cache_cpu_share = payload.get("moe_cache_cpu_share", 0.0)
+                    moe_cache_host_mib = payload.get("moe_cache_host_mib", 0)
                     resident_mode = payload.get("resident_mode", False)
                     speculative_mode = payload.get("speculative_mode", "off")
                     if (
@@ -6257,11 +6261,15 @@ class AgentHandler(BaseHTTPRequestHandler):
                         or isinstance(moe_cache_mib, bool) or not isinstance(moe_cache_mib, int)
                         or isinstance(moe_cache_cpu_share, bool)
                         or not isinstance(moe_cache_cpu_share, (int, float))
+                        or isinstance(moe_cache_host_mib, bool) or not isinstance(moe_cache_host_mib, int)
                     ):
                         self._json(400, {"error": "invalid_runtime_capacity_parameters"})
                         return
                     roots = _other_model_roots()
                     if action == "recommend":
+                        if moe_cache_host_mib != 0:
+                            self._json(400, {"error": "llama_moe_cache_host_requires_manual_preflight"})
+                            return
                         recommendation_context = payload.get("context_size", 2048)
                         recommendation_max_context = payload.get("max_context_size", 8192)
                         if (
@@ -6283,12 +6291,14 @@ class AgentHandler(BaseHTTPRequestHandler):
                         self._json(200, manager.preflight(
                             record["path"], roots, context_size=context_size, gpu_layers=gpu_layers,
                             moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
+                            moe_cache_host_mib=moe_cache_host_mib,
                             speculative_mode=speculative_mode,
                         ))
                     else:
                         self._json(202, manager.start(
                             record["path"], roots, context_size=context_size, gpu_layers=gpu_layers,
                             moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
+                            moe_cache_host_mib=moe_cache_host_mib,
                             resident_mode=resident_mode, speculative_mode=speculative_mode,
                         ))
                     return

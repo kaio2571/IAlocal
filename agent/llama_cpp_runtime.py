@@ -30,9 +30,12 @@ import chat_context_budget
 import adaptive_memory_controller
 
 UPSTREAM_REPOSITORY = "https://github.com/ggml-org/llama.cpp.git"
-UPSTREAM_TAG = "b13024"
-UPSTREAM_COMMIT = "2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737"
-LEGACY_UPSTREAM_COMMITS = frozenset({"1579b02545274244eb159d204218d8dfab37baf0"})
+UPSTREAM_TAG = "b13792"
+UPSTREAM_COMMIT = "4ce0974e706b419540b3b3e94d08210963761654"
+LEGACY_UPSTREAM_COMMITS = frozenset({
+    "1579b02545274244eb159d204218d8dfab37baf0",
+    "2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737",
+})
 SERVER_HOST = "127.0.0.1"
 SERVER_PORT = 8085
 UNIT_NAME = "ialocal-llama-cpp.service"
@@ -41,7 +44,7 @@ UNIT_MARKER = "# Managed by IAlocal llama.cpp Runtime. Do not edit directly."
 BUILD_UNIT_MARKER = "# Managed by IAlocal llama.cpp Builder. Do not edit directly."
 BUILD_PARALLELISM = 1
 BUILD_STATUS_VALUES = {"queued", "building", "built", "failed", "not_built"}
-QWEN3NEXT_PATCH_VERSION = "qwen3next-expert-demand-paging-v3-cpu-dio-staging"
+QWEN3NEXT_PATCH_VERSION = "qwen3next-expert-demand-paging-v4-cpu-dio-staging-b13792"
 BUILD_MEMORY_HIGH = "3G"
 BUILD_MEMORY_MAX = "4G"
 RUNTIME_MEMORY_HIGH = "5G"
@@ -56,6 +59,8 @@ KV_CACHE_RAM_BUDGET_UNIT_BYTES = adaptive_memory_controller.BUDGET_ALIGNMENT_BYT
 RUNTIME_HOST_OVERHEAD_BYTES = 512 * 1024 * 1024
 MOE_CACHE_MIN_MIB = 64
 MOE_CACHE_MAX_MIB = 4096
+MOE_CACHE_HOST_MIN_MIB = 64
+MOE_CACHE_HOST_MAX_MIB = 2048
 MOE_CACHE_VRAM_GUARD_BYTES = 256 * 1024 * 1024
 SPECULATIVE_MOD_N_MATCH = 24
 SPECULATIVE_MOD_N_MIN = 48
@@ -617,6 +622,12 @@ class LlamaCppRuntimeManager:
     def _server_health(self) -> bool:
         return self._http_json("GET", "/health", timeout=2.0) is not None
 
+    def _marker_matches_current_revision(self) -> bool:
+        try:
+            return self._read_executor_marker() == UPSTREAM_COMMIT
+        except RuntimeError:
+            return False
+
     def status(self) -> dict[str, Any]:
         prerequisites = self.build_prerequisites()
         state = self._read_state()
@@ -627,10 +638,20 @@ class LlamaCppRuntimeManager:
         build_unit_conflict = self._unit_conflict(self.build_unit_path, BUILD_UNIT_MARKER)
         service_active = bool(systemd and unit_owned and self._systemd_state(UNIT_NAME) in {"activating", "active", "reloading"})
         server_healthy = self._server_health()
-        managed_available = bool(server_healthy and service_active and unit_owned)
+        managed_available = bool(
+            server_healthy and service_active and unit_owned
+            and self._marker_matches_current_revision()
+        )
         binaries_ready = all(
             path.is_file() and os.access(path, os.X_OK)
             for path in (self.server_binary, self.cli_binary)
+        )
+        try:
+            binary_upstream_commit = self._read_executor_marker()
+        except RuntimeError:
+            binary_upstream_commit = ""
+        pinned_revision_ready = bool(
+            binaries_ready and binary_upstream_commit == UPSTREAM_COMMIT
         )
         # Build and runtime previously shared "status". Older state files may
         # therefore say "starting" while carrying a stale build failure. Keep a
@@ -664,6 +685,8 @@ class LlamaCppRuntimeManager:
         reason = ""
         if unit_conflict:
             reason = "llama_service_unit_conflict"
+        elif server_healthy and service_active and unit_owned and not pinned_revision_ready:
+            reason = "llama_runtime_revision_mismatch"
         elif server_healthy and not managed_available:
             reason = "llama_external_server_not_managed"
         elif build_unit_conflict:
@@ -677,6 +700,8 @@ class LlamaCppRuntimeManager:
             reason = "systemd_user_unavailable"
         elif not binaries_ready:
             reason = build_error or "llama_not_built"
+        elif not pinned_revision_ready:
+            reason = "llama_runtime_revision_mismatch"
         last_smoke_test = state.get("last_smoke_test") if isinstance(state.get("last_smoke_test"), dict) else {}
         last_warmup = state.get("last_warmup") if isinstance(state.get("last_warmup"), dict) else {}
         resident_enabled = bool(systemd and unit_owned and self._resident_unit_is_enabled())
@@ -721,7 +746,7 @@ class LlamaCppRuntimeManager:
             "verified_at": int(time.time()),
             "transport_mode": "local_loopback_http",
             "trust_level": "same_user_systemd_unit",
-            "streaming": "implemented_unverified" if binaries_ready else "unknown",
+            "streaming": "implemented_unverified" if pinned_revision_ready else "unknown",
             "structured_tool_calls": "unknown",
             "structured_output": "unknown",
             "cancellation": "unsupported",
@@ -738,6 +763,7 @@ class LlamaCppRuntimeManager:
                 "flash_attention": capacity_preflight.get("flash_attention", "auto"),
                 "moe_gpu_cache_mib": state.get("moe_cache_mib", 0),
                 "moe_cache_cpu_share": state.get("moe_cache_cpu_share", 0.0),
+                "moe_cache_host_mib": state.get("moe_cache_host_mib", 0),
                 "model_loading": "explicit_user_action",
                 "automatic_unload": "on_chat_model_switch",
             },
@@ -769,6 +795,8 @@ class LlamaCppRuntimeManager:
             "build_log": self.log_path.name if self.log_path.exists() else "",
             "build_log_tail": build_log_tail,
             "binary_ready": binaries_ready,
+            "pinned_revision_ready": pinned_revision_ready,
+            "binary_upstream_commit": binary_upstream_commit,
             "server_binary": str(self.server_binary) if binaries_ready else "",
             "cli_binary": str(self.cli_binary) if binaries_ready else "",
             "build_backend": state.get("build_backend", prerequisites["backend"]),
@@ -791,8 +819,8 @@ class LlamaCppRuntimeManager:
             "memory": self._memory_snapshot(),
             "kv_cache_ram": kv_cache_ram,
             "can_build": prerequisites["ready"] and systemd and not build_active and not service_active and not server_healthy and not build_unit_conflict,
-            "can_start": binaries_ready and systemd and not build_active and not service_active and not server_healthy and not unit_conflict,
-            "can_switch_model": binaries_ready and systemd and not build_active and managed_available and not unit_conflict,
+            "can_start": binaries_ready and pinned_revision_ready and systemd and not build_active and not service_active and not server_healthy and not unit_conflict,
+            "can_switch_model": binaries_ready and pinned_revision_ready and systemd and not build_active and managed_available and not unit_conflict,
             "can_stop": service_active and unit_owned,
             "can_smoke_test": managed_available,
             "missing_dependencies": prerequisites["missing"],
@@ -805,6 +833,7 @@ class LlamaCppRuntimeManager:
             "last_gpu_layers": state.get("gpu_layers"),
             "last_moe_cache_mib": state.get("moe_cache_mib", 0),
             "last_moe_cache_cpu_share": state.get("moe_cache_cpu_share", 0.0),
+            "last_moe_cache_host_mib": state.get("moe_cache_host_mib", 0),
             "last_speculative_mode": state.get("speculative_mode", "off"),
             "last_smoke_test": last_smoke_test,
             "resident_enable_error": str(state.get("resident_enable_error") or ""),
@@ -978,7 +1007,7 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_build_step_failed:" + re.sub(r"[^a-z0-9_]+", "_", label.lower())[:80])
 
     def _prepare_qwen3next_source_patch(self) -> dict[str, str]:
-        """Patch the pinned Qwen3-Next loader to demand-page routed expert tensors."""
+        """Apply Qwen3-Next demand paging and safe Direct-I/O staging to the pinned upstream."""
         relative = Path("src") / "models" / "qwen3next.cpp"
         source_path = self.source_dir / relative
         _reject_symlink_components(self.source_dir, "llama_executor_path_unsafe")
@@ -1028,9 +1057,9 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_moe_cache_upstream_source_unavailable")
         moe_original = moe_baseline.stdout
 
-        # The kernel must not write directly into a Vulkan-mapped host buffer.
-        # Direct I/O writes to aligned CPU staging; memcpy then transfers to the
-        # backend-owned host buffer, which remains the source for async GPU upload.
+        # Direct I/O targets ordinary aligned CPU memory, never a Vulkan-mapped
+        # host allocation. The backend-owned pinned slot remains the source of
+        # asynchronous uploads, including when the upstream host MoE tier is used.
         moe_replacements = [
             (
                 """#elif defined(_WIN32)
@@ -1111,15 +1140,39 @@ class LlamaCppRuntimeManager:
                 "                pieces[n_disp].buf = s.dio_data;",
             ),
             (
-                """            if (p.buf != nullptr && state[i] == 1) {
-                ggml_backend_tensor_set_async(backend, p.dst, p.buf + p.skew, p.dst_offs, p.n);
-                slot & s = st.slots[(st.next + i) % st.slots.size()];""",
-                """            if (p.buf != nullptr && state[i] == 1) {
-                // The kernel wrote only to the ordinary aligned CPU buffer.
-                // Copy into the backend-owned pinned host allocation before upload.
+                """            const uint8_t * data = p.buf != nullptr && state[i] == 1 ? p.buf + p.skew : p.src;
+            if (p.host_dst != nullptr) {
+                memcpy(p.host_dst, data, p.n);
+            }
+            ggml_backend_tensor_set_async(backend, p.dst, data, p.dst_offs, p.n);
+            if (p.buf != nullptr && state[i] == 1) {
                 slot & s = st.slots[(st.next + i) % st.slots.size()];
-                memcpy(s.data, p.buf + p.skew, p.n);
-                ggml_backend_tensor_set_async(backend, p.dst, s.data, p.dst_offs, p.n);""",
+                if (s.event) {
+                    ggml_backend_event_record(s.event, backend);
+                }
+                s.busy = true;
+                bytes += p.n;
+            }""",
+                """            const uint8_t * data = p.buf != nullptr && state[i] == 1 ? p.buf + p.skew : p.src;
+            if (p.host_dst != nullptr) {
+                memcpy(p.host_dst, data, p.n);
+            }
+            slot * slot_used = nullptr;
+            if (p.buf != nullptr && state[i] == 1) {
+                // The worker wrote to the CPU-only aligned buffer. Copy into the
+                // backend-owned pinned slot before handing it to async upload.
+                slot_used = &st.slots[(st.next + i) % st.slots.size()];
+                memcpy(slot_used->data, data, p.n);
+                data = slot_used->data;
+            }
+            ggml_backend_tensor_set_async(backend, p.dst, data, p.dst_offs, p.n);
+            if (slot_used != nullptr) {
+                if (slot_used->event) {
+                    ggml_backend_event_record(slot_used->event, backend);
+                }
+                slot_used->busy = true;
+                bytes += p.n;
+            }""",
             ),
         ]
 
@@ -1130,74 +1183,26 @@ class LlamaCppRuntimeManager:
             moe_expected = moe_expected.replace(before, after, 1)
 
         current_moe = moe_source_path.read_text(encoding="utf-8")
-
-        # A previous interrupted/older Agent build may have left an exact subset
-        # of these patch transformations in the pinned source checkout. Recognize
-        # only byte-for-byte states generated from the pinned baseline by this
-        # patch's own replacement anchors; never absorb unrelated local edits.
-        # PR #208 corrected an over-escaped newline in the fallback log message.
-        # Hosts that built the first v3 implementation may retain that exact
-        # historical file. Recognize this one known legacy variant as well as
-        # the current v3 states; do not broaden acceptance to arbitrary diffs.
-        # Recognize the exact previous v3 transformation as well. It inserted
-        # the staging-copy slot declaration without consuming the upstream
-        # declaration immediately after the upload call, causing a C++ redeclaration.
-        previous_moe_replacements = list(moe_replacements)
-        previous_upload_index = next(
-            index for index, (_before, after) in enumerate(moe_replacements)
-            if "memcpy(s.data, p.buf + p.skew, p.n);" in after
-        )
-        previous_moe_replacements[previous_upload_index] = (
-            """            if (p.buf != nullptr && state[i] == 1) {
-                ggml_backend_tensor_set_async(backend, p.dst, p.buf + p.skew, p.dst_offs, p.n);""",
-            """            if (p.buf != nullptr && state[i] == 1) {
-                // The kernel wrote only to the ordinary aligned CPU buffer.
-                // Copy into the backend-owned pinned host allocation before upload.
-                slot & s = st.slots[(st.next + i) % st.slots.size()];
-                memcpy(s.data, p.buf + p.skew, p.n);
-                ggml_backend_tensor_set_async(backend, p.dst, s.data, p.dst_offs, p.n);""",
-        )
-
-        # The first v3 deployment also had an over-escaped mmap fallback log.
-        legacy_moe_replacements = list(previous_moe_replacements)
-        legacy_index = next(
-            index for index, (_before, after) in enumerate(previous_moe_replacements)
-            if "no CPU-aligned Direct-I/O buffer" in after
-        )
-        legacy_before, legacy_after = legacy_moe_replacements[legacy_index]
-        legacy_warn = 'its experts are read through mmap\\n",'
-        legacy_warn_escaped = 'its experts are read through mmap\\\\n",'
-        if legacy_after.count(legacy_warn) != 1:
-            raise RuntimeError("llama_moe_cache_legacy_patch_anchor_mismatch")
-        legacy_moe_replacements[legacy_index] = (
-            legacy_before,
-            legacy_after.replace(legacy_warn, legacy_warn_escaped, 1),
-        )
-
+        # Accept only pristine upstream, this exact patch, or a byte-exact subset
+        # left by an interrupted build. Never absorb unrelated changes.
         recognized_moe_state = False
-        for replacement_set in (
-            moe_replacements, previous_moe_replacements, legacy_moe_replacements,
-        ):
-            for mask in range(1 << len(replacement_set)):
-                candidate = moe_original
-                valid_candidate = True
-                for index, (before, after) in enumerate(replacement_set):
-                    if not mask & (1 << index):
-                        continue
-                    if candidate.count(before) != 1:
-                        valid_candidate = False
-                        break
-                    candidate = candidate.replace(before, after, 1)
-                if valid_candidate and candidate == current_moe:
-                    recognized_moe_state = True
+        for mask in range(1 << len(moe_replacements)):
+            candidate = moe_original
+            valid_candidate = True
+            for index, (before, after) in enumerate(moe_replacements):
+                if not mask & (1 << index):
+                    continue
+                if candidate.count(before) != 1:
+                    valid_candidate = False
                     break
-            if recognized_moe_state:
+                candidate = candidate.replace(before, after, 1)
+            if valid_candidate and candidate == current_moe:
+                recognized_moe_state = True
                 break
         if not recognized_moe_state:
             raise RuntimeError("llama_moe_cache_source_patch_state_unknown")
 
-        # Validate both source files before mutating either one. Then converge
-        # both to the complete current patch using atomic replacements.
+        # Validate both files before mutating either one. Converge via atomic writes.
         for path, current, expected, prefix in (
             (source_path, current_text, expected_text, ".qwen3next-patch-"),
             (moe_source_path, current_moe, moe_expected, ".moe-direct-io-staging-"),
@@ -1205,9 +1210,7 @@ class LlamaCppRuntimeManager:
             if current == expected:
                 continue
             mode = path.stat().st_mode & 0o777
-            fd, temporary = tempfile.mkstemp(
-                prefix=prefix, suffix=".cpp", dir=str(path.parent)
-            )
+            fd, temporary = tempfile.mkstemp(prefix=prefix, suffix=".cpp", dir=str(path.parent))
             try:
                 with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
                     handle.write(expected)
@@ -1222,8 +1225,8 @@ class LlamaCppRuntimeManager:
                     pass
                 raise
 
-        base_receipt = (original_text + "\\0" + moe_original).encode("utf-8")
-        patched_receipt = (expected_text + "\\0" + moe_expected).encode("utf-8")
+        base_receipt = (original_text + "\0" + moe_original).encode("utf-8")
+        patched_receipt = (expected_text + "\0" + moe_expected).encode("utf-8")
         return {
             "version": QWEN3NEXT_PATCH_VERSION,
             "base_sha256": hashlib.sha256(base_receipt).hexdigest(),
@@ -1245,6 +1248,20 @@ class LlamaCppRuntimeManager:
         actual = sorted(status_output.splitlines())
         return actual == expected
 
+    def _archive_legacy_source_checkout(self, head_sha: str) -> Path:
+        """Preserve the previous managed source tree before cloning a new upstream pin."""
+        if not re.fullmatch(r"[0-9a-f]{40}", head_sha):
+            raise RuntimeError("llama_source_revision_unknown")
+        archive = self.executor_root / ("source-legacy-" + head_sha[:12])
+        _reject_symlink_components(archive, "llama_executor_path_unsafe")
+        if archive.exists():
+            raise RuntimeError("llama_source_archive_conflict")
+        try:
+            os.replace(self.source_dir, archive)
+        except OSError:
+            raise RuntimeError("llama_source_archive_failed") from None
+        return archive
+
     def build_worker(self) -> int:
         for path in (self.executor_root, self.source_dir, self.build_dir, self.log_path.parent, self.state_path.parent):
             _reject_symlink_components(path, "llama_executor_path_unsafe")
@@ -1253,7 +1270,8 @@ class LlamaCppRuntimeManager:
         self._write_state("building", log_file=str(self.log_path))
         try:
             self._read_executor_marker()
-            if self.source_dir.exists():
+            source_preexisting = self.source_dir.exists()
+            if source_preexisting:
                 if self.source_dir.is_symlink() or not (self.source_dir / ".git").is_dir():
                     raise RuntimeError("llama_source_path_conflict")
                 origin = subprocess.run(
@@ -1262,6 +1280,18 @@ class LlamaCppRuntimeManager:
                 )
                 if origin.returncode != 0 or origin.stdout.strip().rstrip("/") != UPSTREAM_REPOSITORY.rstrip("/"):
                     raise RuntimeError("llama_source_remote_mismatch")
+                current_head = subprocess.run(
+                    ["git", "-C", str(self.source_dir), "rev-parse", "HEAD"],
+                    capture_output=True, text=True, timeout=8, check=False, env=self.environ,
+                )
+                if current_head.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", current_head.stdout.strip()):
+                    raise RuntimeError("llama_source_revision_unknown")
+                if current_head.stdout.strip() != UPSTREAM_COMMIT:
+                    # Keep the old checkout intact, including user edits and the
+                    # historical local patch. Never reset a legacy source tree.
+                    self._archive_legacy_source_checkout(current_head.stdout.strip())
+                    source_preexisting = False
+            if source_preexisting:
                 self._run_build_command(
                     ["git", "-C", str(self.source_dir), "fetch", "--depth", "1", "origin", UPSTREAM_COMMIT],
                     self.log_path, "Fetching pinned commit", self.environ,
@@ -1391,6 +1421,25 @@ class LlamaCppRuntimeManager:
             raise ValueError("llama_moe_cache_requires_gpu_layers")
         return moe_cache_mib, cpu_share
 
+    @staticmethod
+    def _validate_moe_cache_host_option(
+        moe_cache_host_mib: int, moe_cache_mib: int, gpu_layers: int,
+    ) -> int:
+        """Validate the optional pinned host tier; it is never enabled implicitly."""
+        if (
+            isinstance(moe_cache_host_mib, bool)
+            or not isinstance(moe_cache_host_mib, int)
+            or not 0 <= moe_cache_host_mib <= MOE_CACHE_HOST_MAX_MIB
+        ):
+            raise ValueError("llama_invalid_moe_cache_host_mib")
+        if moe_cache_host_mib and moe_cache_host_mib < MOE_CACHE_HOST_MIN_MIB:
+            raise ValueError("llama_moe_cache_host_mib_below_minimum")
+        if moe_cache_host_mib and moe_cache_mib <= 0:
+            raise ValueError("llama_moe_cache_host_requires_gpu_cache")
+        if moe_cache_host_mib and gpu_layers <= 0:
+            raise ValueError("llama_moe_cache_requires_gpu_layers")
+        return moe_cache_host_mib
+
     def _radv_perftest_value(self, prerequisites: dict[str, Any], gpu_layers: int) -> str:
         """Return a narrowly gated RADV_PERFTEST value for this runtime unit."""
         existing = [
@@ -1405,8 +1454,12 @@ class LlamaCppRuntimeManager:
         self, inspection: dict[str, Any], context_size: int, gpu_layers: int,
         prerequisites: dict[str, Any], memory: dict[str, int], vram: dict[str, Any],
         moe_cache_mib: int = 0, moe_cache_cpu_share: float = 0.0,
+        moe_cache_host_mib: int = 0,
     ) -> dict[str, Any]:
         """Plan Qwen3-Next sparse MoE paging; active-per-pass is not resident RAM."""
+        moe_cache_host_mib = self._validate_moe_cache_host_option(
+            moe_cache_host_mib, moe_cache_mib, gpu_layers
+        )
         header = inspection.get("header") if isinstance(inspection.get("header"), dict) else {}
         total_bytes = int(inspection.get("total_size_bytes") or 0)
         total_parameters = int(header.get("parameter_count") or 80_000_000_000)
@@ -1471,11 +1524,15 @@ class LlamaCppRuntimeManager:
             1536 * 1024 * 1024,
             max(256 * 1024 * 1024, available_headroom * 50 // 100),
         )
+        # The host MoE tier is pinned/non-reclaimable. Budget its full configured
+        # capacity before calculating the KV budget or approving the runtime.
+        moe_cache_host_bytes = moe_cache_host_mib * 1024 * 1024
         non_kv_working_set = (
             int(active_weights_per_layer_estimate * 1.20)
             + recurrent_state_estimate
             + runtime_overhead_estimate
             + page_cache_budget_target
+            + moe_cache_host_bytes
         )
 
         # High is the current soft headroom; Max is a separate host-bounded
@@ -1524,7 +1581,14 @@ class LlamaCppRuntimeManager:
             if estimated_gpu_bytes > int(vram.get("available_bytes") or 0):
                 raise RuntimeError("llama_insufficient_vram")
 
-        pressure = resident_working_set > available_headroom or kv_cache_ram_pressure
+        host_cache_exceeds_runtime_max = bool(
+            moe_cache_host_bytes and non_kv_working_set > runtime_memory_max
+        )
+        pressure = (
+            resident_working_set > available_headroom
+            or kv_cache_ram_pressure
+            or host_cache_exceeds_runtime_max
+        )
         return {
             "status": "pressure" if pressure else "pass",
             "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
@@ -1572,6 +1636,10 @@ class LlamaCppRuntimeManager:
             "moe_cache_enabled": moe_cache_mib > 0,
             "moe_cache_mib": moe_cache_mib,
             "moe_cache_cpu_share": moe_cache_cpu_share,
+            "moe_cache_host_mib": moe_cache_host_mib,
+            "moe_cache_host_bytes": moe_cache_host_bytes,
+            "system_ram_moe_cache_host_estimate_bytes": moe_cache_host_bytes,
+            "moe_cache_host_exceeds_runtime_max": host_cache_exceeds_runtime_max,
             "moe_cache_gpu_bytes": moe_cache_gpu_bytes,
             "moe_cache_vram_guard_bytes": moe_cache_vram_guard_bytes,
             "moe_gpu_cache_mib": moe_cache_mib,
@@ -1604,9 +1672,13 @@ class LlamaCppRuntimeManager:
     def _capacity_preflight(
         self, inspection: dict[str, Any], context_size: int, gpu_layers: int, prerequisites: dict[str, Any],
         *, moe_cache_mib: int = 0, moe_cache_cpu_share: float = 0.0,
+        moe_cache_host_mib: int = 0,
     ) -> dict[str, Any]:
         moe_cache_mib, moe_cache_cpu_share = self._validate_moe_cache_options(
             moe_cache_mib, moe_cache_cpu_share, gpu_layers
+        )
+        moe_cache_host_mib = self._validate_moe_cache_host_option(
+            moe_cache_host_mib, moe_cache_mib, gpu_layers
         )
         memory = self._memory_snapshot()
         total_bytes = int(inspection.get("total_size_bytes") or 0)
@@ -1627,12 +1699,12 @@ class LlamaCppRuntimeManager:
             and int(header.get("expert_used_count") or 0) == 10
             and block_count == 48
         )
-        if moe_cache_mib and not qwen3next_moe:
+        if (moe_cache_mib or moe_cache_host_mib) and not qwen3next_moe:
             raise RuntimeError("llama_moe_cache_model_unsupported")
         if qwen3next_moe:
             return self._qwen3next_capacity_plan(
                 inspection, context_size, gpu_layers, prerequisites, memory, vram,
-                moe_cache_mib, moe_cache_cpu_share,
+                moe_cache_mib, moe_cache_cpu_share, moe_cache_host_mib,
             )
 
         reserve = max(SYSTEM_MEMORY_RESERVE_BYTES, int(total_bytes * 0.12), context_size * 262144)
@@ -1744,6 +1816,7 @@ class LlamaCppRuntimeManager:
         self, first_shard_path: str | Path, roots: list[Path], *,
         context_size: int = 4096, gpu_layers: int = 0,
         moe_cache_mib: int = 0, moe_cache_cpu_share: float = 0.0,
+        moe_cache_host_mib: int = 0,
         speculative_mode: str = "off",
     ) -> dict[str, Any]:
         speculative_mode = _validate_speculative_mode(speculative_mode)
@@ -1753,6 +1826,9 @@ class LlamaCppRuntimeManager:
             raise ValueError("llama_invalid_gpu_layers")
         moe_cache_mib, moe_cache_cpu_share = self._validate_moe_cache_options(
             moe_cache_mib, moe_cache_cpu_share, gpu_layers
+        )
+        moe_cache_host_mib = self._validate_moe_cache_host_option(
+            moe_cache_host_mib, moe_cache_mib, gpu_layers
         )
         inspection = gguf_inspector.inspect_gguf_sharded_model(first_shard_path, roots)
         self._assert_chat_compatible_gguf(inspection, first_shard_path)
@@ -1768,6 +1844,7 @@ class LlamaCppRuntimeManager:
         capacity = self._capacity_preflight(
             inspection, context_size, gpu_layers, prerequisites,
             moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
+            moe_cache_host_mib=moe_cache_host_mib,
         )
         capacity = _apply_speculative_capacity_reserve(capacity, speculative_mode)
         if capacity.get("execution_profile") == "qwen3next_mmap_cpu_moe_demand_paged":
@@ -2033,7 +2110,10 @@ class LlamaCppRuntimeManager:
             profile.get("moe_cache_cpu_share", 0.0),
             gpu_layers,
         )
-        if moe_cache_mib and not qwen3next_profile:
+        moe_cache_host_mib = self._validate_moe_cache_host_option(
+            profile.get("moe_cache_host_mib", 0), moe_cache_mib, gpu_layers
+        )
+        if (moe_cache_mib or moe_cache_host_mib) and not qwen3next_profile:
             raise RuntimeError("llama_moe_cache_model_unsupported")
         batch_size = int(profile.get("batch_size") or (128 if qwen3next_profile else 512))
         ubatch_size = int(profile.get("ubatch_size") or (32 if qwen3next_profile else 128))
@@ -2081,6 +2161,8 @@ class LlamaCppRuntimeManager:
                     "--moe-cache-mib", str(moe_cache_mib),
                     "--moe-cache-cpu-share", str(moe_cache_cpu_share),
                 ])
+            if moe_cache_host_mib:
+                arguments.extend(["--moe-cache-host-mib", str(moe_cache_host_mib)])
         content = "\n".join([
             UNIT_MARKER,
             "[Unit]",
@@ -2165,6 +2247,7 @@ class LlamaCppRuntimeManager:
         gpu_layers: int = 0,
         moe_cache_mib: int = 0,
         moe_cache_cpu_share: float = 0.0,
+        moe_cache_host_mib: int = 0,
         resident_mode: bool = False,
         speculative_mode: str = "off",
     ) -> dict[str, Any]:
@@ -2178,10 +2261,15 @@ class LlamaCppRuntimeManager:
         moe_cache_mib, moe_cache_cpu_share = self._validate_moe_cache_options(
             moe_cache_mib, moe_cache_cpu_share, gpu_layers
         )
+        moe_cache_host_mib = self._validate_moe_cache_host_option(
+            moe_cache_host_mib, moe_cache_mib, gpu_layers
+        )
         if not self.server_binary.is_file() or not os.access(self.server_binary, os.X_OK):
             raise RuntimeError("llama_not_built")
         if not self.cli_binary.is_file() or not os.access(self.cli_binary, os.X_OK):
             raise RuntimeError("llama_not_built")
+        if self._read_executor_marker() != UPSTREAM_COMMIT:
+            raise RuntimeError("llama_runtime_revision_mismatch")
         if not self._systemd_available():
             raise RuntimeError("systemd_user_unavailable")
         if self._unit_conflict(self.unit_path, UNIT_MARKER):
@@ -2216,6 +2304,7 @@ class LlamaCppRuntimeManager:
                 and current.get("gpu_layers") == gpu_layers
                 and int(current.get("moe_cache_mib") or 0) == moe_cache_mib
                 and float(current.get("moe_cache_cpu_share") or 0.0) == moe_cache_cpu_share
+                and int(current.get("moe_cache_host_mib") or 0) == moe_cache_host_mib
                 and current.get("speculative_mode", "off") == speculative_mode
                 and current.get("inventory_fingerprint") == requested_fingerprint
                 and current.get("model_shards") == (inspection.get("shards") or [])
@@ -2239,6 +2328,7 @@ class LlamaCppRuntimeManager:
         preflight = self._capacity_preflight(
             inspection, context_size, gpu_layers, prerequisites,
             moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
+            moe_cache_host_mib=moe_cache_host_mib,
         )
         preflight = _apply_speculative_capacity_reserve(preflight, speculative_mode)
         if preflight.get("status") == "pressure":
@@ -2276,6 +2366,7 @@ class LlamaCppRuntimeManager:
             inventory_fingerprint=stat_fingerprint,
             context_size=context_size, gpu_layers=gpu_layers,
             moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
+            moe_cache_host_mib=moe_cache_host_mib,
             speculative_mode=speculative_mode,
             capacity_preflight=preflight,
             execution_profile=str(preflight.get("execution_profile") or "generic_gguf_resident"),
