@@ -427,7 +427,7 @@ function setLocalSettingsStatus(message,available=false){
     path.hidden=false;
   }
   if(copy)copy.hidden=true;
-  if(card)card.dataset.state="fallback";
+  if(card)card.dataset.state=writePending?"pending":"offline";
 }
 async function requestLocalSettings(method="GET",payload=null){
   const controller=new AbortController();
@@ -7677,7 +7677,7 @@ function setupSetupPage(){
         enabled:data.saved_enabled===true,
         profile:String(data.saved_profile||"balanced"),
         maxRpm:data.saved_max_rpm!==null&&data.saved_max_rpm!==undefined&&Number.isFinite(Number(data.saved_max_rpm))
-          ?Number(data.saved_max_rpm):null,
+          ?Number(data.saved_max_rpm):(Number.isFinite(Number(data.fan_max_rpm))?Number(data.fan_max_rpm):null),
         restorePending:data.restore_pending===true,
         supported:data.supported===true,
         active:data.service_active===true
@@ -8164,9 +8164,9 @@ function setupSetupPage(){
   if(gpuApply)gpuApply.addEventListener("click",applyGpuPower);
   if(gpuFanRefresh)gpuFanRefresh.addEventListener("click",()=>refreshGpuFan(true));
   if(gpuFanApply)gpuFanApply.addEventListener("click",applyGpuFan);
-  if(gpuFanEnabled)gpuFanEnabled.addEventListener("change",()=>{void refreshGpuFan(false);});
-  if(gpuFanProfile)gpuFanProfile.addEventListener("change",()=>{void refreshGpuFan(false);});
-  if(gpuFanMaxRpm)gpuFanMaxRpm.addEventListener("input",updateGpuFanRpmLabel);
+  if(gpuFanEnabled)gpuFanEnabled.addEventListener("change",()=>{updateGpuFanPendingFeedback();void refreshGpuFan(false);});
+  if(gpuFanProfile)gpuFanProfile.addEventListener("change",()=>{updateGpuFanPendingFeedback();void refreshGpuFan(false);});
+  if(gpuFanMaxRpm)gpuFanMaxRpm.addEventListener("input",()=>{updateGpuFanRpmLabel();updateGpuFanPendingFeedback();});
   if(gpuFanCopyPermission&&gpuFanPermissionCommand)gpuFanCopyPermission.addEventListener("click",async()=>{
     try{await navigator.clipboard.writeText(gpuFanPermissionCommand.textContent);gpuFanCopyPermission.textContent="Comando copiado";}
     catch{gpuFanCopyPermission.textContent="Selecione e copie o comando acima";}
