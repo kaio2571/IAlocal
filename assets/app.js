@@ -6986,6 +6986,7 @@ function setupSetupPage(){
   const ollamaNumParallel=$("ollamaNumParallel");
   const ollamaGpuOverhead=$("ollamaGpuOverhead");
   let ollamaOptimizationBusy=false;
+  let ollamaSavedProfile=null,ollamaProfileManaged=false,ollamaProfileConflict=false;
   const copy=$("setupCopyInstall"),command=$("setupInstallCommand");
   const gpuStatus=$("gpuPowerStatus"),gpuValue=$("gpuPowerValue"),gpuWatts=$("gpuPowerWatts");
   const gpuRange=$("gpuPowerRange"),gpuDetail=$("gpuPowerDetail"),gpuApply=$("gpuPowerApply");
@@ -7209,6 +7210,27 @@ function setupSetupPage(){
     if(!node)return;
     node.textContent=message||"";
     node.dataset.state=state;
+  }
+  function updateOllamaOptimizationFeedback(){
+    if(!ollamaOptimizationFeedback)return;
+    if(ollamaProfileConflict){
+      setSettingsFeedback(ollamaOptimizationFeedback,"Conflito detectado · o arquivo existente não pertence ao IAlocal e foi preservado.","error");
+      return;
+    }
+    if(!ollamaSavedProfile){
+      setSettingsFeedback(ollamaOptimizationFeedback,"Aguardando o diagnóstico do perfil atual.","loading");
+      return;
+    }
+    const dirty=String(ollamaKvCacheType?.value||"q8_0")!==ollamaSavedProfile.kv_cache_type
+      ||Number(ollamaNumParallel?.value||1)!==ollamaSavedProfile.num_parallel
+      ||Number(ollamaGpuOverhead?.value||512)!==ollamaSavedProfile.gpu_overhead_mib;
+    if(dirty){
+      setSettingsFeedback(ollamaOptimizationFeedback,"Alteração pendente · aplique o perfil para gravar as opções e reiniciar o serviço do usuário.","pending");
+    }else if(ollamaProfileManaged){
+      setSettingsFeedback(ollamaOptimizationFeedback,"Perfil do IAlocal salvo. A confirmação das variáveis no processo está disponível nos detalhes do diagnóstico.","saved");
+    }else{
+      setSettingsFeedback(ollamaOptimizationFeedback,"Nenhum perfil gerenciado pelo IAlocal está aplicado.","unknown");
+    }
   }
   function voiceErrorMessage(code){
     const messages={
@@ -7959,6 +7981,16 @@ function setupSetupPage(){
         }
         ollamaGpuOverhead.dataset.initialized="true";
       }
+      const overheadBytes=Number(activeEnvironment.OLLAMA_GPU_OVERHEAD);
+      const overheadMiB=Number.isFinite(overheadBytes)&&overheadBytes>0
+        ?Math.round(overheadBytes/(1024*1024)):512;
+      ollamaSavedProfile={
+        kv_cache_type:String(activeEnvironment.OLLAMA_KV_CACHE_TYPE||"q8_0"),
+        num_parallel:Number(activeEnvironment.OLLAMA_NUM_PARALLEL||1),
+        gpu_overhead_mib:overheadMiB
+      };
+      ollamaProfileManaged=optimization.managed_dropin_present===true;
+      ollamaProfileConflict=optimization.managed_dropin_conflict===true;
       const process=optimization.process||{};
       if(ollamaOptimizationStatus){
         const managed=optimization.managed_dropin_present===true;
@@ -7993,6 +8025,7 @@ function setupSetupPage(){
       [ollamaKvCacheType,ollamaNumParallel,ollamaGpuOverhead].forEach(control=>{if(control)control.disabled=!profileEditable;});
       if(ollamaOptimizationApply)ollamaOptimizationApply.disabled=!profileEditable;
       if(ollamaOptimizationRestore)ollamaOptimizationRestore.disabled=ollamaOptimizationBusy||optimization.apply_supported!==true||optimization.managed_dropin_present!==true;
+      updateOllamaOptimizationFeedback();
       if(start)start.disabled=!controllable||state==="active"||ollama.online;
       if(stop)stop.disabled=!controllable||state!=="active";
       if(restart)restart.disabled=!controllable||state!=="active";
@@ -8043,6 +8076,7 @@ function setupSetupPage(){
     }
     if(!applying&&!window.confirm("Remover apenas o perfil gerenciado pelo IAlocal e restaurar as configurações anteriores do serviço Ollama?"))return;
     ollamaOptimizationBusy=true;
+    setSettingsFeedback(ollamaOptimizationFeedback,applying?"Aplicando o perfil e reiniciando o serviço Ollama…":"Restaurando as configurações anteriores do Ollama…","saving");
     if(ollamaOptimizationApply)ollamaOptimizationApply.disabled=true;
     if(ollamaOptimizationRestore)ollamaOptimizationRestore.disabled=true;
     [ollamaKvCacheType,ollamaNumParallel,ollamaGpuOverhead].forEach(control=>{if(control)control.disabled=true;});
@@ -8065,6 +8099,11 @@ function setupSetupPage(){
         throw new Error(errors[data.error]||data.error||("HTTP "+response.status));
       }
       await refreshStatus();
+      setSettingsFeedback(ollamaOptimizationFeedback,applying
+        ?(data.restart_required
+          ?"Perfil salvo · o Ollama estava inativo e usará as opções na próxima inicialização."
+          :"Perfil aplicado · consulte o diagnóstico do processo para confirmar as variáveis em uso.")
+        :"Perfil removido · configurações anteriores restauradas.","saved");
       setNotice(applying
         ?(data.restart_required
           ?"Perfil salvo. O Ollama estava inativo; as opções serão usadas na próxima inicialização."
@@ -8072,6 +8111,7 @@ function setupSetupPage(){
         :"Perfil removido. As configurações originais do Ollama foram restauradas.");
     }catch(error){
       await refreshStatus();
+      setSettingsFeedback(ollamaOptimizationFeedback,"Não foi possível "+(applying?"aplicar":"restaurar")+" o perfil: "+(error.message||"falha de conexão"),"error");
       setNotice("Não foi possível "+(applying?"aplicar":"restaurar")+" o perfil: "+(error.message||"falha de conexão"));
     }finally{
       ollamaOptimizationBusy=false;
@@ -8138,6 +8178,9 @@ function setupSetupPage(){
   });
   if(ollamaOptimizationApply)ollamaOptimizationApply.addEventListener("click",()=>ollamaOptimizationAction("apply"));
   if(ollamaOptimizationRestore)ollamaOptimizationRestore.addEventListener("click",()=>ollamaOptimizationAction("restore"));
+  [ollamaKvCacheType,ollamaNumParallel,ollamaGpuOverhead].forEach(control=>{
+    control?.addEventListener("change",updateOllamaOptimizationFeedback);
+  });
   if(start)start.addEventListener("click",()=>runtimeAction("start"));
   if(stop)stop.addEventListener("click",()=>runtimeAction("stop"));
   if(restart)restart.addEventListener("click",()=>runtimeAction("restart"));
