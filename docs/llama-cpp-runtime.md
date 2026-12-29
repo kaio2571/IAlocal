@@ -87,23 +87,23 @@ A primeira execução permanece CPU-MoE, GPU layers zero. Vulkan, cache de espec
 
 ## Implementação upstream e pin de produção
 
-O runtime nativo do IAlocal usa uma revisão upstream imutável de \`ggml-org/llama.cpp\`. A atualização foi entregue pela [PR #507](https://github.com/kaio2571/IAlocal/pull/507), integrada por squash no commit \`2818b36cdd2daac617fa4e2d418e7da9ece4deb7\`.
+O runtime nativo do IAlocal usa uma revisão upstream imutável de `ggml-org/llama.cpp`. A atualização foi entregue pela [PR #507](https://github.com/kaio2571/IAlocal/pull/507), integrada por squash no commit `2818b36cdd2daac617fa4e2d418e7da9ece4deb7`.
 
 - Repositório upstream: [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp).
 - Release/tag: [b13792](https://github.com/ggml-org/llama.cpp/releases/tag/b13792).
-- Commit upstream fixado: [\`4ce0974e706b419540b3b3e94d08210963761654\`](https://github.com/ggml-org/llama.cpp/commit/4ce0974e706b419540b3b3e94d08210963761654).
-- Base anterior: b13024 / \`2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737\`.
-- Patch local Qwen3-Next: \`qwen3next-expert-demand-paging-v4-cpu-dio-staging-b13792\`.
-- Alvos produzidos: \`llama-cli\` e \`llama-server\`.
+- Commit upstream fixado: [`4ce0974e706b419540b3b3e94d08210963761654`](https://github.com/ggml-org/llama.cpp/commit/4ce0974e706b419540b3b3e94d08210963761654).
+- Base anterior: b13024 / `2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737`.
+- Patch local Qwen3-Next: `qwen3next-expert-demand-paging-v4-cpu-dio-staging-b13792`.
+- Alvos produzidos: `llama-cli` e `llama-server`.
 - Backends deste runtime: Vulkan ou CPU. HIP/ROCm não faz parte da configuração de build validada nesta migração.
 
 A escolha foi atualizar a base completa em vez de transplantar isoladamente várias alterações sobre b13024. Isso incorpora o estado upstream existente em b13792, incluindo a camada opcional de cache MoE no host, e reduz a manutenção de cherry-picks sobre uma base antiga. O pin é deliberadamente fixo: uma release mais nova não passa a ser usada automaticamente.
 
 ### Migração segura e identidade do binário
 
-O gerenciador reconhece a revisão anterior como legado durante a migração, mas a identidade operacional exigida é o commit b13792. O marcador gravado pelo processo de build precisa corresponder a \`UPSTREAM_COMMIT\`; caso contrário, o runtime informa incompatibilidade de revisão, bloqueia novo start e não anuncia o modelo no seletor do Chat.
+O gerenciador reconhece a revisão anterior como legado durante a migração, mas a identidade operacional exigida é o commit b13792. O marcador gravado pelo processo de build precisa corresponder a `UPSTREAM_COMMIT`; caso contrário, o runtime informa incompatibilidade de revisão, bloqueia novo start e não anuncia o modelo no seletor do Chat.
 
-A migração preserva a árvore antiga em vez de executar um \`git reset --hard\` destrutivo. O checkout novo é preparado no commit exato, e o patch local só é aplicado depois de validar as âncoras esperadas. Uma estrutura upstream desconhecida deve interromper a preparação; não se deve enfraquecer essas verificações para forçar a aplicação.
+A migração preserva a árvore antiga em vez de executar um `git reset --hard` destrutivo. O checkout novo é preparado no commit exato, e o patch local só é aplicado depois de validar as âncoras esperadas. Uma estrutura upstream desconhecida deve interromper a preparação; não se deve enfraquecer essas verificações para forçar a aplicação.
 
 ### Loader Qwen3-Next e Direct I/O
 
@@ -114,7 +114,7 @@ O caminho Direct I/O mantém dois tipos de memória distintos:
 1. buffers CPU alinhados, próprios para receber as leituras diretas do kernel;
 2. buffers host pinned pertencentes ao backend Vulkan, usados como origem segura para os uploads assíncronos e para a integração com o destino host do cache upstream.
 
-Os dados são copiados do staging CPU para o buffer controlado pelo backend antes do upload. O kernel não escreve diretamente em memória mapeada/pinned do Vulkan: essa separação evita o caminho que anteriormente podia falhar com \`EFAULT\`. A sincronização do backend continua protegendo a reutilização dos slots. Falhas de preparação/leitura Direct I/O devem seguir o fallback previsto para leitura via mmap; não podem deixar slots parcialmente válidos nem ignorar os marcadores de integridade.
+Os dados são copiados do staging CPU para o buffer controlado pelo backend antes do upload. O kernel não escreve diretamente em memória mapeada/pinned do Vulkan: essa separação evita o caminho que anteriormente podia falhar com `EFAULT`. A sincronização do backend continua protegendo a reutilização dos slots. Falhas de preparação/leitura Direct I/O devem seguir o fallback previsto para leitura via mmap; não podem deixar slots parcialmente válidos nem ignorar os marcadores de integridade.
 
 ### Gate de compatibilidade e build
 
@@ -122,14 +122,14 @@ O workflow [llama.cpp pinned upstream compatibility](https://github.com/kaio2571
 
 - clona b13792 e confere o SHA;
 - aplica o patch de produção do IAlocal;
-- verifica que somente \`src/models/qwen3next.cpp\` e \`src/llama-moe-cache.cpp\` foram alterados;
-- executa \`git diff --check\`;
-- configura Release com \`GGML_VULKAN=ON\`;
-- compila \`llama-server\` e \`llama-cli\` e consulta a versão dos binários.
+- verifica que somente `src/models/qwen3next.cpp` e `src/llama-moe-cache.cpp` foram alterados;
+- executa `git diff --check`;
+- configura Release com `GGML_VULKAN=ON`;
+- compila `llama-server` e `llama-cli` e consulta a versão dos binários.
 
 Esse gate prova que o patch é aplicável e que os executáveis Vulkan compilam no runner Linux. Não prova, por si só, inferência na RX 5700 XT física, desempenho, estabilidade térmica ou ganho de tokens/s.
 
-A compilação continua sendo uma ação explícita, com um job local, systemd --user, orçamento adaptado à RAM e sem \`sudo\` ou instalação automática de pacotes do sistema. A árvore fonte externa conserva a licença declarada pelo upstream.
+A compilação continua sendo uma ação explícita, com um job local, systemd --user, orçamento adaptado à RAM e sem `sudo` ou instalação automática de pacotes do sistema. A árvore fonte externa conserva a licença declarada pelo upstream.
 
 ## Recursos e adaptação automática
 
@@ -165,23 +165,23 @@ O runtime oferece duas camadas opcionais de cache de especialistas para o perfil
 
 #### Cache na GPU
 
-- \`moe_cache_mib\`: \`0\` desativa; valores positivos aceitos de 64 a 4096 MiB.
-- \`moe_cache_cpu_share\`: fração das faltas do cache calculadas pela CPU, de \`0.0\` a \`1.0\`; só é aceita quando o cache GPU está habilitado.
+- `moe_cache_mib`: `0` desativa; valores positivos aceitos de 64 a 4096 MiB.
+- `moe_cache_cpu_share`: fração das faltas do cache calculadas pela CPU, de `0.0` a `1.0`; só é aceita quando o cache GPU está habilitado.
 - Exige backend Vulkan funcional, dispositivo físico identificado, medição de VRAM livre, ao menos uma camada GPU e orçamento suficiente para camadas, cache e margem adicional de 256 MiB.
 - O runtime não reduz silenciosamente o cache nem muda o perfil se a alocação real falhar.
 
 #### Cache no host
 
-O recurso upstream [MoE disk-backed host cache (PR #33248)](https://github.com/ggml-org/llama.cpp/pull/33248) está disponível no pin b13792 por meio do argumento \`--moe-cache-host-mib\`.
+O recurso upstream [MoE disk-backed host cache (PR #33248)](https://github.com/ggml-org/llama.cpp/pull/33248) está disponível no pin b13792 por meio do argumento `--moe-cache-host-mib`.
 
-- \`moe_cache_host_mib=0\`: desligado, valor padrão.
+- `moe_cache_host_mib=0`: desligado, valor padrão.
 - Valores habilitados: 64 a 2048 MiB.
-- Requer \`moe_cache_mib > 0\` e \`gpu_layers > 0\`.
+- Requer `moe_cache_mib > 0` e `gpu_layers > 0`.
 - Nesta integração, também fica restrito ao perfil Qwen3-Next validado pelo inventário. Outros GGUFs são rejeitados para essa combinação.
 - É uma opção manual: o recomendador adaptativo não escolhe um valor diferente de zero. O endpoint de recomendação rejeita essa tentativa; use pré-flight manual e start manual.
 - O valor integral configurado é tratado como memória host pinned/não recuperável no planejamento: entra no working set não-KV antes de calcular a capacidade do KV cache e de aprovar os limites de RAM/cgroup. Não é uma reserva gratuita nem deve ser somado fora do orçamento.
 
-A validação aceita zero ou um valor entre 64 e 2048 MiB; rejeita booleanos, tipos inválidos, valores negativos/acima do teto, valores positivos abaixo de 64 MiB, cache host sem cache GPU e cache host sem camadas GPU. O plano retorna \`moe_cache_host_bytes\`, \`system_ram_moe_cache_host_estimate_bytes\` e o estado de pressão para diagnóstico.
+A validação aceita zero ou um valor entre 64 e 2048 MiB; rejeita booleanos, tipos inválidos, valores negativos/acima do teto, valores positivos abaixo de 64 MiB, cache host sem cache GPU e cache host sem camadas GPU. O plano retorna `moe_cache_host_bytes`, `system_ram_moe_cache_host_estimate_bytes` e o estado de pressão para diagnóstico.
 
 O cache host só pode ser considerado uma melhoria depois de medido. Ele pode reduzir releituras do armazenamento para especialistas que não estejam no tier de dispositivo, mas o efeito no throughput depende do padrão de roteamento, da taxa de acerto, da RAM disponível, do cgroup, do dispositivo e do modelo. Como a memória pinned diminui a margem recuperável do host, não se deve começar pelos 2048 MiB máximos.
 
@@ -189,19 +189,19 @@ O cache host só pode ser considerado uma melhoria depois de medido. Ele pode re
 
 A página **Modelos → Runtime llama.cpp** expõe o parâmetro host no ajuste manual, apresenta o valor no plano de capacidade e persiste o último valor no estado do runtime. O default continua em zero.
 
-- \`POST /v1/models/gguf/runtime/preflight\`: aceita \`moe_cache_mib\`, \`moe_cache_cpu_share\` e \`moe_cache_host_mib\`.
-- \`POST /v1/models/gguf/runtime/start\`: recebe os mesmos parâmetros e só inicia depois do pré-flight.
-- \`GET /v1/models/gguf/runtime\`: expõe o cache host no estado e no Capability Report.
-- A ação \`recommend\` não configura o cache host; um valor diferente de zero é recusado como opção que exige pré-flight manual.
-- \`GET /v1/chat/models\` só expõe o modelo quando o marcador do binário corresponde ao pin atual e os demais gates de saúde/inferência foram satisfeitos.
+- `POST /v1/models/gguf/runtime/preflight`: aceita `moe_cache_mib`, `moe_cache_cpu_share` e `moe_cache_host_mib`.
+- `POST /v1/models/gguf/runtime/start`: recebe os mesmos parâmetros e só inicia depois do pré-flight.
+- `GET /v1/models/gguf/runtime`: expõe o cache host no estado e no Capability Report.
+- A ação `recommend` não configura o cache host; um valor diferente de zero é recusado como opção que exige pré-flight manual.
+- `GET /v1/chat/models` só expõe o modelo quando o marcador do binário corresponde ao pin atual e os demais gates de saúde/inferência foram satisfeitos.
 
 #### Protocolo A/B do cache host
 
 Manter constantes o GGUF e seu SHA-256, contexto, batch, ubatch, tipo KV, camadas GPU, parâmetros de amostragem, prompt, número de solicitações e estado de aquecimento. Separar medições de cache frio e quente. Não executar inferências concorrentes durante o ensaio.
 
-1. Medir baseline com \`moe_cache_host_mib=0\), registrando também a configuração GPU.
+1. Medir baseline com `moe_cache_host_mib=0\), registrando também a configuração GPU.
 2. Repetir com um valor baixo (por exemplo, 64 MiB); só avançar para 128/256 MiB se o pré-flight passar e não houver pressão.
-3. A cada execução, registrar RAM disponível, \`memory.current\`, \`memory.peak\`, limites \`memory.high/max\`, RSS/PSS, VRAM livre/ocupada, bytes lidos, major faults, \`workingset_refault_file\`, I/O PSI, TTFT, prefill, decode/tokens por segundo, temperatura e potência.
+3. A cada execução, registrar RAM disponível, `memory.current`, `memory.peak`, limites `memory.high/max`, RSS/PSS, VRAM livre/ocupada, bytes lidos, major faults, `workingset_refault_file`, I/O PSI, TTFT, prefill, decode/tokens por segundo, temperatura e potência.
 4. Repetir cada cenário ao menos três vezes e comparar mediana e dispersão. Separar prefill de decode; não atribuir ganho de kernel à taxa observada do stream.
 5. Interromper/reverter se houver OOM, pressão persistente de memória, erro Vulkan/Direct I/O, perda de saúde, regressão de qualidade ou temperatura/potência fora do limite operacional.
 
@@ -209,7 +209,7 @@ A configuração de 2 GiB foi incluída nos testes de pressão para provar que o
 
 ### Direct I/O e orçamento de memória
 
-No perfil Qwen3-Next, o leitor sob demanda pode usar \`O_DIRECT\` para ler especialistas em buffers CPU alinhados e sobrepor I/O ao upload. O staging CPU é separado dos buffers pinned Vulkan para evitar escrita do kernel em memória mapeada pelo backend. O working set também contabiliza a camada host configurada antes do orçamento do KV cache. Assim, a otimização de I/O e a camada host são duas decisões distintas: uma não autoriza aumentar a outra nem retirar a reserva do sistema.
+No perfil Qwen3-Next, o leitor sob demanda pode usar `O_DIRECT` para ler especialistas em buffers CPU alinhados e sobrepor I/O ao upload. O staging CPU é separado dos buffers pinned Vulkan para evitar escrita do kernel em memória mapeada pelo backend. O working set também contabiliza a camada host configurada antes do orçamento do KV cache. Assim, a otimização de I/O e a camada host são duas decisões distintas: uma não autoriza aumentar a outra nem retirar a reserva do sistema.
 
 A referência anterior ao leitor demand-paged (b13024) deve ser entendida como histórico da implementação. A versão de produção atual é o patch v4 sobre b13792, e o comportamento precisa continuar passando pelo gate de aplicação do patch e pelo build Vulkan.
 
