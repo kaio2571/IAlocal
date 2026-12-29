@@ -17,6 +17,7 @@ O módulo contém somente a política de reconhecimento/remoção de pictogramas
 - Não importa `ialocal_agent`, runtimes de voz, serviços, hardware ou armazenamento.
 - Pode ser importado e testado isoladamente.
 - `agent/ialocal_agent.py` importa `normalize_speech_text` de `speech_text` e mantém o símbolo disponível no módulo principal. Assim, chamadas existentes por `ialocal_agent.normalize_speech_text` continuam válidas.
+- `speech_text.py` está declarado em `agent_python_modules` e `agent_python_package_modules`, para que o instalador baixe o módulo e o validador reconheça o import interno. A revisão eleva somente `manifest_version` de `1.1.18` para `1.1.19`.
 - A chamada do normalizador no caminho de fala permanece no mesmo ponto do fluxo; a extração não altera seleção de modelo, geração de áudio, streaming, avatar ou protocolo.
 
 ## Contrato funcional
@@ -38,4 +39,4 @@ Esta função não é um parser Unicode geral, não implementa segmentação com
 
 ## Não objetivos e compatibilidade
 
-Não há alteração de endpoint, payload, schema, arquivo de configuração, manifesto, dependência externa, versão do Agent ou comportamento de síntese. A mudança é uma extração estrutural, mantendo a função pública usada pelo Agent.
+Não há alteração de endpoint, payload, schema, dependência externa, versão do Agent ou comportamento de síntese. O manifesto de pacote é atualizado de `1.1.18` para `1.1.19`; a versão do Agent permanece `0.31.96`. A mudança é uma extração estrutural, mantendo a função pública usada pelo Agent.

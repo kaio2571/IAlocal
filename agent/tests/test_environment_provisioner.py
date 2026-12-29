@@ -28,6 +28,8 @@ class EnvironmentManifestTests(unittest.TestCase):
         self.assertIn("image_model_compatibility.py", manifest["agent_python_modules"])
         self.assertIn("artifact_editing.py", manifest["agent_python_modules"])
         self.assertIn("artifact_runtime_verifier.py", manifest["agent_python_modules"])
+        self.assertIn("speech_text.py", manifest["agent_python_modules"])
+        self.assertIn("speech_text.py", _package_modules(manifest))
         self.assertIn("install-artifact-browser-runtime.sh", manifest["agent_support_files"])
         self.assertIn("rustingstrata_runtime.py", manifest["agent_python_modules"])
         self.assertIn("agents_runtime.py", manifest["agent_python_modules"])
