@@ -2,6 +2,7 @@
 """Regression tests for the extracted Agent team planning service."""
 from __future__ import annotations
 
+import ast
 import sys
 import unittest
 from pathlib import Path
@@ -16,6 +17,19 @@ from backend.agents.team_planning import TeamPlanningService
 
 
 class TeamPlanningServiceTests(unittest.TestCase):
+    @staticmethod
+    def make_service(selector, *, error_type=None):
+        return TeamPlanningService(
+            select_auto_model=selector,
+            error_type=error_type or agents_runtime.AgentWorkspaceError,
+            max_team_parallelism=agents_runtime.MAX_TEAM_PARALLELISM,
+            max_team_specialists=agents_runtime.MAX_TEAM_SPECIALISTS,
+            model_pattern=agents_runtime.MODEL_RE,
+            fit_agent_generation_context=agents_runtime._fit_agent_generation_context,
+            resolve_model_context_window=agents_runtime._resolve_model_context_window,
+            valid_text=agents_runtime._valid_text,
+        )
+
     def test_model_selection_is_injected_and_used_for_direct_software_policy(self):
         available_models = [{
             "name": "qwen3:4b",
@@ -33,7 +47,7 @@ class TeamPlanningServiceTests(unittest.TestCase):
             "policy": "injected_test_policy",
             "execution_mode": "ollama_auto",
         })
-        service = TeamPlanningService(select_auto_model=selector)
+        service = self.make_service(selector)
         coordinator = {
             "id": "a" * 32,
             "model": "removed-model:latest",
@@ -72,6 +86,27 @@ class TeamPlanningServiceTests(unittest.TestCase):
             context_tokens=4096,
             return_details=True,
         )
+
+    def test_planner_uses_the_injected_error_contract(self):
+        class InjectedPlannerError(RuntimeError):
+            def __init__(self, code, status=400, *, diagnostics=None):
+                super().__init__(code)
+                self.code = code
+                self.status = status
+                self.diagnostics = diagnostics or {}
+
+        service = self.make_service(mock.Mock(), error_type=InjectedPlannerError)
+        with self.assertRaises(InjectedPlannerError) as caught:
+            service._plan_team(
+                {"id": "a" * 32, "context_tokens": 4096},
+                [],
+                "Analise a arquitetura do projeto.",
+                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                generate=mock.Mock(),
+                requested_model="invalid model name",
+            )
+        self.assertEqual(caught.exception.code, "invalid_agent_team_model")
+        self.assertEqual(caught.exception.status, 400)
 
     def test_workspace_static_planning_facade_delegates_without_changing_arguments(self):
         message = "Prepare um roadmap de desenvolvimento."
@@ -125,7 +160,7 @@ class TeamPlanningServiceTests(unittest.TestCase):
             artifact_intent_message=None,
         )
 
-    def test_orchestrator_builds_planning_service_lazily_from_workspace_selector(self):
+    def test_orchestrator_injects_all_runtime_contracts_lazily(self):
         selector = mock.Mock()
         workspace = SimpleNamespace(_select_auto_model=selector)
         orchestrator = TeamOrchestrator(workspace)
@@ -135,6 +170,23 @@ class TeamPlanningServiceTests(unittest.TestCase):
 
         self.assertIs(planning, orchestrator._planning)
         self.assertIs(planning._select_auto_model, selector)
+        self.assertIs(planning._error_type, agents_runtime.AgentWorkspaceError)
+        self.assertEqual(planning._max_team_parallelism, agents_runtime.MAX_TEAM_PARALLELISM)
+        self.assertEqual(planning._max_team_specialists, agents_runtime.MAX_TEAM_SPECIALISTS)
+        self.assertIs(planning._model_pattern, agents_runtime.MODEL_RE)
+        self.assertIs(planning._fit_agent_generation_context, agents_runtime._fit_agent_generation_context)
+        self.assertIs(planning._resolve_model_context_window, agents_runtime._resolve_model_context_window)
+        self.assertIs(planning._valid_text, agents_runtime._valid_text)
+
+    def test_planning_module_has_no_runtime_import_edge(self):
+        module_path = Path(__file__).resolve().parents[1] / "backend" / "agents" / "team_planning.py"
+        tree = ast.parse(module_path.read_text(encoding="utf-8"))
+        runtime_imports = [
+            node for node in ast.walk(tree)
+            if (isinstance(node, ast.ImportFrom) and node.module == "agents_runtime")
+            or (isinstance(node, ast.Import) and any(alias.name == "agents_runtime" for alias in node.names))
+        ]
+        self.assertEqual(runtime_imports, [])
 
 
 if __name__ == "__main__":

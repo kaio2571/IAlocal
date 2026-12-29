@@ -44,6 +44,7 @@ from agents_runtime import (
     _valid_text,
     _resolve_model_context_window,
     _fit_agent_generation_context,
+    _create_team_planning_service,
 )
 
 
@@ -64,8 +65,7 @@ class TeamOrchestrator:
     def _planning_service(self) -> Any:
         planning = self._planning
         if planning is None:
-            from backend.agents.team_planning import TeamPlanningService
-            planning = TeamPlanningService(select_auto_model=self._workspace._select_auto_model)
+            planning = _create_team_planning_service(self._workspace._select_auto_model)
             self._planning = planning
         return planning
 
