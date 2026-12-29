@@ -17,38 +17,57 @@ from backend.agents.team_planning import TeamPlanningService
 
 class TeamPlanningServiceTests(unittest.TestCase):
     def test_model_selection_is_injected_and_used_for_direct_software_policy(self):
-        available_models = [
-            {"name": "qwen3:4b", "ready": True, "backend": "ollama"},
-        ]
+        available_models = [{
+            "name": "qwen3:4b",
+            "ready": True,
+            "size_bytes": 2 * 1024**3,
+            "backend": "ollama",
+        }]
+        resource_snapshot = {
+            "cpu": {"logical_threads": 12},
+            "memory": {"available_bytes": 16 * 1024**3},
+            "gpus": [],
+        }
         selector = mock.Mock(return_value={
             "name": "qwen3:4b",
             "policy": "injected_test_policy",
             "execution_mode": "ollama_auto",
         })
         service = TeamPlanningService(select_auto_model=selector)
-        coordinator = {"context_tokens": 4096}
-        specialists = [{
-            "id": "engineer-1",
+        coordinator = {
+            "id": "a" * 32,
+            "model": "removed-model:latest",
+            "context_tokens": 4096,
+        }
+        engineer = {
+            "id": "b" * 32,
             "preset_id": "engenheiro-software",
-            "name": "Engenheiro",
-            "role": "Implementação",
-        }]
+            "name": "Engenheiro de Software",
+            "role": "Engenharia de software",
+            "description": "Implementação e correção.",
+        }
+        generate = mock.Mock(side_effect=AssertionError(
+            "Simple software requests should use the direct policy planner"
+        ))
 
-        generate = mock.Mock()
-        plan, source, _metrics = service._plan_team(
+        plan, source, metrics = service._plan_team(
             coordinator,
-            specialists,
-            "Implemente um pequeno script Python que some dois números.",
+            [engineer],
+            "Crie um jogo simples em HTML com botão de contagem.",
             available_models=available_models,
             generate=generate,
+            resource_snapshot=resource_snapshot,
+            requested_model="auto",
         )
 
-        self.assertTrue(plan)
-        self.assertIsInstance(source, str)
-        self.assertIsInstance(_metrics, dict)
+        self.assertEqual(plan["assignments"][0]["agent_id"], engineer["id"])
+        self.assertEqual(metrics["selected_model"], "qwen3:4b")
+        self.assertEqual(metrics["model_selection_policy"], "injected_test_policy")
+        self.assertEqual(source, "policy_direct_engineer")
+        generate.assert_not_called()
         selector.assert_called_once_with(
             available_models,
-            resource_snapshot=None,
+            resource_snapshot=resource_snapshot,
             context_window_resolver=None,
             context_tokens=4096,
             return_details=True,
