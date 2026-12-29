@@ -101,14 +101,14 @@ Código de integração distribuído sob GPL-2.0-only, conforme a licença raiz 
 - O renderizador mantém a interface semântica existente do IAlocal. Estados `joy`, `anger`, `sadness`, `surprise` e fala são traduzidos para expressões VRM disponíveis (`happy`, `angry`, `sad`, `surprised`, `relaxed`, `aa`, `ou`). Expressões que o avatar não possui são ignoradas; nenhum canal facial arbitrário do Agent é executado.
 - O olhar usa o recurso VRM `lookAt` quando presente. A piscada automática é executada apenas quando há expressão `blink`. O áudio usa envelope RMS para abertura oral; não equivale a sincronização fonética/visemas.
 - O arquivo fornecido `AvatarSample_C.vrm` foi inspecionado como VRM 0.0: 20.015.220 bytes, 3 malhas, 3 skins, 54 ossos humanoides mapeados, 14 grupos de blend shape, 228 alvos morph, 13 texturas e nenhuma animação glTF incorporada. O modelo declara dados VRM 0.0 de `secondaryAnimation` (incluindo grupos de cabelo) e metadados de primeira pessoa/olhar. A movimentação de cabelo depende da importação bem-sucedida desses dados pelo Spring Bone runtime; não existem clipes de locomoção incluídos no arquivo.
-- O arquivo declara autor `VRoid Project` e uma licença `Other`. Os metadados incorporados autorizam redistribuição e uso comercial corporativo, indicam crédito desnecessário e apontam para as condições específicas do VRoid Hub: `https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=allow&credit=unnecessary&modification=allow&personal_commercial_use=profit&redistribution=allow&sexual_expression=allow&version=1&violent_expression=allow`. O original é mantido sem conversão em `assets/avatar/avatars/AvatarSample_C.vrm` e utilizado como avatar predefinido. Preserve o arquivo e seus metadados ao redistribuí-lo.
+- O arquivo declara autor `VRoid Project` e uma licença `Other`. Os metadados incorporados autorizam redistribuição e uso comercial corporativo, indicam crédito desnecessário e apontam para as condições específicas do VRoid Hub: `https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=allow&credit=unnecessary&modification=allow&personal_commercial_use=profit&redistribution=allow&sexual_expression=allow&version=1&violent_expression=allow`. Esta é uma inspeção histórica do modelo de amostra, não a identificação do avatar predefinido atual. Preserve os arquivos originais e seus metadados ao redistribuí-los.
 - A tela de Configuração permite exportar o ativo armazenado como backup original `.vrm`/`.glb`. A restauração é feita pelo mesmo fluxo de importação. Isso evita depender exclusivamente do IndexedDB associado ao perfil do navegador.
 - O runtime VRM é carregado de um CDN estático com versões fixas; o arquivo de avatar e os dados de conversa permanecem no dispositivo. A primeira carga do módulo VRM requer conectividade com esse CDN.
 
 ### Avatar padrão e precedência do armazenamento
 
-- `assets/avatar/avatars/AvatarSample_C.vrm` é o avatar predefinido distribuído com o IAlocal. Seu SHA-256 original é `6ad4acb74c2ea91b46a2c6755243efd9da4e0857635b659acd55d0de5832330a`.
-- `AvatarStore.getModel()` prioriza um avatar importado pelo usuário. Quando não há uma escolha personalizada, carrega o VRM empacotado, valida o contêiner e o salva em uma chave própria do IndexedDB. Essa cópia local evita baixar novamente os 20 MB a cada inicialização e permite uso após a primeira carga.
+- `assets/avatar/avatars/Seed-san.vrm` é o avatar predefinido atual (VRM 1.0, 10.917.800 bytes conforme o teste de armazenamento). Consulte [origem e licença](../assets/avatar/avatars/README.md).
+- `AvatarStore.getModel()` prioriza um avatar importado pelo usuário. Quando não há uma escolha personalizada, carrega o VRM empacotado, valida o contêiner e o salva em uma chave própria do IndexedDB. Essa cópia local evita baixar novamente o ativo a cada inicialização. As chaves do cache identificam Seed-san, portanto um VRM válido armazenado como padrão em uma revisão anterior não o substitui silenciosamente. As chaves de importação do usuário permanecem intactas.
 - Importar outro avatar substitui somente a escolha personalizada. A ação de remover o avatar personalizado restaura o predefinido; o arquivo distribuído no repositório nunca é apagado pelo armazenamento local.
 - A prévia de Configurações e o modo facial do Chat usam o mesmo `AvatarStore`, portanto recebem a mesma seleção e a mesma precedência.
 
@@ -120,7 +120,7 @@ Código de integração distribuído sob GPL-2.0-only, conforme a licença raiz 
 - O runtime inicia o produtor com `--leash 0.45` em vez do padrão upstream `0.03`, reforçando o retorno progressivo à pose relaxada entre janelas sem fala/gesto. Durante fala/gestos, o próprio produtor reduz esse efeito para 20% do valor configurado. A referência T-pose do VRM não é alterada.
 - O endpoint local `GET /v1/avatar/openani/status` inclui `rig_diagnostics`: valida estaticamente o mapa de 61 articulações, a lateralidade de ombros/braços/mãos, a conversão de quaterniões Unity→mundo destro, a base de VRM 0.x, a referência ereta e a calibração para T-pose. Retorna SHA-256 do `rig.py` efetivamente localizado pelo runtime. `contract_verified` confirma apenas o contrato do código-fonte; não substitui teste de movimento real no avatar. Arquivos externos modificados continuam sendo responsabilidade da instalação local.
 - O produtor seleciona dispositivo automaticamente com `torch.cuda.is_available()`: usa CUDA/ROCm se o PyTorch local reconhecer o acelerador; caso contrário, CPU. A seleção automática é uma política, não uma garantia de aceleração efetiva.
-- Quando ausentes, os pesos são baixados pelo produtor de `OPENANI_HF_REPO` (padrão `howdeploy/OpenANI-1`). O primeiro início pode exigir conectividade e baixar checkpoints. Se o runtime não estiver instalado ou perder o stream, a interface apresenta o motivo e mantém o corpo em repouso; expressões faciais, olhar e sincronização de voz continuam independentes.
+- Quando ausentes, os pesos são baixados pelo produtor de `OPENANI_HF_REPO` (padrão `howdeploy/OpenANI-1`). O primeiro início pode exigir conectividade e baixar checkpoints. Se o runtime não estiver instalado ou não entregar a primeira pose válida, a interface mostra o erro e mantém o canvas oculto. Se perder o stream após uma pose válida, preserva o último corpo válido e libera as expressões faciais do produtor para a composição local.
 - As permissões de expressão facial (`aiControl`) e gesto corporal (`gestureControl`) são independentes. O detector de gesto lê somente o texto da última mensagem do usuário; uma saudação genérica do assistente não dispara `wave`. Gestos são acionados por saudação/despedida ou pedido explícito, passam por uma lista permitida e respeitam a capacidade anunciada pelo checkpoint; não aceitam rotações nem poses livres.
 - Gestos automáticos permitidos: `wave`, `wave-high`, `wave-left`, `wave-both`, `heart`, `heart-cheek` e `heart-send`. `hem` fica fora da seleção automática porque depende do perfil de roupa. O coordenador limita duração, buffer durante inicialização e cooldown.
 - As emoções canônicas `joy`, `curiosity`, `surprise`, `sadness` e `anger` são convertidas em reações e estilos `lively`, `weight-shift` ou `calm`. Ollama usa JSON Schema restrito; llama.cpp e RustingStrata usam detecção textual conservadora sem inferência auxiliar.
@@ -131,3 +131,57 @@ Código de integração distribuído sob GPL-2.0-only, conforme a licença raiz 
 - `VRMLoaderPlugin` registrado no `GLTFLoader`; `gltf.userData.vrm` é a instância usada para renderização.
 - Os canais semânticos do compositor facial são adaptados às expressões VRM, sem substituir os contratos existentes de TTS, estados do Agent, histórico ou conversa.
 - CI cobre os schemas VRM 0.0/1.0, expressões com binds inválidos, rig humanoide incompleto, renderer e backup. O gate físico no Zyphon continua necessário para confirmar materiais, enquadramento, olhar, qualidade do Spring Bone, consumo de VRAM e sincronização durante fala real.
+
+## Manutenção operacional e diagnóstico
+
+### Responsabilidades por módulo
+
+| Módulo | Responsabilidade |
+|---|---|
+| [avatar-store.mjs](../assets/avatar/avatar-store.mjs) | Validação de contêiner, IndexedDB, precedência de importação, backup e cache do padrão |
+| [avatar-extractor.mjs](../assets/avatar/avatar-extractor.mjs) / [avatar-geometry-optimizer.mjs](../assets/avatar/avatar-geometry-optimizer.mjs) | Conversão do HTML/FBX legado em GLB facial e indexação preservando Morph Targets |
+| [avatar-settings.mjs](../assets/avatar/avatar-settings.mjs) | Importação, prévia e preferências locais |
+| [avatar-state.mjs](../assets/avatar/avatar-state.mjs) | Composição de expressões, olhar, estados de conversa e envelope oral |
+| [avatar-renderer.mjs](../assets/avatar/avatar-renderer.mjs) | Three.js, VRM, câmera, WebGL, Morph Targets e aplicação de quaterniões |
+| [avatar-live-motion.mjs](../assets/avatar/avatar-live-motion.mjs) | Normalização das rotações e tradução ARKit → expressões VRM |
+| [avatar-chat.mjs](../assets/avatar/avatar-chat.mjs) | Painel não modal, integração com Chat/TTS, propriedade do ciclo de abertura/fechamento |
+| [avatar-session.mjs](../assets/avatar/avatar-session.mjs) | Coordenador de sessão, relógio, fila de áudio, gestos, NDJSON e deadlines |
+| [live-speech.js](../assets/live-speech.js) | TTS em streaming e envelope PCM/RMS |
+| [openani_runtime.py](../agent/openani_runtime.py) | Runtime local, inspeção de rig, subprocesso, estado, amostras e encerramento |
+
+### Contrato do ciclo de vida
+
+1. Abrir o painel: carregar o VRM selecionado e manter o canvas oculto até a primeira rotação humanoide válida aplicada pelo renderer.
+2. Coordenador: status (5 s), upload de VRM (30 s), handshake start (240 s), envio do estado inicial (5 s), conexão NDJSON. O timeout HTTP do start não equivale ao timeout de primeira pose; o watchdog de 30 s começa antes de solicitar o stream. A partir da primeira pose aceita, a ausência de uma nova pose válida por 8 s encerra a sessão.
+3. Cada abertura recebe uma geração lógica. Fechar invalida imediatamente a geração, cancela a espera da pose, oculta o painel e interrompe o coordenador. A próxima abertura aguarda a conclusão do startup/stop anterior, pois o Agent possui um produtor compartilhado. Estado e callbacks de geração antiga não podem modificar a nova UI. O Chat permanece utilizável enquanto aguarda.
+4. Fechar durante status/upload evita prosseguir para o start. Se o start já tiver sido enviado, a resposta com o ID é necessária para solicitar stop; não iniciar outro produtor antes de concluir a transição. Se o estado inicial terminar após o fechamento, não abrir stream. Stop mantém a mesma limpeza em andamento para não emitir pedidos duplicados.
+5. Uma amostra face-only ou com rotações inválidas não satisfaz readiness ou renova o watchdog; mantém a última pose corporal válida. Em perda de stream após readiness, descartar apenas os pesos faciais do produtor para não congelar mandíbula/piscada. O fallback de voz local continua pelo RMS enquanto o corpo mantém a última pose. Limpeza explícita do painel ainda reseta o rig.
+6. O cache do ativo padrão usa identidade específica de Seed-san; importações, preferências e backups não são migrados nem excluídos. O cache anterior fica intacto, mas não é selecionado como padrão atual.
+
+### Rotas locais do OpenANI
+
+Base: `http://127.0.0.1:47653/v1/avatar/openani`, cliente web envia `X-IAlocal-Client: web-v1`.
+
+| Rota | Finalidade |
+|---|---|
+| GET /status | Disponibilidade, diagnóstico de rig e evidência de dispositivo |
+| POST /avatar | Upload binário do VRM local, com validação |
+| POST /start | Inicializa produtor, retorna session_id e capacidades |
+| POST /state | Estado semântico e tempo relativo em ms |
+| GET /stream | NDJSON de poses por session_id |
+| POST /speech | PCM16 e parâmetros temporais via query |
+| POST /gesture | Gesto permitido, duração e tempo inicial |
+| POST /stop | Encerramento da sessão identificada |
+
+O coordenador não troca o modelo, os checkpoints ou a seleção de dispositivo. O encerramento HTTP é best-effort; se a rede falhar antes de o cliente receber o ID ou confirmar stop, o watchdog de ociosidade do Agent é a recuperação de última instância. A serialização vale para o painel de Chat atual, não é um mecanismo de exclusividade entre abas distintas.
+
+### Regressões e evidências
+
+- `tests/avatar-session.test.cjs`: cancelamento durante status, upload, start e estado; deadline antes dos headers; descarte de resposta tardia; reabertura aguardando teardown e isolamento de callbacks de uma geração anterior.
+- `tests/avatar-live-motion.test.cjs`: métodos reais do renderer com humanoide simulado, quadro inválido preserva corpo, separação de limpeza facial, reset explícito.
+- `tests/avatar-storage.test.cjs`: cache de VRM padrão anterior não mascara Seed-san, precedência de importação e restauração do padrão.
+- Verificação local: oito suítes JavaScript (motion, session, state, geometry, integration, openani-only, chat-avatar-mode e live-speech), além de 14 testes Python de OpenANI Runtime. O teste de armazenamento com o binário real Seed-san e os testes de navegador são gates do CI; não foram executados no checkout parcial local.
+
+### Gate físico no Zyphon
+
+Para homologação, repetir abrir → fechar → reabrir durante inicialização, fala e perda de conexão; verificar o estado no painel e ausência de T-pose visível. Validar avatar padrão e VRM importado, backup/restauração, gestos e sincronização perceptual de TTS; medir GPU/VRAM, CPU, memória e cadência das poses. Confirmar o dispositivo realmente selecionado pelo runtime e o diagnóstico do rig. Não confundir testes simulados com execução do checkpoint real ou validação da RX 5700 XT.

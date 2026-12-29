@@ -49,6 +49,41 @@ async function main() {
   assert.deepEqual(rotations.get("head"), [0, 0, 0, 1]);
   assert.ok(Math.abs(Math.hypot(...rotations.get("chest")) - 1) < 1e-12);
   assert.equal(normalizeOpenAniRotations({ head: [0, 0, 0, 1] }, null).size, 0);
+  // Use the real renderer methods without allocating WebGL or loading a VRM.
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const vm = require("node:vm");
+  const source = fs.readFileSync(path.join(__dirname, "../assets/avatar/avatar-renderer.mjs"), "utf8")
+    .replace(/^import .*;$/gm, "").replace("export class AvatarRenderer", "class AvatarRenderer");
+  const Renderer = vm.runInNewContext(source + "\nAvatarRenderer", {
+    normalizeOpenAniFace, normalizeOpenAniRotations, mapOpenAniFaceToVrm
+  });
+  const renderer = Object.create(Renderer.prototype);
+  const resets = [];
+  const applied = [];
+  Object.assign(renderer, {
+    loaded: true, liveBonePose: new Map(), liveFacePose: new Map(),
+    vrm: { humanoid: {
+      getNormalizedBoneNode: name => name === "head" ? {} : null,
+      resetNormalizedPose: () => resets.push(true),
+      setNormalizedPose: pose => applied.push(pose)
+    }},
+    renderOnce() {}
+  });
+  assert.equal(renderer.setLivePose({ rotations: { head: [0, 0.6, 0, 0.8] } }).boneCount, 1);
+  const valid = renderer.liveBonePose.get("head");
+  assert.equal(renderer.setLivePose({ rotations: { head: [0, 0, 0, 0] },
+    face: { jawOpen: 0.6 } }).boneCount, 0, "invalid frame must not satisfy readiness");
+  assert.deepEqual(renderer.liveBonePose.get("head"), valid, "last valid body pose must survive invalid frame");
+  assert.equal(renderer.liveFacePose.get("jawOpen"), 0.6);
+  assert.equal(resets.length, 1, "invalid frame must not reset the humanoid to T-pose");
+  assert.equal(applied.length, 1);
+  renderer.clearLiveFacePose();
+  assert.equal(renderer.liveFacePose.size, 0, "face overlay can be cleared on stream loss");
+  assert.deepEqual(renderer.liveBonePose.get("head"), valid, "voice fallback must retain body pose");
+  assert.equal(renderer.clearLivePose(), true);
+  assert.equal(renderer.liveBonePose.size, 0, "explicit cleanup still clears the pose");
+
   console.log("OpenANI live-motion validation and ARKit-to-VRM mapping tests passed.");
 }
 

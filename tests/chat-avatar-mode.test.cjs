@@ -38,7 +38,7 @@ assert.doesNotMatch(html, /role="dialog"\s+aria-modal="true"/,
   "the avatar window must not make the rest of the application inert");
 assert.match(html, /aria-label="Mostrar avatar"/);
 assert.match(html, /avatar-conversation\.css\?v=0\.4\.1/);
-assert.match(html, /avatar-chat\.mjs\?v=0\.11\.1/);
+assert.match(html, /avatar-chat\.mjs\?v=0\.11\.2/);
 
 assert.match(avatar, /const overlay = \$\('avatarConversationMode'\)/);
 assert.match(avatar, /const stage = \$\('avatarConversationStage'\)/);

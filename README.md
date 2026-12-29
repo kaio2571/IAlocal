@@ -85,7 +85,7 @@ A compilação do executor e a geração real na GPU ainda dependem de validaç�
 
 O Agent possui adaptadores de voz para modelos preparados com **Piper** e **Kokoro.cpp**. Uma voz só pode ser ativada depois de passar pela preparação e pelas verificações do runtime; aparecer em um catálogo ou estar baixada não significa que já esteja pronta para sintetizar.
 
-A interface também inclui integração de avatar facial 3D, com extração de componentes faciais e sincronização visual com áudio produzido. A disponibilidade depende de um modelo facial compatível e da configuração no navegador.
+A interface também inclui integração de avatar facial 3D, com extração de componentes faciais e sincronização visual com áudio produzido. A disponibilidade depende de um modelo facial compatível e da configuração no navegador. Consulte o [guia técnico do Avatar e OpenANI](docs/floating-avatar-integration.md) para arquitetura, diagnóstico e validação.
 
 ### Entender os recursos do computador
 

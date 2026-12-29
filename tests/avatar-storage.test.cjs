@@ -219,6 +219,9 @@ async function main() {
     return { ok: true, blob: async () => bundledVrm };
   };
 
+  // A valid previous bundled avatar must not mask the new default asset.
+  records.set("bundled-avatar-v1", makeGlb(vrm1Document()));
+  records.set("bundled-avatar-meta-v1", { title: "Previous bundled model", source: "bundled-default" });
   const firstModel = await AvatarStore.getModel();
   assert.equal(firstModel.size, bundledVrm.size, "the bundled VRM should be the active model when no custom model exists");
   assert.equal((await AvatarStore.getMetadata()).source, "bundled-default", "bundled metadata should identify its origin");

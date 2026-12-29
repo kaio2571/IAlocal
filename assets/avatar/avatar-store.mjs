@@ -5,8 +5,8 @@ const LEGACY_KEY = 'metahuman-v9';
 const KEYS = Object.freeze({
   model: 'face-glb-v1',
   meta: 'face-meta-v1',
-  defaultModel: 'bundled-avatar-v1',
-  defaultMeta: 'bundled-avatar-meta-v1',
+  defaultModel: 'bundled-avatar-seed-san-v1',
+  defaultMeta: 'bundled-avatar-seed-san-meta-v1',
   settings: 'avatar-settings-v1'
 });
 const DEFAULT_AVATAR_URL = new URL('./avatars/Seed-san.vrm', import.meta.url);
