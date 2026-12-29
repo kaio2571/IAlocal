@@ -85,18 +85,51 @@ A primeira execução permanece CPU-MoE, GPU layers zero. Vulkan, cache de espec
 
 **Evidência:** [Qwen3-Coder-Next model card](https://huggingface.co/Qwen/Qwen3-Coder-Next), [Qwen3-Next no commit llama.cpp fixado](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/src/models/qwen3next.cpp), [lazy tensor flags e loader](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/src/llama-model-loader.cpp) e [mmap/prefetch](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/src/llama-mmap.cpp). A alteração do loader é específica do IAlocal; CI valida sua aplicação idempotente e os argumentos gerados, enquanto a eficácia física deve ser medida no Zyphon.
 
-## Implementação upstream
+## Implementação upstream e pin de produção
 
-O código fonte externo é clonado sob demanda, com tag e commit imutáveis:
+O runtime nativo do IAlocal usa uma revisão upstream imutável de \`ggml-org/llama.cpp\`. A atualização foi entregue pela [PR #507](https://github.com/kaio2571/IAlocal/pull/507), integrada por squash no commit \`2818b36cdd2daac617fa4e2d418e7da9ece4deb7\`.
 
-- Repositório: `ggml-org/llama.cpp`
-- Tag: `b13024` (pré-release upstream)
-- Commit imutável: `2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737`
-- Atualização upstream: 6 de dezembro de 2026; introduz leitura MoE com I/O direto em pipeline.
-- Alvos: `llama-cli` e `llama-server`
-- Backend: Vulkan somente quando loader, headers, `glslc`, pacote CMake `SPIRV-Headers`, CMake >= 3.19 e GPU física compatível forem confirmados. Caso contrário, o build pode seguir em CPU.
+- Repositório upstream: [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp).
+- Release/tag: [b13792](https://github.com/ggml-org/llama.cpp/releases/tag/b13792).
+- Commit upstream fixado: [\`4ce0974e706b419540b3b3e94d08210963761654\`](https://github.com/ggml-org/llama.cpp/commit/4ce0974e706b419540b3b3e94d08210963761654).
+- Base anterior: b13024 / \`2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737\`.
+- Patch local Qwen3-Next: \`qwen3next-expert-demand-paging-v4-cpu-dio-staging-b13792\`.
+- Alvos produzidos: \`llama-cli\` e \`llama-server\`.
+- Backends deste runtime: Vulkan ou CPU. HIP/ROCm não faz parte da configuração de build validada nesta migração.
 
-A compilação é iniciada por ação explícita, com um único job, systemd --user, orçamento adaptado à RAM disponível e sem `sudo` ou instalação automática de pacotes do sistema. A árvore fonte externa preserva sua própria licença upstream.
+A escolha foi atualizar a base completa em vez de transplantar isoladamente várias alterações sobre b13024. Isso incorpora o estado upstream existente em b13792, incluindo a camada opcional de cache MoE no host, e reduz a manutenção de cherry-picks sobre uma base antiga. O pin é deliberadamente fixo: uma release mais nova não passa a ser usada automaticamente.
+
+### Migração segura e identidade do binário
+
+O gerenciador reconhece a revisão anterior como legado durante a migração, mas a identidade operacional exigida é o commit b13792. O marcador gravado pelo processo de build precisa corresponder a \`UPSTREAM_COMMIT\`; caso contrário, o runtime informa incompatibilidade de revisão, bloqueia novo start e não anuncia o modelo no seletor do Chat.
+
+A migração preserva a árvore antiga em vez de executar um \`git reset --hard\` destrutivo. O checkout novo é preparado no commit exato, e o patch local só é aplicado depois de validar as âncoras esperadas. Uma estrutura upstream desconhecida deve interromper a preparação; não se deve enfraquecer essas verificações para forçar a aplicação.
+
+### Loader Qwen3-Next e Direct I/O
+
+O patch local preserva o carregamento sob demanda dos especialistas Qwen3-Next e foi adaptado à implementação MoE de b13792.
+
+O caminho Direct I/O mantém dois tipos de memória distintos:
+
+1. buffers CPU alinhados, próprios para receber as leituras diretas do kernel;
+2. buffers host pinned pertencentes ao backend Vulkan, usados como origem segura para os uploads assíncronos e para a integração com o destino host do cache upstream.
+
+Os dados são copiados do staging CPU para o buffer controlado pelo backend antes do upload. O kernel não escreve diretamente em memória mapeada/pinned do Vulkan: essa separação evita o caminho que anteriormente podia falhar com \`EFAULT\`. A sincronização do backend continua protegendo a reutilização dos slots. Falhas de preparação/leitura Direct I/O devem seguir o fallback previsto para leitura via mmap; não podem deixar slots parcialmente válidos nem ignorar os marcadores de integridade.
+
+### Gate de compatibilidade e build
+
+O workflow [llama.cpp pinned upstream compatibility](https://github.com/kaio2571/IAlocal/blob/main/.github/workflows/llama-cpp-upstream-compatibility.yml) executa o caminho de produção contra o commit upstream exato:
+
+- clona b13792 e confere o SHA;
+- aplica o patch de produção do IAlocal;
+- verifica que somente \`src/models/qwen3next.cpp\` e \`src/llama-moe-cache.cpp\` foram alterados;
+- executa \`git diff --check\`;
+- configura Release com \`GGML_VULKAN=ON\`;
+- compila \`llama-server\` e \`llama-cli\` e consulta a versão dos binários.
+
+Esse gate prova que o patch é aplicável e que os executáveis Vulkan compilam no runner Linux. Não prova, por si só, inferência na RX 5700 XT física, desempenho, estabilidade térmica ou ganho de tokens/s.
+
+A compilação continua sendo uma ação explícita, com um job local, systemd --user, orçamento adaptado à RAM e sem \`sudo\` ou instalação automática de pacotes do sistema. A árvore fonte externa conserva a licença declarada pelo upstream.
 
 ## Recursos e adaptação automática
 
@@ -126,42 +159,59 @@ O pré-flight registra valores estimados separadamente dos valores medidos. O pl
 
 A estimativa não é garantia de memória nem benchmark. Pico real de RAM/VRAM, estabilidade, qualidade, latência, tokens/s, energia e temperatura continuam desconhecidos até medição durante uma execução no equipamento. A seleção do perfil GPU é apenas capacidade estimada aprovada, não prova de ganho de desempenho.
 
-### Etapa experimental — cache GPU de especialistas MoE
+### Cache MoE em camadas — GPU e host
 
-O cache nativo do `llama.cpp` v1.1.1 foi exposto no IAlocal como opção **desligada por padrão**. Nesta primeira etapa, o recurso é restrito ao perfil Qwen3Next validado pelo inventário (48 camadas, 512 especialistas, 10 selecionados por token). Não é aplicado a outros GGUFs.
+O runtime oferece duas camadas opcionais de cache de especialistas para o perfil Qwen3-Next reconhecido pelo inventário (48 blocos, 512 especialistas e 10 especialistas selecionados por token). O cache de GPU e o cache host não são habilitados automaticamente.
 
-Controles disponíveis no painel Modelos e na API local:
+#### Cache na GPU
 
-- `moe_cache_mib`: tamanho do cache na GPU, em MiB. `0` desativa; valores positivos aceitos de 64 a 4096 MiB.
-- `moe_cache_cpu_share`: proporção das faltas do cache que são calculadas pela CPU, entre `0.0` e `1.0`. `0.0` envia todas as faltas para o caminho de cópia/upload; `1.0` mantém todas as faltas no cálculo CPU. O parâmetro só é aceito quando o cache está habilitado.
+- \`moe_cache_mib\`: \`0\` desativa; valores positivos aceitos de 64 a 4096 MiB.
+- \`moe_cache_cpu_share\`: fração das faltas do cache calculadas pela CPU, de \`0.0\` a \`1.0\`; só é aceita quando o cache GPU está habilitado.
+- Exige backend Vulkan funcional, dispositivo físico identificado, medição de VRAM livre, ao menos uma camada GPU e orçamento suficiente para camadas, cache e margem adicional de 256 MiB.
+- O runtime não reduz silenciosamente o cache nem muda o perfil se a alocação real falhar.
 
-O cache exige simultaneamente:
-- build do llama.cpp com Vulkan e dispositivo físico identificado;
-- leitura de VRAM livre em sysfs;
-- pelo menos uma camada GPU (`gpu_layers > 0`);
-- orçamento de VRAM suficiente para as camadas, o cache e uma margem adicional de 256 MiB;
-- modelo compatível com o perfil Qwen3Next acima.
+#### Cache no host
 
-O gerenciador inclui o cache e a margem adicional na estimativa de VRAM antes de escrever ou iniciar a unit. A estimativa não garante a alocação real: o servidor ainda pode recusar buffers ao inicializar. Nessa situação, o runtime deve permanecer em falha, sem degradar silenciosamente para um perfil diferente.
+O recurso upstream [MoE disk-backed host cache (PR #33248)](https://github.com/ggml-org/llama.cpp/pull/33248) está disponível no pin b13792 por meio do argumento \`--moe-cache-host-mib\`.
 
-A configuração não quantiza os pesos e não altera o GGUF F16. `mmap`, `--lazy-mode on` e `--cpu-moe` continuam ativos. O cache mantém cópias dos especialistas selecionados em memória de dispositivo; os pesos de origem continuam no host. Com `moe_cache_mib=0`, os argumentos de cache não são emitidos e o perfil CPU-only anterior permanece inalterado.
+- \`moe_cache_host_mib=0\`: desligado, valor padrão.
+- Valores habilitados: 64 a 2048 MiB.
+- Requer \`moe_cache_mib > 0\` e \`gpu_layers > 0\`.
+- Nesta integração, também fica restrito ao perfil Qwen3-Next validado pelo inventário. Outros GGUFs são rejeitados para essa combinação.
+- É uma opção manual: o recomendador adaptativo não escolhe um valor diferente de zero. O endpoint de recomendação rejeita essa tentativa; use pré-flight manual e start manual.
+- O valor integral configurado é tratado como memória host pinned/não recuperável no planejamento: entra no working set não-KV antes de calcular a capacidade do KV cache e de aprovar os limites de RAM/cgroup. Não é uma reserva gratuita nem deve ser somado fora do orçamento.
 
-**Primeiro ensaio sugerido (não é uma garantia de capacidade):** depois de compilar com Vulkan e obter um pré-flight aprovado, testar `gpu_layers=4`, `moe_cache_mib=256` e `moe_cache_cpu_share=0.0`. O share zero mantém todos os misses no caminho de upload/cache GPU, necessário para medir o novo leitor direto. Não altere ao mesmo tempo o contexto, batch, ubatch ou limites de memória.
+A validação aceita zero ou um valor entre 64 e 2048 MiB; rejeita booleanos, tipos inválidos, valores negativos/acima do teto, valores positivos abaixo de 64 MiB, cache host sem cache GPU e cache host sem camadas GPU. O plano retorna \`moe_cache_host_bytes\`, \`system_ram_moe_cache_host_estimate_bytes\` e o estado de pressão para diagnóstico.
 
-Protocolo A/B no mesmo host:
-1. Executar baseline com `gpu_layers=0`, cache `0`, contexto 2048 e o prompt fixo do conjunto de testes.
-2. Registrar tempo de carregamento, TTFT, tokens/s, VRAM livre/ocupada, RAM/cgroup, RSS, I/O PSI, major faults, `workingset_refault_file` e leituras do processo.
-3. Parar o runtime, executar pré-flight da configuração experimental e só iniciar se a VRAM estimada passar.
-4. Repetir exatamente os prompts e comparar tempo total, TTFT, tokens/s e qualidade das respostas. Separar prefill de decode quando a telemetria permitir.
-5. Reverter para GPU layers/cache zero se houver OOM, queda de saúde, erro do Vulkan ou regressão material de qualidade.
+O cache host só pode ser considerado uma melhoria depois de medido. Ele pode reduzir releituras do armazenamento para especialistas que não estejam no tier de dispositivo, mas o efeito no throughput depende do padrão de roteamento, da taxa de acerto, da RAM disponível, do cgroup, do dispositivo e do modelo. Como a memória pinned diminui a margem recuperável do host, não se deve começar pelos 2048 MiB máximos.
 
-A revisão upstream `b13024` acrescenta um caminho específico para o padrão medido no Zyphon: quando os especialistas mmap excedem aproximadamente 1,2× a memória efetiva disponível (menor entre RAM e orçamento do cgroup), as leituras dos especialistas destinados ao upload deixam de depender de major page faults sequenciais de 4 KiB. No Linux, o leitor usa `O_DIRECT` em 8 threads e um anel de buffers por GPU, sobrepondo leitura e upload. O patch local v3 mantém dois anéis separados: buffers CPU alinhados com `posix_memalign` (ou `_aligned_malloc` no Windows) recebem as leituras diretas do kernel; buffers host pertencentes ao backend Vulkan recebem os dados por `memcpy` e continuam alimentando o upload assíncrono. Os eventos do backend continuam protegendo a reutilização dos slots. Se a alocação do staging CPU ou uma leitura direta falhar, o caminho volta a usar mmap. Essa separação corrige a incompatibilidade observada quando `pread()` retornava `EFAULT` ao escrever diretamente em um endereço mapeado pelo Vulkan. O mecanismo exige cache MoE habilitado e backend GPU funcional.
+#### Contrato da interface e da API
 
-**Primeiro ensaio A/B após o build Vulkan:** usar `gpu_layers=4`, `moe_cache_mib=256` e `moe_cache_cpu_share=0.0`. Começar com share zero para que todos os misses percorram o caminho de upload/cache GPU e exercitem o leitor direto. Testar CPU share diferente de zero somente depois.
+A página **Modelos → Runtime llama.cpp** expõe o parâmetro host no ajuste manual, apresenta o valor no plano de capacidade e persiste o último valor no estado do runtime. O default continua em zero.
 
-A medição física no Zyphon continua necessária para confirmar o ganho no RX 5700 XT.
+- \`POST /v1/models/gguf/runtime/preflight\`: aceita \`moe_cache_mib\`, \`moe_cache_cpu_share\` e \`moe_cache_host_mib\`.
+- \`POST /v1/models/gguf/runtime/start\`: recebe os mesmos parâmetros e só inicia depois do pré-flight.
+- \`GET /v1/models/gguf/runtime\`: expõe o cache host no estado e no Capability Report.
+- A ação \`recommend\` não configura o cache host; um valor diferente de zero é recusado como opção que exige pré-flight manual.
+- \`GET /v1/chat/models\` só expõe o modelo quando o marcador do binário corresponde ao pin atual e os demais gates de saúde/inferência foram satisfeitos.
 
-Contrato da API: `POST /v1/models/gguf/runtime/preflight` e `POST /v1/models/gguf/runtime/start` também aceitam `moe_cache_mib` e `moe_cache_cpu_share`. A omissão dos campos equivale a cache desligado e CPU share zero.
+#### Protocolo A/B do cache host
+
+Manter constantes o GGUF e seu SHA-256, contexto, batch, ubatch, tipo KV, camadas GPU, parâmetros de amostragem, prompt, número de solicitações e estado de aquecimento. Separar medições de cache frio e quente. Não executar inferências concorrentes durante o ensaio.
+
+1. Medir baseline com \`moe_cache_host_mib=0\), registrando também a configuração GPU.
+2. Repetir com um valor baixo (por exemplo, 64 MiB); só avançar para 128/256 MiB se o pré-flight passar e não houver pressão.
+3. A cada execução, registrar RAM disponível, \`memory.current\`, \`memory.peak\`, limites \`memory.high/max\`, RSS/PSS, VRAM livre/ocupada, bytes lidos, major faults, \`workingset_refault_file\`, I/O PSI, TTFT, prefill, decode/tokens por segundo, temperatura e potência.
+4. Repetir cada cenário ao menos três vezes e comparar mediana e dispersão. Separar prefill de decode; não atribuir ganho de kernel à taxa observada do stream.
+5. Interromper/reverter se houver OOM, pressão persistente de memória, erro Vulkan/Direct I/O, perda de saúde, regressão de qualidade ou temperatura/potência fora do limite operacional.
+
+A configuração de 2 GiB foi incluída nos testes de pressão para provar que o planejador a rejeita quando excede o headroom. Isso é um teste de proteção, não uma recomendação de uso. O recurso permanece opt-in e em zero até a validação física no host.
+
+### Direct I/O e orçamento de memória
+
+No perfil Qwen3-Next, o leitor sob demanda pode usar \`O_DIRECT\` para ler especialistas em buffers CPU alinhados e sobrepor I/O ao upload. O staging CPU é separado dos buffers pinned Vulkan para evitar escrita do kernel em memória mapeada pelo backend. O working set também contabiliza a camada host configurada antes do orçamento do KV cache. Assim, a otimização de I/O e a camada host são duas decisões distintas: uma não autoriza aumentar a outra nem retirar a reserva do sistema.
+
+A referência anterior ao leitor demand-paged (b13024) deve ser entendida como histórico da implementação. A versão de produção atual é o patch v4 sobre b13792, e o comportamento precisa continuar passando pelo gate de aplicação do patch e pelo build Vulkan.
 
 ## Estados e gates
 
@@ -275,4 +325,4 @@ A opção é repassada por `preflight`, `recommend_profile` e `start`, é persis
 
 N-gram speculation reutiliza sequências que aparecem no contexto; por isso pode ajudar em padrões repetitivos, mas pode não acelerar geração de texto novo. O modo não é tratado como melhoria garantida: PP tok/s, TG tok/s, TTFT, memória e qualidade precisam ser comparados com o mesmo prompt e modelo, usando várias execuções. Draft model e MTP permanecem fora desta implementação até que haja validação independente de compatibilidade, taxa de aceitação e orçamento simultâneo de memória.
 
-A implementação usa a versão já fixada no repositório, sem atualizar a origem externa: [llama.cpp b13024, commit 2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737 — server options](https://github.com/ggml-org/llama.cpp/blob/2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737/tools/server/README.md).
+As opções do servidor documentadas nesta revisão devem ser conferidas contra a [documentação do llama.cpp b13792](https://github.com/ggml-org/llama.cpp/tree/b13792/tools/server).
