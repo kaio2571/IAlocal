@@ -41,6 +41,7 @@ def main() -> int:
     state: dict[str, Any] = {
         "state": "not_built",
         "binary_ready": False,
+        "pinned_revision_ready": False,
         "build_active": False,
         "build_status": "not_built",
         "build_backend": "cpu",
@@ -179,6 +180,8 @@ def main() -> int:
                     state.update({
                         "build_active": False,
                         "binary_ready": True,
+                        "pinned_revision_ready": True,
+                        "binary_upstream_commit": "4ce0974e706b419540b3b3e94d08210963761654",
                         "build_status": "built",
                         "build_backend": "vulkan",
                         "qwen3next_patch_ready": True,
@@ -227,6 +230,7 @@ def main() -> int:
                     "gpu_layers": 4,
                     "moe_cache_mib": 256,
                     "moe_cache_cpu_share": 0.0,
+                    "moe_cache_host_mib": 0,
                     "capacity_status": "pass",
                     "reason": "Vulkan, VRAM e pré-flight aprovados no fixture.",
                     "estimate_only": True,
@@ -238,6 +242,7 @@ def main() -> int:
                     "gpu_layers": 4,
                     "moe_cache_mib": 256,
                     "moe_cache_cpu_share": 0.0,
+                    "moe_cache_host_mib": 0,
                     "vram_available_bytes": 8 * 1024**3,
                     "gpu_memory_required_estimate_bytes": 2 * 1024**3,
                     "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
@@ -253,6 +258,7 @@ def main() -> int:
             assert body.get("gpu_layers") == 4, body
             assert body.get("moe_cache_mib") == 256, body
             assert body.get("moe_cache_cpu_share") == 0.0, body
+            assert body.get("moe_cache_host_mib") == 0, body
             calls.append({"action": "start", "body": body})
             state.update({
                 "state": "starting",
