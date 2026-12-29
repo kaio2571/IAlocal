@@ -22,6 +22,7 @@ const app = read("assets/app.js");
 const setup = read("pages/setup.html");
 const speech = read("assets/live-speech.js");
 const agent = read("agent/ialocal_agent.py");
+const speechText = read("agent/speech_text.py");
 const runtime = read("agent/openani_runtime.py");
 
 assert.match(extractor, /fbx-payload/);
@@ -220,7 +221,8 @@ assert.match(speech, /emit\(\{type:"draining"\}\)/);
 assert.ok(speech.includes("stripEmojiClusters"));
 assert.ok(speech.includes("isEmojiCluster"));
 assert.ok(speech.includes("EMOJI_PRESENTATION_RE"));
-assert.ok(agent.includes("def normalize_speech_text"));
+assert.ok(speechText.includes("def normalize_speech_text"));
+assert.ok(agent.includes("from speech_text import normalize_speech_text"));
 assert.ok(agent.includes("text = normalize_speech_text(raw_text)"));
 assert.match(speech, /emitAudioEnvelope\(samples,rate,start\)/);
 assert.match(app, /if\(event\.type==="complete"\)\{[\s\S]{0,100}streamTextBuffer\.flush\(\)/,
