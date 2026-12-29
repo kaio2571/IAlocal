@@ -20,7 +20,6 @@ from agents_runtime import (
     _valid_text,
 )
 
-
 class TeamPlanningService:
     """Plan and validate team work without owning persistence or execution state."""
 
@@ -28,7 +27,6 @@ class TeamPlanningService:
         if not callable(select_auto_model):
             raise TypeError("team_planning_model_selector_must_be_callable")
         self._select_auto_model = select_auto_model
-
 
     @staticmethod
     def _team_parallelism(
@@ -133,7 +131,6 @@ class TeamPlanningService:
             "estimated_kv_bytes_per_slot": kv_bytes if type(kv_bytes) is int else None,
         }
 
-
     @staticmethod
     def _is_trivial_conversation_message(message: Any) -> bool:
         """Recognize only exact, short greetings/acknowledgements that need no inference."""
@@ -150,7 +147,6 @@ class TeamPlanningService:
             "boa noite", "e ai", "eai", "tudo bem", "obrigado", "obrigada",
             "valeu", "obg",
         }
-
 
     @staticmethod
     def _team_fallback_tasks(specialists: list[dict[str, Any]], user_message: str) -> list[dict[str, Any]]:
@@ -217,7 +213,6 @@ class TeamPlanningService:
                 }]
         return tasks[:MAX_TEAM_SPECIALISTS]
 
-
     @staticmethod
     def _parse_team_audit_output(output: str) -> dict[str, Any] | None:
         """Only a validated review object counts as an Auditor approval."""
@@ -268,7 +263,6 @@ class TeamPlanningService:
             "must_fix": normalized_must_fix,
         }
 
-
     @staticmethod
     def _is_planning_request(message: str) -> bool:
         """Recognize requests whose deliverable is a plan/design, not an implementation."""
@@ -282,7 +276,6 @@ class TeamPlanningService:
             r"\b(?:plano de trabalho|plano de desenvolvimento|planejamento|roadmap|roteiro de desenvolvimento)\b",
             normalized,
         ))
-
 
     @staticmethod
     def _is_software_artifact_request(message: str) -> bool:
@@ -317,7 +310,6 @@ class TeamPlanningService:
             return bool(explicit_build)
         return True
 
-
     @staticmethod
     def _is_simple_software_request(message: str) -> bool:
         """Route small, self-contained implementation requests directly to the Engineer."""
@@ -334,7 +326,6 @@ class TeamPlanningService:
             re.IGNORECASE,
         )
         return complexity_markers.search(normalized) is None
-
 
     @staticmethod
     def _ensure_software_engineer_assignment(
@@ -410,7 +401,6 @@ class TeamPlanningService:
             engineer_assignment["task"] = (task + required_task).strip()
         plan["assignments"] = assignments[:MAX_TEAM_SPECIALISTS]
         return True
-
 
     @staticmethod
     def _ensure_software_tester_assignment(
@@ -528,7 +518,6 @@ class TeamPlanningService:
         plan["assignments"] = assignments[:MAX_TEAM_SPECIALISTS]
         return True
 
-
     @staticmethod
     def _is_html_artifact_request(message: str) -> bool:
         lowered = message.casefold()
@@ -542,7 +531,6 @@ class TeamPlanningService:
             or "página web" in lowered
             or "pagina web" in lowered
         )
-
 
     def _plan_team(
         self,
