@@ -388,6 +388,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "shards": [{"name": model_path.name, "size_bytes": model_path.stat().st_size}],
         }
         with (
+            mock.patch.object(self.manager, "_read_executor_marker", return_value=runtime.UPSTREAM_COMMIT),
             mock.patch.object(self.manager, "_systemd_available", return_value=True),
             mock.patch.object(self.manager, "_unit_conflict", return_value=False),
             mock.patch.object(self.manager, "_systemd_state", return_value="inactive"),
@@ -419,6 +420,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
             binary.chmod(0o755)
         with (
+            mock.patch.object(self.manager, "_read_executor_marker", return_value=runtime.UPSTREAM_COMMIT),
             mock.patch.object(self.manager, "_systemd_available", return_value=True),
             mock.patch.object(self.manager, "_unit_conflict", return_value=False),
             mock.patch.object(self.manager, "_systemd_state", return_value="inactive"),
@@ -1069,6 +1071,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "vulkan_devices": [], "missing": [],
         }
         with mock.patch.object(self.manager, "build_prerequisites", return_value=prerequisites), \
+             mock.patch.object(self.manager, "_read_executor_marker", return_value=runtime.UPSTREAM_COMMIT), \
              mock.patch.object(self.manager, "_systemd_available", return_value=True), \
              mock.patch.object(self.manager, "_unit_owned", side_effect=lambda path, marker: path == self.manager.unit_path), \
              mock.patch.object(self.manager, "_unit_conflict", return_value=False), \
