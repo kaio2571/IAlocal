@@ -29,6 +29,7 @@ class TeamPlanningServiceTests(unittest.TestCase):
             resolve_model_context_window=agents_runtime._resolve_model_context_window,
             valid_text=agents_runtime._valid_text,
         )
+
     def test_model_selection_is_injected_and_used_for_direct_software_policy(self):
         available_models = [{
             "name": "qwen3:4b",
