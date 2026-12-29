@@ -190,3 +190,7 @@ A rework estará pronta para integração quando:
 ## 10. Correção de regressão Chromium
 
 O workflow 52514340726 detectou três colunas computadas em desktop, em vez de cinco. O override compacto substituía `display: grid` por `display: flex`. A correção restaura grid e preserva os breakpoints originais: cinco colunas acima de 1050 px, três até 1050 px e duas até 560 px. A assertion original do Chromium permanece intacta. A validação final depende da nova execução de CI. O aviso secundário de `clearLivePose` permanece sob investigação e não foi alterado nesta correção.
+
+## 11. Preservação do contrato visual do avatar
+
+O workflow 52514854494 avançou além da navegação e detectou raio de 10 px nos painéis do avatar, abaixo do mínimo de 12 px exigido pelo Chromium. Removido o override compacto para preservar os 14 px originais. Nenhuma assertion foi relaxada. A validação executável permanece pendente.
