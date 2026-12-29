@@ -403,6 +403,7 @@ def _create_team_planning_service(
         valid_text=_valid_text,
     )
 
+
 def storage_error_code(error: OSError) -> str:
     """Map filesystem failures to stable, actionable API errors without exposing paths."""
     if error.errno in {errno.EACCES, errno.EPERM}:
