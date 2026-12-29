@@ -786,6 +786,50 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             + result["moe_cache_vram_guard_bytes"],
         )
 
+    def test_qwen3next_preflight_counts_pinned_host_tier_and_blocks_memory_pressure(self):
+        gib = 1024 ** 3
+        inspection = {
+            "total_size_bytes": int(148.51 * gib),
+            "header": {
+                "architecture": "qwen3next",
+                "parameter_count": 80_000_000_000,
+                "file_type_label": "MOSTLY_F16",
+                "block_count": 48,
+                "expert_count": 512,
+                "expert_used_count": 10,
+                "attention_head_count_kv": 2,
+            },
+        }
+        memory = {
+            "available_bytes": int(4.4 * gib),
+            "total_bytes": 15 * gib,
+            "swap_available_bytes": 4 * gib,
+            "swap_total_bytes": 4 * gib,
+        }
+        vram = {"available": True, "available_bytes": 6 * gib}
+        with mock.patch.object(self.manager, "_memory_snapshot", return_value=memory), mock.patch.object(
+            self.manager, "_vram_snapshot", return_value=vram
+        ):
+            baseline = self.manager._capacity_preflight(
+                inspection, 512, 1, {"vulkan_ready": True},
+                moe_cache_mib=64, moe_cache_cpu_share=0.0,
+            )
+            with_host_tier = self.manager._capacity_preflight(
+                inspection, 512, 1, {"vulkan_ready": True},
+                moe_cache_mib=64, moe_cache_cpu_share=0.0, moe_cache_host_mib=2048,
+            )
+        self.assertEqual(baseline["status"], "pass")
+        self.assertEqual(with_host_tier["status"], "pressure")
+        self.assertEqual(with_host_tier["moe_cache_host_bytes"], 2 * gib)
+        self.assertGreater(
+            with_host_tier["resident_working_set_estimate_bytes"],
+            baseline["resident_working_set_estimate_bytes"],
+        )
+        self.assertGreater(
+            with_host_tier["system_ram_required_estimate_bytes"],
+            baseline["system_ram_required_estimate_bytes"],
+        )
+
     def test_qwen3next_preflight_rejects_moe_cache_when_vram_is_insufficient(self):
         gib = 1024 ** 3
         inspection = {

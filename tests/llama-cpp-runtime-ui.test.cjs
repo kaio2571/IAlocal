@@ -43,6 +43,7 @@ assert.match(appJs, /last_smoke_test\?\.status==="passed"/, "successful loading 
 assert.match(appJs, /llama_runtime_other_model_active/, "automation must not silently switch an active model");
 assert.match(appJs, /llama_adaptive_capacity_pressure/, "automation must block when pressure remains at the minimum context");
 assert.match(modelsHtml, /id="llamaManualProfileToggle"/, "manual parameters require an explicit opt-in control");
+assert.match(modelsHtml, /id="llamaMoeCacheHostMiB"[^>]*value="0"/, "MoE host cache must be opt-in and default to zero");
 assert.match(appJs, /llamaManualProfileToggle/, "manual parameters must require an explicit opt-in");
 assert.match(appJs, /llamaRuntimeFetch\("\/smoke-test"/);
 assert.match(appJs, /if\(lastSmoke\.status==="passed"\)lines\.push\("Smoke test: PASS"\)/, "persisted inference validation must remain visible after the final status refresh");
@@ -58,8 +59,8 @@ assert.match(llamaRuntime, /--no-kv-offload/, "KV cache must remain in system RA
 assert.match(appJs, /kv_cache_ram_budget_bytes/, "UI must display the selected RAM budget");
 assert.match(appJs, /KV Cache na RAM/, "UI must identify the host KV cache placement");
 assert.match(modelsHtml, /40% da memória <code>MemAvailable<\/code>/);
-assert.match(modelsHtml, /llamaRuntime=adaptive-0\.9\.0/);
-assert.match(chatHtml, /llamaRuntime=adaptive-0\.9\.0/);
+assert.match(modelsHtml, /llamaRuntime=adaptive-0\.10\.0/);
+assert.match(chatHtml, /llamaRuntime=adaptive-0\.10\.0/);
 assert.match(llamaRuntime, /moe_cache_cpu_share/);
 assert.match(llamaRuntime, /moe_cache_host_mib/, "runtime must expose the optional upstream MoE host tier");
 assert.match(llamaRuntime, /pinned_revision_ready/, "the runtime must reject executables built from an older upstream pin");
