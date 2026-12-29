@@ -1497,7 +1497,8 @@ class AgentWorkspace:
         return TeamPlanningService._is_trivial_conversation_message(message)
     @staticmethod
     def _team_fallback_tasks(specialists: list[dict[str, Any]], user_message: str) -> list[dict[str, Any]]:
-        return _create_team_planning_service(AgentWorkspace._select_auto_model)._team_fallback_tasks(specialists, user_message)
+        planner = _create_team_planning_service(AgentWorkspace._select_auto_model)
+        return planner._team_fallback_tasks(specialists, user_message)
     @staticmethod
     def _parse_team_audit_output(output: str) -> dict[str, Any] | None:
         from backend.agents.team_planning import TeamPlanningService
@@ -1521,7 +1522,8 @@ class AgentWorkspace:
         *,
         html_artifact: bool = False,
     ) -> bool:
-        return _create_team_planning_service(AgentWorkspace._select_auto_model)._ensure_software_engineer_assignment(
+        planner = _create_team_planning_service(AgentWorkspace._select_auto_model)
+        return planner._ensure_software_engineer_assignment(
             plan, specialists, html_artifact=html_artifact,
         )
     @staticmethod
@@ -1531,7 +1533,8 @@ class AgentWorkspace:
         *,
         html_artifact: bool = False,
     ) -> bool:
-        return _create_team_planning_service(AgentWorkspace._select_auto_model)._ensure_software_tester_assignment(
+        planner = _create_team_planning_service(AgentWorkspace._select_auto_model)
+        return planner._ensure_software_tester_assignment(
             plan, specialists, html_artifact=html_artifact,
         )
     @staticmethod
