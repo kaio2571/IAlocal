@@ -1,9 +1,9 @@
 # Settings compact rework — decisão e auditoria
 
 **Data:** 29 de dezembro de 2026  
-**Base da alteração:** \`main\` em \`ccd16d351ec01969f9f4b02296a1efc2c11101b5\`  
-**Branch de trabalho:** \`feat/settings-compact-feedback-rework\`  
-**Escopo:** página \`pages/setup.html\`, estilos exclusivos \`assets/settings.css\`, feedback no \`assets/app.js\` e persistência local do avatar em \`assets/avatar/avatar-settings.mjs\`.
+**Base da alteração:** `main` em `ccd16d351ec01969f9f4b02296a1efc2c11101b5`  
+**Branch de trabalho:** `feat/settings-compact-feedback-rework`  
+**Escopo:** página `pages/setup.html`, estilos exclusivos `assets/settings.css`, feedback no `assets/app.js` e persistência local do avatar em `assets/avatar/avatar-settings.mjs`.
 
 ## 1. Objetivo
 
@@ -31,17 +31,17 @@ A principal fricção identificada não era falta de recursos, mas excesso de al
 
 ### 3.1 Hierarquia e densidade
 
-- Reduzir espaçamentos de cabeçalho, navegação, seções, cartões, controles e telemetria apenas no contexto \`body[data-page="setup"]\`.
+- Reduzir espaçamentos de cabeçalho, navegação, seções, cartões, controles e telemetria apenas no contexto `body[data-page="setup"]`.
 - Manter os cinco destinos existentes; em telas menores a navegação continua em duas colunas.
 - Usar superfícies neutras, bordas discretas e tipografia compacta. Não introduzir gradientes, brilho ou animação decorativa.
 - Manter cartões sem elevação de hover. O foco de teclado ganha contorno visível.
-- Respeitar \`prefers-reduced-motion\`.
+- Respeitar `prefers-reduced-motion`.
 
-Os valores compactos foram aplicados como overrides locais no fim de \`assets/settings.css\`. Não foram alterados tokens globais nem folhas compartilhadas por outras páginas.
+Os valores compactos foram aplicados como overrides locais no fim de `assets/settings.css`. Não foram alterados tokens globais nem folhas compartilhadas por outras páginas.
 
 ### 3.2 Detalhes recolhíveis
 
-Os elementos técnicos de consulta menos frequente passam a ficar dentro de \`<details>\` nativo:
+Os elementos técnicos de consulta menos frequente passam a ficar dentro de `<details>` nativo:
 
 - caminho do arquivo local de preferências e ação de copiar;
 - diagnóstico e comando de permissão do power cap AMDGPU;
@@ -51,16 +51,16 @@ Os IDs usados pelo Agent e pelos handlers foram preservados. Quando a API inform
 
 ### 3.3 Estados visuais com semântica explícita
 
-As linhas de feedback usam \`role="status"\`, \`aria-live="polite"\` e texto explícito. Cor não é o único indicador.
+As linhas de feedback usam `role="status"`, `aria-live="polite"` e texto explícito. Cor não é o único indicador.
 
 | Estado | Significado | Uso |
 |---|---|---|
-| \`loading\` | ainda consultando | leitura inicial do Agent, driver ou IndexedDB |
-| \`saving\` | operação enviada/em gravação | preferências locais, perfil Ollama, GPU power ou ventoinha |
-| \`saved\` | persistência ou sincronização confirmada | Agent, IndexedDB ou resposta confirmada do controlador |
-| \`pending\` | valor salvo ou editado, mas ainda sem confirmação final | alteração de slider, aplicação pendente no driver ou serviço térmico |
-| \`error\` | ação ou diagnóstico falhou | erro retornado pelo serviço, driver ou armazenamento |
-| \`unknown\` | sem evidência suficiente | configuração ainda não persistida ou estado não confirmado |
+| `loading` | ainda consultando | leitura inicial do Agent, driver ou IndexedDB |
+| `saving` | operação enviada/em gravação | preferências locais, perfil Ollama, GPU power ou ventoinha |
+| `saved` | persistência ou sincronização confirmada | Agent, IndexedDB ou resposta confirmada do controlador |
+| `pending` | valor salvo ou editado, mas ainda sem confirmação final | alteração de slider, aplicação pendente no driver ou serviço térmico |
+| `error` | ação ou diagnóstico falhou | erro retornado pelo serviço, driver ou armazenamento |
+| `unknown` | sem evidência suficiente | configuração ainda não persistida ou estado não confirmado |
 
 As cores são discretas: verde para confirmação, âmbar para pendência, vermelho para erro e cinza/neutro para consulta não concluída. Cada estado mantém uma mensagem legível.
 
@@ -70,19 +70,19 @@ Esta distinção é essencial; os diferentes controles não compartilham um úni
 
 ### Preferências gerais
 
-\`saveLocalPreference()\` grava primeiro o espelho local e a fila pendente no navegador. Quando o Agent está disponível, envia o patch para o armazenamento durável do computador. O cartão global agora mostra \`saving\` durante a escrita, \`saved\` quando o Agent confirma e \`pending/offline\` quando a alteração só está no navegador.
+`saveLocalPreference()` grava primeiro o espelho local e a fila pendente no navegador. Quando o Agent está disponível, envia o patch para o armazenamento durável do computador. O cartão global agora mostra `saving` durante a escrita, `saved` quando o Agent confirma e `pending/offline` quando a alteração só está no navegador.
 
 O estado offline não é apresentado como gravação durável no computador. A fila continua responsável por sincronizar as alterações quando o Agent voltar.
 
 ### Avatar
 
-As configurações do avatar são armazenadas em IndexedDB através de \`AvatarStore.saveSettings()\`. O novo feedback informa que a gravação foi concluída neste navegador; não afirma que houve escrita no arquivo de preferências do Agent ou sincronização entre dispositivos.
+As configurações do avatar são armazenadas em IndexedDB através de `AvatarStore.saveSettings()`. O novo feedback informa que a gravação foi concluída neste navegador; não afirma que houve escrita no arquivo de preferências do Agent ou sincronização entre dispositivos.
 
 Falhas de IndexedDB são capturadas e exibidas na linha de status do avatar, sem deixar uma rejeição não tratada nos listeners de controles.
 
 ### GPU power cap
 
-O número ao lado do slider representa o valor escolhido. O feedback mantém separadas três referências: valor selecionado, preferência persistida e \`current_percent\` lido do driver. O slider passa para \`pending\` quando o valor escolhido diverge da referência; a preferência só aparece como confirmada quando o driver informa o mesmo percentual salvo e não há aplicação pendente.
+O número ao lado do slider representa o valor escolhido. O feedback mantém separadas três referências: valor selecionado, preferência persistida e `current_percent` lido do driver. O slider passa para `pending` quando o valor escolhido diverge da referência; a preferência só aparece como confirmada quando o driver informa o mesmo percentual salvo e não há aplicação pendente.
 
 Se o Agent confirmar que salvou, mas o driver não aceitar, ainda não permitir a aplicação ou devolver uma leitura diferente, o estado permanece pendente. Se o driver não disponibilizar o controle, nenhuma alteração física é presumida.
 
@@ -104,12 +104,12 @@ O rework não altera unidades systemd globais, não gerencia serviços externos 
 
 | Caminho | Alteração |
 |---|---|
-| \`pages/setup.html\` | disclosures de armazenamento/permissão e linhas de feedback acessíveis; versões de cache dos ativos atualizadas |
-| \`assets/settings.css\` | overrides compactos locais, feedback por estado, foco e responsividade |
-| \`assets/app.js\` | estado saving para preferências gerais; feedback de GPU power, ventoinha e perfil Ollama |
-| \`assets/avatar/avatar-settings.mjs\` | confirmação/falha da persistência IndexedDB |
-| \`tests/settings-layout.test.cjs\` | contratos dos novos IDs, estados, disclosures e feedback |
-| \`docs/architecture/settings-compact-feedback-rework.md\` | esta decisão e auditoria |
+| `pages/setup.html` | disclosures de armazenamento/permissão e linhas de feedback acessíveis; versões de cache dos ativos atualizadas |
+| `assets/settings.css` | overrides compactos locais, feedback por estado, foco e responsividade |
+| `assets/app.js` | estado saving para preferências gerais; feedback de GPU power, ventoinha e perfil Ollama |
+| `assets/avatar/avatar-settings.mjs` | confirmação/falha da persistência IndexedDB |
+| `tests/settings-layout.test.cjs` | contratos dos novos IDs, estados, disclosures e feedback |
+| `docs/architecture/settings-compact-feedback-rework.md` | esta decisão e auditoria |
 
 Nenhuma rota HTTP, schema de API, serviço systemd, configuração de Ollama, política de GPU ou arquivo de modelo foi alterado.
 
@@ -117,10 +117,10 @@ Nenhuma rota HTTP, schema de API, serviço systemd, configuração de Ollama, po
 
 A suíte estrutural existente exige que os IDs dos controles continuem presentes. O rework preserva esses IDs, handlers e chamadas da API local. Os novos IDs são aditivos:
 
-- \`gpuPowerPreviewStatus\`
-- \`gpuFanFeedback\`
-- \`avatarSettingsFeedback\`
-- \`ollamaOptimizationFeedback\`
+- `gpuPowerPreviewStatus`
+- `gpuFanFeedback`
+- `avatarSettingsFeedback`
+- `ollamaOptimizationFeedback`
 
 Os alvos de cache foram versionados para que o browser não continue usando CSS/JS anterior.
 
@@ -130,17 +130,17 @@ Os detalhes usam elementos HTML nativos e não dependem de hover para abrir. Íc
 
 ### Testes automatizados
 
-A suíte \`tests/settings-layout.test.cjs\` continua validando os contratos existentes da página e agora verifica:
+A suíte `tests/settings-layout.test.cjs` continua validando os contratos existentes da página e agora verifica:
 
 - existência dos novos feedbacks e disclosures;
-- semântica \`role=status\`;
+- semântica `role=status`;
 - seletores CSS dos estados, foco e movimento reduzido;
 - handlers/estados de gravação do Agent, GPU, ventoinha, Ollama e avatar;
 - contratos anteriores da página, provisionador, navegação, responsividade e avatar.
 
-O workflow \`agent-tests.yml\` executa \`node tests/settings-layout.test.cjs\`, além das matrizes Python 3.10/3.12, verificações de sintaxe e outros contratos do Agent.
+O workflow `agent-tests.yml` executa `node tests/settings-layout.test.cjs`, além das matrizes Python 3.10/3.12, verificações de sintaxe e outros contratos do Agent.
 
-O workflow \`chat-composer-web-quality.yml\` aplica os gates web/IA Roadmap e Chromium/Playwright para os caminhos web incluídos em seu escopo. Os checks próprios da PR devem ser consultados no SHA final; a presença do teste no arquivo não é prova de execução.
+O workflow `chat-composer-web-quality.yml` aplica os gates web/IA Roadmap e Chromium/Playwright para os caminhos web incluídos em seu escopo. Os checks próprios da PR devem ser consultados no SHA final; a presença do teste no arquivo não é prova de execução.
 
 ### Revisão estática necessária
 
@@ -163,7 +163,7 @@ CI estrutural e Chromium não substituem uma revisão visual de todos os tamanho
 - laptop/tablet (1024 px e 768 px);
 - celular (390 px e 360 px);
 - tema escuro e claro quando suportado pelo shell;
-- navegação por teclado, expansão dos disclosures e \`prefers-reduced-motion\`.
+- navegação por teclado, expansão dos disclosures e `prefers-reduced-motion`.
 
 Validar em especial que os textos de estado quebram linha sem sobrepor botões, os comandos longos podem ser lidos/copied, e os cards não ficam excessivamente estreitos.
 
@@ -187,3 +187,6 @@ A rework estará pronta para integração quando:
 - nenhuma mensagem disser “aplicado” quando só há valor selecionado ou persistido;
 - a documentação for incluída na mesma PR.
 
+## 10. Correção de regressão Chromium
+
+O workflow 52514340726 detectou três colunas computadas em desktop, em vez de cinco. O override compacto substituía `display: grid` por `display: flex`. A correção restaura grid e preserva os breakpoints originais: cinco colunas acima de 1050 px, três até 1050 px e duas até 560 px. A assertion original do Chromium permanece intacta. A validação final depende da nova execução de CI. O aviso secundário de `clearLivePose` permanece sob investigação e não foi alterado nesta correção.
