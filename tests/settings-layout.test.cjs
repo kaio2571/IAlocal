@@ -10,6 +10,7 @@ const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 const designTokens = fs.readFileSync(path.join(root, "assets", "design-tokens.css"), "utf8");
 const settingsCss = fs.readFileSync(path.join(root, "assets", "settings.css"), "utf8");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const avatar = fs.readFileSync(path.join(root, "assets", "avatar", "avatar-settings.mjs"), "utf8");
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
 
 const requiredIds = [
@@ -28,6 +29,7 @@ const requiredIds = [
   "gpuPowerRefresh", "gpuPowerDetail", "gpuPowerPermissionCommand",
   "gpuPowerCopyPermission", "gpuFanStatus", "gpuFanEnabled", "gpuFanProfile", "gpuFanRpm", "gpuFanPwm", "gpuFanControlTemp", "gpuFanEdge", "gpuFanJunction", "gpuFanMemory", "gpuFanApply", "gpuFanRefresh", "gpuFanDetail", "gpuFanPermissionCommand", "gpuFanCopyPermission", "selfUpdateBadge", "selfUpdateInfo",
   "selfUpdateCheck", "selfUpdateApply", "setupInstallCommand",
+  "gpuPowerPreviewStatus", "gpuFanFeedback", "avatarSettingsFeedback", "ollamaOptimizationFeedback",
   "setupCopyInstall", "voiceActiveStatus", "voiceModelSelect",
   "voiceDiagnosticStatus", "voiceTechnicalOutput", "voiceRefreshButton",
   "voiceActivateButton", "voiceTestButton"
@@ -146,6 +148,29 @@ assert.match(settingsCss, /@media\(max-width:560px\)[\s\S]*?settings-jump-nav\{[
 assert.match(settingsCss, /@media\(max-width:1050px\)[\s\S]*?avatar-settings-layout\{[\s\S]*?grid-template-columns:minmax\(0,1fr\)/,
   "avatar preview and controls must stack before tablet columns become cramped");
 assert.match(css, /@media\(max-width:900px\)\{[\s\S]*?\.settings-card-grid\{grid-template-columns:minmax\(0,1fr\)\}/);
+
+
+assert.match(html, /class="settings-persistence-details"/,
+  "storage path and copy action must stay available without occupying the default settings layout");
+assert.match(html, /id="settingsPersistenceCard"[^>]*data-state="loading"/,
+  "local persistence must expose its initial state");
+for (const id of ["gpuPowerPreviewStatus", "gpuFanFeedback", "avatarSettingsFeedback", "ollamaOptimizationFeedback"]) {
+  assert.match(html, new RegExp('id="' + id + '"[^>]*role="status"'),
+    id + " must expose an accessible feedback region");
+}
+assert.match(settingsCss, /\.settings-feedback-line/);
+assert.match(settingsCss, /data-state="pending"/);
+assert.match(settingsCss, /:focus-visible/);
+assert.match(settingsCss, /prefers-reduced-motion:reduce/);
+assert.match(app, /settingsPersistenceCard.dataset.state="saving"/,
+  "local preference writes must announce the saving state");
+assert.match(app, /function updateGpuFanPendingFeedback(/,
+  "GPU fan settings must distinguish local edits from the saved driver profile");
+assert.match(app, /Alteração pendente/,
+  "the GPU power slider must not imply that an unsaved selection is already applied");
+assert.match(app, /ollamaOptimizationFeedback.dataset.state="saving"/);
+assert.match(avatar, /avatarSettingsFeedback/);
+assert.match(avatar, /Configurações do avatar salvas neste navegador/);
 
 const sharedPages = [
   "index.html",
