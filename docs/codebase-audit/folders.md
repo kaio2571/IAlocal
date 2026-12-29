@@ -38,6 +38,7 @@ Base: main em b8f1bcc10a462bb1fda921e304cfc5f076e7dfb5. A árvore contém 31 dir
 | docs/models | Notas técnicas de modelos específicos. |
 | docs/research | Dossiês de pesquisa e prontidão experimental. |
 | docs/roadmap | Fases, gaps, auditorias e propostas. |
+| docs/codebase-audit | Documentação desta auditoria estrutural; diretório adicionado nesta PR e não pertencente ao snapshot-base auditado. |
 | launcher/data | Desktop entry, marca e ícone do Launcher. |
 | launcher/data/icons | SVGs simbólicos da interface GTK. |
 | launcher/src | Nove módulos Rust do Launcher. |
