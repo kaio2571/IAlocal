@@ -1248,6 +1248,34 @@ class LlamaCppRuntimeManager:
         actual = sorted(status_output.splitlines())
         return actual == expected
 
+    def _reset_managed_source_checkout(self, previous_marker: str) -> None:
+        """Discard only the known two-file IAlocal patch before changing upstream pins."""
+        head = subprocess.run(
+            ["git", "-C", str(self.source_dir), "rev-parse", "HEAD"],
+            capture_output=True, text=True, timeout=8, check=False, env=self.environ,
+        )
+        if head.returncode != 0 or head.stdout.strip() not in {previous_marker, UPSTREAM_COMMIT}:
+            raise RuntimeError("llama_source_revision_unknown")
+
+        status = subprocess.run(
+            ["git", "-C", str(self.source_dir), "status", "--porcelain", "--untracked-files=normal"],
+            capture_output=True, text=True, timeout=8, check=False, env=self.environ,
+        )
+        status_output = status.stdout or ""
+        known_patch_paths = "src/models/qwen3next.cpp;src/llama-moe-cache.cpp"
+        if status.returncode != 0 or (
+            status_output.strip()
+            and not self._patch_worktree_matches_expected(status_output, known_patch_paths)
+        ):
+            raise RuntimeError("llama_source_tree_dirty")
+
+        # The reset is reached only after HEAD and every modified/untracked path
+        # have been checked. Any unknown user edit fails closed without mutation.
+        self._run_build_command(
+            ["git", "-C", str(self.source_dir), "reset", "--hard", "HEAD"],
+            self.log_path, "Resetting verified IAlocal upstream patch", self.environ,
+        )
+
     def build_worker(self) -> int:
         for path in (self.executor_root, self.source_dir, self.build_dir, self.log_path.parent, self.state_path.parent):
             _reject_symlink_components(path, "llama_executor_path_unsafe")
@@ -1255,8 +1283,9 @@ class LlamaCppRuntimeManager:
         self.state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._write_state("building", log_file=str(self.log_path))
         try:
-            self._read_executor_marker()
-            if self.source_dir.exists():
+            previous_marker = self._read_executor_marker()
+            source_preexisting = self.source_dir.exists()
+            if source_preexisting:
                 if self.source_dir.is_symlink() or not (self.source_dir / ".git").is_dir():
                     raise RuntimeError("llama_source_path_conflict")
                 origin = subprocess.run(
@@ -1278,12 +1307,8 @@ class LlamaCppRuntimeManager:
                     ["git", "-C", str(self.source_dir), "fetch", "--depth", "1", "origin", UPSTREAM_COMMIT],
                     self.log_path, "Fetching pinned commit", self.environ,
                 )
-            # This is IAlocal's managed upstream checkout. Remove the tracked
-            # patch from the previous pin before moving the worktree forward.
-            self._run_build_command(
-                ["git", "-C", str(self.source_dir), "reset", "--hard", "HEAD"],
-                self.log_path, "Resetting managed upstream source", self.environ,
-            )
+            if source_preexisting:
+                self._reset_managed_source_checkout(previous_marker)
             self._run_build_command(
                 ["git", "-C", str(self.source_dir), "checkout", "--detach", UPSTREAM_COMMIT],
                 self.log_path, "Checking out pinned commit", self.environ,

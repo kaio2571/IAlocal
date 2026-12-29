@@ -832,6 +832,60 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             baseline["system_ram_required_estimate_bytes"],
         )
 
+    def test_managed_source_reset_accepts_only_the_known_two_file_patch(self):
+        manager = self.manager
+        manager.source_dir.mkdir(parents=True, exist_ok=True)
+        responses = [
+            subprocess.CompletedProcess(["git"], 0, stdout=runtime.UPSTREAM_COMMIT + chr(10), stderr=""),
+            subprocess.CompletedProcess(
+                ["git"], 0,
+                stdout=" M src/llama-moe-cache.cpp" + chr(10) + " M src/models/qwen3next.cpp" + chr(10),
+                stderr="",
+            ),
+        ]
+        with mock.patch.object(runtime.subprocess, "run", side_effect=responses) as run, mock.patch.object(
+            manager, "_run_build_command"
+        ) as reset:
+            manager._reset_managed_source_checkout(runtime.UPSTREAM_COMMIT)
+        self.assertEqual(run.call_count, 2)
+        reset.assert_called_once_with(
+            ["git", "-C", str(manager.source_dir), "reset", "--hard", "HEAD"],
+            manager.log_path, "Resetting verified IAlocal upstream patch", manager.environ,
+        )
+
+    def test_managed_source_reset_refuses_unknown_edits_without_resetting(self):
+        manager = self.manager
+        manager.source_dir.mkdir(parents=True, exist_ok=True)
+        responses = [
+            subprocess.CompletedProcess(["git"], 0, stdout=runtime.UPSTREAM_COMMIT + chr(10), stderr=""),
+            subprocess.CompletedProcess(
+                ["git"], 0,
+                stdout=" M src/llama-moe-cache.cpp" + chr(10) + " M src/README.md" + chr(10),
+                stderr="",
+            ),
+        ]
+        with mock.patch.object(runtime.subprocess, "run", side_effect=responses) as run, mock.patch.object(
+            manager, "_run_build_command"
+        ) as reset:
+            with self.assertRaisesRegex(RuntimeError, "llama_source_tree_dirty"):
+                manager._reset_managed_source_checkout(runtime.UPSTREAM_COMMIT)
+        self.assertEqual(run.call_count, 2)
+        reset.assert_not_called()
+
+    def test_managed_source_reset_rejects_an_unknown_head_without_resetting(self):
+        manager = self.manager
+        manager.source_dir.mkdir(parents=True, exist_ok=True)
+        response = subprocess.CompletedProcess(
+            ["git"], 0, stdout="deadbeef" + chr(10), stderr=""
+        )
+        with mock.patch.object(runtime.subprocess, "run", return_value=response) as run, mock.patch.object(
+            manager, "_run_build_command"
+        ) as reset:
+            with self.assertRaisesRegex(RuntimeError, "llama_source_revision_unknown"):
+                manager._reset_managed_source_checkout(runtime.UPSTREAM_COMMIT)
+        run.assert_called_once()
+        reset.assert_not_called()
+
     def test_qwen3next_preflight_rejects_moe_cache_when_vram_is_insufficient(self):
         gib = 1024 ** 3
         inspection = {
