@@ -1023,6 +1023,9 @@ function llamaRuntimeErrorLabel(code){
     llama_smoke_test_empty_response:"O servidor não gerou conteúdo",
     llama_invalid_moe_cache_mib:"O tamanho do cache MoE deve ser 0 ou entre 64 e 4096 MiB",
     llama_moe_cache_mib_below_minimum:"O cache MoE mínimo é de 64 MiB",
+    llama_invalid_moe_cache_host_mib:"O cache MoE no host deve ser 0 ou entre 64 e 2048 MiB",
+    llama_moe_cache_host_mib_below_minimum:"O cache MoE no host mínimo é de 64 MiB",
+    llama_moe_cache_host_requires_gpu_cache:"O cache MoE no host exige o cache MoE na GPU",
     llama_invalid_moe_cache_cpu_share:"A proporção de faltas calculadas pela CPU deve estar entre 0 e 1",
     llama_invalid_speculative_mode:"Modo de speculative decoding não suportado",
     llama_speculative_mode_requires_reload:"O perfil speculative mudou. Descarregue o modelo ativo e carregue-o novamente para aplicar a nova configuração.",
@@ -1093,6 +1096,7 @@ function llamaRuntimeManualOptions(){
     gpu_layers:Number($("llamaGpuLayers")?.value||0),
     moe_cache_mib:Number($("llamaMoeCacheMiB")?.value||0),
     moe_cache_cpu_share:Number($("llamaMoeCacheCpuShare")?.value||0),
+    moe_cache_host_mib:Number($("llamaMoeCacheHostMiB")?.value||0),
     speculative_mode:String($("llamaSpeculativeMode")?.value||"off")
   };
 }
@@ -1168,6 +1172,7 @@ function llamaRuntimeRecommendationText(result){
     "Contexto: "+String(plan.context_size||capacity.context_size||"desconhecido")+" tokens",
     "Camadas GPU: "+String(plan.gpu_layers??0),
     "Cache MoE GPU: "+String(plan.moe_cache_mib??0)+" MiB",
+    "Cache MoE Host: "+String(plan.moe_cache_host_mib??capacity.moe_cache_host_mib??0)+" MiB",
     "Faltas do cache na CPU: "+(Number(plan.moe_cache_cpu_share||0)*100).toFixed(0)+"%",
     "KV Cache: "+String(capacity.kv_cache_type||"f16").toUpperCase(),
     "Flash Attention: "+String(capacity.flash_attention||"auto").toUpperCase(),
@@ -1429,6 +1434,7 @@ async function runLlamaRuntimeWorkflow(){
           gpu_layers:Number(status.last_gpu_layers||0),
           moe_cache_mib:Number(status.last_moe_cache_mib||0),
           moe_cache_cpu_share:Number(status.last_moe_cache_cpu_share||0),
+          moe_cache_host_mib:Number(status.last_moe_cache_host_mib||0),
           resident_mode:true,
           speculative_mode:String(status.last_speculative_mode||"off")
         }});
@@ -1482,6 +1488,7 @@ async function runLlamaRuntimeWorkflow(){
       recommendation:{
         profile_id:"manual",context_size:config.context_size,gpu_layers:config.gpu_layers,
         moe_cache_mib:config.moe_cache_mib,moe_cache_cpu_share:config.moe_cache_cpu_share,
+        moe_cache_host_mib:config.moe_cache_host_mib,
         capacity_status:capacity.status,reason:"Configuração manual solicitada pelo usuário.",
         estimate_only:capacity.estimate_only===true,requires_host_measurement:true
       },capacity
@@ -1496,6 +1503,7 @@ async function runLlamaRuntimeWorkflow(){
     profile={
       context_size:Number(plan.context_size),gpu_layers:Number(plan.gpu_layers||0),
       moe_cache_mib:Number(plan.moe_cache_mib||0),moe_cache_cpu_share:Number(plan.moe_cache_cpu_share||0),
+      moe_cache_host_mib:Number(plan.moe_cache_host_mib||0),
       speculative_mode:String(plan.speculative_mode||"off")
     };
   }
@@ -1567,6 +1575,7 @@ async function runLlamaRuntimeAction(action){
           gpu_layers:config.gpu_layers,
           moe_cache_mib:config.moe_cache_mib,
           moe_cache_cpu_share:config.moe_cache_cpu_share,
+          moe_cache_host_mib:config.moe_cache_host_mib,
           capacity_status:config.status,
           estimate_only:config.estimate_only,
           requires_host_measurement:true
