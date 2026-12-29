@@ -375,6 +375,7 @@ def _default_profile() -> dict[str, Any]:
 
 
 class AgentWorkspaceError(RuntimeError):
+
     def __init__(
         self,
         code: str,
@@ -1598,6 +1599,7 @@ class AgentWorkspace:
     @staticmethod
     def _team_fallback_tasks(specialists: list[dict[str, Any]], user_message: str) -> list[dict[str, Any]]:
         return AgentWorkspace._planning_service()._team_fallback_tasks(specialists, user_message)
+
     @staticmethod
     def _parse_team_audit_output(output: str) -> dict[str, Any] | None:
         """Only a validated review object counts as an Auditor approval."""
@@ -1651,12 +1653,15 @@ class AgentWorkspace:
     @staticmethod
     def _is_planning_request(message: str) -> bool:
         return AgentWorkspace._planning_service()._is_planning_request(message)
+
     @staticmethod
     def _is_software_artifact_request(message: str) -> bool:
         return AgentWorkspace._planning_service()._is_software_artifact_request(message)
+
     @staticmethod
     def _is_simple_software_request(message: str) -> bool:
         return AgentWorkspace._planning_service()._is_simple_software_request(message)
+
     @staticmethod
     def _ensure_software_engineer_assignment(
         plan: dict[str, Any],
@@ -1664,7 +1669,10 @@ class AgentWorkspace:
         *,
         html_artifact: bool = False,
     ) -> bool:
-        return AgentWorkspace._planning_service()._ensure_software_engineer_assignment(plan, specialists, html_artifact=html_artifact)
+        return AgentWorkspace._planning_service()._ensure_software_engineer_assignment(
+            plan, specialists, html_artifact=html_artifact,
+        )
+
     @staticmethod
     def _ensure_software_tester_assignment(
         plan: dict[str, Any],
@@ -1672,10 +1680,14 @@ class AgentWorkspace:
         *,
         html_artifact: bool = False,
     ) -> bool:
-        return AgentWorkspace._planning_service()._ensure_software_tester_assignment(plan, specialists, html_artifact=html_artifact)
+        return AgentWorkspace._planning_service()._ensure_software_tester_assignment(
+            plan, specialists, html_artifact=html_artifact,
+        )
+
     @staticmethod
     def _is_html_artifact_request(message: str) -> bool:
         return AgentWorkspace._planning_service()._is_html_artifact_request(message)
+
     @staticmethod
     def _is_complete_html_document(output: str) -> bool:
         if not isinstance(output, str) or not output.strip():
@@ -2357,6 +2369,7 @@ class AgentWorkspace:
             attachment_security_context=attachment_security_context,
             artifact_intent_message=artifact_intent_message,
         )
+
     def _team_session_path(self, session_id: str) -> Path:
         if not isinstance(session_id, str) or not AGENT_ID_RE.fullmatch(session_id):
             raise AgentWorkspaceError("invalid_agent_team_session_id", 400)
