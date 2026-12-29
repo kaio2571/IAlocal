@@ -94,7 +94,7 @@ assert.doesNotMatch(agentRoutes, /\/v1\/agents\/team\/run/);
 assert.match(agent, /TeamExecutionController/);
 assert.match(agent, /team_controller\.run\(/);
 assert.match(manifest.agent_version, /^0\.31\.96$/);
-assert.match(manifest.manifest_version, /^1\.1\.18$/);
+assert.match(manifest.manifest_version, /^1\.1\.19$/);
 assert.ok(manifest.agent_python_modules.includes("team_execution_runtime.py"));
 assert.ok(manifest.agent_python_package_modules.includes("backend/agents/team_orchestrator.py"));
 assert.ok(manifest.agent_python_package_modules.includes("backend/agents/team_planning.py"));
