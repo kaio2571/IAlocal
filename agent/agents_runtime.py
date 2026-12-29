@@ -386,6 +386,23 @@ class AgentWorkspaceError(RuntimeError):
         self.diagnostics = dict(diagnostics or {})
 
 
+def _create_team_planning_service(
+    select_auto_model: Callable[..., Any],
+) -> Any:
+    """Compose the planning service from runtime-owned contracts and policies."""
+    from backend.agents.team_planning import TeamPlanningService
+
+    return TeamPlanningService(
+        select_auto_model=select_auto_model,
+        error_type=AgentWorkspaceError,
+        max_team_parallelism=MAX_TEAM_PARALLELISM,
+        max_team_specialists=MAX_TEAM_SPECIALISTS,
+        model_pattern=MODEL_RE,
+        fit_agent_generation_context=_fit_agent_generation_context,
+        resolve_model_context_window=_resolve_model_context_window,
+        valid_text=_valid_text,
+    )
+
 def storage_error_code(error: OSError) -> str:
     """Map filesystem failures to stable, actionable API errors without exposing paths."""
     if error.errno in {errno.EACCES, errno.EPERM}:
@@ -1306,8 +1323,7 @@ class AgentWorkspace:
         server_parallelism: int = 1,
         model_admission: dict[str, Any] | None = None,
     ) -> tuple[int, dict[str, Any]]:
-        from backend.agents.team_planning import TeamPlanningService
-        return TeamPlanningService._team_parallelism(
+        return _create_team_planning_service(AgentWorkspace._select_auto_model)._team_parallelism(
             resource_snapshot, requested, task_count,
             server_parallelism=server_parallelism,
             model_admission=model_admission,
@@ -1480,8 +1496,7 @@ class AgentWorkspace:
         return TeamPlanningService._is_trivial_conversation_message(message)
     @staticmethod
     def _team_fallback_tasks(specialists: list[dict[str, Any]], user_message: str) -> list[dict[str, Any]]:
-        from backend.agents.team_planning import TeamPlanningService
-        return TeamPlanningService._team_fallback_tasks(specialists, user_message)
+        return _create_team_planning_service(AgentWorkspace._select_auto_model)._team_fallback_tasks(specialists, user_message)
     @staticmethod
     def _parse_team_audit_output(output: str) -> dict[str, Any] | None:
         from backend.agents.team_planning import TeamPlanningService
@@ -1505,8 +1520,7 @@ class AgentWorkspace:
         *,
         html_artifact: bool = False,
     ) -> bool:
-        from backend.agents.team_planning import TeamPlanningService
-        return TeamPlanningService._ensure_software_engineer_assignment(
+        return _create_team_planning_service(AgentWorkspace._select_auto_model)._ensure_software_engineer_assignment(
             plan, specialists, html_artifact=html_artifact,
         )
     @staticmethod
@@ -1516,8 +1530,7 @@ class AgentWorkspace:
         *,
         html_artifact: bool = False,
     ) -> bool:
-        from backend.agents.team_planning import TeamPlanningService
-        return TeamPlanningService._ensure_software_tester_assignment(
+        return _create_team_planning_service(AgentWorkspace._select_auto_model)._ensure_software_tester_assignment(
             plan, specialists, html_artifact=html_artifact,
         )
     @staticmethod
@@ -2193,8 +2206,7 @@ class AgentWorkspace:
         attachment_security_context: str = "",
         artifact_intent_message: str | None = None,
     ) -> tuple[dict[str, Any], str, dict[str, Any]]:
-        from backend.agents.team_planning import TeamPlanningService
-        planner = TeamPlanningService(select_auto_model=self._select_auto_model)
+        planner = _create_team_planning_service(self._select_auto_model)
         return planner._plan_team(
             coordinator, specialists, user_message,
             available_models=available_models,
