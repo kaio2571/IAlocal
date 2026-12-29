@@ -54,6 +54,21 @@ class TeamOrchestratorExtractionTests(unittest.TestCase):
             create_conversation=True,
         )
 
+    def test_workspace_resource_lifecycle_delegates_to_extracted_orchestrator(self):
+        workspace = object()
+        report = {"gpu": {"offloaded_layers": 12}, "unload": {"verified": True}}
+        expected = {"session": {"id": "a" * 32, "resource_lifecycle": report}}
+        with mock.patch.object(
+            TeamOrchestrator,
+            "record_team_resource_lifecycle",
+            return_value=expected,
+        ) as record:
+            result = agents_runtime.AgentWorkspace.record_team_resource_lifecycle(
+                workspace, "a" * 32, report
+            )
+        self.assertIs(result, expected)
+        record.assert_called_once_with("a" * 32, report)
+
     def test_orchestrator_reuses_workspace_shared_locks_and_cancel_events(self):
         from backend.agents import team_orchestrator
 
