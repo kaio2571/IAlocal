@@ -187,3 +187,14 @@ O manifesto do snapshot declara Agent 0.31.96 e environment manifest 1.1.18. A l
 - O router declarativo http_router.py é aditivo; não representa migração completa de todas as rotas existentes.
 - Schemas/contratos da IA Engine definem linguagem e formatos, não provam que todos os serviços previstos estejam operacionais.
 - A quantidade de linhas e a presença de muitos símbolos não comprovam defeito. Use os achados priorizados e os testes de regressão para orientar refatoração.
+
+
+## Módulos adicionais explicitados na conferência de cobertura
+
+| Módulo | Responsabilidade observada |
+|---|---|
+| engine_contracts.py | Tipos e contratos versionados da IA Engine: entidades, estados, capabilities, políticas, jobs, recursos e estruturas de execução. Contrato/schema não comprova serviço implementado. |
+| generation_guard.py | Watchdog limitado para streams de geração, com detecção conservadora de repetição/loop e limites para interromper produção defeituosa. |
+| model_studio.py | Pipeline de importação/normalização de datasets JSONL, validação de formatos ChatML/Alpaca/ShareGPT e persistência de metadados em SQLite; não é o motor de treinamento. |
+| model_studio_engine_bridge.py | Traduz e valida registros canônicos do Model Studio para a interface de dados/contratos da IA Engine. |
+| ollama_runtime_tuning.py | Recomenda/aplica/restaura perfil reversível de variáveis em drop-in user-scoped do serviço Ollama; não altera unidades de sistema globais. |

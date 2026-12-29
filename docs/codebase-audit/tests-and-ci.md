@@ -237,3 +237,16 @@ Esse registro é uma observação temporal, não o resultado final dessas execu�
 - Testes browser cobrem páginas selecionadas e fluxos definidos; não provam acessibilidade/usabilidade de todos os estados.
 - O workflow Launcher verifica o build do pacote e payload no runner Arch; validação visual e integração com systemd em uma máquina real são etapas distintas.
 - Benchmarks devem registrar hardware, versão de runtime, modelo, parâmetros e repetição para comparações reproduzíveis.
+
+
+## Testes adicionais identificados na conferência de cobertura
+
+| Arquivo | Escopo |
+|---|---|
+| test_catalog_routes.py | Contrato da rota HTTP de catálogo. |
+| test_chat_model_routes.py | Rota HTTP de modelos disponíveis para Chat. |
+| test_chat_model_switch.py | Troca de modelo e lifecycle associado ao Chat. |
+| test_chat_streaming.py | Transporte e comportamento de streaming do Chat. |
+| test_engine_contracts.py | Tipos, schemas e invariantes dos contratos da IA Engine. |
+| test_self_update.py | Consulta, comparação e agendamento de atualização do Agent. |
+| test_stable_diffusion_cpp_runtime.py | Build, estado e lifecycle de stable-diffusion.cpp. |
