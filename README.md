@@ -235,6 +235,8 @@ Os workflows do GitHub Actions também verificam sintaxe de Python, JavaScript e
 
 ## Documentação
 
+- [Auditoria estrutural, mapa de pastas e módulos](docs/codebase-audit/README.md) — inventário técnico baseado em um commit explícito da main.
+
 - [Runtime de agentes](docs/agents-runtime-v1.md)
 - [Fase de orquestração de desenvolvimento com CodeHub pelo modelo](docs/roadmap/codehub-model-orchestration-phase.md) — especificação e estado atual dos gates G0–G8.
 - [Auditoria G0 da integração CodeHub](docs/roadmap/codehub-integration-audit-g0.md) — mapa de Chat, Agent Runtime, Broker, sessões, contratos e dependências.
