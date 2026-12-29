@@ -101,6 +101,7 @@ assert.match(workspace, /gpu_partial_offload_available/);
 assert.match(workspace, /execution_mode": "gpu_candidate" if gpu_partial_offload_available else "ollama_auto"/);
 assert.doesNotMatch(teamImplementation, /generation_options\["num_gpu"\]\s*=\s*0/);
 assert.doesNotMatch(teamImplementation, /planner_options\["num_gpu"\]\s*=\s*0/);
+assert.match(workspace, /def record_team_resource_lifecycle\(/);
 assert.match(orchestrator, /def record_team_resource_lifecycle\(/);
 assert.match(workspace, /class _TeamOrchestrator/);
 assert.match(workspace, /return _TeamOrchestrator\(self\)\.run\(/);
