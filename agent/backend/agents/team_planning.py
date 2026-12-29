@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import re
 import threading
-import unicodedata
 from typing import Any, Callable
 
 import artifact_validator
