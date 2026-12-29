@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -94,6 +95,48 @@ class SelfUpdateTests(unittest.TestCase):
         del manifest["agent_python_package_modules"]
         paths = self_update._manifest_agent_package_paths(manifest)
         self.assertIn("agent/backend/api/routes/system.py", paths)
+
+    def test_installer_manifest_parser_supports_dual_and_previous_schemas(self):
+        agent_root = Path(__file__).resolve().parents[1]
+        installer_source = (agent_root / "install.sh").read_text(encoding="utf-8")
+        manifest = json.loads((agent_root / "environment-manifest.json").read_text(encoding="utf-8"))
+        start_marker = """python3 - "$STAGING_DIR/environment-manifest.json" "$EXPECTED_AGENT_VERSION" > "$MODULE_LIST" <<'PY'"""
+        start = installer_source.index(start_marker)
+        start = installer_source.index("\\n", start) + 1
+        end = installer_source.index("\\nPY\\n", start)
+        validator_source = installer_source[start:end]
+
+        candidates = [json.loads(json.dumps(manifest))]
+        previous_schema = json.loads(json.dumps(manifest))
+        previous_schema["agent_python_modules"] = previous_schema["agent_python_package_modules"]
+        del previous_schema["agent_python_package_modules"]
+        candidates.append(previous_schema)
+
+        for candidate in candidates:
+            with tempfile.TemporaryDirectory() as temporary:
+                manifest_path = Path(temporary) / "environment-manifest.json"
+                manifest_path.write_text(json.dumps(candidate), encoding="utf-8")
+                result = subprocess.run(
+                    [sys.executable, "-c", validator_source, str(manifest_path), candidate["agent_version"]],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("backend/api/routes/system.py", result.stdout.splitlines())
+
+        invalid_legacy = json.loads(json.dumps(manifest))
+        invalid_legacy["agent_python_modules"].append("backend/api/routes/system.py")
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest_path = Path(temporary) / "environment-manifest.json"
+            manifest_path.write_text(json.dumps(invalid_legacy), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, "-c", validator_source, str(manifest_path), invalid_legacy["agent_version"]],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertNotEqual(result.returncode, 0)
 
     def test_check_reports_update_when_no_commit_marker_exists(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
