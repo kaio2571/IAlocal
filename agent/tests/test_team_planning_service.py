@@ -45,6 +45,7 @@ class TeamPlanningServiceTests(unittest.TestCase):
 
         self.assertTrue(plan)
         self.assertIsInstance(source, str)
+        self.assertIsInstance(_metrics, dict)
         selector.assert_called_once_with(
             available_models,
             resource_snapshot=None,
