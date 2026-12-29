@@ -122,8 +122,8 @@ assert.ok(designTokens.includes("--ui-border-card: #303030;"));
 assert.ok(designTokens.includes("--ui-radius-md: 8px;"));
 assert.match(settingsCss, /filter:none!important/,
   "settings cards must remain readable when another card is hovered");
-assert.match(settingsCss, /\.settings-card-grid \.settings-card:hover/,
-  "hover may lift the active card without obscuring unrelated settings");
+assert.match(settingsCss, /\.settings-card-grid \.settings-card:hover\{transform:none;box-shadow:none\}/,
+  "hover must not shift settings cards while the user adjusts controls");
 assert.match(settingsCss, /@media\(hover:hover\) and \(pointer:fine\)/,
   "card lift effects must be limited to devices with hover support");
 assert.match(html, /assets\/settings\.css\?v=settings-compact-feedback-0\.4\.0&gpuFan=adaptive-0\.1\.0/);
