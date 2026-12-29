@@ -637,3 +637,12 @@ body[data-page="setup"] :is(input,select,button,a,summary,textarea):focus-visibl
   body[data-page="setup"] .settings-card-grid .settings-card{transition:none!important}
 }
 
+/* Local-preference persistence state follows the same compact status vocabulary. */
+body[data-page="setup"] .settings-persistence-card[data-state="saving"]{border-color:rgba(174,187,208,.3)}
+body[data-page="setup"] .settings-persistence-card[data-state="saved"]{border-color:rgba(115,170,122,.28)}
+body[data-page="setup"] .settings-persistence-card[data-state="pending"]{border-color:rgba(214,182,108,.32);background:rgba(214,182,108,.035)}
+body[data-page="setup"] .settings-persistence-card[data-state="offline"]{border-color:rgba(210,110,110,.26)}
+body[data-page="setup"] .settings-persistence-card[data-state="saving"] .settings-persistence-icon{color:#aebbd0}
+body[data-page="setup"] .settings-persistence-card[data-state="saved"] .settings-persistence-icon{color:#9bc69f}
+body[data-page="setup"] .settings-persistence-card[data-state="pending"] .settings-persistence-icon{color:#d6b66c}
+body[data-page="setup"] .settings-persistence-card[data-state="offline"] .settings-persistence-icon{color:#df9696}
