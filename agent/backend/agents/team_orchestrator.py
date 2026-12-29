@@ -55,10 +55,19 @@ class TeamOrchestrator:
     dependencies, cancellation, peer review, synthesis and artifact routing.
     """
 
-    __slots__ = ("_workspace",)
+    __slots__ = ("_workspace", "_planning")
 
     def __init__(self, workspace: Any) -> None:
         self._workspace = workspace
+        self._planning = None
+
+    def _planning_service(self) -> Any:
+        planning = self._planning
+        if planning is None:
+            from backend.agents.team_planning import TeamPlanningService
+            planning = TeamPlanningService(select_auto_model=self._workspace._select_auto_model)
+            self._planning = planning
+        return planning
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._workspace, name)
@@ -925,8 +934,8 @@ class TeamOrchestrator:
             user_message = self._team_conversation_context(conversation, original_message)
             if attachment_context:
                 user_message += "\n\n" + attachment_context
-            prioritize_software = self._is_software_artifact_request(original_message)
-            html_artifact_requested = prioritize_software and self._is_html_artifact_request(original_message)
+            prioritize_software = self._planning_service()._is_software_artifact_request(original_message)
+            html_artifact_requested = prioritize_software and self._planning_service()._is_html_artifact_request(original_message)
             conversation.setdefault("execution_ids", []).append(session_id)
             self._append_team_conversation_message(
                 conversation, role="user", content=original_message, execution_id=session_id,
@@ -977,7 +986,7 @@ class TeamOrchestrator:
             specialists = specialists[:MAX_TEAM_SPECIALISTS]
             if coordinator is None:
                 raise AgentWorkspaceError("agent_team_coordinator_missing", 409)
-            if not normalized_attachments and self._is_trivial_conversation_message(original_message):
+            if not normalized_attachments and self._planning_service()._is_trivial_conversation_message(original_message):
                 # A greeting should not create a DAG, load a model or invoke specialist roles.
                 direct_reply = (
                     "Olá! O Zyphon está pronto. Descreva o que você quer pesquisar, projetar ou construir; "
@@ -1038,7 +1047,7 @@ class TeamOrchestrator:
             if html_artifact_requested:
                 team_model_context_tokens = max(team_model_context_tokens, 12288)
             team_model_context_tokens = min(16384, max(2048, team_model_context_tokens))
-            plan, plan_source, planner_metrics = self._plan_team(
+            plan, plan_source, planner_metrics = self._planning_service()._plan_team(
                 coordinator, specialists, user_message,
                 available_models=available_models, generate=generate,
                 context_window_resolver=context_window_resolver,
@@ -1050,10 +1059,10 @@ class TeamOrchestrator:
                 artifact_intent_message=original_message,
             )
             if prioritize_software:
-                self._ensure_software_engineer_assignment(
+                self._planning_service()._ensure_software_engineer_assignment(
                     plan, specialists, html_artifact=html_artifact_requested,
                 )
-                self._ensure_software_tester_assignment(
+                self._planning_service()._ensure_software_tester_assignment(
                     plan, specialists, html_artifact=html_artifact_requested,
                 )
                 planner_metrics["software_implementation_owner"] = "engenheiro-software"
@@ -1104,7 +1113,7 @@ class TeamOrchestrator:
 
             requested_parallel = max_parallel if max_parallel is not None else "auto"
             live_hardware = current_resource_snapshot()
-            _workers, parallelism = self._team_parallelism(
+            _workers, parallelism = self._planning_service()._team_parallelism(
                 live_hardware,
                 requested_parallel,
                 len(plan["assignments"]),
@@ -2034,7 +2043,7 @@ class TeamOrchestrator:
                         audit_run = audit_result["run"]
                         record_agent_run(audit_profile["id"], audit_run)
                         audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
-                        audit_payload = self._parse_team_audit_output(audit_text)
+                        audit_payload = self._planning_service()._parse_team_audit_output(audit_text)
                         if audit_payload is not None:
                             runtime_gate = team_artifact_runtime_gate()
                             audit_payload = enforce_team_runtime_audit_payload(
@@ -2362,7 +2371,7 @@ class TeamOrchestrator:
                                     audit_run = audit_result["run"]
                                     record_agent_run(audit_profile["id"], audit_run)
                                     audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
-                                    revised_audit = self._parse_team_audit_output(audit_text)
+                                    revised_audit = self._planning_service()._parse_team_audit_output(audit_text)
                                     revised_audit = enforce_team_runtime_audit_payload(
                                         revised_audit, allow_revision=False,
                                     )
@@ -2433,7 +2442,7 @@ class TeamOrchestrator:
                                         "phase": "peer_review_revision",
                                     })
                                     persist_progress()
-                    audit_payload = self._parse_team_audit_output(audit_text)
+                    audit_payload = self._planning_service()._parse_team_audit_output(audit_text)
                     audit_payload = enforce_team_runtime_audit_payload(
                         audit_payload, allow_revision=False,
                     )
