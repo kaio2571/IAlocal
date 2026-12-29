@@ -82,9 +82,9 @@ Falhas de IndexedDB são capturadas e exibidas na linha de status do avatar, sem
 
 ### GPU power cap
 
-O número ao lado do slider representa o valor escolhido. Ao divergir do valor lido do Agent/driver, a mensagem passa para \`pending\`. Apenas a resposta da operação e a leitura subsequente podem mostrar que o percentual foi salvo e aplicado.
+O número ao lado do slider representa o valor escolhido. O feedback mantém separadas três referências: valor selecionado, preferência persistida e \`current_percent\` lido do driver. O slider passa para \`pending\` quando o valor escolhido diverge da referência; a preferência só aparece como confirmada quando o driver informa o mesmo percentual salvo e não há aplicação pendente.
 
-Se o Agent confirmar que salvou, mas o driver não aceitar ou ainda não permitir a aplicação, o estado permanece pendente. Se o driver não disponibilizar o controle, nenhuma alteração física é presumida.
+Se o Agent confirmar que salvou, mas o driver não aceitar, ainda não permitir a aplicação ou devolver uma leitura diferente, o estado permanece pendente. Se o driver não disponibilizar o controle, nenhuma alteração física é presumida.
 
 ### Ventoinha AMDGPU
 
