@@ -11,7 +11,6 @@ from typing import Any, Callable
 import artifact_validator
 
 
-
 class TeamPlanningService:
     """Plan and validate team work without owning persistence or execution state."""
 
