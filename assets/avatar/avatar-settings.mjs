@@ -65,6 +65,13 @@ function setStatus(message, state = '') {
   }
 }
 
+function setAvatarSettingsFeedback(message, state = 'unknown') {
+  const node = $('avatarSettingsFeedback');
+  if (!node) return;
+  node.textContent = message;
+  node.dataset.state = state;
+}
+
 function formatBytes(value) {
   const bytes = Number(value) || 0;
   if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB';
@@ -112,7 +119,18 @@ function applyControls() {
 }
 
 function persistSettings() {
-  saveQueue = saveQueue.catch(() => {}).then(() => AvatarStore.saveSettings(settings));
+  setAvatarSettingsFeedback('Salvando alterações no armazenamento local deste navegador…', 'saving');
+  saveQueue = saveQueue.catch(() => {}).then(async () => {
+    try {
+      await AvatarStore.saveSettings(settings);
+      setAvatarSettingsFeedback('Configurações do avatar salvas neste navegador.', 'saved');
+    } catch (error) {
+      setAvatarSettingsFeedback(
+        'Não foi possível salvar as configurações do avatar: ' + String(error && error.message || error),
+        'error'
+      );
+    }
+  });
   return saveQueue;
 }
 
@@ -360,8 +378,10 @@ document.addEventListener('focusout', event => {
     }, message => setStatus(message, 'Migrando'));
     if (migration.migrated) setStatus('Avatar antigo migrado para o ativo facial compacto.');
     applyControls();
+    setAvatarSettingsFeedback('Preferências carregadas do armazenamento local deste navegador.', 'saved');
     await loadStoredModel();
   } catch (error) {
     setStatus('Falha ao inicializar o laboratório facial: ' + String(error && error.message || error), 'Falha');
+    setAvatarSettingsFeedback('Não foi possível carregar as preferências do avatar: ' + String(error && error.message || error), 'error');
   }
 })();

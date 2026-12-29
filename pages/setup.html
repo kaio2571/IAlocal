@@ -4,7 +4,7 @@
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
 <title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=environment-provisioner-0.4.0&llamaRuntime=adaptive-0.5.0&sidebarBrand=geometric-logo-centered-0.3.0">
 <link rel="stylesheet" href="../assets/avatar/avatar.css?v=0.6.3">
-<link rel="stylesheet" href="../assets/settings.css?v=settings-think-profiles-0.3.0&gpuFan=adaptive-0.1.0">
+<link rel="stylesheet" href="../assets/settings.css?v=settings-compact-feedback-0.4.0&gpuFan=adaptive-0.1.0">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","@pixiv/three-vrm":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.5.0/lib/three-vrm.module.js"}}</script>
 </head><body data-page="setup">
 <div class="app-shell">
@@ -36,12 +36,15 @@
       <span id="settingsPersistenceStatus">Consultando o IAlocal Agent e o arquivo de preferências deste computador…</span>
     </div>
   </div>
-  <div class="settings-persistence-storage">
-    <code id="settingsPersistencePath" hidden>Consultando armazenamento local…</code>
-    <button id="settingsPersistenceCopy" class="settings-persistence-copy-button" type="button" hidden>
-      <span data-lucide="copy" aria-hidden="true"></span> Copiar caminho
-    </button>
-  </div>
+  <details class="settings-persistence-details">
+    <summary>Armazenamento e localização</summary>
+    <div class="settings-persistence-storage">
+      <code id="settingsPersistencePath" hidden>Consultando armazenamento local…</code>
+      <button id="settingsPersistenceCopy" class="settings-persistence-copy-button" type="button" hidden>
+        <span data-lucide="copy" aria-hidden="true"></span> Copiar caminho
+      </button>
+    </div>
+  </details>
 </section>
 
 <nav class="settings-jump-nav" aria-label="Seções de configuração">
@@ -197,6 +200,7 @@
         </section>
 
       </div>
+      <p id="avatarSettingsFeedback" class="settings-feedback-line" data-state="loading" role="status" aria-live="polite">Carregando preferências do avatar…</p>
       <p class="settings-footnote">As configurações ficam neste navegador. O controle de voz usa o envelope do áudio já produzido; não ativa microfone, não envia áudio e não executa inferências adicionais por quadro.</p>
     </section>
   </div>
@@ -242,6 +246,7 @@
           <span id="ollamaOptimizationStatus" class="status">Não verificado</span>
         </div>
         <p id="ollamaOptimizationInfo" class="panel-description">O IAlocal verificará o driver Vulkan e as variáveis efetivamente usadas pelo processo Ollama.</p>
+        <p id="ollamaOptimizationFeedback" class="settings-feedback-line" data-state="loading" role="status" aria-live="polite">Consultando o perfil aplicado…</p>
         <details class="ollama-optimization-advanced">
           <summary>Controles avançados</summary>
           <div class="ollama-optimization-options">
@@ -341,9 +346,13 @@
           <button id="gpuPowerApply" class="primary" type="button" disabled><span data-lucide="check" aria-hidden="true"></span> Aplicar limite</button>
           <button id="gpuPowerRefresh" type="button"><span data-lucide="refresh-cw" aria-hidden="true"></span> Atualizar leitura</button>
         </div>
-        <p id="gpuPowerDetail" class="setup-note">O agente verificará se o driver expõe o controle de potência e se o usuário possui permissão para alterá-lo.</p>
-        <code id="gpuPowerPermissionCommand" class="setup-command" hidden></code>
-        <button id="gpuPowerCopyPermission" class="settings-secondary-action" type="button" hidden>Copiar comando de permissão</button>
+        <p id="gpuPowerPreviewStatus" class="settings-feedback-line" data-state="loading" role="status" aria-live="polite">Lendo o limite salvo e o estado do driver…</p>
+        <details class="settings-technical-details">
+          <summary>Detalhes e permissões</summary>
+          <p id="gpuPowerDetail" class="setup-note">O agente verificará se o driver expõe o controle de potência e se o usuário possui permissão para alterá-lo.</p>
+          <code id="gpuPowerPermissionCommand" class="setup-command" hidden></code>
+          <button id="gpuPowerCopyPermission" class="settings-secondary-action" type="button" hidden>Copiar comando de permissão</button>
+        </details>
       </div>
       <p class="settings-footnote">Este controle limita a potência, não a utilização percentual da GPU. O driver pode redefini-lo após uma reinicialização.</p>
     </section>
@@ -389,9 +398,13 @@
         <button id="gpuFanApply" class="primary" type="button" disabled><span data-lucide="check" aria-hidden="true"></span> Aplicar controlador</button>
         <button id="gpuFanRefresh" type="button"><span data-lucide="refresh-cw" aria-hidden="true"></span> Atualizar leituras</button>
       </div>
-      <p id="gpuFanDetail" class="setup-note">O controle começa desativado. Ative-o somente depois de configurar a permissão específica para PWM.</p>
-      <code id="gpuFanPermissionCommand" class="setup-command" hidden></code>
-      <button id="gpuFanCopyPermission" class="settings-secondary-action" type="button" hidden>Copiar comando de permissão</button>
+      <p id="gpuFanFeedback" class="settings-feedback-line" data-state="loading" role="status" aria-live="polite">Consultando configuração salva e controlador térmico…</p>
+      <details class="settings-technical-details">
+        <summary>Detalhes e permissões</summary>
+        <p id="gpuFanDetail" class="setup-note">O controle começa desativado. Ative-o somente depois de configurar a permissão específica para PWM.</p>
+        <code id="gpuFanPermissionCommand" class="setup-command" hidden></code>
+        <button id="gpuFanCopyPermission" class="settings-secondary-action" type="button" hidden>Copiar comando de permissão</button>
+      </details>
       <p class="settings-footnote">O teto de RPM escolhido permanece prioritário em qualquer temperatura. Se o tacômetro deixar de fornecer leituras válidas, o controle manual é encerrado e o modo automático do driver é restaurado. O controlador não ultrapassa o teto para compensar temperaturas elevadas.</p>
     </section>
   </div>
@@ -441,6 +454,6 @@
 </section>
 <footer><span>Gerenciamento executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=nanbeige43-catalog-0.1.1&rev=environment-provisioner-compact-ui-0.1.0&gpuFan=adaptive-0.3.0&modelCatalog=ollama-code-text-0.1.0&thinkProfiles=global-0.1.0&ollamaProfile=adaptive-radv-q8-0.4.0&engineNav=0.1.0&selfUpdate=diagnostics-0.1.0" defer></script>
-<script type="module" src="../assets/avatar/avatar-settings.mjs?v=0.7.5"></script>
+<script src="../assets/app.js?v=nanbeige43-catalog-0.1.1&rev=environment-provisioner-compact-ui-0.1.0&gpuFan=adaptive-0.3.0&modelCatalog=ollama-code-text-0.1.0&thinkProfiles=global-0.1.0&ollamaProfile=adaptive-radv-q8-0.4.0&engineNav=0.1.0&selfUpdate=diagnostics-0.1.0&settingsFeedback=compact-0.2.0" defer></script>
+<script type="module" src="../assets/avatar/avatar-settings.mjs?v=0.7.6"></script>
 </body></html>

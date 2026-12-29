@@ -426,7 +426,7 @@ function setLocalSettingsStatus(message,available=false){
     path.hidden=false;
   }
   if(copy)copy.hidden=true;
-  if(card)card.dataset.state="fallback";
+  if(card)card.dataset.state=writePending?"pending":"offline";
 }
 async function requestLocalSettings(method="GET",payload=null){
   const controller=new AbortController();
@@ -540,6 +540,12 @@ function saveLocalPreference(key,value){
     if(!localSettingsAvailable)return;
     const patch=readPendingLocalSettings();
     if(!Object.keys(patch).length)return;
+    const card=$("settingsPersistenceCard");
+    const title=$("settingsPersistenceTitle");
+    const status=$("settingsPersistenceStatus");
+    if(card)card.dataset.state="saving";
+    if(title)title.textContent="Salvando preferências";
+    if(status)status.textContent="Gravando as alterações no IAlocal Agent…";
     try{
       const data=await requestLocalSettings("POST",patch);
       localSettings={...localSettings,...data.settings,image_generation:normalizeImageGenerationSettings(data.settings.image_generation)};
@@ -6971,6 +6977,7 @@ function setupSetupPage(){
   const runtimeInfo=$("setupRuntimeInfo"),refresh=$("setupRefreshButton");
   const start=$("setupStartButton"),stop=$("setupStopButton"),restart=$("setupRestartButton");
   const ollamaOptimizationInfo=$("ollamaOptimizationInfo");
+  const ollamaOptimizationFeedback=$("ollamaOptimizationFeedback");
   const ollamaOptimizationStatus=$("ollamaOptimizationStatus");
   const ollamaOptimizationApply=$("ollamaOptimizationApply");
   const ollamaOptimizationRestore=$("ollamaOptimizationRestore");
@@ -6978,9 +6985,13 @@ function setupSetupPage(){
   const ollamaNumParallel=$("ollamaNumParallel");
   const ollamaGpuOverhead=$("ollamaGpuOverhead");
   let ollamaOptimizationBusy=false;
+  let ollamaSavedProfile=null,ollamaProfileManaged=false,ollamaProfileConflict=false;
   const copy=$("setupCopyInstall"),command=$("setupInstallCommand");
   const gpuStatus=$("gpuPowerStatus"),gpuValue=$("gpuPowerValue"),gpuWatts=$("gpuPowerWatts");
   const gpuRange=$("gpuPowerRange"),gpuDetail=$("gpuPowerDetail"),gpuApply=$("gpuPowerApply");
+  const gpuPowerPreviewStatus=$("gpuPowerPreviewStatus");
+  let gpuPowerTargetPercent=null,gpuPowerCurrentPercent=null;
+  let gpuPowerHasSavedPreference=false,gpuPowerRestorePending=false;
   const gpuRefresh=$("gpuPowerRefresh"),gpuPermissionCommand=$("gpuPowerPermissionCommand");
   const gpuCopyPermission=$("gpuPowerCopyPermission");
   const gpuFanStatus=$("gpuFanStatus"),gpuFanEnabled=$("gpuFanEnabled"),gpuFanProfile=$("gpuFanProfile");
@@ -6990,6 +7001,8 @@ function setupSetupPage(){
   const gpuFanEdge=$("gpuFanEdge"),gpuFanJunction=$("gpuFanJunction"),gpuFanMemory=$("gpuFanMemory");
   const gpuFanApply=$("gpuFanApply"),gpuFanRefresh=$("gpuFanRefresh"),gpuFanDetail=$("gpuFanDetail");
   const gpuFanPermissionCommand=$("gpuFanPermissionCommand"),gpuFanCopyPermission=$("gpuFanCopyPermission");
+  const gpuFanFeedback=$("gpuFanFeedback");
+  let gpuFanSavedSettings=null;
   let gpuFanBusy=false,gpuFanRefreshing=false;
   const settingsPersistenceCopy=$("settingsPersistenceCopy");
   const settingsPersistencePath=$("settingsPersistencePath");
@@ -7193,6 +7206,32 @@ function setupSetupPage(){
   if(!notice||!checks||!runtimeInfo||!refresh)return;
 
   function setNotice(message){notice.textContent=message||"";}
+  function setSettingsFeedback(node,message,state="unknown"){
+    if(!node)return;
+    node.textContent=message||"";
+    node.dataset.state=state;
+  }
+  function updateOllamaOptimizationFeedback(){
+    if(!ollamaOptimizationFeedback)return;
+    if(ollamaProfileConflict){
+      setSettingsFeedback(ollamaOptimizationFeedback,"Conflito detectado · o arquivo existente não pertence ao IAlocal e foi preservado.","error");
+      return;
+    }
+    if(!ollamaSavedProfile){
+      setSettingsFeedback(ollamaOptimizationFeedback,"Aguardando o diagnóstico do perfil atual.","loading");
+      return;
+    }
+    const dirty=String(ollamaKvCacheType?.value||"q8_0")!==ollamaSavedProfile.kv_cache_type
+      ||Number(ollamaNumParallel?.value||1)!==ollamaSavedProfile.num_parallel
+      ||Number(ollamaGpuOverhead?.value||512)!==ollamaSavedProfile.gpu_overhead_mib;
+    if(dirty){
+      setSettingsFeedback(ollamaOptimizationFeedback,"Alteração pendente · aplique o perfil para gravar as opções e reiniciar o serviço do usuário.","pending");
+    }else if(ollamaProfileManaged){
+      setSettingsFeedback(ollamaOptimizationFeedback,"Perfil do IAlocal salvo. A confirmação das variáveis no processo está disponível nos detalhes do diagnóstico.","saved");
+    }else{
+      setSettingsFeedback(ollamaOptimizationFeedback,"Nenhum perfil gerenciado pelo IAlocal está aplicado.","unknown");
+    }
+  }
   function voiceErrorMessage(code){
     const messages={
       voice_runtime_port_conflict:"A porta local 47655 está ocupada por um runtime que o Agent não reconhece. Reinicie o serviço IAlocal Agent e execute o teste novamente; o IAlocal não encerra processos desconhecidos automaticamente.",
@@ -7449,7 +7488,27 @@ function setupSetupPage(){
   }
   function setGpuDetail(message){if(gpuDetail)gpuDetail.textContent=message;}
   function updateGpuRangeLabel(){
-    if(gpuValue&&gpuRange)gpuValue.textContent=gpuRange.value+"%";
+    if(!gpuRange)return;
+    const selected=Number(gpuRange.value);
+    if(gpuValue)gpuValue.textContent=selected+"%";
+    if(!gpuPowerPreviewStatus)return;
+    if(!Number.isInteger(gpuPowerTargetPercent)){
+      setSettingsFeedback(gpuPowerPreviewStatus,"Aguardando a leitura do limite ativo.","loading");
+    }else if(selected!==gpuPowerTargetPercent){
+      const driverLabel=Number.isInteger(gpuPowerCurrentPercent)
+        ?" O driver informa "+gpuPowerCurrentPercent+"%."
+        :" A leitura atual do driver está indisponível.";
+      setSettingsFeedback(gpuPowerPreviewStatus,"Alteração pendente: "+selected+"% selecionado; "+(gpuPowerHasSavedPreference?"preferência salva: ":"referência atual: ")+gpuPowerTargetPercent+"%."+driverLabel+" Clique em Aplicar limite para solicitar a mudança.","pending");
+    }else if(!gpuPowerHasSavedPreference){
+      setSettingsFeedback(gpuPowerPreviewStatus,"Leitura atual do driver: "+gpuPowerTargetPercent+"%. Nenhuma preferência foi gravada ainda.","unknown");
+    }else if(gpuPowerRestorePending||!Number.isInteger(gpuPowerCurrentPercent)||gpuPowerCurrentPercent!==gpuPowerTargetPercent){
+      const driverLabel=Number.isInteger(gpuPowerCurrentPercent)
+        ?" leitura atual do driver: "+gpuPowerCurrentPercent+"%."
+        :" leitura atual do driver indisponível.";
+      setSettingsFeedback(gpuPowerPreviewStatus,"Preferência de "+gpuPowerTargetPercent+"% salva, mas ainda não confirmada pelo driver;"+driverLabel,"pending");
+    }else{
+      setSettingsFeedback(gpuPowerPreviewStatus,"Confirmado · preferência salva e limite atual do driver em "+gpuPowerTargetPercent+"%.","saved");
+    }
   }
   async function refreshGpuPower(){
     if(!gpuStatus||!gpuRange)return;
@@ -7462,6 +7521,10 @@ function setupSetupPage(){
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
       const savedPercent=Number.isInteger(data.saved_percent)?data.saved_percent:null;
+      gpuPowerTargetPercent=savedPercent!==null?savedPercent:(Number.isInteger(data.current_percent)?data.current_percent:null);
+      gpuPowerCurrentPercent=Number.isInteger(data.current_percent)?data.current_percent:null;
+      gpuPowerHasSavedPreference=savedPercent!==null;
+      gpuPowerRestorePending=data.restore_pending===true;
       if(!data.supported){
         gpuStatus.textContent=savedPercent!==null?"Limite salvo · driver indisponível":"Não disponível";
         gpuStatus.className="status warn";
@@ -7473,6 +7536,9 @@ function setupSetupPage(){
           setGpuDetail("O driver não expôs um controle AMDGPU power1_cap compatível. Nenhum limite foi alterado.");
         }
         if(gpuWatts)gpuWatts.textContent="Controle de potência não detectado";
+        setSettingsFeedback(gpuPowerPreviewStatus,
+          savedPercent!==null?"Preferência de "+savedPercent+"% salva, mas o driver não disponibiliza o controle para aplicá-la.":"Controle de potência ainda não disponível no driver.",
+          savedPercent!==null?"pending":"unknown");
         return;
       }
       gpuRange.min=String(Math.max(30,Number(data.min_percent)||30));
@@ -7480,6 +7546,7 @@ function setupSetupPage(){
       const desiredPercent=savedPercent!==null?savedPercent:(Number(data.current_percent)||100);
       gpuRange.value=String(Math.min(100,Math.max(Number(gpuRange.min),desiredPercent)));
       gpuRange.disabled=!data.writable;
+      updateGpuRangeLabel();
       updateGpuRangeLabel();
       const actualWatts=Number(data.current_watts);
       const savedLabel=savedPercent!==null?" · Salvo: "+savedPercent+"%":"";
@@ -7527,6 +7594,7 @@ function setupSetupPage(){
     if(!gpuRange||!gpuApply)return;
     const percent=Number(gpuRange.value);
     gpuApply.disabled=true;gpuStatus.textContent="Salvando e aplicando…";
+    setSettingsFeedback(gpuPowerPreviewStatus,"Enviando "+percent+"% ao Agent e ao driver…","saving");
     try{
       const response=await fetch(GPU_POWER_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
@@ -7542,10 +7610,19 @@ function setupSetupPage(){
       }
       await refreshGpuPower();
       if(data.saved&&data.applied){
+        gpuPowerTargetPercent=percent;
+        gpuPowerCurrentPercent=percent;
+        gpuPowerHasSavedPreference=true;
+        gpuPowerRestorePending=false;
         gpuStatus.textContent="Salvo e aplicado";gpuStatus.className="status ok";
+        setSettingsFeedback(gpuPowerPreviewStatus,"Confirmado: "+percent+"% foi salvo e aplicado ao driver.","saved");
         setNotice("Limite de potência salvo no computador e aplicado à GPU.");
       }else if(data.saved){
+        gpuPowerTargetPercent=percent;
+        gpuPowerHasSavedPreference=true;
+        gpuPowerRestorePending=true;
         gpuStatus.textContent="Salvo · aguardando aplicação";gpuStatus.className="status warn";
+        setSettingsFeedback(gpuPowerPreviewStatus,"Preferência de "+percent+"% salva, mas o driver ainda não confirmou a aplicação.","pending");
         if(data.restore_error==="gpu_power_cap_permission_denied"){
           setGpuDetail("O limite de "+percent+"% foi salvo no computador, mas ainda não foi aplicado por falta de permissão no driver. Configure o acesso do grupo ialocal-gpu e atualize esta página para tentar novamente.");
         }else{
@@ -7557,10 +7634,37 @@ function setupSetupPage(){
       }
     }catch(error){
       setGpuDetail(error.message||"Não foi possível salvar o limite.");
+      setSettingsFeedback(gpuPowerPreviewStatus,error.message||"Não foi possível salvar e aplicar o limite.","error");
       gpuStatus.textContent="Falha ao salvar";gpuStatus.className="status warn";
     }finally{gpuApply.disabled=gpuRange.disabled;}
   }
   function setGpuFanDetail(message){if(gpuFanDetail)gpuFanDetail.textContent=message;}
+  function updateGpuFanPendingFeedback(){
+    if(!gpuFanFeedback)return;
+    if(!gpuFanSavedSettings){
+      setSettingsFeedback(gpuFanFeedback,"Aguardando a leitura do perfil salvo pelo Agent.","loading");
+      return;
+    }
+    const currentEnabled=Boolean(gpuFanEnabled?.checked);
+    const currentProfile=String(gpuFanProfile?.value||"balanced");
+    const currentMax=Number(gpuFanMaxRpm?.value);
+    const maxChanged=gpuFanSavedSettings.maxRpm!==null&&Number.isFinite(currentMax)
+      &&Math.round(currentMax)!==Math.round(gpuFanSavedSettings.maxRpm);
+    const changed=currentEnabled!==gpuFanSavedSettings.enabled
+      ||currentProfile!==gpuFanSavedSettings.profile
+      ||maxChanged;
+    if(changed){
+      setSettingsFeedback(gpuFanFeedback,"Alterações pendentes · aplique o perfil para atualizar o controlador em segundo plano.","pending");
+    }else if(gpuFanSavedSettings.restorePending){
+      setSettingsFeedback(gpuFanFeedback,"Preferências salvas · ativação do controlador ainda pendente.","pending");
+    }else if(gpuFanSavedSettings.supported){
+      setSettingsFeedback(gpuFanFeedback,gpuFanSavedSettings.enabled
+        ?"Perfil salvo · controlador térmico "+(gpuFanSavedSettings.active?"ativo":"aguardando ativação")+"."
+        :"Perfil salvo · controle adaptativo desligado e modo automático do driver preservado.","saved");
+    }else{
+      setSettingsFeedback(gpuFanFeedback,"Leitura do controlador indisponível; nenhuma alteração foi presumida.","unknown");
+    }
+  }
   function updateGpuFanRpmLabel(){
     if(!gpuFanMaxRpmValue||!gpuFanMaxRpm)return;
     const value=Number(gpuFanMaxRpm.value);
@@ -7581,6 +7685,15 @@ function setupSetupPage(){
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
       const sensors=data.sensors||{};
+      gpuFanSavedSettings={
+        enabled:data.saved_enabled===true,
+        profile:String(data.saved_profile||"balanced"),
+        maxRpm:data.saved_max_rpm!==null&&data.saved_max_rpm!==undefined&&Number.isFinite(Number(data.saved_max_rpm))&&Number(data.saved_max_rpm)>0
+          ?Number(data.saved_max_rpm):(data.fan_max_rpm!==null&&data.fan_max_rpm!==undefined&&Number.isFinite(Number(data.fan_max_rpm))&&Number(data.fan_max_rpm)>0?Number(data.fan_max_rpm):null),
+        restorePending:data.restore_pending===true,
+        supported:data.supported===true,
+        active:data.service_active===true
+      };
       if(syncControls){
         if(gpuFanEnabled)gpuFanEnabled.checked=data.saved_enabled===true;
         if(gpuFanProfile)gpuFanProfile.value=data.saved_profile||"balanced";
@@ -7649,9 +7762,11 @@ function setupSetupPage(){
       if(gpuFanPermissionCommand){gpuFanPermissionCommand.textContent=data.permission_setup_command||"";gpuFanPermissionCommand.hidden=Boolean(data.writable)||!data.permission_setup_command;}
       if(gpuFanCopyPermission)gpuFanCopyPermission.hidden=Boolean(data.writable)||!data.permission_setup_command;
       updateGpuFanApplyState(data);
+      updateGpuFanPendingFeedback();
     }catch(error){
       gpuFanStatus.textContent="Agent indisponível";gpuFanStatus.className="status warn";
       setGpuFanDetail("Não foi possível consultar os sensores da ventoinha: "+(error.message||"erro de conexão"));
+      setSettingsFeedback(gpuFanFeedback,"Falha ao consultar o controlador: "+(error.message||"erro de conexão"),"error");
       if(gpuFanApply)gpuFanApply.disabled=true;
     }finally{gpuFanRefreshing=false;if(gpuFanRefresh)gpuFanRefresh.disabled=false;}
   }
@@ -7663,6 +7778,7 @@ function setupSetupPage(){
     const fanPayload={enabled,profile};
     if(gpuFanMaxRpm&&!gpuFanMaxRpm.disabled)fanPayload.max_rpm=Number(gpuFanMaxRpm.value);
     gpuFanStatus.textContent=enabled?"Ativando controle térmico…":"Restaurando controle automático…";
+    setSettingsFeedback(gpuFanFeedback,"Enviando o perfil térmico ao controlador…","saving");
     try{
       const response=await fetch(GPU_FAN_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
@@ -7692,10 +7808,13 @@ function setupSetupPage(){
       if(gpuFanMaxRpm&&Number.isFinite(Number(data.saved_max_rpm)))gpuFanMaxRpm.value=String(data.saved_max_rpm);
       updateGpuFanRpmLabel();
       if(enabled&&data.service_active){
+        setSettingsFeedback(gpuFanFeedback,"Perfil salvo e controlador adaptativo confirmado como ativo.","saved");
         setNotice("Controle térmico adaptativo ativado. O serviço permanece ativo em segundo plano.");
       }else if(!enabled){
+        setSettingsFeedback(gpuFanFeedback,"Preferências salvas · controle automático original do driver restaurado.","saved");
         setNotice("Controle automático da ventoinha restaurado.");
       }else{
+        setSettingsFeedback(gpuFanFeedback,"Preferências salvas, mas a ativação do controlador continua pendente.","pending");
         setNotice("Preferências salvas, mas a ativação do controlador está pendente.");
       }
     }catch(error){
@@ -7703,6 +7822,7 @@ function setupSetupPage(){
       await refreshGpuFan(false);
       gpuFanStatus.textContent="Falha no controlador";gpuFanStatus.className="status warn";
       setGpuFanDetail(failureMessage);
+      setSettingsFeedback(gpuFanFeedback,failureMessage,"error");
     }finally{
       gpuFanBusy=false;
       if(!failureMessage)await refreshGpuFan(false);
@@ -7873,6 +7993,16 @@ function setupSetupPage(){
         }
         ollamaGpuOverhead.dataset.initialized="true";
       }
+      const overheadBytes=Number(activeEnvironment.OLLAMA_GPU_OVERHEAD);
+      const overheadMiB=Number.isFinite(overheadBytes)&&overheadBytes>0
+        ?Math.round(overheadBytes/(1024*1024)):512;
+      ollamaSavedProfile={
+        kv_cache_type:String(activeEnvironment.OLLAMA_KV_CACHE_TYPE||"q8_0"),
+        num_parallel:Number(activeEnvironment.OLLAMA_NUM_PARALLEL||1),
+        gpu_overhead_mib:overheadMiB
+      };
+      ollamaProfileManaged=optimization.managed_dropin_present===true;
+      ollamaProfileConflict=optimization.managed_dropin_conflict===true;
       const process=optimization.process||{};
       if(ollamaOptimizationStatus){
         const managed=optimization.managed_dropin_present===true;
@@ -7907,6 +8037,7 @@ function setupSetupPage(){
       [ollamaKvCacheType,ollamaNumParallel,ollamaGpuOverhead].forEach(control=>{if(control)control.disabled=!profileEditable;});
       if(ollamaOptimizationApply)ollamaOptimizationApply.disabled=!profileEditable;
       if(ollamaOptimizationRestore)ollamaOptimizationRestore.disabled=ollamaOptimizationBusy||optimization.apply_supported!==true||optimization.managed_dropin_present!==true;
+      updateOllamaOptimizationFeedback();
       if(start)start.disabled=!controllable||state==="active"||ollama.online;
       if(stop)stop.disabled=!controllable||state!=="active";
       if(restart)restart.disabled=!controllable||state!=="active";
@@ -7957,6 +8088,7 @@ function setupSetupPage(){
     }
     if(!applying&&!window.confirm("Remover apenas o perfil gerenciado pelo IAlocal e restaurar as configurações anteriores do serviço Ollama?"))return;
     ollamaOptimizationBusy=true;
+    setSettingsFeedback(ollamaOptimizationFeedback,applying?"Aplicando o perfil e reiniciando o serviço Ollama…":"Restaurando as configurações anteriores do Ollama…","saving");
     if(ollamaOptimizationApply)ollamaOptimizationApply.disabled=true;
     if(ollamaOptimizationRestore)ollamaOptimizationRestore.disabled=true;
     [ollamaKvCacheType,ollamaNumParallel,ollamaGpuOverhead].forEach(control=>{if(control)control.disabled=true;});
@@ -7979,6 +8111,11 @@ function setupSetupPage(){
         throw new Error(errors[data.error]||data.error||("HTTP "+response.status));
       }
       await refreshStatus();
+      setSettingsFeedback(ollamaOptimizationFeedback,applying
+        ?(data.restart_required
+          ?"Perfil salvo · o Ollama estava inativo e usará as opções na próxima inicialização."
+          :"Perfil aplicado · consulte o diagnóstico do processo para confirmar as variáveis em uso.")
+        :"Perfil removido · configurações anteriores restauradas.","saved");
       setNotice(applying
         ?(data.restart_required
           ?"Perfil salvo. O Ollama estava inativo; as opções serão usadas na próxima inicialização."
@@ -7986,6 +8123,7 @@ function setupSetupPage(){
         :"Perfil removido. As configurações originais do Ollama foram restauradas.");
     }catch(error){
       await refreshStatus();
+      setSettingsFeedback(ollamaOptimizationFeedback,"Não foi possível "+(applying?"aplicar":"restaurar")+" o perfil: "+(error.message||"falha de conexão"),"error");
       setNotice("Não foi possível "+(applying?"aplicar":"restaurar")+" o perfil: "+(error.message||"falha de conexão"));
     }finally{
       ollamaOptimizationBusy=false;
@@ -8038,9 +8176,9 @@ function setupSetupPage(){
   if(gpuApply)gpuApply.addEventListener("click",applyGpuPower);
   if(gpuFanRefresh)gpuFanRefresh.addEventListener("click",()=>refreshGpuFan(true));
   if(gpuFanApply)gpuFanApply.addEventListener("click",applyGpuFan);
-  if(gpuFanEnabled)gpuFanEnabled.addEventListener("change",()=>{void refreshGpuFan(false);});
-  if(gpuFanProfile)gpuFanProfile.addEventListener("change",()=>{void refreshGpuFan(false);});
-  if(gpuFanMaxRpm)gpuFanMaxRpm.addEventListener("input",updateGpuFanRpmLabel);
+  if(gpuFanEnabled)gpuFanEnabled.addEventListener("change",()=>{updateGpuFanPendingFeedback();void refreshGpuFan(false);});
+  if(gpuFanProfile)gpuFanProfile.addEventListener("change",()=>{updateGpuFanPendingFeedback();void refreshGpuFan(false);});
+  if(gpuFanMaxRpm)gpuFanMaxRpm.addEventListener("input",()=>{updateGpuFanRpmLabel();updateGpuFanPendingFeedback();});
   if(gpuFanCopyPermission&&gpuFanPermissionCommand)gpuFanCopyPermission.addEventListener("click",async()=>{
     try{await navigator.clipboard.writeText(gpuFanPermissionCommand.textContent);gpuFanCopyPermission.textContent="Comando copiado";}
     catch{gpuFanCopyPermission.textContent="Selecione e copie o comando acima";}
@@ -8052,6 +8190,9 @@ function setupSetupPage(){
   });
   if(ollamaOptimizationApply)ollamaOptimizationApply.addEventListener("click",()=>ollamaOptimizationAction("apply"));
   if(ollamaOptimizationRestore)ollamaOptimizationRestore.addEventListener("click",()=>ollamaOptimizationAction("restore"));
+  [ollamaKvCacheType,ollamaNumParallel,ollamaGpuOverhead].forEach(control=>{
+    control?.addEventListener("change",updateOllamaOptimizationFeedback);
+  });
   if(start)start.addEventListener("click",()=>runtimeAction("start"));
   if(stop)stop.addEventListener("click",()=>runtimeAction("stop"));
   if(restart)restart.addEventListener("click",()=>runtimeAction("restart"));
