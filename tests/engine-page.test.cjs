@@ -177,7 +177,7 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain d
 assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
-assert.match(page, /engine\.css\?v=0\.8\.12-toolbar-layout/);
+assert.match(page, /engine\.css\?v=0\.8\.13-neutral-notices/);
 assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.9/);
 assert.match(styles, /\.engine-workspace-toolbar\{[\s\S]*padding:7px 9px/, "the workbench toolbar uses a reduced visual footprint");
 assert.match(styles, /white-space:nowrap;overflow:hidden;text-overflow:ellipsis/, "long toolbar identity and status details must truncate within the compact toolbar");
@@ -360,3 +360,7 @@ assert.match(styles, /\.engine-workspace \.engine-workspace-step\{display:inline
 assert.match(styles, /\.engine-workspace \.engine-workspace-step span\{overflow-wrap:normal;white-space:nowrap/);
 assert.match(styles, /\.engine-workspace \.engine-workspace-toolbar\{display:flex;flex-wrap:wrap/);
 assert.doesNotMatch(styles, /max-width:150px;gap:5px;overflow:hidden/);
+
+// Neutral diagnostic colors are scoped to Engine; shared warning tokens remain intact.
+assert.match(styles, /body\[data-page="engine"\]\{\s*--ui-status-warning:#c5c9ce;/);
+assert.doesNotMatch(styles, /#27241e|#d6c39d/i);
