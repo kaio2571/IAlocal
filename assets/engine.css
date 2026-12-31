@@ -576,7 +576,7 @@ body.engine-window-maximized-open{overflow:hidden}
 .engine-start-model-capacity.blocked{border-color:var(--ui-status-danger-border);color:var(--ui-status-danger)}
 .engine-start-model-capacity.unknown{color:#aeb8c2}
 .engine-start-model-estimate,.engine-start-model-reason{display:block;color:#909aa4;font-size:9px;line-height:1.45}
-.engine-start-model-reason{color:#d6c39d}
+.engine-start-model-reason{color:var(--ui-text-secondary)}
 .engine-start-import-card{display:flex;align-items:center;gap:10px;min-width:0;padding:14px;border:1px dashed rgba(255,255,255,.2);border-radius:var(--ui-radius-md);background:rgba(255,255,255,.015);color:#dfe4e9;text-decoration:none;transition:background .14s ease,border-color .14s ease}
 .engine-start-import-card:hover{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.36)}
 .engine-start-import-card>span:nth-child(2){display:grid;gap:3px;min-width:0}
@@ -825,7 +825,7 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 .engine-workspace-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
 .engine-workspace-section-heading h2{margin:4px 0 0;color:#f2f4f6;font-size:18px}
 .engine-workspace-state{display:inline-flex;align-items:center;min-height:30px;padding:5px 8px;border:1px solid #626d78;border-radius:var(--ui-radius-sm);color:var(--ui-neutral-200);font-size:13px}
-.engine-workspace-generic-note{margin:0;padding:9px 11px;border-left:3px solid var(--ui-status-warning);border-radius:var(--ui-radius-xs);background:#27241e;color:var(--ui-status-warning);font-size:13px;line-height:1.5}
+.engine-workspace-generic-note{margin:0;padding:9px 11px;border-left:3px solid var(--ui-status-warning);border-radius:var(--ui-radius-xs);background:var(--ui-surface-raised);color:var(--ui-status-warning);font-size:13px;line-height:1.5}
 .engine-graph-caption{margin:0;color:#c2c9d1;font-size:13px;line-height:1.5}
 .engine-graph-flow{display:flex;flex-direction:column;align-items:center;gap:0;width:100%;padding:8px 4px}
 .engine-graph-node{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:min(100%,760px);min-width:0;padding:11px 14px;border:1px solid #4a535c;border-radius:var(--ui-radius-md);background:#20262c;color:#f1f4f6;text-align:left;cursor:pointer}
@@ -1458,4 +1458,11 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
  .engine-workspace .engine-workspace-step{min-height:30px;padding:3px 6px}
  .engine-workspace .engine-workspace-step strong{width:20px;height:20px;font-size:11px}
  .engine-workspace .engine-workspace-step-status{flex:1 1 100%;font-size:10px;line-height:1.2}
+}
+
+/* Engine-only neutral diagnostic palette; state semantics remain unchanged. */
+body[data-page="engine"]{
+ --ui-status-warning:#c5c9ce;
+ --ui-status-warning-soft:rgba(197,201,206,.08);
+ --ui-status-warning-border:rgba(197,201,206,.30);
 }
