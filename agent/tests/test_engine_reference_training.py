@@ -25,3 +25,20 @@ class ReferenceTrainingTests(unittest.TestCase):
             BigramModel(["a"])
         with self.assertRaises(ValueError):
             BigramModel(["a","b"]).train("ab", 10001)
+
+    def test_roundtrip_and_inference(self):
+        model = BigramModel(["a", "b"])
+        before = model.evaluate("ababab")["loss"]
+        model.train("ab"*100, 500)
+        self.assertLess(model.evaluate("ababab")["loss"], before)
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)/"model.json"
+            model.save(path)
+            restored = BigramModel.load(path)
+            self.assertEqual(restored.weights, model.weights)
+            self.assertEqual(restored.generate("a", 20), model.generate("a", 20))
+            restored.train("ab", 1)
+            self.assertNotEqual(restored.weights, model.weights)
+            path.write_text('{"format":"ialocal-bigram-v1","vocab":["a","b"],"weights":[[0,0],[0,NaN]]}')
+            with self.assertRaises(ValueError):
+                BigramModel.load(path)
