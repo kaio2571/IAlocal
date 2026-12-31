@@ -177,7 +177,7 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain d
 assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
-assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.10/);
+assert.match(page, /engine\.css\?v=0\.8\.9-neutral-workbench/);
 assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.8/);
 assert.match(styles, /\.engine-workspace-toolbar\{[\s\S]*padding:7px 9px/, "the workbench toolbar uses a reduced visual footprint");
 assert.match(styles, /white-space:nowrap;overflow:hidden;text-overflow:ellipsis/, "long toolbar identity and status details must truncate within the compact toolbar");
@@ -225,7 +225,6 @@ assert.match(runtime, /label:"Rótulo complementar",value:node\.getAttribute\("d
 assert.doesNotMatch(styles, /engine-svg-node-(?:title|detail|meta)\{font-size:(?:23|18|15)px/, "legacy oversized SVG type overrides must be absent");
 assert.match(runtime, /state\.graphDetailsExpanded\?645:500/, "compact canvas height adapts to collapsed and expanded operations");
 assert.match(styles, /aspect-ratio:auto/, "mobile SVG follows its dynamic viewBox ratio");
-assert.match(page, /engine\.css\?v=0\.8\.8-half-size-draggable\.10/);
 assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.8/);
 assert.match(styles, /\.engine-workspace-toolbar\{[\s\S]*padding:7px 9px/, "the workbench toolbar uses a reduced visual footprint");
 assert.match(styles, /\.engine-workspace \.engine-kicker\{font-size:13px/);
@@ -338,4 +337,3 @@ for (const selector of [".engine-start-heading", ".engine-start-card", ".engine-
   const rules = styles.split(selector + "{").slice(1).map(part => part.split("}")[0]);
   assert.ok(rules.some(rule => /background:var\(--ui-surface(?:-raised)?\)/.test(rule)), selector + " must consume canonical surface tokens");
 }
-assert.match(page, /engine\.css\?v=0\.8\.9-neutral-workbench/);
