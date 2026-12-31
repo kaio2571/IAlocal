@@ -27,11 +27,8 @@ def _identity(record: Mapping[str, Any], content: bytes) -> tuple[str, str, int]
     actual = hashlib.sha256(content).hexdigest()
     if actual != expected:
         raise DatasetBridgeError("engine_dataset_content_hash_mismatch")
-    try:
-        count = int(record.get("example_count"))
-    except (TypeError, ValueError) as exc:
-        raise DatasetBridgeError("engine_dataset_example_count_invalid") from exc
-    if count < 1:
+    count = record.get("example_count")
+    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
         raise DatasetBridgeError("engine_dataset_example_count_invalid")
     return dataset_id, actual, count
 
@@ -55,7 +52,7 @@ def iter_canonical_samples(record: Mapping[str, Any], content: bytes) -> Iterato
             continue
         try:
             item = json.loads(raw_line.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except (UnicodeDecodeError, ValueError, RecursionError) as exc:
             raise DatasetBridgeError("engine_dataset_canonical_jsonl_invalid") from exc
         messages = item.get("messages") if isinstance(item, dict) else None
         if not isinstance(messages, list):
@@ -66,14 +63,18 @@ def iter_canonical_samples(record: Mapping[str, Any], content: bytes) -> Iterato
             if not isinstance(message, dict) or set(message) != {"role", "content"}:
                 raise DatasetBridgeError("engine_dataset_canonical_message_invalid")
             role, text = message["role"], message["content"]
-            if role not in {"system", "user", "assistant"} or not isinstance(text, str) or not text:
+            if (not isinstance(role, str) or role not in {"system", "user", "assistant"}
+                    or not isinstance(text, str) or not text.strip()):
                 raise DatasetBridgeError("engine_dataset_canonical_message_invalid")
             seed = f"{dataset_id}:{line_number}:{index}:{line_sha}"
             segment_id = "seg-" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:32]
-            segments.append(CanonicalSegment(
-                segment_id=segment_id, sequence_index=index, modality=ContentModality.TEXT,
-                content=text, speaker=role,
-            ))
+            try:
+                segments.append(CanonicalSegment(
+                    segment_id=segment_id, sequence_index=index, modality=ContentModality.TEXT,
+                    content=text, speaker=role,
+                ))
+            except ContractError as exc:
+                raise DatasetBridgeError("engine_dataset_canonical_message_invalid") from exc
         sample_seed = f"{dataset_id}:{line_number}:{line_sha}"
         sample_id = "sample-" + hashlib.sha256(sample_seed.encode("utf-8")).hexdigest()[:40]
         dataset_metadata = {

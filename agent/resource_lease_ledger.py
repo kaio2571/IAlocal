@@ -146,13 +146,14 @@ class SQLiteResourceLeaseLedger:
         self._identifier(consumer_id, "consumer_id")
         self._ttl(ttl_seconds)
         self._authorize(owner_id, consumer_id, resource_scope)
-        now_ns = self.clock_ns()
-        expiry_ns = now_ns + ttl_seconds * 1_000_000_000
         reservation_id = uuid.uuid4().hex
-        issued_at, expires_at = self._timestamp(now_ns), self._timestamp(expiry_ns)
         try:
             with closing(self._connect()) as connection:
                 connection.execute("BEGIN IMMEDIATE")
+                # Lock acquisition can block; TTL and expiry checks start here.
+                now_ns = self.clock_ns()
+                expiry_ns = now_ns + ttl_seconds * 1_000_000_000
+                issued_at, expires_at = self._timestamp(now_ns), self._timestamp(expiry_ns)
                 scope = connection.execute(
                     "SELECT epoch,current_reservation_id FROM resource_scopes WHERE resource_scope=?",
                     (resource_scope,),
@@ -199,7 +200,7 @@ class SQLiteResourceLeaseLedger:
 
     def _current_row(
         self, connection: sqlite3.Connection, grant: ResourceLeaseGrant,
-        consumer_id: str, now_ns: int,
+        consumer_id: str,
     ) -> sqlite3.Row:
         if not isinstance(grant, ResourceLeaseGrant):
             raise StaleLeaseError("lease_grant_invalid")
@@ -211,6 +212,8 @@ class SQLiteResourceLeaseLedger:
                                  (reservation.reservation_id,)).fetchone()
         scope = connection.execute("SELECT epoch,current_reservation_id FROM resource_scopes WHERE resource_scope=?",
                                    (reservation.resource_scope,)).fetchone()
+        # Read the clock after the write lock and authorization, never before waiting.
+        now_ns = self.clock_ns()
         if (row is None or scope is None or row["state"] != ReservationState.ACTIVE.value
             or int(row["lease_epoch"]) != reservation.lease_epoch
             or int(scope["epoch"]) != reservation.lease_epoch
@@ -222,12 +225,11 @@ class SQLiteResourceLeaseLedger:
 
     def renew(self, grant: ResourceLeaseGrant, *, consumer_id: str, ttl_seconds: int) -> ResourceLeaseGrant:
         self._ttl(ttl_seconds)
-        now_ns = self.clock_ns()
-        expiry_ns = now_ns + ttl_seconds * 1_000_000_000
         try:
             with closing(self._connect()) as connection:
                 connection.execute("BEGIN IMMEDIATE")
-                row = self._current_row(connection, grant, consumer_id, now_ns)
+                row = self._current_row(connection, grant, consumer_id)
+                expiry_ns = self.clock_ns() + ttl_seconds * 1_000_000_000
                 connection.execute("UPDATE resource_leases SET expires_at=?,expires_at_ns=? WHERE reservation_id=?",
                                    (self._timestamp(expiry_ns), expiry_ns, row["reservation_id"]))
                 updated = connection.execute("SELECT * FROM resource_leases WHERE reservation_id=?",
@@ -251,11 +253,10 @@ class SQLiteResourceLeaseLedger:
         return self._reservation(row) if row is not None else None
 
     def release(self, grant: ResourceLeaseGrant, *, consumer_id: str) -> ResourceReservation:
-        now_ns = self.clock_ns()
         try:
             with closing(self._connect()) as connection:
                 connection.execute("BEGIN IMMEDIATE")
-                row = self._current_row(connection, grant, consumer_id, now_ns)
+                row = self._current_row(connection, grant, consumer_id)
                 connection.execute("UPDATE resource_leases SET state=? WHERE reservation_id=?",
                                    (ReservationState.RELEASED.value,row["reservation_id"]))
                 connection.execute(
@@ -275,11 +276,10 @@ class SQLiteResourceLeaseLedger:
         """Run a synchronous protected mutation while holding the ledger write lock."""
         if not callable(operation):
             raise LeaseLedgerError("lease_operation_not_callable")
-        now_ns = self.clock_ns()
         try:
             with closing(self._connect()) as connection:
                 connection.execute("BEGIN IMMEDIATE")
-                self._current_row(connection, grant, consumer_id, now_ns)
+                self._current_row(connection, grant, consumer_id)
                 result = operation()
                 if hasattr(result, "__await__"):
                     close = getattr(result, "close", None)

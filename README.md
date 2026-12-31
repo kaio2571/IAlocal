@@ -235,6 +235,8 @@ Os workflows do GitHub Actions também verificam sintaxe de Python, JavaScript e
 
 ## Documentação
 
+- [IA Engine — guia técnico e manutenção](docs/architecture/ia-engine-maintenance.md) — implementação atual, contratos, fluxos, APIs, limites e testes.
+
 - [Auditoria estrutural, mapa de pastas e módulos](docs/codebase-audit/README.md) — inventário técnico baseado em um commit explícito da main.
 
 - [Runtime de agentes](docs/agents-runtime-v1.md)
