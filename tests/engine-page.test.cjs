@@ -332,3 +332,10 @@ assert.ok(runtime.includes('const badge=profileBacked?"P":"C"'), "compact proven
 assert.ok(runtime.includes("fitText(spec.title,8.5"), "node titles are fitted to the narrower card width");
 assert.ok(styles.includes(".engine-workspace .engine-svg-node-title{font-size:8.5px"), "narrower nodes retain compact title typography");
 assert.ok(styles.includes(".engine-workspace .engine-svg-node-detail{display:none"), "secondary text remains in node metadata outside the compact card");
+
+// Neutral workbench: inspect the effective start-screen declarations, not legacy rules.
+for (const selector of [".engine-start-heading", ".engine-start-card", ".engine-start-resource-metric", ".engine-start-model"]) {
+  const rules = styles.split(selector + "{").slice(1).map(part => part.split("}")[0]);
+  assert.ok(rules.some(rule => /background:var\(--ui-surface(?:-raised)?\)/.test(rule)), selector + " must consume canonical surface tokens");
+}
+assert.match(page, /engine\.css\?v=0\.8\.9-neutral-workbench/);
