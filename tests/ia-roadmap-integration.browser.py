@@ -992,7 +992,13 @@ def main() -> int:
                   const c=composer.getBoundingClientRect();
                   const overlapsX=d.left<c.right&&d.right>c.left;
                   const overlapsY=d.top<c.bottom&&d.bottom>c.top;
-                  return !(overlapsX&&overlapsY);
+                  const centered=dock.dataset.placement==="center";
+                  const visible=c.top>120&&c.top<innerHeight-60;
+                  const clear=!(overlapsX&&overlapsY)&&(!centered||!visible||d.bottom<=c.top-11);
+                  const signature=[d.top,d.bottom,d.left,d.right,c.top,c.bottom,c.left,c.right].join(",");
+                  const previous=window.__agentsDockGeometrySample;
+                  window.__agentsDockGeometrySample={signature,frames:clear&&previous?.signature===signature?previous.frames+1:0};
+                  return clear&&window.__agentsDockGeometrySample.frames>=3;
                 }""", timeout=5000)
                 resource_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
                   const dockBox=dock.getBoundingClientRect();
@@ -1025,7 +1031,7 @@ def main() -> int:
                         f"Compact fan preview must not cover Agents content at {width}px: {resource_layout}"
                     )
                     if resource_layout["composerInView"]:
-                        assert resource_layout["dockBottom"] <= resource_layout["composerTop"] + 1, (
+                        assert resource_layout["dockBottom"] <= resource_layout["composerTop"] - 11, (
                             f"Centered monitor must yield the visible Agents composer with 12px clearance at {width}px: {resource_layout}"
                         )
                     else:
