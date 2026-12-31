@@ -10985,7 +10985,10 @@ function setupFloatingResourceMonitor(){
     const progressRail=workbench&&workbench.querySelector(".agents-team-progress-rail");
     if(progressRail)resizeObserver.observe(progressRail);
   }
-  window.addEventListener("resize",scheduleDockPositionSync,{passive:true});
+  window.addEventListener("resize",()=>{
+    syncDockPosition();
+    scheduleDockPositionSync();
+  },{passive:true});
   window.addEventListener("scroll",scheduleDockPositionSync,{passive:true,capture:true});
   document.addEventListener("transitionend",scheduleDockPositionSync,true);
   let workbenchObserver=null;
@@ -10995,7 +10998,9 @@ function setupFloatingResourceMonitor(){
       const currentComposer=resolveComposer();
       const composerChanged=currentComposer!==previousComposer;
       const layoutAttributeChanged=records.some(record=>record.type==="attributes");
-      if(composerChanged||layoutAttributeChanged)scheduleDockPositionSync();
+      // Child-list changes can move the composer without resizing it (for
+      // example, when conversation history is inserted above it).
+      if(composerChanged||layoutAttributeChanged||records.some(record=>record.type==="childList"))scheduleDockPositionSync();
     });
     workbenchObserver.observe(workbench,{
       attributes:true,
