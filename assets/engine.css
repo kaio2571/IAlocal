@@ -1429,3 +1429,15 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
  }
  .engine-workspace .engine-workspace-step-status{max-width:88px}
 }
+
+/* Compact HUD: diagnostics remain available through native disclosure. */
+.engine-workspace .engine-hud-status{min-width:0;max-width:100%;font-size:11px;color:var(--ui-text)}
+.engine-workspace .engine-hud-status>summary{cursor:pointer;min-height:30px;padding:6px 8px;border:1px solid var(--ui-border);border-radius:var(--ui-radius-sm);box-sizing:border-box}
+.engine-workspace .engine-hud-status-content{display:grid;gap:4px;padding:6px 8px;max-width:100%;overflow-wrap:anywhere}
+.engine-workspace .engine-hud-status-content .engine-workspace-data-mode,.engine-workspace .engine-hud-status-content .engine-workspace-freshness{max-width:none!important;white-space:normal!important;overflow:visible!important;border:0;padding:0;font-size:11px}
+.engine-workspace .engine-graph-controls{gap:6px;flex-wrap:wrap}
+.engine-workspace .engine-graph-caption{font-size:11px;line-height:1.35;margin:0}
+.engine-workspace .engine-graph-zoom-controls{gap:3px;flex-wrap:wrap}
+.engine-workspace .engine-graph-zoom-controls button{min-height:30px;padding:3px 6px;font-size:11px}
+.engine-workspace .engine-graph-workspace{gap:6px}
+@media(max-width:460px){.engine-workspace .engine-hud-status{grid-column:1/-1}}

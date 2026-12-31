@@ -7,7 +7,7 @@
 <meta name="description" content="Painel central do IAlocal Engine: modelos, runtimes, recursos e orquestração local.">
 <title>IAlocal — IA Engine</title>
 <link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0&engine=0.1.0">
-<link rel="stylesheet" href="../assets/engine.css?v=0.8.10-tree-icons">
+<link rel="stylesheet" href="../assets/engine.css?v=0.8.11-compact-hud">
 </head>
 <body data-page="engine">
 <div class="app-shell">
@@ -161,7 +161,7 @@
       <div id="engineWindowDock" class="engine-window-dock" hidden><div id="engineWindowDockItems"></div></div>
       <header class="engine-workspace-toolbar" aria-label="Barra do workspace">
         <div class="engine-workspace-toolbar-main">
-          <button id="engineBackToStart" class="engine-workspace-back" type="button">← Trocar modelo / projeto</button>
+          <button id="engineBackToStart" class="engine-workspace-back" type="button">← Trocar modelo</button>
           <button id="engineStructureToggle" class="engine-workspace-tree-toggle" type="button" aria-expanded="true" aria-controls="engineStructureDisclosure">Ocultar árvore</button>
           <div class="engine-workspace-identity">
             <span id="engineWorkspaceKind" class="engine-kicker">INSPECIONAR</span>
@@ -173,9 +173,11 @@
           <nav id="engineWorkspaceSteps" class="engine-workspace-steps" aria-label="Etapas do IA Engine"></nav>
         </div>
         <div class="engine-workspace-toolbar-actions">
+          <details class="engine-hud-status"><summary>Dados e origem</summary><div class="engine-hud-status-content">
           <span id="engineWorkspaceFreshness" class="engine-workspace-freshness" role="status">Inventário pendente</span>
           <span id="engineWorkspaceInspectionStatus" class="engine-workspace-data-mode" data-state="unavailable" role="status">Ollama /api/show: sob demanda · não consultado</span>
           <span id="engineWorkspaceLastUpdated" class="engine-workspace-data-mode">Agent: aguardando · /api/show: —</span>
+          </div></details>
           <span id="engineWorkspaceAgentStatus" class="engine-workspace-agent-status" data-state="loading" role="status">Verificando Agent</span>
           <button id="engineWorkspaceModeToggle" class="engine-workspace-mode" type="button" aria-pressed="false">Simples</button>
           <button id="engineWorkspaceRefresh" class="engine-workspace-refresh" type="button"><span aria-hidden="true">↻</span> Atualizar</button>
@@ -205,7 +207,7 @@
                 <div class="engine-graph-zoom-controls" role="group" aria-label="Escala do grafo">
                 <button id="engineGraphZoomOut" type="button" aria-label="Diminuir zoom">−</button>
                 <button id="engineGraphZoomReset" type="button" aria-label="Restaurar zoom">100%</button>
-                <button id="engineGraphZoomFit" type="button" aria-label="Ajustar grafo à tela">Ajustar à tela</button>
+                <button id="engineGraphZoomFit" type="button" aria-label="Ajustar grafo à tela">Ajustar</button>
                 <button id="engineGraphZoomIn" type="button" aria-label="Aumentar zoom">+</button>
                 </div>
               </div>

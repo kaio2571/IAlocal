@@ -177,7 +177,7 @@ assert.match(runtime, /nodes:\[\],\s*edges:\[\]/, "template drafts must remain d
 assert.match(styles, /\.engine-start-resource-summary\{display:grid;grid-template-columns:repeat\(3/, "hardware summary must use a compact three-metric layout");
 assert.match(styles, /\.engine-start-model:focus-visible/, "model cards must remain keyboard-focusable");
 assert.match(styles, /\.engine-graph-draft-outline/, "conceptual blueprint must have its own responsive presentation");
-assert.match(page, /engine\.css\?v=0\.8\.10-tree-icons/);
+assert.match(page, /engine\.css\?v=0\.8\.11-compact-hud/);
 assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.9/);
 assert.match(styles, /\.engine-workspace-toolbar\{[\s\S]*padding:7px 9px/, "the workbench toolbar uses a reduced visual footprint");
 assert.match(styles, /white-space:nowrap;overflow:hidden;text-overflow:ellipsis/, "long toolbar identity and status details must truncate within the compact toolbar");
@@ -348,3 +348,10 @@ assert.ok(runtime.includes("window.IAlocalLucideSvg(treeIcons[key]"));
 assert.ok(runtime.includes("treeIcon(key)"));
 assert.match(styles, /\.engine-tree-icon\{[^}]*width:16px/);
 assert.doesNotMatch(styles, /\.engine-tree-marker\{[^}]*border:1px/);
+
+// Compact HUD keeps diagnostic status IDs available in an accessible disclosure.
+const hud = page.match(/<details class="engine-hud-status">([\s\S]*?)<\/details>/);
+assert.ok(hud, "HUD diagnostics must be available on demand");
+for (const id of ["engineWorkspaceFreshness","engineWorkspaceInspectionStatus","engineWorkspaceLastUpdated"]) assert.ok(hud[1].includes('id="'+id+'"'));
+assert.ok(hud[1].includes("<summary>Dados e origem</summary>"));
+assert.match(styles, /\.engine-hud-status-content\{/);
