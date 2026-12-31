@@ -1442,3 +1442,17 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 .engine-workspace .engine-workspace-step-status{max-width:100%;white-space:normal;overflow:visible;font-size:11px}
 .engine-workspace .engine-workspace-model-picker select{min-width:0;width:100%;max-width:210px}
 @media(max-width:760px){.engine-workspace .engine-workspace-toolbar-main,.engine-workspace .engine-workspace-toolbar-actions{flex-basis:100%}.engine-workspace .engine-workspace-identity{flex-basis:100%}}
+
+/* Desktop: two-track metadata and independent action row. */
+@media(min-width:761px){
+ .engine-workspace .engine-workspace-toolbar-main{flex:1 1 100%;flex-wrap:nowrap}
+ .engine-workspace .engine-workspace-toolbar-actions{flex:1 1 100%;justify-content:flex-end}
+ .engine-workspace .engine-workspace-identity{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px;min-width:0}
+ .engine-workspace .engine-workspace-identity>.engine-kicker{display:none}
+ .engine-workspace .engine-workspace-identity strong{grid-column:1;grid-row:1;overflow-wrap:anywhere}
+ .engine-workspace .engine-workspace-origin{grid-column:2;grid-row:1;justify-self:end;white-space:nowrap}
+ .engine-workspace .engine-workspace-identity small{grid-column:1;grid-row:2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+ .engine-workspace .engine-workspace-model-picker{grid-column:2;grid-row:2;max-width:190px}
+ .engine-workspace .engine-workspace-steps{flex:0 0 auto;max-width:180px;gap:3px}
+ .engine-workspace .engine-workspace-step-status{flex:1 1 100%;font-size:10px;line-height:1.2}
+}
