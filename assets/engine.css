@@ -1416,20 +1416,6 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 }
 
 
-/* Keep the desktop toolbar to a short single-line identity/status rhythm. */
-@media(min-width:761px){
- .engine-workspace .engine-workspace-identity>.engine-kicker{display:none}
- .engine-workspace .engine-workspace-identity strong,
- .engine-workspace .engine-workspace-identity small,
- .engine-workspace .engine-workspace-origin{
-  display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
- }
- .engine-workspace .engine-workspace-steps{
-  flex:0 1 150px;min-width:0;max-width:150px;gap:5px;overflow:hidden;
- }
- .engine-workspace .engine-workspace-step-status{max-width:88px}
-}
-
 /* Compact HUD: diagnostics remain available through native disclosure. */
 .engine-workspace .engine-hud-status{min-width:0;max-width:100%;font-size:11px;color:var(--ui-text)}
 .engine-workspace .engine-hud-status>summary{cursor:pointer;min-height:30px;padding:6px 8px;border:1px solid var(--ui-border);border-radius:var(--ui-radius-sm);box-sizing:border-box}
@@ -1441,3 +1427,35 @@ body.engine-workspace-active .engine-page-head,body.engine-workspace-active #eng
 .engine-workspace .engine-graph-zoom-controls button{min-height:30px;padding:3px 6px;font-size:11px}
 .engine-workspace .engine-graph-workspace{gap:6px}
 @media(max-width:460px){.engine-workspace .engine-hud-status{grid-column:1/-1}}
+
+/* Responsive toolbar: controls retain intrinsic widths; groups wrap as units. */
+.engine-workspace .engine-workspace-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:7px 9px}
+.engine-workspace .engine-workspace-toolbar-main{flex:1 1 540px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.engine-workspace .engine-workspace-toolbar-actions{flex:0 1 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:6px;min-width:0}
+.engine-workspace .engine-workspace-back,.engine-workspace .engine-workspace-tree-toggle,.engine-workspace .engine-workspace-mode,.engine-workspace .engine-workspace-refresh{flex:0 0 auto;width:auto;white-space:nowrap;min-height:32px;font-size:12px}
+.engine-workspace .engine-workspace-identity{flex:1 1 210px;min-width:min(210px,100%);max-width:100%;gap:3px}
+.engine-workspace .engine-workspace-identity strong,.engine-workspace .engine-workspace-identity small{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.engine-workspace .engine-workspace-identity small{font-size:11px}
+.engine-workspace .engine-workspace-steps{display:flex;flex:0 1 auto;flex-wrap:wrap;max-width:100%;min-width:0;overflow:visible;gap:6px}
+.engine-workspace .engine-workspace-step{display:inline-flex;flex:0 0 auto;align-items:center;white-space:nowrap;min-height:30px;font-size:12px}
+.engine-workspace .engine-workspace-step span{overflow-wrap:normal;white-space:nowrap}
+.engine-workspace .engine-workspace-step-status{max-width:100%;white-space:normal;overflow:visible;font-size:11px}
+.engine-workspace .engine-workspace-model-picker select{min-width:0;width:100%;max-width:210px}
+@media(max-width:760px){.engine-workspace .engine-workspace-toolbar-main,.engine-workspace .engine-workspace-toolbar-actions{flex-basis:100%}.engine-workspace .engine-workspace-identity{flex-basis:100%}}
+
+/* Desktop: two-track metadata and independent action row. */
+@media(min-width:761px){
+ .engine-workspace .engine-workspace-toolbar{padding:5px 9px;row-gap:4px}
+ .engine-workspace .engine-workspace-toolbar-main{flex:1 1 100%;flex-wrap:nowrap}
+ .engine-workspace .engine-workspace-toolbar-actions{flex:1 1 100%;justify-content:flex-end}
+ .engine-workspace .engine-workspace-identity{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px;min-width:0}
+ .engine-workspace .engine-workspace-identity>.engine-kicker{display:none}
+ .engine-workspace .engine-workspace-identity strong{grid-column:1;grid-row:1;overflow-wrap:anywhere}
+ .engine-workspace .engine-workspace-origin{grid-column:2;grid-row:1;justify-self:end;white-space:nowrap}
+ .engine-workspace .engine-workspace-identity small{grid-column:1;grid-row:2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+ .engine-workspace .engine-workspace-model-picker{grid-column:2;grid-row:2;max-width:190px}
+ .engine-workspace .engine-workspace-steps{flex:0 0 auto;max-width:220px;gap:3px;min-height:0}
+ .engine-workspace .engine-workspace-step{min-height:30px;padding:3px 6px}
+ .engine-workspace .engine-workspace-step strong{width:20px;height:20px;font-size:11px}
+ .engine-workspace .engine-workspace-step-status{flex:1 1 100%;font-size:10px;line-height:1.2}
+}
