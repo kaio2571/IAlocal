@@ -1023,7 +1023,9 @@
     const note=workspace.kind==="draft"
       ?'<p class="engine-tree-note">Mapa conceitual local · não representa operações executáveis.</p>'
       :'<p class="engine-tree-note">'+escapeHtml(profile.architecture_family||model&&model.family||"Sem perfil arquitetural")+' · '+escapeHtml(profile.confidence||"fluxo conceitual")+' · não medido</p>';
-    const item=(key,label,detail,level)=>'<button type="button" class="engine-tree-item engine-tree-level-'+(level||0)+'" data-engine-node="'+key+'" aria-pressed="'+String(state.selectedNode===key)+'"><span class="engine-tree-marker" aria-hidden="true"></span><span><strong>'+escapeHtml(label)+'</strong>'+(detail?'<small>'+escapeHtml(detail)+'</small>':"")+'</span></button>';
+    const treeIcons={"input":"arrow-right","tokenizer":"type","embedding":"layout-dashboard","transformer":"cpu","attention":"brain-circuit","mlp":"workflow","lm_head":"brain","decode":"activity","output":"send"};
+    const treeIcon=key=>window.IAlocalLucideSvg(treeIcons[key]||"file","engine-tree-icon");
+    const item=(key,label,detail,level)=>'<button type="button" class="engine-tree-item engine-tree-level-'+(level||0)+'" data-engine-node="'+key+'" aria-pressed="'+String(state.selectedNode===key)+'"><span class="engine-tree-marker" aria-hidden="true">'+treeIcon(key)+'</span><span><strong>'+escapeHtml(label)+'</strong>'+(detail?'<small>'+escapeHtml(detail)+'</small>':"")+'</span></button>';
     const group=(key,label,items)=>{
       const matches=items.filter(entry=>(entry.label+" "+(entry.detail||"")).toLocaleLowerCase("pt-BR").includes(query));
       if(!matches.length)return "";
