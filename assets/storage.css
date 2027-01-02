@@ -1,3 +1,73 @@
+/* Hierarchical physical-disk and partition explorer */
+.storage-panel{overflow:hidden}
+.storage-disk-list{display:grid;gap:13px;margin-bottom:16px}
+.storage-disk-card{display:grid;gap:12px;min-width:0;padding:14px;border:1px solid #303030;border-radius:var(--ui-radius-lg);background:#171717}
+.storage-disk-heading{display:flex;align-items:center;gap:12px;min-width:0}
+.storage-disk-icon{display:grid;place-items:center;flex:0 0 36px;width:36px;height:36px;border-radius:var(--ui-radius-md);background:#292929;color:#c5c5c5}
+.storage-disk-icon svg{width:20px;height:20px}
+.storage-disk-info{display:grid;gap:3px;min-width:0}
+.storage-disk-info strong{font-size:.86rem;color:#e7e7e7}
+.storage-disk-info span{font-size:.72rem;color:#929292;overflow-wrap:anywhere}
+.storage-disk-track{display:flex;width:100%;height:15px;overflow:hidden;border:1px solid #383838;border-radius:var(--ui-radius-sm);background:#292929}
+.storage-partition-segment{display:block;height:100%;min-width:0;background:hsl(var(--tile-hue,210) 38% 43%);border-right:2px solid var(--ui-surface)}
+.storage-partition-segment.is-unallocated{background:repeating-linear-gradient(135deg,#3e3e3e 0,#3e3e3e 5px,#292929 5px,#292929 10px)}
+.storage-disk-partitions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px;min-width:0}
+.storage-partition-card{display:grid;align-content:start;gap:8px;min-width:0;padding:11px;border:1px solid #303030;border-radius:var(--ui-radius-md);background:var(--ui-surface)}
+.storage-partition-card.is-active{border-color:var(--ui-neutral-800);background:#1b1b1b}
+.storage-partition-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;color:#dedede;font-size:.76rem}
+.storage-partition-heading strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.storage-partition-heading span{flex:0 0 auto;color:#c7c7c7;font-variant-numeric:tabular-nums}
+.storage-partition-meta{overflow-wrap:anywhere;color:#929292;font-size:.68rem;line-height:1.45}
+.storage-partition-usage{height:6px;overflow:hidden;border-radius:20px;background:#363636}
+.storage-partition-usage span{display:block;height:100%;border-radius:inherit;background:#8b8b8b}
+.storage-partition-card small{color:#929292;font-size:.65rem}
+.storage-partition-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:2px}
+.storage-partition-open,.storage-mountpoint-details button{padding:6px 9px;border:1px solid #3a3a3a;border-radius:var(--ui-radius-sm);background:var(--ui-border-subtle);color:#d6d6d6;font:inherit;font-size:.68rem;cursor:pointer}
+.storage-partition-open:hover,.storage-mountpoint-details button:hover{border-color:var(--ui-neutral-800);background:#292929}
+.storage-partition-open:focus-visible,.storage-mountpoint-details button:focus-visible,.storage-mountpoint-details summary:focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}
+.storage-partition-unmounted{color:#858585;font-size:.68rem}
+.storage-mountpoint-details{position:relative;color:#a9a9a9;font-size:.67rem}
+.storage-mountpoint-details summary{cursor:pointer}
+.storage-mountpoint-details[open]{display:grid;gap:6px;width:100%;padding:8px;border:1px solid #303030;border-radius:var(--ui-radius-md);background:#171717}
+.storage-mountpoint-details button{max-width:100%;overflow-wrap:anywhere;text-align:left}
+.storage-browser{padding:15px;border:1px solid #303030;border-radius:var(--ui-radius-lg);background:#0d0d0d}
+.storage-browser-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:13px}
+.storage-browser-heading h3{margin:0 0 7px;font-size:.92rem;color:#e5e5e5}
+.storage-breadcrumb{display:flex;flex-wrap:wrap;align-items:center;gap:5px;color:var(--ui-neutral-800);font-size:.7rem}
+.storage-breadcrumb button{padding:0;border:0;background:none;color:#bdbdbd;font:inherit;cursor:pointer}
+.storage-breadcrumb button:hover{color:var(--ui-white);text-decoration:underline}
+.storage-treemap{display:flex;align-items:stretch;gap:3px;width:100%;min-height:210px;overflow:hidden;border:1px solid #383838;border-radius:var(--ui-radius-md);background:#292929}
+.storage-map-tile{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;min-width:0;min-height:210px;overflow:hidden;padding:9px;border:0;border-radius:var(--ui-radius-xs);color:var(--ui-text);text-align:left}
+.storage-map-tile.is-directory{background:hsl(var(--tile-hue) 42% 29%);cursor:pointer;transition:filter .14s ease}
+.storage-map-tile.is-directory:hover{filter:brightness(1.28)}
+.storage-map-tile.is-file{background:var(--ui-neutral-950)}
+.storage-map-tile.is-free{background:#343434;color:#c2c2c2}
+.storage-map-tile.is-unknown{background:#454545;color:#d2d2d2}
+.storage-tile-icon svg{width:19px;height:19px}
+.storage-tile-name{max-width:100%;overflow:hidden;font-size:.72rem;font-weight:650;text-overflow:ellipsis;white-space:nowrap}
+.storage-map-tile small{font-size:.65rem;opacity:.8;white-space:nowrap}
+.storage-status{margin:10px 0;color:#a0a0a0;font-size:.72rem;line-height:1.5}
+.storage-entry-list{display:grid;gap:2px;margin-top:12px}
+.storage-entry-row{display:flex;align-items:center;gap:10px;min-width:0;padding:8px 4px;border-bottom:1px solid #242424}
+.storage-entry-kind{display:grid;place-items:center;width:18px;color:#a9a9a9}
+.storage-entry-kind svg{width:16px;height:16px}
+.storage-entry-name{flex:1;min-width:0;overflow:hidden;color:#dedede;font-size:.75rem;text-overflow:ellipsis;white-space:nowrap}
+.storage-entry-size,.storage-entry-readonly{color:var(--ui-neutral-700);font-size:.68rem;white-space:nowrap}
+.storage-entry-row .text-button{flex:0 0 auto}
+.storage-updated-at{margin:10px 0 0;color:var(--ui-neutral-800);font-size:.66rem;text-align:right}
+@media(max-width:620px){
+  .storage-disk-card{padding:10px}
+  .storage-disk-partitions{grid-template-columns:1fr}
+  .storage-browser{padding:10px}
+  .storage-browser-heading{align-items:center}
+  .storage-treemap,.storage-map-tile{min-height:170px}
+  .storage-map-tile{padding:6px}
+  .storage-tile-name{font-size:.64rem}
+  .storage-map-tile small{font-size:.58rem}
+  .storage-entry-row{gap:7px}
+  .storage-entry-size{font-size:.62rem}
+}
+
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Focused visual system for physical disks, partitions and the read-only directory explorer. */
 body[data-page="storage"] .content{max-width:1260px}

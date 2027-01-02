@@ -3,9 +3,10 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource } = require("./helpers/frontend-source.cjs");
 
 const root = path.resolve(__dirname, "..");
-const app = fs.readFileSync(path.join(root, "assets/app.js"), "utf8");
+const app = readAppSource();
 const script = fs.readFileSync(path.join(root, "assets/model-brand-icons.js"), "utf8");
 const providerRoot = path.join(root, "assets/provider-icons");
 const providerManifest = JSON.parse(fs.readFileSync(path.join(providerRoot, "manifest.json"), "utf8"));

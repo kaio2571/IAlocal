@@ -1,0 +1,71 @@
+/* Página Modelos: inspeção GGUF, remoção e runtime llama.cpp. */
+.uninstall-button{min-height:29px;padding:0 9px;border:1px solid #4a4a4a;border-radius:var(--ui-radius-xs);background:transparent;color:var(--ui-neutral-200);font-size:.64rem;font-weight:600;cursor:pointer}
+.uninstall-button:hover{background:var(--ui-white);border-color:var(--ui-white);color:var(--ui-black)}
+.uninstall-button:disabled{opacity:.5;cursor:wait}
+.model-gguf-inspection{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:var(--ui-radius-sm);background:#0a0a0a}
+.model-gguf-inspect-button{margin-bottom:8px}
+.model-gguf-actions{display:flex;gap:8px;flex-wrap:wrap}.model-gguf-integrity{display:grid;gap:8px;margin-top:10px}.model-gguf-integrity code{display:block;overflow-wrap:anywhere;white-space:pre-wrap}.model-gguf-report{display:grid;gap:12px;margin-top:8px}
+.model-gguf-report-section{min-width:0}
+.model-gguf-report-section h4{margin:0 0 8px;color:var(--ui-neutral-100);font-size:.68rem;font-weight:650}
+.model-gguf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.model-gguf-metric{display:grid;gap:3px;min-width:0;padding:8px;border:1px solid var(--line-soft);border-radius:var(--ui-radius-xs);background:#101010}
+.model-gguf-metric span,.model-gguf-runtime-row span{color:var(--dim);font-size:.61rem}
+.model-gguf-metric strong{color:var(--ui-neutral-100);font-size:.7rem;overflow-wrap:anywhere}
+.model-gguf-shard-row,.model-gguf-runtime-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--line-soft);font-size:.64rem}
+.model-gguf-shard-row span,.model-gguf-runtime-row small{min-width:0;overflow-wrap:anywhere}
+.model-gguf-shard-row strong,.model-gguf-runtime-row strong{flex:0 0 auto;color:var(--ui-neutral-100);font-size:.64rem}
+.model-gguf-runtime-row{flex-wrap:wrap}
+.model-gguf-runtime-row small{flex-basis:100%;color:var(--dim);font-size:.6rem}
+.model-gguf-runtime-row strong.ok{color:#9bd4a8}
+.model-gguf-runtime-row strong.warn,.model-gguf-capacity-note.warn{color:var(--ui-status-warning)}
+.model-gguf-capacity-note,.model-gguf-scope,.model-gguf-state,.model-gguf-error{padding:9px;border:1px solid var(--line-soft);border-radius:var(--ui-radius-xs);color:var(--muted);font-size:.62rem;line-height:1.55;overflow-wrap:anywhere}
+.model-gguf-scope{display:grid;gap:3px;background:#0d0d0d}
+.model-gguf-scope strong{color:var(--ui-neutral-200)}
+.model-gguf-error{border-color:var(--ui-status-danger-border);color:var(--ui-status-danger)}
+@media(max-width:680px){.model-gguf-grid{grid-template-columns:1fr}.model-gguf-inspection{padding:9px}}
+
+/* Model storage location uninstall controls */
+.model-location-list{display:grid;gap:7px;margin:12px 0;padding:10px;border:1px solid #2d2d2d;border-radius:var(--ui-radius-md);background:var(--ui-surface-raised)}
+.model-location-list>strong{font-size:.72rem;color:#bdbdbd}
+.model-location-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;padding:5px 0;border-top:1px solid #242424}
+.model-location-path{min-width:0;overflow:hidden;color:#a8a8a8;font-size:.7rem;text-overflow:ellipsis;white-space:nowrap}
+.model-location-row .uninstall-button{flex:0 0 auto}
+@media(max-width:620px){
+  .model-location-row{align-items:flex-start;flex-direction:column;gap:6px}
+  .model-location-row .uninstall-button{align-self:flex-start}
+}
+
+/* llama.cpp adaptive local executor — neutral IARoadMap surface tokens. */
+.llama-runtime-panel{margin-bottom:18px}
+.llama-runtime-panel .panel-heading{align-items:flex-start}
+.llama-runtime-primary-grid{display:grid;grid-template-columns:minmax(260px,1.2fr) minmax(260px,1fr);gap:12px;margin-top:16px;align-items:stretch}
+.llama-runtime-profile{display:flex;align-items:center;min-height:42px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--ui-radius-sm);background:var(--surface2);color:var(--muted);font-size:.76rem;line-height:1.5}
+.llama-runtime-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px;padding:0;border:0}
+.llama-runtime-field{display:flex;flex-direction:column;gap:7px;color:var(--muted);font-size:.72rem;font-weight:650;min-width:0}
+.llama-runtime-field select,.llama-runtime-field input{width:100%;min-height:40px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--ui-radius-sm);background:var(--surface2);color:var(--text);font:inherit;font-size:.78rem}
+.llama-runtime-field select:focus-visible,.llama-runtime-field input:focus-visible,.llama-runtime-advanced summary:focus-visible,.llama-runtime-manual-toggle input:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.llama-runtime-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.llama-runtime-actions button{min-height:38px}
+.llama-runtime-primary-actions{margin-top:12px}
+.llama-runtime-primary-actions #llamaRuntimeAutoLoadButton{min-width:205px}
+.llama-runtime-state{margin-top:14px;padding:11px 12px;border:1px solid var(--line);border-radius:var(--ui-radius-sm);background:var(--surface2);color:var(--muted);font-size:.78rem;line-height:1.45}
+.llama-runtime-state.is-ready{color:var(--text);border-color:#526b5b}
+.llama-runtime-state.is-error{color:var(--ui-status-danger);border-color:var(--ui-status-danger-border)}
+.llama-runtime-advanced{margin-top:12px;border-top:1px solid var(--line-soft);padding-top:10px}
+.llama-runtime-advanced summary{display:inline-flex;align-items:center;min-height:36px;padding:5px 10px;border:1px solid var(--line);border-radius:var(--ui-radius-sm);color:var(--muted);font-size:.75rem;font-weight:650;cursor:pointer;list-style:none}
+.llama-runtime-advanced summary::-webkit-details-marker{display:none}
+.llama-runtime-advanced summary::before{content:"+";font-size:1rem;margin-right:8px}
+.llama-runtime-advanced[open] summary::before{content:"−"}
+.llama-runtime-advanced-content{padding-top:12px}
+.llama-runtime-manual-toggle{display:flex;align-items:center;gap:9px;min-height:40px;color:var(--muted);font-size:.76rem}
+.llama-runtime-manual-toggle input{width:17px;height:17px;accent-color:var(--text)}
+.llama-runtime-grid:disabled{opacity:.62}
+.llama-runtime-grid:disabled .llama-runtime-field{cursor:not-allowed}
+.llama-runtime-build-output-panel{margin:14px 0 4px;padding:12px;border:1px solid var(--line,var(--ui-neutral-1100));border-radius:var(--ui-radius-md);background:var(--surface-2,#101010);min-width:0}
+.llama-runtime-build-output-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;font-size:.82rem}
+.llama-runtime-build-output-heading span{color:var(--muted,var(--ui-text-secondary));font-size:.75rem}
+.llama-runtime-build-output{max-height:300px;min-height:96px;overflow:auto;margin:0;padding:10px;border-radius:var(--ui-radius-sm);background:var(--ui-canvas);color:var(--ui-neutral-200);font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.llama-runtime-details{max-height:260px;overflow:auto;margin:10px 0 0;padding:10px 12px;border:1px solid var(--line-soft);border-radius:var(--ui-radius-sm);background:#090909;color:var(--muted);font:.68rem/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:760px){.llama-runtime-primary-grid{grid-template-columns:1fr}.llama-runtime-profile{min-height:unset}.llama-runtime-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:440px){.llama-runtime-grid{grid-template-columns:1fr}.llama-runtime-primary-actions{display:grid;grid-template-columns:1fr}.llama-runtime-primary-actions button{width:100%}.llama-runtime-actions button{flex:1 1 calc(50% - 8px)}}
+@media(prefers-reduced-motion:reduce){.llama-runtime-panel *{scroll-behavior:auto}}

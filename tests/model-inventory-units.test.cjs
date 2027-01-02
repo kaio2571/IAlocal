@@ -3,9 +3,10 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
-const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const app = readAppSource();
 
 function extract(startMarker, endMarker) {
   const start = app.indexOf(startMarker);

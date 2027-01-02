@@ -4,11 +4,12 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { readAppSource, readAppStyles } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
-const appSource = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const appSource = readAppSource();
 const agentSource = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
-const cssSource = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const cssSource = readAppStyles();
 const pageSource = fs.readFileSync(path.join(root, "pages", "chat.html"), "utf8");
 const setupSource = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
 const installerSource = fs.readFileSync(path.join(root, "agent", "install.sh"), "utf8");
@@ -146,7 +147,7 @@ assert.equal(classifier("insira um placar no projeto", previousHtmlArtifact), tr
 assert.equal(classifier("me explique como esse jogo funciona", previousHtmlArtifact), false);
 assert.equal(classifier("adicione um menu nele"), false);
 
-assert.ok(appSource.includes('const CHAT_FILES_URL = "http://127.0.0.1:47653/v1/chat/files"'));
+assert.ok(appSource.includes('const CHAT_FILES_STREAM_URL = "http://127.0.0.1:47653/v1/chat/files/stream"'));
 assert.ok(appSource.includes("fetch(CHAT_FILES_STREAM_URL"));
 assert.ok(appSource.includes("fetch(CHAT_STREAM_URL"));
 assert.ok(appSource.includes("function readEventStream"));

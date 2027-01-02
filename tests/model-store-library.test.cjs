@@ -3,14 +3,15 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource, readAppStyles } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
-const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const app = readAppSource();
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
 const developmentAgentPack = fs.readFileSync(path.join(root, "agent", "development_agent_pack.py"), "utf8");
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
 const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8");
-const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const css = readAppStyles();
 const libraryCssStart = css.indexOf("/* Generated files library — aligned");
 const libraryCssEnd = css.indexOf("/* llama.cpp adaptive local executor", libraryCssStart);
 assert.ok(libraryCssStart >= 0 && libraryCssEnd > libraryCssStart, "library CSS section boundaries must remain discoverable");
@@ -263,7 +264,6 @@ assert.match(store, /imageModelList/);
 assert.match(store, /mediaModelSearch/);
 assert.match(store, /compat-engine-0.2.0/);
 assert.match(store, /Os botões Baixar modelo transferem snapshots/);
-assert.match(app, /MODEL_FIT_LABELS/);
 assert.match(app, /MODEL_BRAND_ICONS/);
 assert.match(app, /MODEL_FAMILY_BRANDS/);
 assert.match(app, /item\.brand\|\|MODEL_FAMILY_BRANDS\[item\.family\]/);
@@ -360,7 +360,7 @@ for (const [start,end,kind] of [
   assert.ok(from>=0&&to>from,kind+" renderer must exist");
   assert.ok(region.includes('detailsHref:"model.html?kind='+kind),kind+" cards must provide their details destination");
 }
-assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-card-navigable:focus-visible/);
+assert.match(readAppStyles(),/\.model-card-navigable:focus-visible/);
 
 const libraryRendererStart=app.indexOf("function setupLibrary(){");
 const libraryRendererEnd=app.indexOf("\nasync function initialize()",libraryRendererStart);

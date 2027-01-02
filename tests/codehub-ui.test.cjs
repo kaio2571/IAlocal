@@ -1,10 +1,11 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource } = require("./helpers/frontend-source.cjs");
 
 const root = path.resolve(__dirname, "..");
 const page = fs.readFileSync(path.join(root, "pages/codehub.html"), "utf8");
-const app = fs.readFileSync(path.join(root, "assets/app.js"), "utf8");
+const app = readAppSource();
 const script = fs.readFileSync(path.join(root, "assets/codehub.js"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets/codehub.css"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent/ialocal_agent.py"), "utf8");
@@ -20,18 +21,8 @@ assert.match(page, /<body data-page="codehub">/i, "Codehub page routing key is m
 assert.match(page, /assets\/codehub\.css/i, "Codehub stylesheet is not referenced");
 assert.match(page, /assets\/codehub\.js/i, "Codehub controller is not referenced");
 assert.ok(page.indexOf("assets/codehub.js") < page.indexOf("assets/app.js"), "Codehub controller must load before app initialization");
-assert.ok(page.includes("../assets/app.js?v=codehub-foundation-0.1.2&engineNav=0.1.0"), "CodeHub must load the cache-busted shared navigation renderer");
-const navRendererStart = app.indexOf("function renderNavigationIcon(link)");
-const navRendererEnd = app.indexOf("function renderNavigationIcons", navRendererStart + 1);
-assert.ok(navRendererStart >= 0 && navRendererEnd > navRendererStart, "shared navigation must expose a reusable single-link icon renderer");
-assert.ok(app.slice(navRendererStart, navRendererEnd).includes("NAV_ICONS[link.dataset.pageLink]"), "CodeHub icon rendering must resolve through the shared navigation map");
-const codehubNavStart = app.indexOf("function setupCodehubNavigation(){");
-const codehubNavEnd = app.indexOf("function setupEngineNavigation", codehubNavStart + 1);
-assert.ok(codehubNavStart >= 0 && codehubNavEnd > codehubNavStart, "CodeHub navigation setup must exist");
-const codehubNav = app.slice(codehubNavStart, codehubNavEnd);
-const insertionIndex = codehubNav.indexOf('agents.insertAdjacentElement("afterend",link);');
-const iconRenderIndex = codehubNav.indexOf("renderNavigationIcon(link);");
-assert.ok(insertionIndex >= 0 && iconRenderIndex > insertionIndex, "the dynamically inserted CodeHub item must receive the canonical Lucide icon");
+assert.ok(page.includes("../assets/app.js?v=modular-1.0.0"), "CodeHub must load the versioned shared entry point");
+assert.match(page, /data-page-link="codehub"[^>]*aria-current="page"><span class="nav-icon" aria-hidden="true"><svg class="lucide-icon"/, "the CodeHub item must ship in the page markup, active and with its icon");
 
 const ids = [...page.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
 assert.equal(new Set(ids).size, ids.length, "Codehub page contains duplicate IDs");
@@ -49,7 +40,6 @@ for (const input of inputTags) {
 }
 
 assert.match(app, /codehub:\["Codehub"/, "Codehub title and routing metadata are missing");
-assert.match(app, /function setupCodehubNavigation/, "Shared sidebar integration is missing");
 assert.match(app, /window\.setupCodehubPage/, "Codehub page initialization is not called");
 assert.match(script, /X-IAlocal-Codehub-Session/, "Codehub session header is missing");
 assert.match(script, /escapeHTML/, "Untrusted labels and paths must be escaped before rendering");

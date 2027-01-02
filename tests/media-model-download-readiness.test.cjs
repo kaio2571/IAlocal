@@ -3,9 +3,10 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
-const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const app = readAppSource();
 const manager = fs.readFileSync(path.join(root, "agent", "media_model_manager.py"), "utf8");
 const voice = fs.readFileSync(path.join(root, "agent", "voice_install_manager.py"), "utf8");
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
@@ -102,6 +103,6 @@ for (const [id, quant, size] of [
 }
 assert.match(vision, /mmproj-BF16\.gguf/, "all vision packages must include the BF16 visual projector");
 assert.match(store, /id="visionModelList"/, "the Store must render a dedicated multimodal catalog section");
-assert.match(store, /qwen3VlVision=0\.1\.0/, "the Store must bust cache for the shared vision catalog bundle");
+assert.match(store, /app\.js\?v=modular-1\.0\.0/, "the Store must bust cache for the shared vision catalog bundle");
 
 console.log("Media model download readiness: OK");

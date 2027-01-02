@@ -3,10 +3,11 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource, readAppStyles } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
-const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
-const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const app = readAppSource();
+const css = readAppStyles();
 
 assert.equal((app.match(/function createStoreModelCard\(/g) || []).length, 1,
   "the Store must have exactly one shared card constructor");

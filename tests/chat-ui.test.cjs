@@ -4,12 +4,13 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource, readAppStyles, readModule } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "pages", "chat.html"), "utf8");
 const agentsHtml = fs.readFileSync(path.join(root, "pages", "agents.html"), "utf8");
-const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
-const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const app = readAppSource();
+const css = readAppStyles();
 const designTokens = fs.readFileSync(path.join(root, "assets", "design-tokens.css"), "utf8");
 const avatarCss = fs.readFileSync(path.join(root, "assets", "avatar", "avatar-conversation.css"), "utf8");
 const favicon = fs.readFileSync(path.join(root, "favicon.svg"), "utf8");
@@ -24,9 +25,9 @@ assert.ok(resourceMonitorSource.includes("function scheduleDockPositionSync()") 
   resourceMonitorSource.includes("scheduleDockPositionSync();"),
   "the shared resource dock must remeasure after layout transitions and initial paint");
 assert.ok(app.includes("http://127.0.0.1:47653/v1/telemetry/resources"), "the floating monitor must use the Agent resource telemetry endpoint");
-assert.ok(app.includes('if(page==="chat"||page==="agents")setupFloatingResourceMonitor();'), "the monitor must initialize on Chat and Agents");
+for(const file of ["js/pages/chat.js","js/pages/agents.js"])assert.equal((readModule(file).match(/setupFloatingResourceMonitor\(\);/g)||[]).length,1,file+" must initialize the shared monitor exactly once");
 assert.equal((app.match(/function setupFloatingResourceMonitor\(\)/g)||[]).length,1,"the shared monitor initializer must exist exactly once");
-assert.equal((app.match(/if\(page==="chat"\|\|page==="agents"\)setupFloatingResourceMonitor\(\);/g)||[]).length,1,"the shared monitor must have exactly one page initialization call");
+assert.equal((app.match(/^\s*setupFloatingResourceMonitor\(\);/gm)||[]).length,2,"only the Chat and Agents pages may initialize the shared monitor");
 assert.ok(resourceMonitorSource.includes('if(document.getElementById("ialocalResourceMonitor")||!["chat","agents"].includes(page))return;'),"the monitor initializer must be idempotent and page-scoped");
 assert.ok(css.includes(".resource-monitor-dock.is-expanded"), "the shared monitor must use the Store-style expandable dock");
 assert.ok(app.includes('window.requestAnimationFrame(()=>root.classList.add("is-visible"));'), "the shared monitor must fade in after mounting");
@@ -182,7 +183,8 @@ assert.ok(css.includes('.resource-monitor-dock.is-expanded .resource-monitor-clo
 assert.ok(app.includes("const RESOURCE_MONITOR_REFRESH_INTERVAL_MS = 1250;"), "resource telemetry must use a 1.25-second refresh interval");
 assert.ok(app.includes("window.setInterval(()=>void refresh(),RESOURCE_MONITOR_REFRESH_INTERVAL_MS)"), "resource telemetry polling must use the configured refresh interval");
 for(const pageHtml of [html,agentsHtml]){
-  assert.equal((pageHtml.match(/resourceMonitor=1\.0.9/g)||[]).length,2,"each page must cache-bust both the shared resource CSS and runtime with the same version");
+  assert.match(pageHtml, /assets\/styles\/resource-monitor\.css\?v=/, "each page must load the shared monitor stylesheet");
+  assert.ok(pageHtml.includes("app.js?v=modular-1.0.0"), "each page must load the versioned entry point");
 }
 assert.match(html, /data-lucide="mic"/, "the automatic speech control must show a microphone icon");
 assert.match(html, /data-auto-speak-label>Voz desligada/);
@@ -277,20 +279,9 @@ assert.match(html, /role="group" aria-label="Ações da conversa"/);
 assert.match(html, /chat-header-action-avatar/);
 assert.match(html, /chat-header-action-history/);
 assert.match(html, /chat-header-action-new/);
-assert.match(html, /chat-artifact-surgical-edit-0\.1\.0/);
-assert.match(html, /chatBackendRouting=0\.1\.0/, "the browser must load the backend-aware chat bundle");
-assert.match(html, /rustingStrataChat=0\.1\.6/, "the Chat page must load the current RustingStrata-aware bundle");
-assert.match(agentsHtml, /rustingStrataChat=0\.1\.6/, "the shared application bundle must stay cache-coherent on Agents");
-assert.match(html, /chatMarkdownPreview=0\.1\.2/, "the Chat page must load the Markdown preview behavior");
-assert.match(agentsHtml, /chatMarkdownPreview=0\.1\.2/, "the shared app bundle preview behavior must remain cache-coherent on Agents");
-assert.match(html, /developmentAgentPack=0\.3\.0/,
-  "Chat must load the bundle with specialist runtime diagnostics");
-assert.match(agentsHtml, /developmentAgentPack=0\.3\.0/,
-  "Agents must load the same updated specialist pack bundle");
-assert.match(html, /chatGeneratedLibrary=0\.1\.0/, "Chat must load unified generated-artifact persistence");
+for (const pageHtml of [html,agentsHtml]) assert.match(pageHtml, /app\.js\?v=modular-1\.0\.0/, "Chat and Agents must load the same versioned entry point");
 assert.ok(html.includes("chat-file-cards.css?v=0.3.0"), "Chat must load the refreshed attachment and Lucide file-card styles after cache invalidation");
-assert.ok(html.includes("chatLucideFileActions=0.1.0") && agentsHtml.includes("chatLucideFileActions=0.1.0"), "Chat and Agents must refresh the app bundle containing the corrected file action icons");
-assert.match(agentsHtml, /chatGeneratedLibrary=0\.1\.0/, "Agents must share the unified generated-artifact persistence bundle");
+assert.ok(html.includes("app.js?v=modular-1.0.0") && agentsHtml.includes("app.js?v=modular-1.0.0"), "Chat and Agents must refresh the app bundle containing the corrected file action icons");
 assert.match(app, /rustingstrata_unavailable:/, "the Chat must explain when the managed Strata endpoint is offline");
 assert.match(app, /rustingstrata_model_not_ready:/, "the Chat must explain when Strata does not expose the managed model");
 assert.ok(app.includes("Nenhum modelo local encontrado"), "empty model state must account for every local runtime");
@@ -624,7 +615,7 @@ assert.ok(app.includes('event.error==="development_pack_artifact_validation_fail
   "five-specialist release-gate errors must render actionable diagnostics");
 assert.ok(app.includes('event.error==="chat_artifact_browser_verifier_unavailable"'),
   "missing Chromium must have an actionable user-facing message");
-assert.ok(html.includes("artifactGateDiagnostics=0.2.0")&&agentsHtml.includes("artifactGateDiagnostics=0.2.0"),
+assert.ok(html.includes("app.js?v=modular-1.0.0")&&agentsHtml.includes("app.js?v=modular-1.0.0"),
   "Chat and Agents must refresh the shared diagnostic renderer");
 
 assert.ok(app.includes("ollama_output_token_limit"),

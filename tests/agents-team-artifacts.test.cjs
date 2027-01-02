@@ -3,10 +3,11 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppStyles } = require("./helpers/frontend-source.cjs");
 
 const runtime = fs.readFileSync(path.join(__dirname, "..", "assets", "agents-runtime.js"), "utf8");
 const page = fs.readFileSync(path.join(__dirname, "..", "pages", "agents.html"), "utf8");
-const styles = fs.readFileSync(path.join(__dirname, "..", "assets", "app.css"), "utf8");
+const styles = readAppStyles();
 const responsiveStyles = fs.readFileSync(path.join(__dirname, "..", "assets", "agents-responsive.css"), "utf8");
 const combinedStyles = `${styles}\n${responsiveStyles}`;
 

@@ -534,7 +534,8 @@ def main() -> int:
 
             # Markdown HTML artifacts must open the existing isolated runtime preview,
             # including sibling CSS and JavaScript fences from the same response.
-            markdown_html_preview = page.evaluate(r"""() => {
+            markdown_html_preview = page.evaluate(r"""async () => {
+              const {attachChatCodeDownloads}=await import("../assets/js/chat/code-artifacts.js");
               const host=document.createElement("div");
               host.id="markdown-html-preview-fixture";
               document.querySelector("#chatMessages").appendChild(host);

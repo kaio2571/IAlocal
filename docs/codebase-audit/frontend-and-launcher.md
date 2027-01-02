@@ -2,6 +2,8 @@
 
 Base: main em b8f1bcc10a462bb1fda921e304cfc5f076e7dfb5. O inventário inclui 15 páginas HTML, 20 módulos JS/MJS, 12 folhas CSS e nove fontes Rust.
 
+> Atualização: o `app.js` monolítico e o `app.css` descritos abaixo foram divididos em módulos. A estrutura atual está em [docs/architecture/frontend.md](../architecture/frontend.md); o restante deste inventário retrata o commit base.
+
 ## Páginas HTML — pages/
 
 | Arquivo | Objetivo e composição observada |

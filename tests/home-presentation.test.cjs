@@ -3,11 +3,12 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource, readModule } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "home.css"), "utf8");
-const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const app = readAppSource();
 
 assert.match(html, /<body data-page="home">/);
 assert.match(html, /<main class="content home-content">/);
@@ -31,14 +32,17 @@ assert.match(html, /<source src="HeyGen%20Video_original\.mp4" type="video\/mp4"
 assert.match(html, /id="homeIntroVideoStart"[^>]*hidden/);
 assert.match(html, /id="homeIntroVideoSound"[^>]*hidden/);
 assert.doesNotMatch(html, /<video[^>]*\bloop(?:[=\s>])/i, "the intro video must not loop");
-assert.match(html, /video\.muted = true/);
-assert.match(html, /video\.muted = false/);
-assert.match(html, /video\.volume = 1/);
-assert.match(html, /video\.play\(\)/);
-assert.match(html, /addEventListener\("ended"/);
-assert.match(html, /playbackFinished = true/);
-assert.match(html, /startAutomatically\(\)/);
-assert.match(html, /Only show a start button if the browser blocks even muted autoplay/);
+const homeVideo = readModule("js/features/home-video.js");
+assert.match(html, /<script type="module" src="assets\/js\/features\/home-video\.js"><\/script>/, "the intro video controller must load as its own module");
+assert.doesNotMatch(html, /<script>/, "the home page must not carry inline scripts");
+assert.match(homeVideo, /video\.muted = true/);
+assert.match(homeVideo, /video\.muted = false/);
+assert.match(homeVideo, /video\.volume = 1/);
+assert.match(homeVideo, /video\.play\(\)/);
+assert.match(homeVideo, /addEventListener\("ended"/);
+assert.match(homeVideo, /playbackFinished = true/);
+assert.match(homeVideo, /startAutomatically\(\)/);
+assert.match(homeVideo, /Only show a start button if the browser blocks even muted autoplay/);
 assert.match(html, /Ativar som/);
 assert.doesNotMatch(html, /Reproduzir apresentação com som/);
 

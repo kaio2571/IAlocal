@@ -1,13 +1,14 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource, readAppStyles } = require("./helpers/frontend-source.cjs");
 
 const root = path.resolve(__dirname, "..");
 const modelsHtml = fs.readFileSync(path.join(root, "pages", "models.html"), "utf8");
 const chatHtml = fs.readFileSync(path.join(root, "pages", "chat.html"), "utf8");
 const setupHtml = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
-const appJs = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
-const appCss = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const appJs = readAppSource();
+const appCss = readAppStyles();
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
 const llamaRuntime = fs.readFileSync(path.join(root, "agent", "llama_cpp_runtime.py"), "utf8");
 
@@ -100,7 +101,7 @@ assert.match(setupHtml, /id="ollamaNumParallel"/, "Setup must expose bounded par
 assert.match(setupHtml, /id="ollamaGpuOverhead"/, "Setup must expose per-GPU overhead control");
 assert.match(appJs, /profileOptions=applying\?\{/, "Setup must submit the validated advanced profile options");
 assert.match(appJs, /gpu_overhead_mib:Number\(ollamaGpuOverhead/, "VRAM overhead control must be sent in MiB");
-assert.match(fs.readFileSync(path.join(root, "assets", "app.css"), "utf8"), /\.ollama-optimization-options/, "advanced controls must have responsive styling");
+assert.match(readAppStyles(), /\.ollama-optimization-options/, "advanced controls must have responsive styling");
 
 assert.match(appJs, /OLLAMA_OPTIMIZATION_URL/, "the UI must call the protected Ollama optimization endpoints");
 assert.match(agent, /ollama_optimization_action/, "the Agent must own the Ollama service configuration action");

@@ -3,13 +3,14 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource, readAppStyles } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
-const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const app = readAppSource();
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
-const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const css = readAppStyles();
 const iconRegistryStart = app.indexOf("const LUCIDE_PATHS = {");
-const iconRegistryEnd = app.indexOf("const NAV_ICONS =", iconRegistryStart);
+const iconRegistryEnd = app.indexOf("if (typeof window", iconRegistryStart);
 assert.ok(iconRegistryStart >= 0 && iconRegistryEnd > iconRegistryStart,
   "Lucide registry and renderer must be present in the shared application bundle");
 const iconApi = new Function(app.slice(iconRegistryStart, iconRegistryEnd) +
@@ -22,38 +23,15 @@ assert.ok((downloadSvg.match(/<path\b/g) || []).length >= 3,
   "download icon must contain the tray, arrow and vertical stem paths");
 
 const downloadIconNode = {dataset:{lucide:"download"},innerHTML:""};
-const codehubIconNode = {innerHTML:""};
-const codehubLink = {
-  dataset:{pageLink:"codehub"},
-  querySelector(selector){return selector === ".nav-icon" ? codehubIconNode : null;}
-};
-const iconDocument = {querySelectorAll(selector) {
-  if (selector === "[data-page-link]") return [codehubLink];
-  if (selector === "[data-lucide]") return [downloadIconNode];
-  return [];
-}};
-const navMapStart = app.indexOf("const NAV_ICONS = {");
-const navMapEnd = app.indexOf("\n};", navMapStart);
-assert.ok(navMapStart >= 0 && navMapEnd > navMapStart, "shared navigation icon map must be available");
-const navIcons = new Function(app.slice(navMapStart, navMapEnd + 3) + "; return NAV_ICONS;")();
-const helperStart = app.indexOf("function renderNavigationIcon(link)");
-const renderStart = app.indexOf("function renderNavigationIcons()");
-const renderEnd = app.indexOf("\nfunction setSidebarToggleIcon", renderStart);
-assert.ok(helperStart >= 0 && renderStart > helperStart && renderEnd > renderStart,
-  "single-link and page-wide navigation icon renderers must be available");
-const renderIcons = new Function("document","lucideSvg","NAV_ICONS",
-  app.slice(helperStart, renderEnd) + "; return {renderNavigationIcon,renderNavigationIcons};")(
-    iconDocument, iconApi.lucideSvg, navIcons
-  );
-renderIcons.renderNavigationIcons();
+const unknownIconNode = {dataset:{lucide:"inexistente"},innerHTML:"fallback"};
+const iconDocument = {querySelectorAll:selector => selector === "[data-lucide]" ? [downloadIconNode,unknownIconNode] : []};
+const renderStart = app.indexOf("function renderStaticIcons()");
+const renderEnd = app.indexOf("\nfunction renderPageHeading", renderStart);
+assert.ok(renderStart >= 0 && renderEnd > renderStart, "the page-wide static icon renderer must be available");
+new Function("document","lucideSvg",app.slice(renderStart, renderEnd) + ";renderStaticIcons();")(iconDocument, iconApi.lucideSvg);
 assert.equal(downloadIconNode.innerHTML, iconApi.lucideSvg("download", "lucide-icon"),
   "data-lucide=download must render the registered SVG through the shared renderer");
-assert.equal(codehubIconNode.innerHTML, iconApi.lucideSvg("workflow", "lucide-icon"),
-  "the dynamically inserted CodeHub link must use the canonical Lucide workflow glyph");
-codehubIconNode.innerHTML = "";
-renderIcons.renderNavigationIcon(codehubLink);
-assert.equal(codehubIconNode.innerHTML, iconApi.lucideSvg("workflow", "lucide-icon"),
-  "the single-link renderer must be independently callable for the inserted CodeHub navigation item");
+assert.equal(unknownIconNode.innerHTML, "fallback", "an unknown icon key must keep the static fallback");
 
 
 const start = app.indexOf("function mediaDownloadProgressModel(data={}){");
@@ -184,7 +162,7 @@ assert.match(css, /@media\(max-width:780px\)[\s\S]*?\.store-download-center\s*\{
   "overlay must expand to a usable width on narrow viewports");
 assert.match(store, /app\.css\?v=store-download-history-responsive-0\.1\.0/,
   "Store must request the updated stylesheet instead of a cached version");
-assert.match(store, /app\.js\?v=nanbeige43-catalog-0\.1\.1/,
+assert.match(store, /app\.js\?v=modular-1\.0\.0/,
   "Store must request the updated shared interaction script instead of a cached version");
 
 class FakeClassList {

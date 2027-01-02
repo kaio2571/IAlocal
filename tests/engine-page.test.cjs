@@ -2,10 +2,11 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource, readModule } = require("./helpers/frontend-source.cjs");
 
 const root = path.resolve(__dirname, "..");
 const page = fs.readFileSync(path.join(root, "pages/engine.html"), "utf8");
-const app = fs.readFileSync(path.join(root, "assets/app.js"), "utf8");
+const app = readAppSource();
 const runtime = fs.readFileSync(path.join(root, "assets/engine.js"), "utf8");
 const styles = fs.readFileSync(path.join(root, "assets/engine.css"), "utf8");
 const studio = fs.readFileSync(path.join(root, "assets/model-studio.js"), "utf8");
@@ -30,10 +31,9 @@ for (const tab of ["models", "runtimes", "context", "orchestration", "observabil
   assert.ok(page.includes('data-engine-panel="' + tab + '"'), "missing Engine panel: " + tab);
 }
 assert.match(page, /assets\/engine\.js/);
-assert.match(app, /engine:\s*"cpu"/);
 assert.match(app, /engine:\["IA Engine"/);
-assert.match(app, /function setupEngineNavigation/);
-assert.match(app, /if\(page==="engine"\)return/);
+assert.match(page, /data-page-link="engine"[^>]*aria-current="page"><span class="nav-icon" aria-hidden="true"><svg class="lucide-icon"/, "the IA Engine item must ship in the page markup, active and with its icon");
+assert.doesNotMatch(readModule("app.js"), /^\s*engine:/m, "IA Engine owns its controller; the shared entry point must not mount another page module");
 for (const endpoint of ["/health", "/v1/telemetry/resources", "/v1/hardware", "/v1/chat/models", "/v1/models/gguf/runtime", "/v1/experimental/models/status", "/v1/catalog/status"]) {
   assert.ok(runtime.includes(endpoint), "missing read-only endpoint: " + endpoint);
 }
@@ -182,7 +182,7 @@ assert.match(page, /engine\.js\?v=0\.5\.9-half-size-draggable\.9/);
 assert.match(styles, /\.engine-workspace-toolbar\{[\s\S]*padding:7px 9px/, "the workbench toolbar uses a reduced visual footprint");
 assert.match(styles, /white-space:nowrap;overflow:hidden;text-overflow:ellipsis/, "long toolbar identity and status details must truncate within the compact toolbar");
 
-assert.ok(page.includes("../assets/app.js?v=nanbeige43-catalog-0.1.1&engineNav=0.1.0"), "IA Engine must load the cache-busted shared navigation renderer");
+assert.ok(page.includes("../assets/app.js?v=modular-1.0.0"), "IA Engine must load the versioned shared entry point");
 
 assert.match(page, /id="engineWorkspaceSteps"/);
 assert.match(page, /id="engineWorkspaceAgentStatus"/);

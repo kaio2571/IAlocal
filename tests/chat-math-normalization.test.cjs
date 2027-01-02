@@ -4,8 +4,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { readAppSource } = require("./helpers/frontend-source.cjs");
 
-const appSource = fs.readFileSync(path.join(__dirname, "..", "assets", "app.js"), "utf8");
+const appSource = readAppSource();
 const start = appSource.indexOf("function isChatMathExpression");
 const end = appSource.indexOf("function restoreChatMath", start);
 assert.ok(start >= 0 && end > start, "chat math normalization helpers must exist");
