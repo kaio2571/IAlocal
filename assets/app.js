@@ -6,7 +6,7 @@ import {setPageNotice} from "./js/shell/agent-status.js";
 import {setupSidebar} from "./js/shell/navigation.js";
 import {applyReducedTransparencyPreference, renderPageHeading, renderStaticIcons} from "./js/shell/page-frame.js";
 
-// Codehub e IA Engine têm controladores próprios, carregados pelas respectivas páginas.
+// O Codehub tem controlador próprio, carregado pela página dele.
 const PAGE_LOADERS={
   home:()=>import("./js/pages/home.js"),
   overview:()=>import("./js/pages/inventory.js"),
@@ -20,6 +20,7 @@ const PAGE_LOADERS={
   library:()=>import("./js/pages/library.js"),
   chat:()=>import("./js/pages/chat.js"),
   agents:()=>import("./js/pages/agents.js"),
+  engine:()=>import("./js/pages/engine.js"),
   setup:()=>import("./js/pages/setup.js")
 };
 

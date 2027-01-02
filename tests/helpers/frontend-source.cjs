@@ -26,15 +26,18 @@ const SCRIPTS = [
   "js/store/catalog-data.js", "js/store/model-card.js", "js/store/ollama-pull.js",
   "js/store/download-dock.js", "js/store/ollama-catalog.js", "js/store/media-catalog-data.js", "js/store/experimental-models.js",
   "js/store/universal-catalog.js", "js/store/media-catalog.js", "js/store/model-detail.js",
-  "js/library/library-page.js", "js/store/rwkv-data.js", "js/store/rwkv-catalog.js", "js/shell/resource-monitor.js",
+  "js/library/library-page.js",
+  "js/engine/elements.js", "js/engine/api.js", "js/engine/resources.js", "js/engine/architecture.js",
+  "js/engine/model-view.js", "js/engine/datasets-view.js", "js/engine/computer-view.js", "js/engine/engine-page.js",
+  "js/store/rwkv-data.js", "js/store/rwkv-catalog.js", "js/shell/resource-monitor.js",
   "js/pages/home.js", "js/pages/inventory.js", "js/pages/models.js", "js/pages/storage.js",
   "js/pages/store.js", "js/pages/model.js", "js/pages/library.js", "js/pages/chat.js",
-  "js/pages/agents.js", "js/pages/setup.js", "app.js"
+  "js/pages/agents.js", "js/pages/engine.js", "js/pages/setup.js", "app.js"
 ];
 
 const STYLES = [
   "app.css", "styles/chat.css", "styles/store.css", "settings.css", "styles/library.css",
-  "styles/models.css", "storage.css", "agents-responsive.css", "styles/resource-monitor.css"
+  "styles/models.css", "storage.css", "agents-responsive.css", "styles/engine.css", "styles/resource-monitor.css"
 ];
 
 function filesUnder(directory) {
