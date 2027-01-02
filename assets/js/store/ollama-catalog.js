@@ -25,6 +25,7 @@ export function setupModelStore(){
   let installed=new Set(),pulling=false,controller=null,activeOllamaJobId="",pullSupported=false,ollamaOnline=false,modelRuntimeChecked=false,agentAvailable=false;
   let developmentPackInstalling=false,developmentPackCurrentIndex=0,developmentPackCurrentName="";
   let ollamaStates=new Map(),ollamaQueueTimer=null;
+  const listeners=new Set();
   function setNotice(message,kind=""){notice.textContent=message||"";notice.className="page-status"+(kind?" "+kind:"");}
   function updateProgress(label,percent=null){
     if(downloadCenter)downloadCenter.hidden=false;
@@ -79,6 +80,7 @@ export function setupModelStore(){
   }
   function render(){
     renderDevelopmentPackStatus();
+    listeners.forEach(listener=>listener());
     const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR");
     const filtered=MODEL_STORE_CATALOG.filter(item=>{
       const searchRequirements={...(item.requirements||{}),amdBackendUnverified:Number(item.requirements&&item.requirements.vramGb)>0};
@@ -367,4 +369,16 @@ export function setupModelStore(){
   render();refreshInstalled();
   if(ollamaQueueTimer)clearInterval(ollamaQueueTimer);
   ollamaQueueTimer=setInterval(()=>{void refreshOllamaQueue();},2500);
+  // Contrato para outras seções da Loja que instalam pela mesma fila do Ollama.
+  return {
+    pullModel,
+    subscribe(listener){listeners.add(listener);return ()=>listeners.delete(listener);},
+    getState:()=>({
+      canPull:pullSupported&&ollamaOnline&&!pulling,
+      blockedReason:pulling?"Aguarde o download atual terminar.":!agentAvailable?"Conecte o IAlocal Agent para baixar."
+        :!pullSupported?"Atualize o IAlocal Agent na página Configuração.":"Inicie o Ollama na página Configuração.",
+      isInstalled:name=>installed.has(name),
+      pullStatus:name=>ollamaStates.get(name)?.status||""
+    })
+  };
 }

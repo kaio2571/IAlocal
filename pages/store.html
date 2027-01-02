@@ -3,7 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
 <title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=store-download-history-responsive-0.1.0&experimentalModels=0.1.0&llamaRuntime=adaptive-0.5.0&sidebarBrand=geometric-logo-centered-0.3.0&developmentAgentPackStore=0.1.0&split=1.0.0">
-<link rel="stylesheet" href="../assets/styles/store.css?v=1.0.0">
+<link rel="stylesheet" href="../assets/styles/store.css?v=1.1.0">
 <!-- modulepreload:início (gerado por scripts/sync-frontend.mjs) -->
 <link rel="modulepreload" href="../assets/js/core/config.js">
 <link rel="modulepreload" href="../assets/js/core/dom.js">
@@ -24,6 +24,8 @@
 <link rel="modulepreload" href="../assets/js/store/model-card.js">
 <link rel="modulepreload" href="../assets/js/store/ollama-catalog.js">
 <link rel="modulepreload" href="../assets/js/store/ollama-pull.js">
+<link rel="modulepreload" href="../assets/js/store/rwkv-catalog.js">
+<link rel="modulepreload" href="../assets/js/store/rwkv-data.js">
 <link rel="modulepreload" href="../assets/js/store/universal-catalog.js">
 <!-- modulepreload:fim -->
 </head><body data-page="store">
@@ -103,6 +105,20 @@
 </section>
 
 
+<section id="rwkvCatalog" class="panel rwkv-catalog" aria-labelledby="rwkvCatalogHeading">
+  <div class="panel-heading">
+    <div>
+      <h2 id="rwkvCatalogHeading">RWKV</h2>
+      <p class="panel-description">Modelos recorrentes: a memória de contexto não cresce com a conversa. Todos usam a fila de downloads do Ollama, na versão 0.33.2 ou mais nova. São modelos-base sob licença Apache 2.0 e podem seguir instruções com menos precisão que um assistente.</p>
+    </div>
+    <span id="rwkvCatalogCount" class="section-meta" role="status"></span>
+  </div>
+  <div class="rwkv-filters">
+    <label for="rwkvGeneration">Geração<select id="rwkvGeneration"></select></label>
+    <label for="rwkvSize">Porte<select id="rwkvSize"></select></label>
+  </div>
+  <div id="rwkvCatalogList" class="rwkv-list"></div>
+</section>
 <section class="panel media-catalog-search"><div class="panel-heading"><div><h2>Estúdio de imagens</h2><p class="panel-description">Gere imagens localmente por meio do ComfyUI, usando modelos já instalados e aprovados no workspace.</p></div><a class="button button-primary" href="image-studio.html">Abrir estúdio</a></div></section>
 <section class="panel media-catalog-search"><div class="panel-heading"><div><h2>Modelos especializados</h2><p class="panel-description">Compatibilidade recalculada com a RAM e a GPU detectadas neste computador.</p></div></div><div id="mediaHardwareProfile" class="media-hardware-profile" role="status" aria-live="polite">Consultando o hardware local…</div><label class="media-search-control"><span>Pesquisar modelos especializados</span><input id="mediaModelSearch" type="search" placeholder="Modelo, família ou capacidade…" autocomplete="off"></label></section>
 

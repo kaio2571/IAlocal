@@ -10,6 +10,7 @@
 
   // Keys are exact catalog brand identifiers; never map a neighboring or parent brand.
   const localAssets = {
+    rwkv: new URL("./provider-icons/icons/rwkv-color.svg", scriptUrl).href,
     qwen: new URL("./provider-icons/icons/qwen-color.svg", scriptUrl).href,
     "qwen-tts": new URL("./model-brands/qwen-tts.webp", scriptUrl).href,
     gemma: new URL("./provider-icons/icons/gemma-color.svg", scriptUrl).href,

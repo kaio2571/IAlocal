@@ -6,7 +6,7 @@
   "source_collection_file_count": 1001,
   "source_collection_commit": "85264f158a48649f4074a72a726bef119d886e3b",
   "source_archive_sha256": "d5de20a547b91c705ec90a4b5102c55861f6551e516efaa27618543d30fbbb9f",
-  "imported_asset_count": 26,
+  "imported_asset_count": 27,
   "imported_assets": [
     {
       "file": "ai2.svg",
@@ -293,6 +293,17 @@
       "size_bytes": 640,
       "brand_keys": [
         "tii"
+      ]
+    },
+    {
+      "file": "rwkv-color.svg",
+      "local_path": "icons/rwkv-color.svg",
+      "asset_id": "provider-icons:bulk-rwkv-color",
+      "source_path": "provider-icons/icons/rwkv-color.svg",
+      "git_blob_sha": "5700b6478b26168e675dd05b1a2565d676ee7a53",
+      "size_bytes": 2385,
+      "brand_keys": [
+        "rwkv"
       ]
     }
   ],
