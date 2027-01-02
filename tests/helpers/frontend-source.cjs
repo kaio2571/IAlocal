@@ -26,7 +26,7 @@ const SCRIPTS = [
   "js/store/catalog-data.js", "js/store/model-card.js", "js/store/ollama-pull.js",
   "js/store/download-dock.js", "js/store/ollama-catalog.js", "js/store/media-catalog-data.js", "js/store/experimental-models.js",
   "js/store/universal-catalog.js", "js/store/media-catalog.js", "js/store/model-detail.js",
-  "js/library/library-page.js", "js/shell/resource-monitor.js",
+  "js/library/library-page.js", "js/store/rwkv-data.js", "js/store/rwkv-catalog.js", "js/shell/resource-monitor.js",
   "js/pages/home.js", "js/pages/inventory.js", "js/pages/models.js", "js/pages/storage.js",
   "js/pages/store.js", "js/pages/model.js", "js/pages/library.js", "js/pages/chat.js",
   "js/pages/agents.js", "js/pages/setup.js", "app.js"

@@ -152,6 +152,8 @@ jobs:
         run: node tests/model-store-library.test.cjs
       - name: Test experimental RustingStrata and Qwen3 MoE store
         run: node tests/experimental-models-store.test.cjs
+      - name: Test RWKV catalog data and Store integration
+        run: node tests/rwkv-store.test.cjs
       - name: Test unified model card layout across Store catalogs
         run: node tests/store-card-layout.test.cjs
       - name: Test media model hardware compatibility

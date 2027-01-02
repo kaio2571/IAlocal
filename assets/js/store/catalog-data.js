@@ -108,7 +108,8 @@ ollama:"../assets/provider-icons/icons/ollama.svg",
 huggingface:"../assets/provider-icons/icons/huggingface-color.svg",
 
 llamaindex:"../assets/provider-icons/icons/llamaindex-color.svg",
-ai2:"../assets/provider-icons/icons/ai2.svg"
+ai2:"../assets/provider-icons/icons/ai2.svg",
+rwkv:"../assets/provider-icons/icons/rwkv-color.svg"
 };
 export const MODEL_BRAND_MONOGRAMS={google:"GO",microsoft:"MS",mistral:"MI",nvidia:"NV",ibm:"IBM",tii:"TII",baai:"BAAI",allenai:"AI2","01ai":"01",internlm:"IL",cohere:"CO",apple:"AP",salesforce:"SF",openai:"OA",qwen:"QW","qwen-tts":"QT",gemma:"GM",llama:"LL",deepseek:"DS",nomic:"NO",piper:"PI",espeak:"ES",kokoro:"KO",coqui:"CQ",f5:"F5","gpt-sovits":"GS",cosyvoice:"CV",fishaudio:"FA",bigcode:"BC",stability:"SD",pixart:"PA",playground:"PG",luma:"LU",azureai:"AZ",bfl:"BFL",anthropic:"AN",ollama:"OL",huggingface:"HF",llamaindex:"LI",ai2:"AI2",lmstudio:"LM",perplexity:"PE"};
 export const MODEL_FAMILY_BRANDS={Qwen:"qwen",Gemma:"gemma",Llama:"llama",DeepSeek:"deepseek",Nomic:"nomic",Luma:"luma","Azure AI":"azureai"};

@@ -41,13 +41,14 @@ for (const [brand, assetPath] of Object.entries(iconMap)) {
 
 assert.equal(providerManifest.source_collection_file_count, 1001,
   "the local selection must identify the complete 1,001-icon Roadmap source collection");
-assert.equal(providerManifest.imported_asset_count, 26);
-assert.equal(providerManifest.imported_assets.length, 26);
+assert.equal(providerManifest.imported_asset_count, 27);
+assert.equal(providerManifest.imported_assets.length, 27);
 assert.equal(providerManifest.source_repository, "https://github.com/kaio2571/IARoadMap-for-Projects");
 assert.equal(providerManifest.source_collection_commit, "85264f158a48649f4074a72a726bef119d886e3b");
 assert.equal(providerManifest.licensing.status, "third_party_brand_assets");
 
 const providerIcons = {
+  rwkv: "rwkv-color.svg",
   qwen: "qwen-color.svg",
   gemma: "gemma-color.svg",
   google: "google-color.svg",
