@@ -3,13 +3,14 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource, readAppStyles } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
-const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const css = readAppStyles();
 const designTokens = fs.readFileSync(path.join(root, "assets", "design-tokens.css"), "utf8");
 const settingsCss = fs.readFileSync(path.join(root, "assets", "settings.css"), "utf8");
-const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const app = readAppSource();
 const avatar = fs.readFileSync(path.join(root, "assets", "avatar", "avatar-settings.mjs"), "utf8");
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
 
@@ -88,7 +89,7 @@ assert.match(gpuFanApplySource, /gpu_fan_service_not_installed:[^\n]+0\.31\.47/,
   "the missing-service message must reference the current Agent version");
 assert.match(gpuFanApplySource, /gpu_fan_service_action_failed:/,
   "systemd action failures must have a useful diagnostic message");
-assert.match(html, /gpuFan=adaptive-0\.3\.0/,
+assert.match(html, /app\.js\?v=modular-1\.0\.0/,
   "the setup page must request the updated GPU fan error handling bundle");
 assert.match(app, /async function refreshGpuFan\(/);
 assert.match(app, /async function applyGpuFan\(/);
@@ -98,7 +99,7 @@ assert.match(css, /\.settings-persistence-copy-button/);
 assert.match(html, /id="settingsPersistenceCard"/);
 assert.match(html, /id="settingsPersistenceCopy"/);
 assert.match(html, /id="selfUpdatePanel"/);
-assert.ok(html.includes("selfUpdate=diagnostics-0.1.0"),
+assert.ok(html.includes("app.js?v=modular-1.0.0"),
   "the setup page must bypass a cached bundle after self-update diagnostics change");
 assert.ok(app.includes("failure.httpStatus=response.status"),
   "update-check failures must retain the local HTTP status");

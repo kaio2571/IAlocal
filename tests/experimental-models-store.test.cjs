@@ -3,11 +3,12 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource, readAppStyles } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
-const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
-const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const app = readAppSource();
+const css = readAppStyles();
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
 const manager = fs.readFileSync(path.join(root, "agent", "experimental_runtime_manager.py"), "utf8");
 const manifest = fs.readFileSync(path.join(root, "agent", "environment-manifest.json"), "utf8");
@@ -46,13 +47,13 @@ assert.doesNotMatch(
 );
 
 assert.match(app, /function setupExperimentalModels\(\)/);
-assert.match(app, /setupExperimentalModels\(\);startAutomaticInventoryScan/);
+assert.match(app, /setupExperimentalModels\(\);\s*startAutomaticInventoryScan/);
 assert.match(app, /speed_bytes_per_second/);
 assert.match(app, /MB\/s/);
 assert.match(manager, /def _record_download_progress\(/);
 assert.match(manager, /time\.monotonic\(\)/);
-assert.match(store, /experimentalModels=0\.2\.0/);
-assert.match(store, /rustingStrataChat=0\.1\.6/, "the Store must load the shared app.js revision that includes the current Chat runtime selector");
+assert.match(store, /assets\/styles\/store\.css\?v=/);
+assert.match(store, /app\.js\?v=modular-1\.0\.0/, "the Store must load the shared app.js revision that includes the current Chat runtime selector");
 for (const route of ["/status", "/runtime/install", "/qwen3/download", "/cancel", "/start", "/stop"]) {
   assert.ok(app.includes('"'+route+'"'), "front end must use " + route);
 }

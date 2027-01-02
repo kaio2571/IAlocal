@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
 const read = relative => fs.readFileSync(path.join(root, relative), "utf8");
@@ -18,7 +19,7 @@ const settingsModule = read("assets/avatar/avatar-settings.mjs");
 const stylesheet = read("assets/avatar/avatar.css");
 const chatStylesheet = read("assets/avatar/avatar-conversation.css");
 const chat = read("pages/chat.html");
-const app = read("assets/app.js");
+const app = readAppSource();
 const setup = read("pages/setup.html");
 const speech = read("assets/live-speech.js");
 const agent = read("agent/ialocal_agent.py");

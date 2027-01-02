@@ -2,7 +2,8 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const appSource = fs.readFileSync(path.join(__dirname, "..", "assets", "app.js"), "utf8");
+const { readAppSource, readAppStyles } = require("./helpers/frontend-source.cjs");
+const appSource = readAppSource();
 const titleStart = appSource.indexOf("function truncateChatTitle");
 const titleEnd = appSource.indexOf("\nfunction createChatConversation", titleStart);
 assert.ok(titleStart >= 0 && titleEnd > titleStart, "chat title helpers must exist");
@@ -129,7 +130,7 @@ assert.ok(pageSource.includes('id="chatHistorySearch"'));
 assert.ok(pageSource.includes('id="chatAutoSpeakToggle"'), "chat must expose an automatic speech toggle");
 assert.ok(pageSource.includes("Voz desligada"));
 
-const cssSource = fs.readFileSync(path.join(__dirname, "..", "assets", "app.css"), "utf8");
+const cssSource = readAppStyles();
 assert.ok(cssSource.includes(".chat-history-entry{"));
 assert.ok(cssSource.includes(".chat-history-search{"));
 assert.ok(cssSource.includes(".chat-auto-speak-toggle.is-active"), "automatic speech state must be visually distinguishable");

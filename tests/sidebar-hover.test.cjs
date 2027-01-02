@@ -3,14 +3,16 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+const { readAppSource, readAppStyles, readModule } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
-const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
-const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const app = readAppSource();
+const css = readAppStyles();
 const designTokens = fs.readFileSync(path.join(root, "assets", "design-tokens.css"), "utf8");
 
 const start = app.indexOf("function setupSidebar(){");
-const end = app.indexOf("\nfunction shellMarkup", start);
+const end = app.indexOf("\n}\n", start);
 assert.ok(start >= 0 && end > start, "shared sidebar setup must exist");
 const setup = app.slice(start, end);
 
@@ -43,6 +45,8 @@ const pages = [
   "index.html",
   "pages/agents.html",
   "pages/chat.html",
+  "pages/codehub.html",
+  "pages/engine.html",
   "pages/executors.html",
   "pages/hardware.html",
   "pages/library.html",
@@ -54,37 +58,15 @@ const pages = [
   "pages/storage.html",
   "pages/store.html"
 ];
-const expectedNavigation = ["home","overview","models","store","agents","chat","executors","hardware","storage","library","software","setup"];
-const navIcons = app.match(/const NAV_ICONS = \{([\s\S]*?)\n\};/);
-const lucideIcons = app.match(/const LUCIDE_PATHS = \{([\s\S]*?)\n\};/);
-assert.ok(navIcons && lucideIcons, "local navigation and Lucide icon maps must exist");
-for (const match of navIcons[1].matchAll(/:\s*"([^"]+)"/g)) {
-  const name = match[1];
-  assert.ok(lucideIcons[1].includes(name + ":") || lucideIcons[1].includes('"' + name + '":'), "NAV_ICONS entry must resolve locally: " + name);
-}
-assert.match(app, /agents:\s*"users"/, "Agents should use the Lucide users icon");
+const expectedNavigation = ["home","overview","models","store","agents","codehub","chat","engine","executors","hardware","storage","library","software","setup"];
 assert.match(app, /users:\s*'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"\/>/, "Lucide users path must be bundled locally");
 assert.match(app, /function setupAgentsPage\(\)/, "Agents page must have explicit initialization");
-assert.match(app, /if\(page==="agents"\)\{setupAgentsPage\(\);return;\}/, "Agents page must bypass unrelated inventory fallback states");
+assert.doesNotMatch(readModule("js/pages/agents.js"), /startAutomaticInventoryScan|mountInventoryPage/, "Agents page must bypass unrelated inventory fallback states");
 
-assert.ok(app.includes('codehub: "workflow"'), "CodeHub should use the balanced workflow glyph in the shared sidebar");
-assert.ok(app.includes('workflow: \'<rect x="3"'), "the CodeHub workflow glyph must be bundled locally");
-const navIconRendererStart = app.indexOf("function renderNavigationIcon(link)");
-const navIconRendererEnd = app.indexOf("function renderNavigationIcons", navIconRendererStart + 1);
-assert.ok(navIconRendererStart >= 0 && navIconRendererEnd > navIconRendererStart, "shared single-link navigation icon renderer must exist");
-const navIconRenderer = app.slice(navIconRendererStart, navIconRendererEnd);
-assert.ok(navIconRenderer.includes("NAV_ICONS[link.dataset.pageLink]"), "single-link renderer must use the canonical navigation icon map");
-assert.ok(navIconRenderer.includes('lucideSvg(name, "lucide-icon")'), "single-link renderer must use the bundled Lucide SVG path");
-const codehubNavigationStart = app.indexOf("function setupCodehubNavigation(){");
-const codehubNavigationEnd = app.indexOf("function setupEngineNavigation", codehubNavigationStart + 1);
-assert.ok(codehubNavigationStart >= 0 && codehubNavigationEnd > codehubNavigationStart, "CodeHub navigation setup must be isolated for regression checks");
-const codehubNavigation = app.slice(codehubNavigationStart, codehubNavigationEnd);
-const codehubInsertionIndex = codehubNavigation.indexOf('agents.insertAdjacentElement("afterend",link);');
-const codehubIconRenderIndex = codehubNavigation.indexOf("renderNavigationIcon(link);");
-assert.ok(codehubInsertionIndex >= 0 && codehubIconRenderIndex > codehubInsertionIndex, "the dynamically inserted CodeHub item must render through the shared single-link helper");
+execFileSync(process.execPath, [path.join(root, "scripts", "sync-frontend.mjs"), "--check"], { stdio: "pipe" });
+
 const codehubPage = fs.readFileSync(path.join(root, "pages", "codehub.html"), "utf8");
 assert.match(codehubPage, /data-page-link="codehub"[^>]*title="Codehub"/, "the CodeHub page must expose its own navigation item");
-assert.ok(codehubPage.includes("../assets/app.js?v=codehub-foundation-0.1.2&engineNav=0.1.0"), "the CodeHub page must bust the shared script cache after an icon change");
 
 let sharedAppVersion = null;
 for (const file of pages) {
@@ -92,15 +74,17 @@ for (const file of pages) {
   assert.match(html, /id="sidebar"/, file + " must expose the shared sidebar");
   const brandAssetPath = file === "index.html" ? "Minimalist%20iA%20Geometric%20Logo.png" : "../Minimalist%20iA%20Geometric%20Logo.png";
   assert.ok(html.includes('<span class="brand-mark"><img class="brand-logo" src="' + brandAssetPath + '" alt="Símbolo geométrico iA"></span>'), file + " must use the geometric iA logo instead of the legacy text mark");
-  assert.ok(html.includes("sidebarBrand=geometric-logo-centered-0.3.0"), file + " must bust the sidebar CSS cache");
+  assert.match(html, /assets\/app\.css\?v=[^"]*split=1\.0\.0/, file + " must bust the shared CSS cache");
   const navigation = [...html.matchAll(/data-page-link="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(navigation, expectedNavigation, file + " must expose identical ordered navigation destinations");
+  assert.equal((html.match(/<span class="nav-icon" aria-hidden="true"><svg class="lucide-icon"/g) || []).length, expectedNavigation.length, file + " must ship every navigation icon in the markup");
+  assert.equal((html.match(/class="nav-link active"/g) || []).length, 1, file + " must mark exactly one active destination");
   assert.match(html, /data-page-link="agents"[^>]*title="Agentes"/, file + " must expose the Agents destination with the short label");
   const scriptMatch = html.match(/(?:\.\.\/)?assets\/app\.js\?v=([a-z0-9.-]+)/);
   assert.ok(scriptMatch, file + " must load the versioned shared application script");
   if (sharedAppVersion === null) sharedAppVersion = scriptMatch[1];
   assert.equal(scriptMatch[1], sharedAppVersion, file + " must use the same application asset version");
 }
-assert.equal(sharedAppVersion, "nanbeige43-catalog-0.1.1", "the shared application cache must be invalidated after the navigation renderer changes");
+assert.equal(sharedAppVersion, "modular-1.0.0", "every page must load the same entry point version");
 
 console.log("Sidebar hover and responsive navigation tests passed.");

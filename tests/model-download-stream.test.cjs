@@ -3,9 +3,10 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
-const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const app = readAppSource();
 const detail = fs.readFileSync(path.join(root, "pages", "model.html"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
 const ollamaRoutes = fs.readFileSync(path.join(root, "agent/backend/api/routes/ollama_downloads.py"), "utf8");

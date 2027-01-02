@@ -3,13 +3,14 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource, readAppStyles } = require("./helpers/frontend-source.cjs");
 
 const read = relative => fs.readFileSync(path.join(__dirname, "..", relative), "utf8");
 const runtime = read("assets/agents-runtime.js");
 const page = read("pages/agents.html");
 const styles = read("assets/agents-responsive.css");
-const appStyles = read("assets/app.css");
-const resourceRuntime = read("assets/app.js");
+const appStyles = readAppStyles();
+const resourceRuntime = readAppSource();
 const agent = read("agent/ialocal_agent.py");
 const workspace = read("agent/agents_runtime.py");
 const orchestrator = read("agent/backend/agents/team_orchestrator.py");
@@ -150,7 +151,7 @@ assert.ok(runtime.includes("return '<span data-lucide=\"" + "' + name + '" + "\"
 assert.match(runtime, /window\.IAlocalLucideSvg/);
 assert.doesNotMatch(runtime, /window\.lucide\.createIcons/);
 assert.match(resourceRuntime, /window\.IAlocalLucideSvg = lucideSvg/);
-assert.match(resourceRuntime, /async function initialize\(\)\{\s*applyReducedTransparencyPreference\(\);\s*\/\/ Paint local SVGs before any network-backed preference loading can delay the UI\.\s*renderNavigationIcons\(\);\s*await loadLocalSettings\(\);/,
+assert.match(resourceRuntime, /async function initialize\(\)\{\s*applyReducedTransparencyPreference\(\);[^]*?renderStaticIcons\(\);[^]*?await loadLocalSettings\(\);/,
   "local Lucide icons must render before asynchronous settings initialization");
 for (const iconName of ["paperclip", "brain", "chevron-down", "shield-check", "arrow-left", "arrow-right", "list-checks", "arrow-up-right", "loader-circle", "arrow-up", "history", "plus"]) {
   assert.ok(

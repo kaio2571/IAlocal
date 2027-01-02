@@ -4,10 +4,11 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { readAppSource, readAppStyles } = require("./helpers/frontend-source.cjs");
 
-const appSource = fs.readFileSync(path.join(__dirname, "..", "assets", "app.js"), "utf8");
+const appSource = readAppSource();
 const fileCardsCss = fs.readFileSync(path.join(__dirname, "..", "assets", "chat-file-cards.css"), "utf8");
-const appCss = fs.readFileSync(path.join(__dirname, "..", "assets", "app.css"), "utf8");
+const appCss = readAppStyles();
 const start = appSource.indexOf("const CHAT_CODE_FORMATS");
 const end = appSource.indexOf("// Chat response renderer", start);
 assert.ok(start >= 0 && end > start, "chat code artifact helpers must exist");
@@ -91,7 +92,7 @@ assert.match(appSource, /try\{restoreChatMath\(target,equations\);\}catch/);
 
 
 
-assert.match(appSource, /CHAT_FILES_URL/);
+assert.match(appSource, /CHAT_FILES_STREAM_URL/);
 assert.match(appSource, /function renderGeneratedFiles/);
 assert.match(appSource, /downloadChatCodeFile\(file\.content/);
 assert.match(appSource, /if\(fileRequested\)/);
@@ -103,7 +104,7 @@ assert.ok(appSource.includes('actions.className="chat-code-actions"'), "Markdown
 assert.ok(appSource.includes("chat-code-action-preview"), "HTML Markdown cards must expose a consistently sized preview action");
 assert.ok(appSource.includes("chat-code-action-download"), "Markdown cards must expose a consistently sized download action");
 const lucideStart = appSource.indexOf("const LUCIDE_PATHS");
-const lucideEnd = appSource.indexOf("const NAV_ICONS", lucideStart);
+const lucideEnd = appSource.indexOf("if (typeof window", lucideStart);
 assert.ok(lucideStart >= 0 && lucideEnd > lucideStart, "the local Lucide icon source must be present");
 const lucideContext = {};
 vm.runInNewContext(appSource.slice(lucideStart, lucideEnd) + "\n;globalThis.renderLucideSvg = lucideSvg; globalThis.iconPaths = LUCIDE_PATHS;", lucideContext);

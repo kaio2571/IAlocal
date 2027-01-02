@@ -3,9 +3,10 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
-const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const app = readAppSource();
 const setup = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
 const installer = fs.readFileSync(path.join(root, "agent", "install.sh"), "utf8");
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "agent", "environment-manifest.json"), "utf8"));

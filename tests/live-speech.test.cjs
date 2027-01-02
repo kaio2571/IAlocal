@@ -2,8 +2,9 @@
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const path=require("node:path");
+const { readAppSource } = require("./helpers/frontend-source.cjs");
 const {cleanSpeechText,createSpeechSegmenter,createSession}=require("../assets/live-speech.js");
-const app=fs.readFileSync(path.join(__dirname,"..","assets","app.js"),"utf8");
+const app=readAppSource();
 const html=fs.readFileSync(path.join(__dirname,"..","pages","chat.html"),"utf8");
 function audioEvent(){const samples=new Float32Array([0.1,-0.1,0.2,-0.2]);return {type:"audio",samples_f32le:Buffer.from(samples.buffer).toString("base64"),sample_rate_hz:24000};}
 function response(events){const bytes=new TextEncoder().encode(events.map(e=>JSON.stringify(e)).join("\n")+"\n");let sent=false;return {ok:true,status:200,body:{getReader(){return {async read(){if(sent)return {done:true};sent=true;return {done:false,value:bytes};},async cancel(){}};}}};}

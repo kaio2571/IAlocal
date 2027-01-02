@@ -44,8 +44,8 @@ Component styles must consume semantic tokens whenever a token exists. Do not cr
 ## Responsibility and loading order
 
 1. `assets/design-tokens.css` owns global palette, type, geometry, spacing, glass and motion tokens.
-2. `assets/app.css` imports the token file first and owns the shared shell, navigation, base typography, controls and shared product components.
-3. Feature stylesheets own only the feature they name: `home.css`, `agents-responsive.css`, `chat-file-cards.css`, `codehub.css`, `engine.css`, `image-studio.css`, `settings.css`, `storage.css`, and the avatar styles.
+2. `assets/app.css` imports the token file first and owns only the shared shell, navigation, base typography, controls and generic components.
+3. Feature stylesheets own only the feature they name and are linked only by the pages that use them: `assets/styles/` (`chat.css`, `store.css`, `models.css`, `library.css`, `resource-monitor.css`), `home.css`, `agents-responsive.css`, `chat-file-cards.css`, `codehub.css`, `engine.css`, `image-studio.css`, `settings.css`, `storage.css`, and the avatar styles. See `docs/architecture/frontend.md`.
 4. Feature stylesheets must scope page-level selectors to `body[data-page="..."]` where practical. Every first-party page must provide a unique `data-page` value.
 5. Do not place stylesheet blocks inside page HTML. Keep styles in versioned, local CSS files and link them from the page.
 6. Avoid cross-feature selectors, duplicated ownership and append-only overrides. When a component is shared, its base belongs in `app.css` or a clearly named shared component stylesheet; feature-specific files may only provide deliberate variants.
@@ -87,4 +87,4 @@ The web-quality workflow also runs the IA Roadmap static validator and Chromium 
 
 ## Current boundary
 
-This standardization consolidates identity and ownership without redesigning the product areas. `app.css` still contains legacy feature-specific blocks accumulated before this design system; new feature styles belong in the corresponding page stylesheet, and extraction of historical blocks must be done incrementally with browser regression checks rather than by moving selectors mechanically. It does not claim that every legacy color literal in data visualizations is a defect, nor that every one of the 16 pages has completed a manual visual inspection. Any remaining visual mismatch discovered by browser comparison should be handled as a separate, scoped correction with evidence.
+This standardization consolidates identity and ownership without redesigning the product areas. The legacy feature blocks that used to live in `app.css` were extracted to their feature stylesheets; the extraction preserved every selector and was checked by comparing computed styles on all 16 pages. It does not claim that every legacy color literal in data visualizations is a defect, nor that every one of the 16 pages has completed a manual visual inspection. Any remaining visual mismatch discovered by browser comparison should be handled as a separate, scoped correction with evidence.

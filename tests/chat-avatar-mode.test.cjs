@@ -3,11 +3,12 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
 const read = name => fs.readFileSync(path.join(root, name), "utf8");
 const html = read("pages/chat.html");
-const app = read("assets/app.js");
+const app = readAppSource();
 const avatar = read("assets/avatar/avatar-chat.mjs");
 const css = read("assets/avatar/avatar-conversation.css");
 

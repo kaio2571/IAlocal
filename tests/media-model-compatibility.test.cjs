@@ -3,10 +3,11 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource, readAppStyles } = require("./helpers/frontend-source.cjs");
 
 const root = path.join(__dirname, "..");
 const compatibility = require("../assets/media-model-compatibility.js");
-const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const app = readAppSource();
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
 const hardwareRoutes = fs.readFileSync(path.join(root, "agent", "backend", "api", "routes", "hardware.py"), "utf8");
 const mediaManager = fs.readFileSync(path.join(root, "agent", "media_model_manager.py"), "utf8");
@@ -16,7 +17,6 @@ const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8"
 
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
 assert.match(app, /function setupModelStore\(/);
-assert.match(app, /function formatGb\(value,estimated=false\)[^\n]*GiB/);
 assert.match(app, /const gb=v=>[^\n]*GiB/);
 assert.match(app, /MODEL_STORE_CATALOG/);
 assert.match(app, /MEDIA_MODEL_CATALOG/);
@@ -54,10 +54,8 @@ assert.match(store, /mediaDownloadJobs/);
 assert.match(store, /mediaHardwareProfile/);
 assert.match(store, /compat-engine-0.2.0/);
 assert.match(modelDetailPage, /compat-engine-0.2.0/);
-assert.match(store, /app\.js\?v=nanbeige43-catalog-0\.1\.1/);
-assert.match(modelDetailPage, /app\.js\?v=nanbeige43-catalog-0\.1\.1/);
-assert.match(store, /qwen3TtsCatalog=0\.2\.0/);
-assert.match(modelDetailPage, /qwen3TtsCatalog=0\.2\.0/);
+assert.match(store, /app\.js\?v=modular-1\.0\.0/);
+assert.match(modelDetailPage, /app\.js\?v=modular-1\.0\.0/);
 assert.match(store, /app\.css\?v=store-download-history-responsive-0\.1\.0/);
 assert.match(modelDetailPage, /app\.css\?v=store-unified-cards-0\.2\.0/);
 assert.match(store, /13 opções/);
@@ -552,8 +550,8 @@ assert.equal(compatibility.evaluateModelFit(deepseekR1.requirements,insufficient
 
 
 assert.match(app, /function getModelCompatibilityGuidance\(/);
-assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-store-guidance-meta/);
-assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-store-guidance-runtime/);
+assert.match(readAppStyles(),/\.model-store-guidance-meta/);
+assert.match(readAppStyles(),/\.model-store-guidance-runtime/);
 assert.doesNotMatch(app, /function createModelGuidanceBox\(/, "model lists must not use the obsolete verbose guidance box");
 assert.doesNotMatch(app, /model-store-guidance-processing/,
   "processing mode must be shown once per model card, not duplicated in guidance metadata");
@@ -589,7 +587,6 @@ assert.match(app, /getModelRuntimeGuidance\("universal",item\)/);
 assert.match(detailRenderer, /appendModelGuidanceMeta\(box,guidance,runtimeMessage\)/, "full compatibility explanation remains on the model detail page");
 assert.match(app, /const confidence=item\.requirement_confidence/);
 assert.match(app, /req\.cpuFallback===true\|\|req\.cpu_fallback===true/);
-assert.match(app, /MODEL_FIT_LABELS/);
 assert.match(app, /MODEL_BRAND_ICONS/);
 assert.match(app, /MODEL_BRAND_MONOGRAMS/);
 const brandMapStart = app.indexOf("const MODEL_BRAND_ICONS=");

@@ -2,9 +2,10 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppSource } = require("./helpers/frontend-source.cjs");
 const root = path.join(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "pages", "storage.html"), "utf8");
-const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const app = readAppSource();
 const css = fs.readFileSync(path.join(root, "assets", "storage.css"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
 const storageRoutes = fs.readFileSync(path.join(root, "agent/backend/api/routes/storage.py"), "utf8");

@@ -3,11 +3,12 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readAppStyles } = require("./helpers/frontend-source.cjs");
 const root = path.resolve(__dirname, "..");
 const read = (relative) => fs.readFileSync(path.join(root, relative), "utf8");
 
 const tokens = read("assets/design-tokens.css");
-const appCss = read("assets/app.css");
+const appCss = readAppStyles();
 const requiredTokens = [
   "--ui-canvas", "--ui-sidebar", "--ui-surface", "--ui-surface-raised",
   "--ui-border", "--ui-border-subtle", "--ui-text", "--ui-text-secondary",

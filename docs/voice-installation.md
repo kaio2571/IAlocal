@@ -73,7 +73,7 @@ Run the software checks from the repository root:
 
 ```bash
 bash -n agent/install.sh
-node --check assets/app.js
+node --check assets/js/settings/voice.js
 node tests/media-model-download-readiness.test.cjs
 python -m py_compile agent/ialocal_agent.py agent/media_model_manager.py agent/voice_install_manager.py agent/voice_runtime_server.py agent/install_release.py
 python -m unittest discover -s agent/tests -v
