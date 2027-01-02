@@ -45,7 +45,7 @@ Component styles must consume semantic tokens whenever a token exists. Do not cr
 
 1. `assets/design-tokens.css` owns global palette, type, geometry, spacing, glass and motion tokens.
 2. `assets/app.css` imports the token file first and owns only the shared shell, navigation, base typography, controls and generic components.
-3. Feature stylesheets own only the feature they name and are linked only by the pages that use them: `assets/styles/` (`chat.css`, `store.css`, `models.css`, `library.css`, `resource-monitor.css`), `home.css`, `agents-responsive.css`, `chat-file-cards.css`, `codehub.css`, `engine.css`, `image-studio.css`, `settings.css`, `storage.css`, and the avatar styles. See `docs/architecture/frontend.md`.
+3. Feature stylesheets own only the feature they name and are linked only by the pages that use them: `assets/styles/` (`chat.css`, `store.css`, `models.css`, `library.css`, `resource-monitor.css`, `engine.css`), `home.css`, `agents-responsive.css`, `chat-file-cards.css`, `codehub.css`, `image-studio.css`, `settings.css`, `storage.css`, and the avatar styles. See `docs/architecture/frontend.md`.
 4. Feature stylesheets must scope page-level selectors to `body[data-page="..."]` where practical. Every first-party page must provide a unique `data-page` value.
 5. Do not place stylesheet blocks inside page HTML. Keep styles in versioned, local CSS files and link them from the page.
 6. Avoid cross-feature selectors, duplicated ownership and append-only overrides. When a component is shared, its base belongs in `app.css` or a clearly named shared component stylesheet; feature-specific files may only provide deliberate variants.
@@ -61,7 +61,7 @@ Color is retained when it encodes domain information rather than visual branding
 - **Provider and model identity:** provider-specific marks and brand colors remain attached to their named provider/model cards; the default card accent is neutral.
 - **Storage visualization:** partition, directory, file, free-space and unknown categories may use separate restrained data colors because their hues encode map categories. Focus rings, disk controls and general surfaces remain neutral.
 - **Homepage display title:** the existing local Orbitron face remains scoped to the homepage title only; application body text and controls use the canonical sans stack. The dark hero scrim remains local to the photographic hero to preserve text legibility.
-- **Engine graph:** selected/focused nodes use the neutral focus accent; status/availability still uses semantic status colors.
+- **Engine layers:** layer kinds use two neutral tones with a text legend; memory fit uses the canonical status tokens.
 
 Exceptions must be tied to actual data or an approved asset. A new page should not invent its own accent palette.
 

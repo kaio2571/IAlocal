@@ -10,8 +10,6 @@ import {fileURLToPath} from "node:url";
 
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const ENTRY="assets/app.js";
-// Conteúdo do menu que pertence a uma página só (ex.: abas da IA Engine) fica entre estes marcadores e é preservado.
-const PAGE_BLOCK=/<!-- menu:bloco-da-página -->[\s\S]*?<!-- \/menu:bloco-da-página -->/;
 
 // Páginas que não usam o menu lateral nem o app.js.
 const STANDALONE_PAGES=new Set(["pages/image-studio.html"]);
@@ -50,7 +48,7 @@ function loadIconRenderer(){
   return new Function(source+"\nreturn lucideSvg;")();
 }
 
-function renderSidebar(pageKey,isRoot,lucideSvg,pageBlock){
+function renderSidebar(pageKey,isRoot,lucideSvg){
   const prefix=isRoot?"":"../";
   const href=key=>key==="home"?prefix+"index.html":(isRoot?"pages/":"")+key+".html";
   const link=({key,label,title=label,icon})=>{
@@ -64,7 +62,7 @@ function renderSidebar(pageKey,isRoot,lucideSvg,pageBlock){
     group.items.map(item=>"  "+link(item)).join("\n")+"\n</nav></div>").join("\n");
   return `<aside id="sidebar" class="sidebar" aria-label="Navegação principal">
 <a class="sidebar-brand" href="${href("home")}"><span class="brand-mark"><img class="brand-logo" src="${prefix}Minimalist%20iA%20Geometric%20Logo.png" alt="Símbolo geométrico iA"></span><span class="brand-name-wrap"><span class="brand-name">IAlocal</span><span class="brand-caption">Local AI inventory</span></span></a>
-${groups}${pageBlock?"\n"+pageBlock:""}
+${groups}
 <div class="sidebar-spacer"></div>
 <div class="sidebar-agent"><div class="sidebar-agent-label">Conexão local</div><div class="sidebar-agent-row"><span class="sidebar-agent-name">IAlocal Agent</span><span id="sidebarAgentStatus" class="status">Aguardando</span></div><div id="sidebarAgentVersion" class="sidebar-agent-version">Aguardando análise</div><a class="sidebar-agent-link" href="${href("setup")}">Configurar agente</a></div>
 </aside>`;
@@ -99,7 +97,7 @@ export function renderPage(file,html,lucideSvg=loadIconRenderer()){
   const isRoot=file==="index.html";
   const pageKey=html.match(/<body[^>]*data-page="([\w-]+)"/)?.[1];
   if(!pageKey)throw new Error(file+": data-page ausente");
-  let next=replaceOnce(html,/<aside id="sidebar"[\s\S]*?<\/aside>/,renderSidebar(pageKey,isRoot,lucideSvg,html.match(PAGE_BLOCK)?.[0]),"menu lateral",file);
+  let next=replaceOnce(html,/<aside id="sidebar"[\s\S]*?<\/aside>/,renderSidebar(pageKey,isRoot,lucideSvg),"menu lateral",file);
   const links=preloadList(pageKey).map(item=>'<link rel="modulepreload" href="'+(isRoot?"":"../")+item+'">').join("\n");
   const block="<!-- modulepreload:início (gerado por scripts/sync-frontend.mjs) -->\n"+links+"\n<!-- modulepreload:fim -->";
   const marker=/<!-- modulepreload:início[\s\S]*?<!-- modulepreload:fim -->/;

@@ -42,7 +42,7 @@ for (const file of SCRIPTS) {
 
 const entry = fs.readFileSync(path.join(assets, "app.js"), "utf8");
 const loaders = new Map([...entry.matchAll(/^\s*(\w+):\(\)=>import\("\.\/([^"]+)"\)/gm)].map(match => [match[1], match[2]]));
-assert.equal(loaders.size, 13, "every page mounted by the shared entry point must have a loader");
+assert.equal(loaders.size, 14, "every page mounted by the shared entry point must have a loader");
 for (const [page, file] of loaders) assert.ok(exportsOf.get(file)?.has("mountPage"), page + " loader must export mountPage");
 
 const pages = ["index.html", ...fs.readdirSync(path.join(root, "pages")).map(name => "pages/" + name)];

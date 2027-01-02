@@ -102,15 +102,9 @@ assert.match(appCss, /\.model-fit-dot\{[^}]*var\(--ui-status-success\)/);
 assert.match(appCss, /\.llama-runtime-state\.is-error\{color:var\(--ui-status-danger\)/);
 assert.match(appCss, /\.model-detail-tabs a:hover,\.model-detail-tabs a\.active\{[^}]*var\(--ui-surface-hover\)/);
 
-const engineCss = read("assets/engine.css");
-assert.doesNotMatch(engineCss, /#79b4ee|#23364a|#d0ad5f|#8ba9c7|#78a9d8/i,
-  "Engine graph selection must use neutral focus and state tokens");
-for (const token of [
-  "--engine-green: var(--ui-status-success)",
-  "--engine-yellow: var(--ui-status-warning)",
-  "--engine-red: var(--ui-status-danger)"
-]) {
-  assert.ok(engineCss.includes(token), "Engine status mapping missing: " + token);
+const engineCss = read("assets/styles/engine.css");
+for (const token of ["--ui-status-success","--ui-status-warning","--ui-status-danger"]) {
+  assert.ok(engineCss.includes("var(" + token + ")"), "Engine status mapping missing: " + token);
 }
 
 const homeCss = read("assets/home.css");

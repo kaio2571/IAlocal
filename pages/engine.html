@@ -4,16 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808">
-<meta name="description" content="Painel central do IAlocal Engine: modelos, runtimes, recursos e orquestração local.">
+<meta name="description" content="Veja como os modelos instalados funcionam por dentro, organize dados e acompanhe o computador.">
 <title>IAlocal — IA Engine</title>
 <link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0&engine=0.1.0&split=1.0.0">
-<link rel="stylesheet" href="../assets/engine.css?v=0.8.12-toolbar-layout">
+<link rel="stylesheet" href="../assets/styles/engine.css?v=1.0.0">
 <!-- modulepreload:início (gerado por scripts/sync-frontend.mjs) -->
 <link rel="modulepreload" href="../assets/js/core/config.js">
 <link rel="modulepreload" href="../assets/js/core/dom.js">
 <link rel="modulepreload" href="../assets/js/core/icons.js">
 <link rel="modulepreload" href="../assets/js/core/settings-store.js">
+<link rel="modulepreload" href="../assets/js/engine/api.js">
+<link rel="modulepreload" href="../assets/js/engine/architecture.js">
+<link rel="modulepreload" href="../assets/js/engine/computer-view.js">
+<link rel="modulepreload" href="../assets/js/engine/datasets-view.js">
+<link rel="modulepreload" href="../assets/js/engine/elements.js">
+<link rel="modulepreload" href="../assets/js/engine/engine-page.js">
+<link rel="modulepreload" href="../assets/js/engine/model-view.js">
+<link rel="modulepreload" href="../assets/js/engine/resources.js">
 <link rel="modulepreload" href="../assets/js/inventory/inventory-store.js">
+<link rel="modulepreload" href="../assets/js/pages/engine.js">
 <link rel="modulepreload" href="../assets/js/shell/agent-status.js">
 <link rel="modulepreload" href="../assets/js/shell/navigation.js">
 <link rel="modulepreload" href="../assets/js/shell/page-frame.js">
@@ -43,25 +52,6 @@
   <a class="nav-link" href="software.html" data-page-link="software" title="Software"><span class="nav-icon" aria-hidden="true"><svg class="lucide-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg></span><span class="nav-text">Software</span></a>
   <a class="nav-link" href="setup.html" data-page-link="setup" title="Configuração"><span class="nav-icon" aria-hidden="true"><svg class="lucide-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/></svg></span><span class="nav-text">Configuração</span></a>
 </nav></div>
-<!-- menu:bloco-da-página -->
-<div class="nav-group engine-sidebar-group">
-    <p class="nav-label">IA Engine</p>
-    <nav class="engine-tabs engine-sidebar-tabs" role="tablist" aria-label="Áreas da IA Engine">
-      <div class="engine-nav-group"><span>OPERATE</span>
-        <button class="engine-tab active" type="button" role="tab" aria-selected="true" aria-label="Overview" data-engine-tab="overview" title="Overview"><span class="engine-tab-icon" data-lucide="layout-dashboard" aria-hidden="true"></span><span class="engine-tab-label">Overview</span></button>
-        <button class="engine-tab" type="button" role="tab" aria-selected="false" aria-label="Models" data-engine-tab="models" title="Models"><span class="engine-tab-icon" data-lucide="brain" aria-hidden="true"></span><span class="engine-tab-label">Models</span></button>
-        <button class="engine-tab" type="button" role="tab" aria-selected="false" aria-label="Runtimes" data-engine-tab="runtimes" title="Runtimes"><span class="engine-tab-icon" data-lucide="cpu" aria-hidden="true"></span><span class="engine-tab-label">Runtimes</span></button>
-      </div>
-      <div class="engine-nav-group"><span>COMPOSE</span>
-        <button class="engine-tab" type="button" role="tab" aria-selected="false" aria-label="Context" data-engine-tab="context" title="Context"><span class="engine-tab-icon" data-lucide="brain-circuit" aria-hidden="true"></span><span class="engine-tab-label">Context</span></button>
-        <button class="engine-tab" type="button" role="tab" aria-selected="false" aria-label="Orchestration" data-engine-tab="orchestration" title="Orchestration"><span class="engine-tab-icon" data-lucide="workflow" aria-hidden="true"></span><span class="engine-tab-label">Orchestration</span></button>
-      </div>
-      <div class="engine-nav-group"><span>ANALYZE</span>
-        <button class="engine-tab" type="button" role="tab" aria-selected="false" aria-label="Observability" data-engine-tab="observability" title="Observability"><span class="engine-tab-icon" data-lucide="activity" aria-hidden="true"></span><span class="engine-tab-label">Observability</span></button>
-      </div>
-    </nav>
-  </div>
-<!-- /menu:bloco-da-página -->
 <div class="sidebar-spacer"></div>
 <div class="sidebar-agent"><div class="sidebar-agent-label">Conexão local</div><div class="sidebar-agent-row"><span class="sidebar-agent-name">IAlocal Agent</span><span id="sidebarAgentStatus" class="status">Aguardando</span></div><div id="sidebarAgentVersion" class="sidebar-agent-version">Aguardando análise</div><a class="sidebar-agent-link" href="setup.html">Configurar agente</a></div>
 </aside>
@@ -71,340 +61,66 @@
   <div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">IA Engine</span></div></div>
   <div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div>
 </header>
-<main class="content engine-content">
-  <div class="engine-page-head">
-    <div><div id="pageEyebrow" class="eyebrow">CENTRO DE CONTROLE / ENGINE</div><h1 id="pageHeading">IA Engine</h1><p id="pageDescription" class="page-description">Coordenação local de modelos, contexto, recursos e execução.</p></div>
-    <div class="engine-head-actions"><span id="engineConnection" class="engine-connection" data-state="loading"><i></i><span id="engineConnectionText">Verificando Agent</span><small id="engineAgentVersion">—</small></span><button id="engineRefresh" class="primary" type="button"><span aria-hidden="true">↻</span> Atualizar dados</button></div>
+<main class="content">
+<div class="page-head"><div><div id="pageEyebrow" class="eyebrow">INVENTÁRIO / IA ENGINE</div><h1 id="pageHeading">IA Engine</h1><p id="pageDescription" class="page-description">Veja como cada modelo funciona por dentro, organize dados e acompanhe o computador.</p></div></div>
+<div id="pageNotice" class="page-status" aria-live="polite"></div>
+<div class="engine-toolbar">
+  <div class="engine-tabs" role="tablist" aria-label="Áreas da IA Engine">
+    <button id="engineTab-modelos" type="button" role="tab" aria-controls="enginePanel-modelos" aria-selected="true">Modelos</button>
+    <button id="engineTab-dados" type="button" role="tab" aria-controls="enginePanel-dados" aria-selected="false" tabindex="-1">Dados</button>
+    <button id="engineTab-computador" type="button" role="tab" aria-controls="enginePanel-computador" aria-selected="false" tabindex="-1">Computador</button>
   </div>
+  <button id="engineRefresh" class="engine-secondary" type="button">Atualizar</button>
+</div>
 
-  <section id="engineOperationalBar" class="engine-operational-bar" aria-label="Contexto operacional atual" hidden>
-    <div class="engine-operational-item"><span>AGENT</span><strong id="engineContextAgent">Verificando</strong></div>
-    <div class="engine-operational-item"><span>MODELS</span><strong id="engineContextModels">Consultando inventário</strong></div>
-    <div class="engine-operational-item"><span>RUNTIMES</span><strong id="engineContextRuntimes">Aguardando diagnóstico</strong></div>
-    <div class="engine-operational-item"><span>DEVICE</span><strong id="engineContextDevice">Aguardando telemetria</strong></div>
-    <div class="engine-operational-item"><span>INFERENCE</span><strong id="engineContextSession">Sem telemetria de sessão</strong></div>
-  </section>
+<section id="enginePanel-modelos" class="engine-models" role="tabpanel" aria-labelledby="engineTab-modelos">
+  <div class="engine-picker">
+    <h2>Instalados <span id="engineModelCount"></span></h2>
+    <input id="engineModelSearch" type="search" aria-label="Buscar modelo instalado" placeholder="Buscar modelo" autocomplete="off">
+    <ul id="engineModelList" class="engine-model-list"></ul>
+  </div>
+  <div id="engineModelDetail" class="engine-model-detail"></div>
+</section>
 
-  <p id="engineNotice" class="engine-notice" role="status" aria-live="polite" hidden>Lendo os serviços locais do IAlocal Agent…</p>
-
-  <section class="engine-panel-view" id="engine-panel-overview" data-engine-panel="overview" role="tabpanel">
-    <section id="engineStartScreen" class="engine-start-screen" aria-labelledby="engineStartTitle">
-      <div class="engine-start-heading">
-        <div class="engine-start-heading-top">
-          <div class="engine-start-heading-copy">
-            <span class="engine-kicker">IA ENGINE / WORKSPACE</span>
-            <h2 id="engineStartTitle">Workspace de modelos</h2>
-            <p>Inspecione modelos locais ou crie um rascunho conceitual.</p>
-          </div>
-          <div class="engine-start-connection" hidden aria-hidden="true"><span id="engineStartConnectionDot" class="engine-status-dot pending"></span><span id="engineStartConnectionText">Consultando inventário local…</span></div>
+<section id="enginePanel-dados" class="engine-data" role="tabpanel" aria-labelledby="engineTab-dados" hidden>
+  <div>
+    <h2>Importar exemplos</h2>
+    <p class="engine-quiet">Guarde conversas de exemplo em um só lugar, já conferidas e sem repetições. O IAlocal ainda não treina modelos com elas.</p>
+    <form id="engineDatasetForm" class="engine-form">
+      <label for="engineDatasetFile">Arquivo .jsonl<input id="engineDatasetFile" type="file" accept=".jsonl,application/jsonl,application/x-ndjson" required><small>Até 16 MiB e 10.000 exemplos. O arquivo vai só para o Agent neste computador.</small></label>
+      <label for="engineDatasetName">Nome<input id="engineDatasetName" type="text" maxlength="80" required></label>
+      <details>
+        <summary>Formato, origem e licença</summary>
+        <div>
+          <label for="engineDatasetFormat">Formato<select id="engineDatasetFormat"><option value="auto">Detectar automaticamente</option><option value="chatml">ChatML</option><option value="alpaca">Alpaca</option><option value="sharegpt">ShareGPT</option></select></label>
+          <label for="engineDatasetSource">Origem<input id="engineDatasetSource" type="text" maxlength="200"></label>
+          <label for="engineDatasetLicense">Licença<input id="engineDatasetLicense" type="text" maxlength="100"></label>
         </div>
-        <div id="engineStartResourceSummary" class="engine-start-resource-summary" aria-live="polite">
-          <div class="engine-start-resource-metric"><span>VRAM livre / total</span><strong>Indisponível</strong><small>Telemetria da GPU</small></div>
-          <div class="engine-start-resource-metric"><span>RAM disponível / total</span><strong>Indisponível</strong><div class="engine-start-ram-meter is-unknown" aria-hidden="true"><span></span></div><small>Telemetria do sistema</small></div>
-          <div class="engine-start-resource-metric"><span>Modelos prontos</span><strong>Indisponível</strong><small>Pacotes contabilizados separadamente</small></div>
-        </div>
-        <p id="engineStartPreflightNote" class="engine-start-preflight-note">Estimativa inicial por tamanho do artefato e memória livre observada. KV cache, contexto, buffers e overhead não estão incluídos; a estimativa não garante carregamento.</p>
-      </div>
-      <div class="engine-start-layout">
-        <section class="engine-start-card engine-start-existing" aria-labelledby="engineStartExistingTitle">
-          <div class="engine-start-card-head">
-            <div><span class="engine-kicker">MODEL INVENTORY</span><h3 id="engineStartExistingTitle">Abrir modelo existente</h3><p>Consulte runtime, tamanho e compatibilidade estimada.</p></div>
-            <span class="engine-start-step">01</span>
-          </div>
-          <div class="engine-start-tools">
-            <label class="engine-start-search" for="engineStartModelSearch">Buscar por nome
-              <input id="engineStartModelSearch" type="search" placeholder="Nome do modelo ou pacote…" autocomplete="off">
-            </label>
-            <div id="engineStartFilterGroup" class="engine-start-filters" role="group" aria-label="Filtrar inventário">
-              <button type="button" class="engine-start-filter is-active" data-engine-start-filter="all" aria-pressed="true">Todos</button>
-              <button type="button" class="engine-start-filter" data-engine-start-filter="fit" aria-pressed="false">Cabe na VRAM</button>
-              <button type="button" class="engine-start-filter" data-engine-start-filter="incomplete" aria-pressed="false">Incompletos</button>
-            </div>
-            <p id="engineStartInventoryCount" class="engine-start-inventory-count" aria-live="polite">Consultando inventário…</p>
-          </div>
-          <div id="engineStartModelList" class="engine-start-model-list" aria-live="polite">
-            <div class="engine-start-loading">Carregando modelos locais…</div>
-          </div>
-          <p class="engine-start-footnote">Selecionar um modelo abre somente o contexto de inspeção: não carrega pesos nem altera o runtime ativo.</p>
-        </section>
-        <details class="engine-start-card engine-start-create" aria-labelledby="engineStartCreateTitle">
-          <summary class="engine-start-create-summary">
-            <span class="engine-kicker">ARCHITECTURE LAB</span>
-            <h3 id="engineStartCreateTitle">Criar do zero</h3>
-            <span class="engine-start-create-description">Crie um rascunho de arquitetura.</span>
-            <span class="engine-start-step">02</span>
-            <span class="engine-start-create-chevron" aria-hidden="true">+</span>
-          </summary>
-          <div class="engine-start-create-content">
-            <p class="engine-start-concept-note">Você criará um rascunho conceitual local. Ele não é um modelo treinável, não contém pesos e não pode ser executado.</p>
-            <form id="engineNewArchitectureForm" class="engine-start-create-form">
-              <label for="engineNewArchitectureName">Nome do projeto</label>
-              <input id="engineNewArchitectureName" name="architectureName" type="text" maxlength="80" placeholder="Ex.: Minha arquitetura" autocomplete="off" required>
-              <div class="engine-start-template-group">
-                <div class="engine-start-template-heading"><span>Modelo inicial</span><small>Escolha um ponto de partida</small></div>
-                <div id="engineStartTemplateSelector" class="engine-start-template-selector" role="group" aria-label="Modelo inicial da arquitetura">
-                  <button type="button" class="engine-start-template" data-engine-template="micro-llm" aria-pressed="false"><strong>Micro-LLM</strong><small>Estudo</small></button>
-                  <button type="button" class="engine-start-template" data-engine-template="classifier-chat" aria-pressed="false"><strong>Classificador / Chat</strong><small>Fluxo simples</small></button>
-                  <button type="button" class="engine-start-template is-selected" data-engine-template="blank" aria-pressed="true"><strong>Em branco</strong><small>Do zero</small></button>
-                </div>
-                <p id="engineDraftTemplateDescription" class="engine-start-template-description">Grafo vazio. Você define as operações e conexões quando o editor estiver disponível.</p>
-              </div>
-              <button id="engineCreateDraftButton" class="primary" type="submit">Criar rascunho vazio <span aria-hidden="true">→</span></button>
-            </form>
-            <p class="engine-start-footnote">O rascunho fica neste navegador. Não é registrado no Agent, não contém pesos e não pode ser treinado ou executado.</p>
-            <div class="engine-start-drafts">
-              <div class="engine-start-drafts-heading"><strong>Rascunhos locais</strong><span id="engineStartDraftCount">0</span></div>
-              <div id="engineStartDraftList"><p class="engine-start-empty">Nenhum rascunho salvo neste navegador.</p></div>
-            </div>
-          </div>
-        </details>
-      </div>
-      <p id="engineStartFeedback" class="engine-start-feedback" role="status" aria-live="polite"></p>
-    </section>
-    <div id="engineWorkspaceContent" class="engine-workspace" data-mode="simple" hidden>
-      <div class="engine-workspace-legacy-state" hidden aria-hidden="true">
-        <span id="engineModelCount"></span><span id="engineModelFoot"></span>
-        <span id="engineRuntimeCount"></span><span id="engineRuntimeFoot"></span>
-        <span id="engineKpiVRAM"></span><span id="engineMemoryAvailable"></span><span id="engineMemoryFoot"></span>
-        <span id="engineGraphDraftTitle"></span>
-        <span id="engineInspectorTemperature"></span><span id="engineInspectorPower"></span>
-        <div id="engineResourceSummary"></div><div id="engineRuntimeSummary"></div>
-        <span id="engineLastUpdated"></span><span id="engineActivity"></span>
-      </div>
-      <button id="engineWindowBackdrop" class="engine-window-backdrop" type="button" aria-label="Restaurar janela" tabindex="-1" hidden></button>
-      <div id="engineWindowDock" class="engine-window-dock" hidden><div id="engineWindowDockItems"></div></div>
-      <header class="engine-workspace-toolbar" aria-label="Barra do workspace">
-        <div class="engine-workspace-toolbar-main">
-          <button id="engineBackToStart" class="engine-workspace-back" type="button">← Trocar modelo</button>
-          <button id="engineStructureToggle" class="engine-workspace-tree-toggle" type="button" aria-expanded="true" aria-controls="engineStructureDisclosure">Ocultar árvore</button>
-          <div class="engine-workspace-identity">
-            <span id="engineWorkspaceKind" class="engine-kicker">INSPECIONAR</span>
-            <strong id="engineWorkspaceName">Indisponível</strong>
-            <small id="engineWorkspaceDescription">Inspeção somente leitura.</small>
-            <label id="engineWorkspaceModelPicker" class="engine-workspace-model-picker" for="enginePropertiesModelSelect" hidden><span>Modelo</span><select id="enginePropertiesModelSelect" disabled><option value="">Selecione um modelo</option></select></label>
-            <span id="engineWorkspaceOrigin" class="engine-workspace-origin" data-state="unavailable">Origem indisponível</span>
-          </div>
-          <nav id="engineWorkspaceSteps" class="engine-workspace-steps" aria-label="Etapas do IA Engine"></nav>
-        </div>
-        <div class="engine-workspace-toolbar-actions">
-          <details class="engine-hud-status"><summary>Dados e origem</summary><div class="engine-hud-status-content">
-          <span id="engineWorkspaceFreshness" class="engine-workspace-freshness" role="status">Inventário pendente</span>
-          <span id="engineWorkspaceInspectionStatus" class="engine-workspace-data-mode" data-state="unavailable" role="status">Ollama /api/show: sob demanda · não consultado</span>
-          <span id="engineWorkspaceLastUpdated" class="engine-workspace-data-mode">Agent: aguardando · /api/show: —</span>
-          </div></details>
-          <span id="engineWorkspaceAgentStatus" class="engine-workspace-agent-status" data-state="loading" role="status">Verificando Agent</span>
-          <button id="engineWorkspaceModeToggle" class="engine-workspace-mode" type="button" aria-pressed="false">Simples</button>
-          <button id="engineWorkspaceRefresh" class="engine-workspace-refresh" type="button"><span aria-hidden="true">↻</span> Atualizar</button>
-        </div>
-      </header>
-      <div class="engine-workspace-main-grid">
-        <details id="engineStructureDisclosure" class="engine-workspace-structure" open>
-          <summary><span class="engine-workspace-panel-title">Estrutura do modelo</span><span class="engine-workspace-panel-hint">Árvore</span></summary>
-          <div class="engine-structure-content">
-            <label class="engine-structure-search" for="engineStructureSearch"><span aria-hidden="true">⌕</span><input id="engineStructureSearch" type="search" placeholder="Buscar na estrutura..." autocomplete="off"></label>
-            <div id="engineAssetTree" class="engine-asset-tree" aria-label="Estrutura do modelo">
-              <div class="engine-empty">Selecione um modelo ou rascunho.</div>
-            </div>
-          </div>
-        </details>
-        <section class="engine-card engine-workspace-graph" aria-labelledby="engineGraphTitle">
-          <div class="engine-workspace-section-heading">
-            <div><span class="engine-kicker">FLUXO DE INFERÊNCIA</span><h2 id="engineGraphTitle">Grafo de inferência</h2></div>
-            <div class="engine-graph-provenance-stack"><span id="engineGraphState" class="engine-workspace-state">Fluxo conceitual</span><span id="engineGraphProvenance" class="engine-provenance-badge" data-state="unavailable">FLUXO CONCEITUAL · SEM PERFIL</span></div>
-          </div>
-          <p id="engineGraphGenericNotice" class="engine-workspace-generic-note">Esquema genérico — o Agent não forneceu o grafo real deste modelo.</p>
-          <div id="engineGraphPipeline" class="engine-graph-workspace">
-            <div class="engine-graph-controls">
-              <p id="engineGraphSummary" class="engine-graph-caption">Selecione um nó para inspecionar arquitetura e dimensões reportadas.</p>
-              <div class="engine-graph-actions">
-                <button id="engineGraphDetailsToggle" class="engine-graph-details-toggle" type="button" aria-expanded="false" aria-controls="engineGraphSvg">Mostrar operações internas</button>
-                <div class="engine-graph-zoom-controls" role="group" aria-label="Escala do grafo">
-                <button id="engineGraphZoomOut" type="button" aria-label="Diminuir zoom">−</button>
-                <button id="engineGraphZoomReset" type="button" aria-label="Restaurar zoom">100%</button>
-                <button id="engineGraphZoomFit" type="button" aria-label="Ajustar grafo à tela">Ajustar</button>
-                <button id="engineGraphZoomIn" type="button" aria-label="Aumentar zoom">+</button>
-                </div>
-              </div>
-            </div>
-            <div id="engineGraphViewport" class="engine-graph-viewport" tabindex="0" aria-label="Plano de arquitetura. Arraste um nó para reposicioná-lo; arraste o fundo para mover o plano e use os controles para ampliar.">
-              <svg id="engineGraphSvg" viewBox="0 0 900 900" role="group" aria-labelledby="engineGraphSvgTitle engineGraphSvgDesc" xmlns="http://www.w3.org/2000/svg">
-                <title id="engineGraphSvgTitle">Fluxo de inferência do modelo</title>
-                <desc id="engineGraphSvgDesc">Diagrama estrutural com conexões direcionais. Dimensões aparecem somente quando reportadas pelo modelo.</desc>
-                <defs>
-                  <marker id="engineGraphArrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto" markerUnits="strokeWidth"><path d="M0 0 L9 4.5 L0 9 Z" fill="#8292a5"/></marker>
-                  <marker id="engineGraphLoopArrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto" markerUnits="strokeWidth"><path d="M0 0 L9 4.5 L0 9 Z" fill="#c5a45e"/></marker>
-                </defs>
-                <g id="engineGraphEdges" aria-hidden="true"></g><g id="engineGraphNodes"></g>
-              </svg>
-            </div>
-            <div class="engine-graph-legend"><span id="engineGraphLegendStatus">Fluxo conceitual · sem trace de execução</span><span id="engineGraphLoopNote">Loop conceitual de KV cache no decode; sem medição por camada neste modo.</span></div>
-          </div>
-          <div id="engineGraphDraft" class="engine-graph-draft" hidden></div>
-        </section>
-        <details id="engineDetailsDisclosure" class="engine-workspace-details" open>
-          <summary><span class="engine-workspace-panel-title">Detalhes</span><span class="engine-workspace-panel-hint">Propriedades</span></summary>
-          <button id="enginePropertiesBackdrop" class="engine-properties-backdrop" type="button" tabindex="-1" aria-label="Fechar propriedades" hidden></button>
-          <aside id="enginePropertiesPanel" class="engine-properties-panel" role="complementary" aria-label="Detalhes do modelo e do item selecionado" aria-hidden="false">
-            <div class="engine-details-model">
-              <span class="engine-kicker">MODELO / PROJETO</span>
-              <div class="engine-details-model-row"><strong id="engineDetailsModelName">Indisponível</strong><a id="engineOpenChat" href="chat.html">Abrir no Chat ↗</a></div>
-            </div>
-            <div class="engine-inspector-selection">
-              <h3 id="engineSelectedNode">Selecione um item</h3>
-              <span id="enginePropertiesKind" class="engine-properties-kind">Tipo de elemento</span>
-              <span id="enginePropertiesSource" class="engine-provenance-badge" data-state="unavailable">Indisponível</span>
-            </div>
-            <p id="enginePropertiesSelectionNote" class="engine-properties-selection-note" hidden></p>
-            <p id="enginePropertiesDescription" class="engine-properties-description">Descrição estrutural e função do elemento selecionado.</p>
-            <div class="engine-workspace-detail-actions">
-              <button id="engineAllPropertiesButton" class="engine-workspace-detail-button" type="button">Todas as propriedades</button>
-            </div>
-            <label class="engine-properties-search" for="enginePropertiesSearch"><span aria-hidden="true">⌕</span><input id="enginePropertiesSearch" type="search" placeholder="Pesquisar propriedades..." autocomplete="off"></label>
-            <small id="enginePropertiesModelHint" hidden>Consultar outro modelo não carrega pesos nem altera o runtime.</small>
-            <div id="enginePropertiesGroups" class="engine-properties-groups"><div class="engine-empty">Selecione um elemento do grafo.</div></div>
-            <p id="enginePropertiesNoResults" class="engine-properties-no-results" hidden>Nenhuma propriedade corresponde à pesquisa.</p>
-            <details id="enginePropertiesAdvanced" class="engine-properties-advanced"><summary>Detalhes da Engine</summary><div id="enginePropertiesAdvancedContent" class="engine-properties-advanced-content"></div></details>
-            <button id="enginePropertiesClose" class="engine-properties-close" type="button" aria-label="Fechar propriedades" hidden>×</button>
-            <div id="enginePropertiesEditNote" class="engine-properties-edit-note" role="note">Inspeção somente leitura. Nenhuma alteração de arquitetura, carregamento de pesos ou troca de runtime é realizada.</div>
-          </aside>
-        </details>
-      </div>
-      <section class="engine-workspace-bottom" data-size="compact" aria-label="Painéis inferiores do workspace">
-        <div class="engine-workspace-bottom-head">
-        <nav id="engineWorkspaceBottomTabs" class="engine-workspace-bottom-tabs" role="tablist" aria-label="Painéis do workspace">
-          <button type="button" role="tab" data-engine-workspace-tab="resources" aria-selected="true">Recursos</button>
-          <button type="button" role="tab" data-engine-workspace-tab="console" aria-selected="false">Console</button>
-          <button type="button" role="tab" data-engine-workspace-tab="profiler" aria-selected="false">Profiler</button>
-          <button type="button" role="tab" data-engine-workspace-tab="datasets" aria-selected="false">Datasets</button>
-        </nav>
-        <div class="engine-workspace-dock-tools" id="engineWorkspaceDockControls" role="group" aria-label="Altura do dock">
-          <small id="engineWorkspaceResourceSample">Última amostra: —</small>
-          <button type="button" data-engine-dock-size="minimized" aria-pressed="false">Minimizado</button>
-          <button type="button" data-engine-dock-size="compact" aria-pressed="true">Compacto</button>
-          <button type="button" data-engine-dock-size="expanded" aria-pressed="false">Expandido</button>
-        </div>
-        </div>
-        <section id="engineWorkspaceResources" class="engine-workspace-bottom-panel" role="tabpanel" aria-label="Recursos">
-          <div class="engine-workspace-resource-grid">
-            <article class="engine-workspace-resource-card">
-              <div class="engine-resource-card-heading"><h3>VRAM</h3><span id="engineInspectorVRAMPercent">—</span></div><strong id="engineInspectorVRAM">Indisponível</strong>
-              <div id="engineInspectorVRAMBar" class="engine-resource-meter" role="progressbar" aria-label="Uso atual de VRAM" aria-valuemin="0" aria-valuemax="100"><span></span></div>
-              <svg class="engine-resource-sparkline" viewBox="0 0 120 30" role="img" aria-label="Histórico recente de uso de VRAM"><polyline id="engineInspectorVRAMSparkline" points="" /></svg><small id="engineInspectorVRAMFoot">Memória da GPU</small>
-              <div class="engine-resource-estimate"><div><span>Modelo selecionado</span><strong id="engineInspectorVRAMEstimate">Sem estimativa</strong></div>
-                <div id="engineInspectorVRAMEstimateBar" class="engine-resource-meter is-estimate" role="progressbar" aria-label="Estimativa do tamanho do modelo em relação à VRAM" aria-valuemin="0" aria-valuemax="100"><span></span></div>
-                <small id="engineInspectorVRAMEstimateFoot">Tamanho do artefato não equivale à memória carregada.</small></div>
-            </article>
-            <article class="engine-workspace-resource-card">
-              <div class="engine-resource-card-heading"><h3>RAM</h3><span id="engineInspectorRAMPercent">—</span></div><strong id="engineInspectorRAM">Indisponível</strong>
-              <div id="engineInspectorRAMBar" class="engine-resource-meter" role="progressbar" aria-label="Uso atual de RAM" aria-valuemin="0" aria-valuemax="100"><span></span></div>
-              <svg class="engine-resource-sparkline" viewBox="0 0 120 30" role="img" aria-label="Histórico recente de uso de RAM"><polyline id="engineInspectorRAMSparkline" points="" /></svg><small id="engineInspectorRAMFoot">Memória do sistema</small>
-            </article>
-            <article class="engine-workspace-resource-card">
-              <div class="engine-resource-card-heading"><h3>GPU</h3><span id="engineInspectorGPUPercent">—</span></div><strong id="engineInspectorGPU">Indisponível</strong>
-              <div id="engineInspectorGPUBar" class="engine-resource-meter" role="progressbar" aria-label="Atividade atual da GPU" aria-valuemin="0" aria-valuemax="100"><span></span></div>
-              <svg class="engine-resource-sparkline" viewBox="0 0 120 30" role="img" aria-label="Histórico recente de atividade da GPU"><polyline id="engineInspectorGPUSparkline" points="" /></svg><small id="engineWorkspaceGPUFoot">Atividade reportada</small>
-            </article>
-            <article class="engine-workspace-resource-card">
-              <div class="engine-resource-card-heading"><h3>CPU</h3><span id="engineInspectorCPUPercent">—</span></div><strong id="engineInspectorCPU">Indisponível</strong>
-              <div id="engineInspectorCPUBar" class="engine-resource-meter" role="progressbar" aria-label="Uso atual de CPU" aria-valuemin="0" aria-valuemax="100"><span></span></div>
-              <svg class="engine-resource-sparkline" viewBox="0 0 120 30" role="img" aria-label="Histórico recente de uso de CPU"><polyline id="engineInspectorCPUSparkline" points="" /></svg><small id="engineWorkspaceCPUFoot">Utilização reportada</small>
-            </article>
-          </div>
-        </section>
-        <section id="engineWorkspaceConsole" class="engine-workspace-bottom-panel" role="tabpanel" aria-label="Console" hidden>
-          <p>O workspace não possui endpoint próprio de sessão e streaming. Para enviar prompts, utilize o fluxo de Chat já integrado.</p><a class="engine-workspace-detail-button" href="chat.html">Abrir Chat ↗</a>
-        </section>
-        <section id="engineWorkspaceProfiler" class="engine-workspace-bottom-panel" role="tabpanel" aria-label="Profiler" hidden>
-          <p>Sem trace de kernels por requisição. Tempos por camada e energia individual não são estimados.</p><span class="engine-workspace-state">Sem trace</span>
-        </section>
-        <section id="engineWorkspaceDatasets" class="engine-workspace-bottom-panel" role="tabpanel" aria-label="Datasets" hidden>
-          <p id="engineWorkspaceDatasetsSummary">Consultando o inventário de datasets do Model Studio…</p>
-          <button type="button" class="engine-workspace-detail-button" data-engine-open-tab="studio">Abrir Model Studio ↗</button>
-        </section>
-      </section>
-    </div>
-  </section>
+      </details>
+      <button id="engineDatasetSubmit" class="engine-primary" type="submit">Importar</button>
+      <p id="engineDatasetStatus" role="status"></p>
+    </form>
+  </div>
+  <div>
+    <h2>Conjuntos guardados</h2>
+    <ul id="engineDatasetList" class="engine-dataset-list"></ul>
+  </div>
+  <dialog id="engineDatasetDelete" class="engine-dialog" aria-labelledby="engineDatasetDeleteTitle">
+    <h2 id="engineDatasetDeleteTitle">Excluir conjunto?</h2>
+    <p>“<span id="engineDatasetDeleteName"></span>” será apagado deste computador. Não dá para desfazer.</p>
+    <form method="dialog"><button class="engine-secondary" type="submit" value="cancel">Cancelar</button><button class="engine-secondary is-danger" type="submit" value="delete">Excluir</button></form>
+  </dialog>
+</section>
 
-  <section class="engine-panel-view" id="engine-panel-models" data-engine-panel="models" role="tabpanel" hidden>
-    <div class="engine-section-intro"><div><span class="engine-kicker">MODEL INTELLIGENCE</span><h2>Modelos e roteamento</h2><p>Inventário de modelos que o Chat declara como candidatos. Compatibilidade não significa que um modelo esteja carregado na memória.</p></div><span id="engineModelsStatus" class="engine-state-pill">Aguardando consulta</span></div>
-    <div id="engineModelsList" class="engine-model-list"><div class="engine-empty">O inventário será consultado ao atualizar os dados.</div></div>
-  </section>
-
-  <section class="engine-panel-view" id="engine-panel-runtimes" data-engine-panel="runtimes" role="tabpanel" hidden>
-    <div class="engine-section-intro"><div><span class="engine-kicker">EXECUTION BACKENDS</span><h2>Runtimes</h2><p>Disponibilidade observada por adapters e endpoints conectados. Este painel não inicia, interrompe ou troca runtimes.</p></div></div>
-    <div id="engineRuntimesList" class="engine-runtime-grid"><div class="engine-empty">Aguardando diagnóstico.</div></div>
-  </section>
-
-  
-
-  <section class="engine-panel-view" id="engine-panel-context" data-engine-panel="context" role="tabpanel" hidden>
-    <div class="engine-section-intro"><div><span class="engine-kicker">CONTEXT ENGINE</span><h2>Contexto e memória</h2><p>Mapa das capacidades já presentes no Agent. O estado exibido deriva dos contratos reportados, não de uma alegação de saúde interna de cada módulo.</p></div></div>
-    <div id="engineContextList" class="engine-capability-grid"><div class="engine-empty">Aguardando capacidades do Agent.</div></div>
-  </section>
-
-  <section class="engine-panel-view" id="engine-panel-orchestration" data-engine-panel="orchestration" role="tabpanel" hidden>
-    <div class="engine-section-intro"><div><span class="engine-kicker">EXECUTION ORCHESTRATOR</span><h2>Orquestração</h2><p>Coordenação de equipes e ferramentas conforme as capacidades existentes no Agent.</p></div></div>
-    <div id="engineOrchestrationList" class="engine-capability-grid"><div class="engine-empty">Aguardando capacidades do Agent.</div></div>
-  </section>
-
-  <section class="engine-panel-view" id="engine-panel-studio" data-engine-panel="studio" role="tabpanel" hidden>
-    <div class="engine-section-intro">
-      <div><span class="engine-kicker">MODEL STUDIO / DATA PIPELINE</span><h2>Meu modelo</h2><p>Preparação de dados, compatibilidade técnica e trilha auditável para futuras variantes. O treinamento permanece desativado até haver um backend homologado.</p></div>
-      <span id="engineStudioState" class="engine-state-pill engine-state-pending">Verificação pendente</span>
-    </div>
-    <div class="engine-studio-grid">
-      <section class="engine-card engine-studio-readiness">
-        <div class="engine-card-heading"><div><span class="engine-kicker">HARDWARE PREFLIGHT</span><h3>Compatibilidade e prontidão</h3></div><span class="engine-readonly-chip">Somente leitura</span></div>
-        <p class="engine-studio-copy">O diagnóstico consulta o hardware e a telemetria já reconhecidos pelo Agent. Versões instaladas de bibliotecas não são prova de compatibilidade de GPU ou kernels.</p>
-        <div id="engineStudioHardware" class="engine-studio-hardware"><div class="engine-empty">Aguardando inventário local.</div></div>
-        <div id="engineStudioBackends" class="engine-studio-backends"><div class="engine-empty">Aguardando matriz de backends.</div></div>
-        <p id="engineStudioTrainingNotice" class="engine-studio-warning" role="status">Treinamento não habilitado nesta fase.</p>
-      </section>
-      <section class="engine-card engine-studio-import">
-        <div class="engine-card-heading"><div><span class="engine-kicker">DATASET MANAGER</span><h3>Importar dataset JSONL</h3></div><span class="engine-readonly-chip">Arquivo local</span></div>
-        <p class="engine-studio-copy">O arquivo é lido pelo navegador e enviado somente ao Agent em loopback. O caminho local não é transmitido. O importador normaliza os registros para ChatML e calcula SHA-256.</p>
-        <form id="engineStudioImportForm" class="engine-studio-form">
-          <label for="engineStudioDatasetName">Nome do conjunto</label>
-          <input id="engineStudioDatasetName" name="name" type="text" maxlength="80" placeholder="Ex.: instruções de programação" required>
-          <div class="engine-studio-form-row">
-            <div><label for="engineStudioFormat">Formato de origem</label>
-              <select id="engineStudioFormat" name="format">
-                <option value="auto">Detectar automaticamente</option>
-                <option value="chatml">ChatML (messages)</option>
-                <option value="alpaca">Alpaca (instruction / output)</option>
-                <option value="sharegpt">ShareGPT (conversations)</option>
-              </select>
-            </div>
-            <div><label for="engineStudioLicense">Licença declarada</label><input id="engineStudioLicense" name="license" type="text" maxlength="100" placeholder="Ex.: CC-BY-4.0"></div>
-          </div>
-          <label for="engineStudioSource">Origem / referência (opcional)</label>
-          <input id="engineStudioSource" name="source" type="text" maxlength="200" placeholder="Descrição da fonte ou referência documental">
-          <label for="engineStudioDatasetFile">Arquivo .jsonl</label>
-          <input id="engineStudioDatasetFile" name="file" type="file" accept=".jsonl,application/jsonl,application/x-ndjson" required>
-          <p class="engine-studio-hint">Limites: 16 MiB por arquivo, 10.000 exemplos por importação, até 50 conjuntos e 128 MiB armazenados. JSONL malformado ou multimodal é rejeitado integralmente.</p>
-          <div class="engine-studio-form-actions"><button id="engineStudioImportButton" class="primary" type="submit">Validar e registrar dataset</button><span id="engineStudioImportStatus" role="status" aria-live="polite">Nenhum arquivo selecionado.</span></div>
-        </form>
-      </section>
-      <section class="engine-card engine-studio-datasets">
-        <div class="engine-card-heading"><div><span class="engine-kicker">LOCAL REGISTRY</span><h3>Conjuntos registrados</h3></div><button id="engineStudioRefreshDatasets" class="engine-link-button" type="button">Atualizar lista</button></div>
-        <div id="engineStudioDatasets" class="engine-studio-dataset-list"><div class="engine-empty">A lista será consultada ao abrir esta área.</div></div>
-      </section>
-    </div>
-    <p class="engine-studio-footnote">Esta entrega não inicia treinos, não instala bibliotecas, não carrega pesos, não altera o modelo-base e não modifica Ollama, llama.cpp ou RustingStrata. Origem e licença são metadados declarados pelo usuário, não uma verificação jurídica da fonte. Excluir remove o registro e o conteúdo lógico do dataset; não é apagamento forense garantido do armazenamento.</p>
-  </section>
-
-  <section class="engine-panel-view" id="engine-panel-observability" data-engine-panel="observability" role="tabpanel" hidden>
-    <div class="engine-section-intro"><div><span class="engine-kicker">OBSERVABILITY</span><h2>Performance e recursos</h2><p>Telemetria física do dispositivo e métricas de inferência apenas quando fornecidas por uma fonte por requisição.</p></div></div>
-    <div id="engineResourcesDetail" class="engine-resource-grid"><div class="engine-empty">Aguardando telemetria física.</div></div><div id="engineMetricsDetail" class="engine-resource-grid"><div class="engine-empty">Aguardando métricas de inferência.</div></div>
-    <div class="engine-card engine-metrics-note"><h3>Métricas por requisição</h3><p>Tokens/s, TTFT, latência entre tokens, energia atribuível por modelo e histórico ainda não possuem contrato de telemetria por execução. Nenhum valor será simulado nesta versão.</p></div>
-  </section>
-
-  <footer class="engine-footer"><span>IA Engine · Painel local de leitura</span><span>Sem upload de telemetria · Sem alteração automática de runtime</span></footer>
+<section id="enginePanel-computador" class="engine-computer" role="tabpanel" aria-labelledby="engineTab-computador" hidden>
+  <h2>Uso agora</h2>
+  <div id="engineResources" class="engine-resources"></div>
+  <h2>Executores de modelos</h2>
+  <ul id="engineRuntimes" class="engine-runtime-list"></ul>
+</section>
 </main>
 </div>
 </div>
 <script type="module" src="../assets/app.js?v=modular-1.0.0"></script>
-<script src="../assets/engine.js?v=0.5.9-half-size-draggable.9" defer></script>
-<script src="../assets/model-studio.js?v=0.1.0" defer></script>
 </body>
 </html>

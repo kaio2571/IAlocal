@@ -15,7 +15,7 @@ export const titles = {
   software:["Software","Bibliotecas e ambiente","Bibliotecas Python e informações técnicas reconhecidas pelo agente."],
   chat:["Chat","Conversa local","Converse diretamente com os modelos servidos pelo Ollama neste computador."],
   codehub:["Codehub","Projetos e repositórios Git","Gerencie projetos, branches, worktrees, histórico e recuperação em Git real."],
-  engine:["IA Engine","Centro de controle do Engine","Acompanhe modelos, runtimes, recursos, contexto e execução em um único painel operacional."],
+  engine:["IA Engine","IA Engine","Veja como cada modelo funciona por dentro, organize dados e acompanhe o computador."],
   setup:["Configuração","Preparar ambiente local","Instale, verifique e gerencie os componentes locais do IAlocal."]
 };
 export function safeGet(key){try{return localStorage.getItem(key);}catch{return null;}}

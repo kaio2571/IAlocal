@@ -11,7 +11,7 @@ Base: main em b8f1bcc10a462bb1fda921e304cfc5f076e7dfb5. O inventário inclui 15 
 | agents.html | Interface de equipes; usa agents-runtime.js, app.js, agents-responsive.css e chat-file-cards.css. |
 | chat.html | Chat principal: histórico, composer, anexos, streaming, matemática, código, voz, avatar e geração de imagem. Usa app.js, live-speech.js, chat-image-generation.js, chat-stream-buffer.js e avatar-chat.mjs. |
 | codehub.html | UI do CodeHub; usa codehub.js e shell app.js, mais codehub.css. |
-| engine.html | Dashboard da IA Engine e Model Studio; usa engine.js, model-studio.js e app.js. |
+| engine.html | IA Engine em três abas (Modelos, Dados e Computador); usa app.js e assets/js/engine/. |
 | executors.html | Página de executores e status; usa shell global. |
 | hardware.html | Página de inventário/telemetria; usa shell global. |
 | image-studio.html | UI dedicada a geração/edição de imagem; usa image-studio.js e chat-image-generation.js. |
@@ -35,12 +35,11 @@ As páginas são documentos individuais, mas compartilham navegação, estado e 
 | chat-image-generation.js | Contrato compartilhado de intenção/configuração e chamadas de geração/edição de imagem no Chat e Image Studio. |
 | chat-stream-buffer.js | Buffer de deltas para renderização em frames, preservando conteúdo. |
 | codehub.js | Interação com CodeHub: sessão, ferramentas, workspace, estado e respostas da API local. |
-| engine.js | Estado e interação do dashboard IA Engine, incluindo recursos, modelos, datasets e visualizações. |
+| js/engine/ | Módulos da IA Engine: leitura de arquitetura, estimativa de memória, conjuntos de dados e uso do computador. |
 | image-studio.js | Estado, configuração e chamadas da interface Image Studio. |
 | live-speech.js | Segmentação de texto, fila, estado e sincronização de segmentos enviados para síntese de voz. |
 | media-model-compatibility.js | Cálculos/labels de compatibilidade com base em capacidades de hardware observadas e reservas de memória. |
 | model-brand-icons.js | Registro/renderização local de marcas e ícones de provedores/modelos, usando assets do próprio repositório. |
-| model-studio.js | UI do pipeline de preparação/listagem de datasets e diagnósticos do Model Studio. |
 
 ### Avatar — assets/avatar/
 
@@ -69,7 +68,7 @@ Os módulos do avatar são mais separados que o shell geral. Dependem de Three.j
 | chat-file-cards.css | Cards de arquivos e anexos do Chat/Agentes. |
 | codehub.css | Interface específica do CodeHub. |
 | design-tokens.css | Tokens compartilhados do sistema visual. |
-| engine.css | Painéis, gráficos e componentes IA Engine. |
+| styles/engine.css | Painéis, gráficos e componentes IA Engine. |
 | home.css | Landing/home. |
 | image-studio.css | Interface específica de geração e edição de imagem. |
 | settings.css | Configurações, layout de controles e perfis. |
